@@ -66,7 +66,7 @@ def install(connection: Any) -> list[ReceiverProbe]:
             continue
         probe = ReceiverProbe(receiver)
         original_add = jitter.add
-        def add(packet: Any, *, _original=original_add, _probe=probe):
+        def add(packet: Any, *args: Any, _original=original_add, _probe=probe, **kwargs: Any):
             # Observations must not change packet admission or exception behavior.
             try:
                 _probe.count("packets")
@@ -80,11 +80,14 @@ def install(connection: Any) -> list[ReceiverProbe]:
                 _probe.last_sequence = packet.sequence_number
             except Exception:
                 pass
-            result = _original(packet)
+            result = _original(packet, *args, **kwargs)
             try:
-                if result[1] is not None:
+                frames = result[1]
+                if not isinstance(frames, list):
+                    frames = [] if frames is None else [frames]
+                for frame in frames:
                     _probe.count("assembled_frames")
-                    _probe.sample("assembled_bytes", len(result[1].data))
+                    _probe.sample("assembled_bytes", len(frame.data))
             except Exception:
                 pass
             return result
