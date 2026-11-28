@@ -1,8 +1,9 @@
+from unittest.mock import Mock
 from types import SimpleNamespace
 
 import pytest
 
-from vauxr.realtime.rtp_diagnostics import snapshot
+from vauxr.realtime.rtp_diagnostics import install, snapshot
 
 
 class Stats(dict):
@@ -39,3 +40,19 @@ async def test_snapshot_reports_only_receiver_metadata():
         "transports": [{"type": "transport", "bytesReceived": 1234, "dtlsState": "connected"}],
     }
     assert "payload" not in repr(row).lower()
+
+
+def test_probe_forwards_jitter_arguments_and_preserves_return_value():
+    frames = [SimpleNamespace(data=b"a"), SimpleNamespace(data=b"bc")]
+    result = (False, frames)
+    original_add = Mock(return_value=result)
+    jitter = SimpleNamespace(add=original_add)
+    receiver = SimpleNamespace(track=Mock(kind="audio"), _RTCRtpReceiver__jitter_buffer=jitter)
+    connection = SimpleNamespace(pc=SimpleNamespace(getReceivers=lambda: [receiver]))
+    probe, = install(connection)
+    packet = SimpleNamespace(marker=False, payload_type=111, payload=b"", timestamp=0, sequence_number=1)
+
+    assert jitter.add(packet, 42, arrival_time_ms=100) is result
+    original_add.assert_called_once_with(packet, 42, arrival_time_ms=100)
+    assert probe.counts["assembled_frames"] == 2
+    assert probe.ranges["assembled_bytes"] == (1, 2)
