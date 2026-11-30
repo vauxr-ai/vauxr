@@ -300,11 +300,12 @@ invisible controls cannot catch clicks or Tab during the animation.
 
 ### Privacy and telemetry
 
-Privacy & telemetry is the last section in Settings, with the summary
-“Help improve Vauxr with anonymous usage statistics” shown once. In the expanded
-view, move the summary into the card with the exclusions above the status and
-controls, without repeating it in navigation or listing report fields. Document the transport-IP limitation in the
-telemetry reference. Reporting is on by default without owner interaction. The
+Privacy & telemetry is the last section in Settings. Its short navigation
+subtitle stays visible when selected or unselected, including on mobile. Keep
+the summary “Help improve Vauxr with anonymous usage statistics” and its
+exclusions together in the Usage telemetry card above the status and controls.
+Do not repeat the summary in navigation or list report fields there. Document
+the transport-IP limitation in the telemetry reference. Reporting is on by default without owner interaction. The
 opt-out persists across restarts and environment disable takes precedence.
 The wrapping JSON preview displays the exact serialized startup/queued body,
 including only identifiers actually transmitted; no horizontal scroll container.

@@ -15,6 +15,7 @@ it("shows reporting enabled without a write, with an exact preview and opt-out",
   render(<TelemetrySettings />);
   expect(await screen.findByText(/Telemetry enabled/)).toBeInTheDocument();
   expect(screen.getByText(initial.payload)).toBeInTheDocument();
+  expect(screen.getByText("Help improve Vauxr with anonymous usage statistics")).toBeVisible();
   expect(screen.getByText(
     "No conversations, audio, prompts, responses, errors, logs, secrets, hostnames, URLs, device or user names, or location are sent.",
   )).toBeInTheDocument();

@@ -8,9 +8,18 @@ for (const width of [375, 390, 1366]) for (const theme of ["light", "dark"])
     await page.setViewportSize({ width, height: width === 1366 ? 768 : 844 });
     await login(page, server);
     await page.getByLabel("Appearance").selectOption(theme);
-    await openSettings(page, "Privacy & telemetry");
+    await page.getByRole("button", { name: "Settings", exact: true }).click();
     const lastSection = page.getByRole("navigation", { name: "Settings sections" }).getByRole("button").last();
     await expect(lastSection).toContainText("Privacy & telemetry");
+    const tagline = lastSection.locator("small");
+    await expect(lastSection).not.toHaveAttribute("aria-current", "page");
+    await expect(tagline).toHaveText("Usage data & controls");
+    await expect(tagline).toBeVisible();
+    const initialHeight = (await lastSection.boundingBox())!.height;
+    await lastSection.click();
+    await expect(lastSection).toHaveAttribute("aria-current", "page");
+    await expect(tagline).toBeVisible();
+    expect((await lastSection.boundingBox())!.height).toBe(initialHeight);
     const summary = "Help improve Vauxr with anonymous usage statistics";
     const settings = page.locator(".settings-layout");
     const panel = settings.locator(".telemetry-settings");
@@ -56,3 +65,21 @@ for (const width of [375, 390, 1366]) for (const theme of ["light", "dark"])
     await page.getByRole("button", { name: "Disable telemetry" }).click();
     await expect(page.getByText(/Telemetry disabled/)).toBeVisible();
   });
+
+test.describe("server-disabled telemetry", () => {
+  test.use({ mockTelemetry: false });
+
+  for (const width of [390, 1366]) {
+    test(`shows the persistent tagline without duplicating the notice at ${width}px`, async ({ page, server }) => {
+      await page.setViewportSize({ width, height: 844 });
+      await login(page, server);
+      await openSettings(page, "Privacy & telemetry");
+      const settings = page.locator(".settings-layout");
+      const selected = settings.getByRole("button", { name: /^Privacy & telemetry/ });
+      await expect(selected.locator("small")).toBeVisible();
+      await expect(settings.getByText("Usage data & controls", { exact: true })).toHaveCount(1);
+      await expect(settings.getByText("Help improve Vauxr with anonymous usage statistics", { exact: true })).toHaveCount(1);
+      await expect(settings.getByText("Disabled by server environment.", { exact: true })).toBeVisible();
+    });
+  }
+});
