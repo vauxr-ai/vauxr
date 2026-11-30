@@ -4,6 +4,8 @@ import { defineConfig, devices } from "@playwright/test";
 // Owner setup renders one-time secrets; suppress automatic failure DOM snapshots too.
 process.env.PLAYWRIGHT_NO_COPY_PROMPT = "1";
 
+process.env.VAUXR_TELEMETRY_ENABLED = "false";
+
 const baseURL = process.env.VAUXR_URL ?? "http://localhost:8080";
 
 export default defineConfig({

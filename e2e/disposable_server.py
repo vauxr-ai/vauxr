@@ -1,9 +1,11 @@
 """Real application on an OS-assigned loopback socket; no live configuration."""
 
+import argparse
 import asyncio
 import os
 import signal
 import socket
+from unittest.mock import patch
 
 from aiohttp import web
 
@@ -34,4 +36,20 @@ async def main() -> None:
         listener.close()
 
 
-asyncio.run(main())
+async def unavailable_collector(_runtime: object, _raw: bytes) -> int:
+    # Keep real serialized reports queued for the UI preview without opening a connection.
+    return 503
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--mock-telemetry", action="store_true")
+    args = parser.parse_args()
+
+    os.environ["VAUXR_TELEMETRY_ENABLED"] = "false"
+    if args.mock_telemetry:
+        with patch("vauxr.telemetry.runtime.Telemetry._http_send", unavailable_collector):
+            os.environ.pop("VAUXR_TELEMETRY_ENABLED")
+            asyncio.run(main())
+    else:
+        asyncio.run(main())

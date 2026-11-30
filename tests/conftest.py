@@ -1,11 +1,18 @@
 """Each test gets a writable, isolated persistent configuration directory."""
 
+import os
+
 import pytest
 
 from vauxr import config
 from vauxr.agents import registry
 from vauxr.auth import service as auth
 from vauxr.speech import store as speech
+
+
+def pytest_configure() -> None:
+    # Disable before collection so even import-time setup and child processes inherit it.
+    os.environ["VAUXR_TELEMETRY_ENABLED"] = "false"
 
 
 @pytest.fixture(autouse=True)

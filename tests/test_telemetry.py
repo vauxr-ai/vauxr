@@ -36,8 +36,8 @@ class Clock:
         self.mono += max(0, seconds) if monotonic is None else monotonic
 
 
-def runtime(tmp_path, clock, **kwargs):
-    result = Telemetry(tmp_path, wall=lambda: clock.wall, mono=lambda: clock.mono, **kwargs)
+def runtime(tmp_path, clock, *, endpoint: str = "", **kwargs):
+    result = Telemetry(tmp_path, endpoint=endpoint, wall=lambda: clock.wall, mono=lambda: clock.mono, **kwargs)
     # Deterministic tests drive the production tick/send methods themselves.
     result._launch = lambda: None
     return result
@@ -304,6 +304,10 @@ def test_strict_production_serializer(mutation):
 
 
 async def test_authenticated_toggle_preview_csrf_and_unknown_input(tmp_path, monkeypatch):
+    async def unavailable_collector(_runtime: Telemetry, _raw: bytes) -> int:
+        return 503
+
+    monkeypatch.setattr(Telemetry, '_http_send', unavailable_collector)
     reset_config()
     monkeypatch.setenv('DATA_DIR', str(tmp_path))
     monkeypatch.setenv('OWNER_HTTPS_ORIGIN', 'https://owner.example')

@@ -1,6 +1,8 @@
 import { mkdirSync } from "node:fs";
 import { test, expect, login, openSettings } from "./auth-fixture";
 
+test.use({ mockTelemetry: true });
+
 for (const width of [375, 390, 1366]) for (const theme of ["light", "dark"])
   test(`telemetry default, payload and opt-out ${width}/${theme}`, async ({ page, server }) => {
     await page.setViewportSize({ width, height: width === 1366 ? 768 : 844 });

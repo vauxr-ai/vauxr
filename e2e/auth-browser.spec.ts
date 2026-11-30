@@ -41,6 +41,7 @@ test.beforeEach(async () => {
   environment = {
     PATH: process.env.PATH,
     REALTIME_ENABLED: "0",
+    VAUXR_TELEMETRY_ENABLED: "false",
     STT_URL: "tcp://127.0.0.1:1",
     TTS_URL: "tcp://127.0.0.1:1",
     PYTHONPATH: resolve(root, "src"),
