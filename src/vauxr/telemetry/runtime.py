@@ -14,9 +14,7 @@ import aiohttp
 
 from .contract import LIMIT, context, epoch, metrics, serialize, timestamp
 
-# Provisioned collector URL is deliberately absent until Actions publishes it.
-# Only an explicitly configured HTTPS endpoint is eligible; never use a placeholder.
-COLLECTOR_URL = ''
+COLLECTOR_URL = 'https://telemetry.vauxr.ai/v1/reports'
 
 
 class Telemetry:
