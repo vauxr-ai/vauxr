@@ -20,6 +20,10 @@ Run `python3 -m pytest -q` from the root for backend tests. Use a virtual enviro
 where available; the supplied base VM alternatively uses system Python with
 `pip --break-system-packages`. Never point this suite at a live installation.
 
+Pytest, disposable browser servers, and the CI smoke container force
+`VAUXR_TELEMETRY_ENABLED=false`. Dedicated telemetry tests explicitly exercise
+reporting with simulated or loopback delivery, never the live collector.
+
 `auth-combined.spec.ts` starts the real application and startup/cleanup hooks on
 an OS-assigned loopback socket. Every test gets private temporary data, a clean
 browser context, and an allowlisted environment. Native synthetic clients reach

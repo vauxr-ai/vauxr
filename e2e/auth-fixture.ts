@@ -22,12 +22,13 @@ async function stop(child: ChildProcess) {
     child.kill("SIGTERM");
   });
 }
-export const test = base.extend<{ server: Server }>({
-  server: async ({}, use) => {
+export const test = base.extend<{ server: Server; mockTelemetry: boolean }>({
+  mockTelemetry: [false, { option: true }],
+  server: async ({ mockTelemetry }, use) => {
     const data = mkdtempSync(resolve(tmpdir(), "vauxr-auth53-"));
     // Allowlist environment: never inherit live routing, provider, TLS or auth settings.
     const env = { PATH: process.env.PATH, PYTHONPATH: resolve(root, "src"),
-      DATA_DIR: data, REALTIME_ENABLED: "0", STT_URL: "tcp://127.0.0.1:1", TTS_URL: "tcp://127.0.0.1:1" };
+      DATA_DIR: data, VAUXR_TELEMETRY_ENABLED: "false", REALTIME_ENABLED: "0", STT_URL: "tcp://127.0.0.1:1", TTS_URL: "tcp://127.0.0.1:1" };
     let child: ChildProcess | undefined;
     const fixture: Server = { origin: "", data,
       claim: () => execFileSync("python3", ["-c",
@@ -36,7 +37,9 @@ export const test = base.extend<{ server: Server }>({
       restart: async () => { if (child) await stop(child); await start(); },
     };
     async function start() {
-      child = spawn("python3", ["e2e/disposable_server.py"], { cwd: root,
+      const args = ["e2e/disposable_server.py"];
+      if (mockTelemetry) args.push("--mock-telemetry");
+      child = spawn("python3", args, { cwd: root,
         env: { ...env, VAUXR_TEST_PORT: fixture.origin ? new URL(fixture.origin).port : "0" }, stdio: ["ignore", "pipe", "ignore"] });
       fixture.origin = await new Promise<string>((resolve, reject) => {
         const timer = setTimeout(() => reject(new Error("Disposable server startup timed out")), 10000);

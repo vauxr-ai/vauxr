@@ -13,6 +13,9 @@ on:
   release:
     types: [published]
 
+env:
+  VAUXR_TELEMETRY_ENABLED: "false"
+
 jobs:
   design-lint:
     name: DESIGN.md lint
@@ -116,6 +119,7 @@ jobs:
         run: |
           docker run -d --name vauxr-e2e \
             -p 8080:8080 -p 8765:8765 \
+            -e VAUXR_TELEMETRY_ENABLED \
             -e DATA_DIR=/data \
             -v vauxr-e2e-data:/data \
             vauxr:e2e
@@ -316,6 +320,8 @@ jobs:
         with:
           context: .
           push: true
+          build-args: |
+            VAUXR_RELEASE_TAG=${{ github.event.release.tag_name }}
           tags: |
             ${{ steps.image.outputs.name }}:${{ github.event.release.tag_name }}
             ${{ steps.image.outputs.name }}:latest
