@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { ModelProviders } from "./ProviderSettings";
 import PluginSettings from "./PluginSettings";
@@ -200,4 +200,24 @@ it("focuses the committed Settings screen without stealing the next keyboard act
   expect(next).toHaveFocus();
   await user.keyboard("{Enter}");
   expect(screen.getByRole("heading", { name: "Speech to text settings", exact: true })).toHaveFocus();
+});
+
+
+it("keeps the Settings section taglines when selection changes", async () => {
+  vi.stubGlobal("fetch", vi.fn(async (path: string) => response(
+    path === "/api/settings/speech" ? { providers: [] } : { defaults: {} },
+  )));
+  render(<SettingsPanel wsUrl="" token="" wsState="disconnected" addLog={vi.fn()} />);
+
+  const nav = screen.getByRole("navigation", { name: "Settings sections" });
+  const buttons = within(nav).getAllByRole("button");
+  const taglines = buttons.map(button => button.querySelector("small")?.textContent);
+  expect(taglines).toHaveLength(10);
+  for (const tagline of taglines) expect(tagline).toMatch(/\S/);
+
+  const tts = within(nav).getByRole("button", { name: /^Text to speech/ });
+  fireEvent.click(tts);
+  expect(tts).toHaveAttribute("aria-current", "page");
+  expect(buttons.map(button => button.querySelector("small")?.textContent)).toEqual(taglines);
+  await screen.findByText("Global TTS default");
 });

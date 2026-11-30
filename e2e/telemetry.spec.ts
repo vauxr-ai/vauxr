@@ -69,14 +69,46 @@ for (const width of [375, 390, 1366]) for (const theme of ["light", "dark"])
 test.describe("server-disabled telemetry", () => {
   test.use({ mockTelemetry: false });
 
-  for (const width of [390, 1366]) {
-    test(`shows the persistent tagline without duplicating the notice at ${width}px`, async ({ page, server }) => {
+  for (const width of [375, 390, 768, 1366]) {
+    test(`keeps all Settings taglines visible at ${width}px`, async ({ page, server }) => {
       await page.setViewportSize({ width, height: 844 });
       await login(page, server);
-      await openSettings(page, "Privacy & telemetry");
+      await page.getByRole("button", { name: "Settings", exact: true }).click();
+      const nav = page.getByRole("navigation", { name: "Settings sections" });
+      const sections = nav.getByRole("button");
+      await expect(sections).toHaveCount(10);
+      const heights = await sections.evaluateAll(buttons =>
+        buttons.map(button => button.getBoundingClientRect().height),
+      );
+
+      for (const selected of await sections.all()) {
+        await selected.click();
+        await expect(selected).toHaveAttribute("aria-current", "page");
+        await expect(nav.locator('[aria-current="page"]')).toHaveCount(1);
+        for (const section of await sections.all()) {
+          const tagline = section.locator("small");
+          await expect(tagline).toBeVisible();
+          await expect(tagline).not.toBeEmpty();
+          const chevron = section.locator("svg").last();
+          if (width <= 760) await expect(chevron).toBeHidden();
+          else await expect(chevron).toBeVisible();
+          expect(await section.evaluate(button =>
+            [button, button.querySelector("span")!].every(element =>
+              element.scrollWidth <= element.clientWidth,
+            ),
+          )).toBe(true);
+        }
+        expect(await sections.evaluateAll(buttons =>
+          buttons.map(button => button.getBoundingClientRect().height),
+        )).toEqual(heights);
+        expect(await nav.evaluate(element => ({
+          columns: getComputedStyle(element).gridTemplateColumns.split(" ").length,
+          fits: element.scrollWidth <= element.clientWidth &&
+            document.documentElement.scrollWidth <= innerWidth,
+        }))).toEqual({ columns: width <= 760 ? 2 : 1, fits: true });
+      }
+
       const settings = page.locator(".settings-layout");
-      const selected = settings.getByRole("button", { name: /^Privacy & telemetry/ });
-      await expect(selected.locator("small")).toBeVisible();
       await expect(settings.getByText("Usage data & controls", { exact: true })).toHaveCount(1);
       await expect(settings.getByText("Help improve Vauxr with anonymous usage statistics", { exact: true })).toHaveCount(1);
       await expect(settings.getByText("Disabled by server environment.", { exact: true })).toBeVisible();
