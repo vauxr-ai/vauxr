@@ -18,8 +18,9 @@ retries and clears queued reports and the monthly identifier. The choice
 survives restarts and upgrades.
 
 For a server-wide override, set `VAUXR_TELEMETRY_ENABLED=false` in the server's
-environment and restart it. This takes precedence over the saved choice. If
-the collector is not configured, no reports are sent.
+environment and restart it. This takes precedence over the saved choice.
+When enabled, the server sends reports over HTTPS to
+`https://telemetry.vauxr.ai/v1/reports`.
 
 Use **Exact serialized payload** to inspect the JSON when a report is available.
 An IP address is not a report field, but the AWS collector can see the source IP
