@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { jsonResponse, ownerFetch } from "../auth/api";
 import LoadingIndicator from "./LoadingIndicator";
 
-export const telemetrySummary = "Help improve Vauxr with anonymous usage statistics";
+const telemetrySummary = "Help improve Vauxr with anonymous usage statistics";
 
 type Status = {
   enabled: boolean;

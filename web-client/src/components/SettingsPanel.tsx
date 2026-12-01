@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { ComponentProps } from "react";
-import TelemetrySettings, { telemetrySummary } from "./TelemetrySettings";
+import TelemetrySettings from "./TelemetrySettings";
 import InterfaceEditor from "./InterfaceEditor";
 import PluginsPanel from "./PluginsPanel";
 import PluginSettings from "./PluginSettings";
@@ -72,7 +72,7 @@ const screens: {
   {
     id: "privacy",
     label: "Privacy & telemetry",
-    description: telemetrySummary,
+    description: "Usage data & controls",
     icon: "api",
   },
 ];
@@ -108,7 +108,6 @@ export default function SettingsPanel(
         {screens.map((s) => (
           <button
             key={s.id}
-            className={s.id === "privacy" ? "settings-nav-privacy" : undefined}
             aria-current={screen === s.id ? "page" : undefined}
             onClick={() => {
               if (s.id === screen) return;
@@ -120,7 +119,7 @@ export default function SettingsPanel(
             <Icon name={s.icon} />
             <span>
               <strong>{s.label}</strong>
-              {(s.id !== "privacy" || screen !== s.id) && <small>{s.description}</small>}
+              <small>{s.description}</small>
             </span>
             <Icon name="chevron-right" size={14} />
           </button>

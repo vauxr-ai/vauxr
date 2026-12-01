@@ -298,13 +298,19 @@ before opening a dialog; return focus to the visible ⋯ trigger, not a hidden i
 If a close fade retains native `<details>` content, make it inert synchronously so
 invisible controls cannot catch clicks or Tab during the animation.
 
+### Settings navigation
+
+Keep every section’s short tagline visible when selected and unselected, on both
+desktop and mobile. On mobile, keep two columns, hide the chevrons, and let labels
+and taglines wrap without horizontal overflow. Selection must not change the
+height of a navigation item.
+
 ### Privacy and telemetry
 
-Privacy & telemetry is the last section in Settings, with the summary
-“Help improve Vauxr with anonymous usage statistics” shown once. In the expanded
-view, move the summary into the card with the exclusions above the status and
-controls, without repeating it in navigation or listing report fields. Document the transport-IP limitation in the
-telemetry reference. Reporting is on by default without owner interaction. The
+Privacy & telemetry is the last section in Settings. Keep the summary “Help improve Vauxr with anonymous usage statistics” and its
+exclusions together in the Usage telemetry card above the status and controls.
+Do not repeat the summary in navigation or list report fields there. Document
+the transport-IP limitation in the telemetry reference. Reporting is on by default without owner interaction. The
 opt-out persists across restarts and environment disable takes precedence.
 The wrapping JSON preview displays the exact serialized startup/queued body,
 including only identifiers actually transmitted; no horizontal scroll container.

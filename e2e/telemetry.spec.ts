@@ -8,9 +8,18 @@ for (const width of [375, 390, 1366]) for (const theme of ["light", "dark"])
     await page.setViewportSize({ width, height: width === 1366 ? 768 : 844 });
     await login(page, server);
     await page.getByLabel("Appearance").selectOption(theme);
-    await openSettings(page, "Privacy & telemetry");
+    await page.getByRole("button", { name: "Settings", exact: true }).click();
     const lastSection = page.getByRole("navigation", { name: "Settings sections" }).getByRole("button").last();
     await expect(lastSection).toContainText("Privacy & telemetry");
+    const tagline = lastSection.locator("small");
+    await expect(lastSection).not.toHaveAttribute("aria-current", "page");
+    await expect(tagline).toHaveText("Usage data & controls");
+    await expect(tagline).toBeVisible();
+    const initialHeight = (await lastSection.boundingBox())!.height;
+    await lastSection.click();
+    await expect(lastSection).toHaveAttribute("aria-current", "page");
+    await expect(tagline).toBeVisible();
+    expect((await lastSection.boundingBox())!.height).toBe(initialHeight);
     const summary = "Help improve Vauxr with anonymous usage statistics";
     const settings = page.locator(".settings-layout");
     const panel = settings.locator(".telemetry-settings");
@@ -56,3 +65,53 @@ for (const width of [375, 390, 1366]) for (const theme of ["light", "dark"])
     await page.getByRole("button", { name: "Disable telemetry" }).click();
     await expect(page.getByText(/Telemetry disabled/)).toBeVisible();
   });
+
+test.describe("server-disabled telemetry", () => {
+  test.use({ mockTelemetry: false });
+
+  for (const width of [375, 390, 768, 1366]) {
+    test(`keeps all Settings taglines visible at ${width}px`, async ({ page, server }) => {
+      await page.setViewportSize({ width, height: 844 });
+      await login(page, server);
+      await page.getByRole("button", { name: "Settings", exact: true }).click();
+      const nav = page.getByRole("navigation", { name: "Settings sections" });
+      const sections = nav.getByRole("button");
+      await expect(sections).toHaveCount(10);
+      const heights = await sections.evaluateAll(buttons =>
+        buttons.map(button => button.getBoundingClientRect().height),
+      );
+
+      for (const selected of await sections.all()) {
+        await selected.click();
+        await expect(selected).toHaveAttribute("aria-current", "page");
+        await expect(nav.locator('[aria-current="page"]')).toHaveCount(1);
+        for (const section of await sections.all()) {
+          const tagline = section.locator("small");
+          await expect(tagline).toBeVisible();
+          await expect(tagline).not.toBeEmpty();
+          const chevron = section.locator("svg").last();
+          if (width <= 760) await expect(chevron).toBeHidden();
+          else await expect(chevron).toBeVisible();
+          expect(await section.evaluate(button =>
+            [button, button.querySelector("span")!].every(element =>
+              element.scrollWidth <= element.clientWidth,
+            ),
+          )).toBe(true);
+        }
+        expect(await sections.evaluateAll(buttons =>
+          buttons.map(button => button.getBoundingClientRect().height),
+        )).toEqual(heights);
+        expect(await nav.evaluate(element => ({
+          columns: getComputedStyle(element).gridTemplateColumns.split(" ").length,
+          fits: element.scrollWidth <= element.clientWidth &&
+            document.documentElement.scrollWidth <= innerWidth,
+        }))).toEqual({ columns: width <= 760 ? 2 : 1, fits: true });
+      }
+
+      const settings = page.locator(".settings-layout");
+      await expect(settings.getByText("Usage data & controls", { exact: true })).toHaveCount(1);
+      await expect(settings.getByText("Help improve Vauxr with anonymous usage statistics", { exact: true })).toHaveCount(1);
+      await expect(settings.getByText("Disabled by server environment.", { exact: true })).toBeVisible();
+    });
+  }
+});
