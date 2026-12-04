@@ -180,3 +180,50 @@ async def test_peer_close_preserves_new_startup_before_its_offer(monkeypatch):
     assert not replacement.closed
     assert manager.can_accept_offer("race")
     await manager.stop("race")
+
+
+async def test_realtime_start_logs_paths_without_payload_changes(monkeypatch, caplog):
+    from vauxr import server
+
+    ws = SimpleNamespace(close=AsyncMock())
+    entry = SimpleNamespace(ws=ws)
+    ctx = server.ConnectionCtx(device_id="private-device-id")
+    store = SimpleNamespace(managed=lambda _: False, voice_settings=lambda _: {"mode": "realtime"})
+    manager = SimpleNamespace(stop=AsyncMock(), begin_startup=lambda *_args, **_kwargs: None,
+                              arm_followup=lambda *_: False, has_live_session=lambda _: False)
+
+    monkeypatch.setattr("vauxr.chat.is_active", lambda _: False)
+    monkeypatch.setattr("vauxr.speech.store.get_store", lambda: store)
+    monkeypatch.setattr(realtime_session, "get_manager", lambda: manager)
+    monkeypatch.setattr(server, "get_config", lambda: SimpleNamespace(
+        realtime=SimpleNamespace(enabled=True, host="private-host")))
+    monkeypatch.setattr(server, "current", lambda _: True)
+    monkeypatch.setattr(registry, "get_config_for", lambda _: {})
+    monkeypatch.setattr(registry, "register", lambda *_args, **_kwargs: entry)
+    monkeypatch.setattr(registry, "apply_output_sample_rate", lambda *_: None)
+    monkeypatch.setattr(registry, "get", lambda _: entry)
+    monkeypatch.setattr(registry, "set_state", lambda *_: None)
+    monkeypatch.setattr(server, "send_json", AsyncMock())
+    caplog.set_level("INFO", logger=server.log.name)
+
+    await server._realtime_start(None, ws, ctx, {"startup_id": 1})
+    server.send_json.assert_awaited_once_with(ws, {"type": "ready"})
+    assert "accepted path=cold" in caplog.text
+
+    manager.has_live_session = lambda _: True
+    server.send_json.reset_mock()
+    await server._realtime_start(None, ws, ctx, {})
+    server.send_json.assert_awaited_once_with(ws, {"type": "ready"})
+    assert "accepted path=warm" in caplog.text
+
+    server.send_json.reset_mock()
+    followup = {"followup_request_id": "private-nonce", "startup_id": 2}
+    await server._realtime_start(None, ws, ctx, followup)
+    server.send_json.assert_not_awaited()
+    assert "rejected reason=followup_wake_mismatch" in caplog.text
+
+    manager.arm_followup = lambda *_: True
+    await server._realtime_start(None, ws, ctx, followup)
+    server.send_json.assert_awaited_once_with(ws, {"type": "ready"})
+    assert "accepted path=followup_cold" in caplog.text
+    assert all(private not in caplog.text for private in ("private-device-id", "private-nonce", "private-host"))
