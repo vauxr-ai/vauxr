@@ -1202,6 +1202,17 @@ class RealtimeManager:
         wake.ready = True
         return True
 
+    async def seed_followup_context(self, device_id: str, text: str) -> None:
+        """Insert spoken assistant context without triggering another response."""
+        session = self._sessions.get(device_id)
+        if session is None or not session.is_peer_live():
+            return
+        service = getattr(session, "_live_service", None)
+        if service is not None:
+            await service.seed_followup_context(text)
+        if session._context is not None:
+            session._context.add_message({"role": "assistant", "content": text})
+
     async def send_prompt_audio_end(self, device_id: str, follow_up: bool) -> bool:
         """Complete WS playback and synchronize a retained realtime peer."""
         session = self._sessions.get(device_id)

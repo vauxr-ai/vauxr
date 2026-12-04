@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 790 270" role="img" aria-labelledby="title desc">
   <title id="title">VXR-11 server follow-up routing</title>
-  <desc id="desc">Authenticate the agent and verify the active route and exact enrolled device connection. Play to the original device when idle, or wait while busy. Cancel on route or connection loss or a new prompt in a listening window. Hold at most thirty seconds. Standard uses WebSocket audio; Live waits for device and provider readiness, then speaks over WebRTC. Both reopen listening.</desc>
+  <desc id="desc">Authenticate the agent and verify the active route and exact enrolled device connection. Play to the original device when idle, or wait while busy. Cancel on route or connection loss or a new prompt in a listening window. Hold at most thirty seconds. Standard and legacy Realtime use WebSocket audio; devices advertising realtime.followup use native Live, which waits for device and provider readiness, then speaks over WebRTC. Both reopen listening.</desc>
   <rect width="790" height="270" rx="16" fill="#f3f5fc"/>
   <g font-family="system-ui, sans-serif" fill="#172342">
     <text x="28" y="39" font-size="22" font-weight="700">Voice follow-up stays on its original device</text>
@@ -16,8 +16,8 @@
       <text x="295" y="93" font-weight="700">Reserve key for the device</text>
       <text x="295" y="118">Idle → play; busy → hold</text>
       <text x="554" y="93" font-weight="700">Standard or native Live</text>
-      <text x="554" y="114">Standard: 0x02 WebSocket</text>
-      <text x="554" y="132">Live: ready → WebRTC</text>
+      <text x="554" y="114">Standard / legacy: 0x02</text>
+      <text x="554" y="132">Capable Live: WebRTC</text>
       <text x="295" y="190" font-weight="700">Held up to 30 seconds</text>
       <text x="295" y="213">Cancel on new user prompt</text>
       <text x="295" y="231">or loss of the original route</text>

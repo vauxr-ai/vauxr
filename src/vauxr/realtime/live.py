@@ -176,6 +176,11 @@ class LiveService(OpenAILiveLLMService):
             ),
         ))
 
+    async def seed_followup_context(self, text: str) -> None:
+        await self.send_client_event(live_events.SessionThinkingAppendEvent(
+            delegation_id=None, content="Vauxr has just spoken this assistant reply: " + text,
+        ))
+
     async def request(self, operation: str, payload: dict | None = None, *, timeout: float = 30) -> dict:
         return await self.session._agent_server.realtime_request(
             self.agent_id, self.session.device_id, self.session_id, operation, payload, timeout=timeout,

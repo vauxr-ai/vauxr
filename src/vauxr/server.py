@@ -232,7 +232,8 @@ async def _hello(ws: web.WebSocketResponse, ctx: ConnectionCtx, msg: dict[str, A
     # without waiting for the first voice turn.
     if device_key:
         ctx.device_id = device_key
-        registry.register(device_key, ws=ws, principal=ctx.principal)
+        entry = registry.register(device_key, ws=ws, principal=ctx.principal)
+        entry.binding.capabilities = frozenset(caps_list)
         platform = msg.get("platform") if isinstance(msg.get("platform"), str) else None
         fw_version = msg.get("fw_version") if isinstance(msg.get("fw_version"), str) else None
         registry.set_hello_info(device_key, platform=platform, fw_version=fw_version)

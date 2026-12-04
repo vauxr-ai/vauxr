@@ -31,6 +31,7 @@ PLATFORM_OUTPUT_RATES: dict[str, int] = {
 @dataclass
 class ConnectionBinding:
     principal: Principal | None = None
+    capabilities: frozenset[str] = field(default_factory=frozenset)
     followup_keys: set[str] = field(default_factory=set)
     prompt_revision: int = 0
     listening_prompt_revision: int = -1

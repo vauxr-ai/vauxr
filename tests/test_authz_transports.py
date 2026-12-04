@@ -761,3 +761,21 @@ async def test_telemetry_requires_owner_cookie(method, outcome, role):
         )
         assert response.status == (outcome if role == "owner" else 401)
         assert "-secret" not in await response.text()
+
+
+async def test_followup_capability_is_bound_to_authenticated_hello_socket():
+    async with TestClient(TestServer(make_app())) as client:
+        async with client.ws_connect("/ws") as ws:
+            await ws.send_json({"type": "hello", "device_id": "speaker", "token": "device-secret",
+                                "caps": ["realtime.followup"]})
+            assert (await ws.receive_json(timeout=2))["type"] == "hello"
+            entry = device_registry.get("speaker")
+            assert entry.binding.capabilities == {"realtime.followup"}
+            await ws.send_json({"type": "voice.start"})
+            assert (await ws.receive_json(timeout=2))["type"] == "ready"
+            assert device_registry.get("speaker").binding is entry.binding
+
+        async with client.ws_connect("/ws") as ws:
+            await ws.send_json({"type": "hello", "device_id": "speaker", "token": "device-secret"})
+            assert (await ws.receive_json(timeout=2))["type"] == "hello"
+            assert not device_registry.get("speaker").binding.capabilities

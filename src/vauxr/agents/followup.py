@@ -116,7 +116,10 @@ class Followups:
                         await result("held")
                         continue
                     if state == "idle":
-                        if get_store().voice_settings(device_id)["mode"] == "realtime":
+                        # Select once using this authenticated hello, never a
+                        # remembered device capability or the native result.
+                        if ("realtime.followup" in live.binding.capabilities
+                                and get_store().voice_settings(device_id)["mode"] == "realtime"):
                             from vauxr.realtime.followup import play
 
                             status = await play(manager, live, script.strip(), valid)
@@ -173,6 +176,7 @@ async def _play(entry: registry.DeviceEntry, text: str, valid: Callable[[], bool
     try:
         async with asyncio.timeout(_PLAY_SECONDS):
             if await stream() and owns() and valid():
+                await manager.seed_followup_context(device_id, text)
                 if owns() and valid() and await manager.send_prompt_audio_end(device_id, follow_up=True):
                     return "played"
             return "rejected" if owns() and valid() else "cancelled"
