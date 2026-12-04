@@ -223,7 +223,6 @@ async def test_unauth_message_returns_unauthorized(setup) -> None:
     "scenario,initial,expected",
     [
         ("no_prior_voice", "idle", "played"),
-        ("warm", "idle", "played"),
         ("processing", "processing", "played"),
         ("timeout", "listening", "played"),
         ("prompt", "listening", "cancelled"),
@@ -239,15 +238,11 @@ async def test_unauth_message_returns_unauthorized(setup) -> None:
     ],
 )
 async def test_agent_followup(setup, monkeypatch, scenario, initial, expected) -> None:
-    from types import SimpleNamespace
-    from unittest.mock import AsyncMock, Mock
-
     from tests.auth_helpers import seed
     from vauxr.agents import followup
     from vauxr.auth.policy import Role
     from vauxr.auth.service import authenticate
     from vauxr.devices import registry
-    from vauxr.realtime.session import RealtimeManager
 
     class DeviceWs:
         closed = False
@@ -282,29 +277,6 @@ async def test_agent_followup(setup, monkeypatch, scenario, initial, expected) -
         seed("other-followup-token", Role.DEVICE, "other-speaker")
         principal = authenticate("other-followup-token")
     device_ws = DeviceWs()
-    if scenario == "warm":
-        manager = RealtimeManager()
-        monkeypatch.setattr("vauxr.realtime.session.get_manager", lambda: manager)
-        seed_context = AsyncMock()
-        add_message = Mock()
-
-        async def audio_end(follow_up, *, resume_mic):
-            assert follow_up and resume_mic
-            seed_context.assert_awaited_once_with("Done")
-            add_message.assert_called_once_with({"role": "assistant", "content": "Done"})
-            await device_ws.send_json({"type": "audio.end", "follow_up": follow_up})
-            registry.set_state(device, "listening")
-            return True
-
-        manager._sessions[device] = SimpleNamespace(
-            is_peer_live=lambda: True,
-            _reply_active=lambda: False,
-            _awaiting_reply=False,
-            _turn_active=False,
-            _context=SimpleNamespace(add_message=add_message),
-            _live_service=SimpleNamespace(seed_followup_context=seed_context),
-            _send_audio_end=audio_end,
-        )
     request = {"type": "agent.followup", "deviceId": device, "idempotencyKey": "one", "text": "Done"}
     try:
         async with client.ws_connect("/agent") as agent_ws:

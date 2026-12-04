@@ -32,6 +32,7 @@ from vauxr.config import get_config
 from vauxr.devices.config import barge_in_enabled
 from vauxr.devices.settings import get_realtime_vad, get_realtime_vad_barge_in, get_taper
 from vauxr.pipeline import strip_follow_up_tag
+from vauxr.realtime.followup import FollowupWake
 from vauxr.speech.store import Selection, resolve
 
 log = logging.getLogger("vauxr.realtime")
@@ -1084,6 +1085,7 @@ class RealtimeManager:
     """Tracks per-device pre-roll buffers, conversation log, and live sessions."""
 
     def __init__(self) -> None:
+        self.followup_wakes: dict[str, FollowupWake] = {}
         self._live_devices: set[str] = set()
         self._startups: dict[str, Any] = {}
         self._device_wakes: dict[str, object] = {}
@@ -1181,16 +1183,24 @@ class RealtimeManager:
                 return "listening"
         return entry.state
 
-    async def seed_followup_context(self, device_id: str, text: str) -> None:
-        """Insert spoken assistant context without triggering another response."""
-        session = self._sessions.get(device_id)
-        if session is None or not session.is_peer_live():
-            return
-        service = getattr(session, "_live_service", None)
-        if service is not None:
-            await service.seed_followup_context(text)
-        if session._context is not None:
-            session._context.add_message({"role": "assistant", "content": text})
+    def arm_followup(self, device_id: str, ws: web.WebSocketResponse, nonce: object, startup_id: object) -> bool:
+        wake = self.followup_wakes.get(device_id)
+        if (wake is None or wake.warm or not wake.matches(ws, nonce)
+                or type(startup_id) is not int or not 0 < startup_id <= 0xffffffff):
+            return False
+        if wake.generation is not None:
+            return wake.startup_id == startup_id and self._wake_generations.get(device_id) is wake.generation
+        wake.generation = self._wake_generations[device_id] = self._device_wakes[device_id] = object()
+        wake.startup_id = startup_id
+        self._live_devices.add(device_id)
+        return True
+
+    def accept_followup_ready(self, device_id: str, ws: web.WebSocketResponse, nonce: object) -> bool:
+        wake = self.followup_wakes.get(device_id)
+        if wake is None or not wake.matches(ws, nonce) or (not wake.warm and wake.generation is None):
+            return False
+        wake.ready = True
+        return True
 
     async def send_prompt_audio_end(self, device_id: str, follow_up: bool) -> bool:
         """Complete WS playback and synchronize a retained realtime peer."""
@@ -1404,6 +1414,13 @@ class RealtimeManager:
         if startup is not None and (startup.closed or type(body.get("startup_id")) is not int
                                     or body["startup_id"] != startup.id):
             raise RealtimeOfferConflict("Offer does not belong to this startup")
+        followup = self.followup_wakes.get(device_id)
+        cold = followup if followup is not None and not followup.warm else None
+        if cold is not None and (cold.generation is None or
+                                 self._wake_generations.get(device_id) is not cold.generation
+                                 or type(body.get("startup_id")) is not int
+                                 or body["startup_id"] != cold.startup_id or not cold.valid()):
+            raise RealtimeOfferConflict("Offer does not belong to this follow-up")
         handler = self._request_handler()
         req = SmallWebRTCRequest.from_dict(
             {k: body[k] for k in ("sdp", "type", "pc_id", "restart_pc") if k in body}
@@ -1422,6 +1439,9 @@ class RealtimeManager:
                 await connection.disconnect()
                 raise RealtimeOfferConflict("Realtime wake superseded or already connected")
             existing = self._sessions.get(device_id)
+            if existing is not None and cold is not None and existing._device_wake is cold.generation:
+                await connection.disconnect()
+                raise RealtimeOfferConflict("Follow-up wake already connected")
             if existing is not None:
                 if device_id in self._startups and existing._startup is self._startups[device_id]:
                     await connection.disconnect()
@@ -1432,6 +1452,8 @@ class RealtimeManager:
                     raise RealtimeOfferConflict("Realtime wake superseded")
             session = RealtimeSession(device_id, self._agent_server)
             session._startup = self._startups.get(device_id)
+            if cold is not None:
+                session._mic_paused = True
             self._sessions[device_id] = session
             try:
                 await session.start(connection)

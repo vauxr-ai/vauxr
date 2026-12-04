@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 790 270" role="img" aria-labelledby="title desc">
   <title id="title">VXR-11 server follow-up routing</title>
-  <desc id="desc">Authenticate the agent and verify the active route and exact enrolled device connection. Play to the original device when idle, or wait while busy. Cancel on route or connection loss or a new prompt in a listening window. Expire after thirty seconds.</desc>
+  <desc id="desc">Authenticate the agent and verify the active route and exact enrolled device connection. Play to the original device when idle, or wait while busy. Cancel on route or connection loss or a new prompt in a listening window. Hold at most thirty seconds. Standard uses WebSocket audio; Live waits for device and provider readiness, then speaks over WebRTC. Both reopen listening.</desc>
   <rect width="790" height="270" rx="16" fill="#f3f5fc"/>
   <g font-family="system-ui, sans-serif" fill="#172342">
     <text x="28" y="39" font-size="22" font-weight="700">Voice follow-up stays on its original device</text>
@@ -15,15 +15,16 @@
       <text x="42" y="118">Exact route + enrolled device</text>
       <text x="295" y="93" font-weight="700">Reserve key for the device</text>
       <text x="295" y="118">Idle → play; busy → hold</text>
-      <text x="554" y="93" font-weight="700">Original device only</text>
-      <text x="554" y="118">0x02 → audio.end + listen</text>
+      <text x="554" y="93" font-weight="700">Standard or native Live</text>
+      <text x="554" y="114">Standard: 0x02 WebSocket</text>
+      <text x="554" y="132">Live: ready → WebRTC</text>
       <text x="295" y="190" font-weight="700">Held up to 30 seconds</text>
       <text x="295" y="213">Cancel on new user prompt</text>
       <text x="295" y="231">or loss of the original route</text>
       <text x="42" y="192" font-weight="700">No fallback or reroute</text>
       <text x="42" y="215">Offline or denied → stop</text>
       <text x="554" y="192" font-weight="700">Result: played</text>
-      <text x="554" y="215">Server sent, not device ACK</text>
+      <text x="554" y="215">Sent + follow-up listening</text>
     </g>
     <path d="M255 104h23m-6-5 6 5-6 5m241-5h23m-6-5 6 5-6 5m-134 34v20m-5-6 5 6 5-6"
           fill="none" stroke="#3656a3" stroke-width="2"/>

@@ -121,6 +121,11 @@ async def handle_text(
             _voice_abort(ctx)
     elif msg_type == "realtime.start":
         await _realtime_start(state, ws, ctx, msg)
+    elif msg_type == "realtime.followup.ready":
+        from vauxr.realtime.session import get_manager
+
+        if get_manager().accept_followup_ready(ctx.device_id, ws, msg.get("request_id")):
+            ctx.realtime = ctx.realtime_media = True
     elif msg_type == "realtime.media_ready":
         if (ctx.startup is not None and type(msg.get("startup_id")) is int
                 and type(msg.get("next_seq")) is int):
@@ -491,6 +496,17 @@ async def _realtime_start(
             bool(rt.host),
             selected_transport,
         )
+        return
+
+    if "followup_request_id" in msg:
+        from vauxr.realtime.session import get_manager
+
+        if (store.voice_settings(device_id)["mode"] == "realtime"
+                and get_manager().arm_followup(device_id, ws, msg["followup_request_id"], msg.get("startup_id"))):
+            ctx.realtime = True
+            ctx.startup = None
+            ctx.realtime_media = True
+            await send_json(ws, {"type": "ready"})
         return
 
     ctx.device_id = device_id
