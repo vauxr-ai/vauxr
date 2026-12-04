@@ -59,7 +59,14 @@ class BackendWorker(BaseWorker):
         request = "Consult the latest outstanding request in this realtime conversation."
         result = await self.live.request("consult", {"request": request}, timeout=300)
         text = str(result.get("text", ""))
-        await self.send_job_update(message.job_id, {"text": text, "is_final": True, "prefers_spoken": True})
+        yielded = result.get("yielded") is True and not text.strip()
+        if yielded:
+            # Pipecat drops empty updates and speaks a no-answer fallback.
+            # Give it a real state update on the private thinking channel.
+            text = "The backend yielded and has not reported a final result."
+        await self.send_job_update(
+            message.job_id, {"text": text, "is_final": True, "prefers_spoken": not yielded},
+        )
         await self.send_job_response(message.job_id, {"text": text})
 
 
