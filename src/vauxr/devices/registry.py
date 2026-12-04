@@ -12,6 +12,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any, Literal
 
+from vauxr.auth.policy import Principal
 from vauxr.config import get_config
 from vauxr.devices.config import DeviceConfig, load_device_configs, save_device_configs
 
@@ -28,6 +29,15 @@ PLATFORM_OUTPUT_RATES: dict[str, int] = {
 
 
 @dataclass
+class VoiceOrigin:
+    principal: Principal | None = None
+    agent_connection: object | None = None
+    followup_keys: set[str] = field(default_factory=set)
+    prompt_revision: int = 0
+    listening_prompt_revision: int = -1
+
+
+@dataclass
 class DeviceEntry:
     id: str
     name: str
@@ -40,6 +50,7 @@ class DeviceEntry:
     output_sample_rate: int | None = None
     platform: str | None = None
     fw_version: str | None = None
+    voice_origin: VoiceOrigin = field(default_factory=VoiceOrigin)
 
 
 _devices: dict[str, DeviceEntry] = {}
@@ -115,7 +126,9 @@ def update_config(device_id: str, patch: DeviceConfig) -> DeviceConfig:
     return result
 
 
-def register(device_id: str, ws: Any, name: str | None = None) -> DeviceEntry:
+def register(
+    device_id: str, ws: Any, name: str | None = None, *, principal: Principal | None = None,
+) -> DeviceEntry:
     """Replace live ownership and abort the old turn before publishing the entry.
 
     Preserve platform/playback metadata across reconnects, but reset sequence
@@ -134,6 +147,10 @@ def register(device_id: str, ws: Any, name: str | None = None) -> DeviceEntry:
         entry.platform = prev.platform
         entry.fw_version = prev.fw_version
         entry.output_sample_rate = prev.output_sample_rate
+    if prev is not None and prev.ws is ws and prev.voice_origin.principal == principal:
+        entry.voice_origin = prev.voice_origin
+    else:
+        entry.voice_origin.principal = principal
     _devices[device_id] = entry
     return entry
 
@@ -211,10 +228,18 @@ def get_all() -> list[DeviceEntry]:
     return list(_devices.values())
 
 
+def note_user_prompt(device_id: str) -> None:
+    entry = _devices.get(device_id)
+    if entry is not None:
+        entry.voice_origin.prompt_revision += 1
+
+
 def set_state(device_id: str, state: ConnectionState) -> None:
     entry = _devices.get(device_id)
     if entry is None:
         return
+    if state == "listening" and entry.state != state:
+        entry.voice_origin.listening_prompt_revision = entry.voice_origin.prompt_revision
     entry.state = state
     entry.last_seen = datetime.now(UTC)
 

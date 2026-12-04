@@ -227,7 +227,7 @@ async def _hello(ws: web.WebSocketResponse, ctx: ConnectionCtx, msg: dict[str, A
     # without waiting for the first voice turn.
     if device_key:
         ctx.device_id = device_key
-        registry.register(device_key, ws=ws)
+        registry.register(device_key, ws=ws, principal=ctx.principal)
         platform = msg.get("platform") if isinstance(msg.get("platform"), str) else None
         fw_version = msg.get("fw_version") if isinstance(msg.get("fw_version"), str) else None
         registry.set_hello_info(device_key, platform=platform, fw_version=fw_version)
@@ -322,7 +322,7 @@ async def _voice_start(
         ctx.state = ConnectionState.IDLE
         return
     ctx.state = ConnectionState.LISTENING
-    registry.register(device_id, ws=ws, name=msg.get("name"))
+    registry.register(device_id, ws=ws, name=msg.get("name"), principal=ctx.principal)
     rate = registry.apply_output_sample_rate(device_id, msg)
     if rate is not None:
         ctx.output_sample_rate = rate
@@ -344,6 +344,7 @@ class _VoiceTurnOutput:
     device_id: str
     completed: bool = False
     failed: bool = False
+    follow_up: bool = False
 
     def turn_completed(self) -> None:
         self.completed = True
@@ -358,6 +359,8 @@ class _VoiceTurnOutput:
         message = parse_text_message(data)
         if message and message.get("type") == "error":
             self.failed = True
+        if message and message.get("type") == "audio.end":
+            self.follow_up = message.get("follow_up") is True
         if not self.closed:
             await self.ws.send_str(data)
 
@@ -374,6 +377,7 @@ async def _voice_end(state: AppState, ws: web.WebSocketResponse, ctx: Connection
         )
         return
 
+    registry.note_user_prompt(ctx.device_id)
     ctx.state = ConnectionState.PROCESSING
     registry.set_state(ctx.device_id, "processing")
     device_id = ctx.device_id
@@ -423,7 +427,7 @@ async def _voice_end(state: AppState, ws: web.WebSocketResponse, ctx: Connection
             e = registry.get(device_id)
             if e is entry and e is not None and e.abort_event is abort:
                 ctx.state = ConnectionState.IDLE
-                registry.set_state(device_id, "idle")
+                registry.set_state(device_id, "listening" if output.follow_up else "idle")
                 e.abort_event = None
 
     asyncio.create_task(_run())
@@ -491,7 +495,7 @@ async def _realtime_start(
 
     ctx.device_id = device_id
     ctx.realtime = True
-    registry.register(device_id, ws=ws, name=msg.get("name"))
+    registry.register(device_id, ws=ws, name=msg.get("name"), principal=ctx.principal)
     rate = registry.apply_output_sample_rate(device_id, msg)
     if rate is not None:
         ctx.output_sample_rate = rate
@@ -572,6 +576,9 @@ def _realtime_pause(ctx: ConnectionCtx) -> None:
     from vauxr.realtime.session import get_manager
 
     get_manager().set_mic_paused(ctx.device_id, True)
+    entry = registry.get(ctx.device_id)
+    if entry is not None and entry.state == "listening":
+        registry.set_state(ctx.device_id, "idle")
     log.info("realtime.pause from %s", ctx.device_id)
 
 
@@ -581,7 +588,12 @@ def _realtime_resume(ctx: ConnectionCtx) -> None:
         return
     from vauxr.realtime.session import get_manager
 
+    entry = registry.get(ctx.device_id)
+    if entry is not None and entry.state == "speaking":
+        registry.abort_active_turn(ctx.device_id)
     get_manager().set_mic_paused(ctx.device_id, False)
+    if entry is not None and entry.state != "processing":
+        registry.set_state(ctx.device_id, "listening")
     log.info("realtime.resume from %s", ctx.device_id)
 
 

@@ -20,9 +20,11 @@ from aiohttp import WSMsgType, web
 
 import vauxr.agents.registry as agent_registry
 import vauxr.auth.connections as auth_connections
+from vauxr.agents.followup import Followups
 from vauxr.auth.policy import Operation, Principal, allowed, audit_denial
 from vauxr.auth.service import authenticate, current
 from vauxr.config import get_config
+from vauxr.devices import registry as devices
 from vauxr.devices.config import load_device_display_name
 
 log = logging.getLogger("vauxr.agent_server")
@@ -67,6 +69,7 @@ async def _send_json(ws: web.WebSocketResponse, obj: dict[str, Any]) -> None:
 
 class AgentServer:
     def __init__(self) -> None:
+        self._followups = Followups()
         self._realtime_requests: dict[str, tuple[_Connection, str, asyncio.Future]] = {}
         self._connections: dict[str, _Connection] = {}
         # Bounded admission history survives listener removal / local cancellation.
@@ -109,6 +112,8 @@ class AgentServer:
             name = load_device_display_name(get_config().data_dir, device_id)
             if name is not None:
                 frame["deviceDisplayName"] = name
+            if operation == "consult":
+                self._retain_voice_origin(conn, device_id)
             await _send_json(conn.ws, frame)
             result = await asyncio.wait_for(future, timeout)
             if operation == "bootstrap":
@@ -135,8 +140,14 @@ class AgentServer:
         conn = self._connections.get(active.id)
         return conn is not None and not conn.ws.closed and current(conn.principal)
 
+    @staticmethod
+    def _retain_voice_origin(conn: _Connection, device_id: str) -> None:
+        entry = devices.get(device_id)
+        if entry and current(entry.voice_origin.principal) and not entry.ws.closed:
+            entry.voice_origin.agent_connection = conn
+
     def send_transcript(
-        self, device_id: str, text: str, *, listener: DeviceResponseListener | None = None,
+        self, device_id: str, text: str, *, listener: DeviceResponseListener | None = None, voice: bool = True,
     ) -> bool:
         active = agent_registry.get_for_device(device_id)
         if active is None:
@@ -212,6 +223,8 @@ class AgentServer:
             frame["uiContext"] = context
         self._response_origins.append(_ResponseOrigin(
             conn, device_id, admission=admission))
+        if voice:
+            self._retain_voice_origin(conn, device_id)
         # Schedule the WS send on the event loop; the pipeline calls this
         # synchronously, so we return True optimistically once we've queued.
         asyncio.create_task(
@@ -334,6 +347,7 @@ class AgentServer:
 
                 await self._handle_authenticated_message(conn, payload)
         finally:
+            self._followups.disconnect(conn)
             auth_connections.release(conn.authority)
             auth_done.set()
             timeout_task.cancel()
@@ -415,6 +429,7 @@ class AgentServer:
             or not isinstance(msg.get("type"), str)
             or msg.get("type")
             not in {
+                "agent.followup",
                 "agent.response.delta",
                 "agent.response.end",
                 "agent.response.error",
@@ -436,6 +451,16 @@ class AgentServer:
             return
         msg_type = msg["type"]
         is_selected = active is not None and active.id == conn.agent.id
+        if msg_type == "agent.followup":
+            agent_id = conn.agent.id
+
+            def selected() -> bool:
+                route = agent_registry.get_for_device(device_id) if isinstance(device_id, str) else None
+                return (route is not None and route.id == agent_id and not conn.ws.closed
+                        and self._connections.get(route.id) is conn and current(conn.principal))
+
+            await self._followups.submit(conn, msg, selected, lambda result: _send_json(conn.ws, result))
+            return
         origin = None
         if msg_type == "agent.ui.action":
             request_id = msg.get("requestId")

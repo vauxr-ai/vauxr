@@ -500,6 +500,7 @@ class RealtimeSession:
                         # may now be relayed to the device.
                         if not await session._snapshot_speech_selection():
                             return
+                        registry.note_user_prompt(session.device_id)
                         session._turn_generation += 1
                         session._turn_active = True
                         session._touch_activity()
@@ -971,9 +972,9 @@ class RealtimeSession:
             return False
         return await _send_json(_device_ws(self.device_id), message)
 
-    async def _send_audio_end(self, follow_up: bool, *, resume_mic: bool = False) -> None:
+    async def _send_audio_end(self, follow_up: bool, *, resume_mic: bool = False) -> bool:
         if self._closed or self._ended_notified or not self._owns_control():
-            return
+            return False
         # Keep diagnostics active until control delivery succeeds, including if
         # an earlier turn was quiet or this send is cancelled.
         self._set_audio_input_expected(True)
@@ -986,7 +987,7 @@ class RealtimeSession:
             or self._closed or self._ended_notified or not self._owns_control()
             or _device_ws(self.device_id) is not ws
         ):
-            return
+            return False
         if resume_mic and follow_up and generation == self._audio_input_generation:
             self.set_mic_paused(False)
         if not follow_up and generation == self._audio_input_generation:
@@ -1002,6 +1003,7 @@ class RealtimeSession:
                 "realtime[%s]: follow_up=false — Warm-quiet (session stays alive)",
                 self.device_id,
             )
+        return True
 
     def _set_audio_input_expected(self, expected: bool) -> None:
         """Match timeout diagnostics to the device's intentional mic pause.
@@ -1166,18 +1168,42 @@ class RealtimeManager:
         session = self._sessions.get(device_id)
         return session is not None and session.is_peer_live()
 
-    async def send_prompt_audio_end(self, device_id: str, follow_up: bool) -> None:
-        """Complete WS button playback and synchronize a retained realtime peer."""
+    def followup_state(self, entry: registry.DeviceEntry) -> registry.ConnectionState:
+        """A retained peer can have work in flight even when WS state is idle."""
+        session = self._sessions.get(entry.id)
+        if session is not None and session.is_peer_live():
+            activity = getattr(getattr(session, "_live_service", None), "device_activity", None)
+            if session._reply_active() or (activity is not None and activity.state == "output"):
+                return "speaking"
+            if session._awaiting_reply or (activity is not None and activity.state in {"startup", "processing"}):
+                return "processing"
+            if session._turn_active or (activity is not None and activity.state == "speech"):
+                return "listening"
+        return entry.state
+
+    async def seed_followup_context(self, device_id: str, text: str) -> None:
+        """Insert spoken assistant context without triggering another response."""
+        session = self._sessions.get(device_id)
+        if session is None or not session.is_peer_live():
+            return
+        service = getattr(session, "_live_service", None)
+        if service is not None:
+            await service.seed_followup_context(text)
+        if session._context is not None:
+            session._context.add_message({"role": "assistant", "content": text})
+
+    async def send_prompt_audio_end(self, device_id: str, follow_up: bool) -> bool:
+        """Complete WS playback and synchronize a retained realtime peer."""
         session = self._sessions.get(device_id)
         if session is not None:
-            await session._send_audio_end(follow_up, resume_mic=True)
-        else:
-            ws = _device_ws(device_id)
-            wake = self._wake_generations.get(device_id)
-            delivered = await _send_json(ws, {"type": "audio.end", "follow_up": follow_up})
-            if (delivered and self._sessions.get(device_id) is None
-                    and self._wake_generations.get(device_id) is wake and _device_ws(device_id) is ws):
-                registry.set_state(device_id, "listening" if follow_up else "idle")
+            return await session._send_audio_end(follow_up, resume_mic=True)
+        ws = _device_ws(device_id)
+        wake = self._wake_generations.get(device_id)
+        delivered = await _send_json(ws, {"type": "audio.end", "follow_up": follow_up})
+        if (delivered and self._sessions.get(device_id) is None
+                and self._wake_generations.get(device_id) is wake and _device_ws(device_id) is ws):
+            registry.set_state(device_id, "listening" if follow_up else "idle")
+        return delivered
 
     def request_listening_transition(self, device_id: str, follow_up: bool, seconds: int) -> None:
         session = self._sessions.get(device_id)

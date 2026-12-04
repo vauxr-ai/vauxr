@@ -120,7 +120,7 @@ async def run_chat(
             else:
                 server.add_response_listener(device_id, listener)
                 server.retain_media_turn(agent.id, abort, revoked)
-                if not server.send_transcript(device_id, text, listener=listener):
+                if not server.send_transcript(device_id, text, listener=listener, voice=False):
                     raise ChatError("Selected agent is not connected")
                 response = await future
             selected = agents.get_for_device(device_id)

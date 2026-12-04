@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 790 270" role="img" aria-labelledby="title desc">
+  <title id="title">VXR-11 server follow-up routing</title>
+  <desc id="desc">Authenticate the agent and verify its retained voice origin. Play to the original device when idle, or wait while busy. Cancel on origin loss or a new prompt in a listening window. Expire after thirty seconds.</desc>
+  <rect width="790" height="270" rx="16" fill="#f3f5fc"/>
+  <g font-family="system-ui, sans-serif" fill="#172342">
+    <text x="28" y="39" font-size="22" font-weight="700">Voice follow-up stays on its original device</text>
+    <g fill="white" stroke="#7b8ab0">
+      <rect x="28" y="65" width="225" height="78" rx="8"/>
+      <rect x="281" y="65" width="230" height="78" rx="8"/>
+      <rect x="540" y="65" width="222" height="78" rx="8"/>
+      <rect x="281" y="166" width="230" height="76" rx="8"/>
+    </g>
+    <g font-size="15">
+      <text x="42" y="93" font-weight="700">Authenticated /agent socket</text>
+      <text x="42" y="118">Exact route + voice origin</text>
+      <text x="295" y="93" font-weight="700">Reserve key for the device</text>
+      <text x="295" y="118">Idle → play; busy → hold</text>
+      <text x="554" y="93" font-weight="700">Original device only</text>
+      <text x="554" y="118">0x02 → audio.end + listen</text>
+      <text x="295" y="190" font-weight="700">Held up to 30 seconds</text>
+      <text x="295" y="213">Cancel on new user prompt</text>
+      <text x="295" y="231">or loss of the original route</text>
+      <text x="42" y="192" font-weight="700">No fallback or reroute</text>
+      <text x="42" y="215">Offline or unverified → stop</text>
+      <text x="554" y="192" font-weight="700">Result: played</text>
+      <text x="554" y="215">Server sent, not device ACK</text>
+    </g>
+    <path d="M255 104h23m-6-5 6 5-6 5m241-5h23m-6-5 6 5-6 5m-134 34v20m-5-6 5 6 5-6"
+          fill="none" stroke="#3656a3" stroke-width="2"/>
+  </g>
+</svg>

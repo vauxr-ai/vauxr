@@ -217,3 +217,134 @@ async def test_unauth_message_returns_unauthorized(setup) -> None:
         await _send(ws, {"type": "agent.transcript", "deviceId": "x", "text": "y"})
         err = await _recv(ws)
         assert err["code"] == "UNAUTHORIZED"
+
+
+@pytest.mark.parametrize(
+    "scenario,initial,expected",
+    [
+        ("idle", "idle", "played"),
+        ("warm", "idle", "played"),
+        ("processing", "processing", "played"),
+        ("timeout", "listening", "played"),
+        ("prompt", "listening", "cancelled"),
+        ("expired", "speaking", "expired"),
+        ("reconnect", "processing", "cancelled"),
+        ("route_change", "processing", "cancelled"),
+        ("unverified", "idle", "rejected"),
+        ("offline", "idle", "offline"),
+    ],
+)
+async def test_agent_followup(setup, monkeypatch, scenario, initial, expected) -> None:
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock, Mock
+
+    from tests.auth_helpers import seed
+    from vauxr.agents import followup
+    from vauxr.auth.policy import Role
+    from vauxr.auth.service import authenticate
+    from vauxr.devices import registry
+    from vauxr.realtime.session import RealtimeManager
+
+    class DeviceWs:
+        closed = False
+
+        def __init__(self):
+            self.output = []
+
+        async def send_json(self, frame):
+            self.output.append(frame)
+
+        async def send_str(self, frame):
+            self.output.append(json.loads(frame))
+
+        async def send_bytes(self, frame):
+            self.output.append(frame)
+
+    async def synth(_text, *, on_sample_rate, **_kwargs):
+        on_sample_rate(16000)
+        yield b"pcm"
+
+    monkeypatch.setattr(followup, "synthesize", synth)
+    monkeypatch.setattr(followup, "_CHECK_SECONDS", 0.001)
+    if scenario == "expired":
+        monkeypatch.setattr(followup, "HOLD_SECONDS", 0.02)
+    cs, client = setup
+    agent, tok = await create_integration("Speaker agent", "openclaw")
+    cr.activate(agent.id)
+    device = "followup-speaker"
+    seed("followup-device-token", Role.DEVICE, device)
+    principal = authenticate("followup-device-token")
+    device_ws = DeviceWs()
+    if scenario == "warm":
+        manager = RealtimeManager()
+        monkeypatch.setattr("vauxr.realtime.session.get_manager", lambda: manager)
+        seed_context = AsyncMock()
+        add_message = Mock()
+
+        async def audio_end(follow_up, *, resume_mic):
+            assert follow_up and resume_mic
+            seed_context.assert_awaited_once_with("Done")
+            add_message.assert_called_once_with({"role": "assistant", "content": "Done"})
+            await device_ws.send_json({"type": "audio.end", "follow_up": follow_up})
+            registry.set_state(device, "listening")
+            return True
+
+        manager._sessions[device] = SimpleNamespace(
+            is_peer_live=lambda: True,
+            _reply_active=lambda: False,
+            _awaiting_reply=False,
+            _turn_active=False,
+            _context=SimpleNamespace(add_message=add_message),
+            _live_service=SimpleNamespace(seed_followup_context=seed_context),
+            _send_audio_end=audio_end,
+        )
+    request = {"type": "agent.followup", "deviceId": device, "idempotencyKey": "one", "text": "Done"}
+    try:
+        async with client.ws_connect("/agent") as agent_ws:
+            await _send(agent_ws, {"type": "agent.auth", "token": tok})
+            await _recv(agent_ws)
+            if scenario != "offline":
+                registry.register(device, device_ws, principal=principal)
+                registry.set_state(device, initial)
+                assert cs.send_transcript(device, "original question", voice=scenario != "unverified")
+                assert (await _recv(agent_ws))["type"] == "agent.transcript"
+            await _send(agent_ws, request)
+            if initial != "idle":
+                assert (await _recv(agent_ws))["status"] == "held"
+                await _send(agent_ws, request)
+                assert (await _recv(agent_ws))["status"] == "duplicate"
+                if scenario == "prompt":
+                    registry.note_user_prompt(device)
+                    registry.set_state(device, "processing")
+                elif scenario == "reconnect":
+                    registry.register(device, DeviceWs(), principal=principal)
+                elif scenario == "route_change":
+                    other, _ = await create_integration("Other agent", "openclaw")
+                    cr.activate(other.id)
+                elif scenario != "expired":
+                    registry.set_state(device, "idle")
+            frame = await _recv(agent_ws)
+            assert frame["type"] == "agent.followup.result"
+            assert frame["idempotencyKey"] == "one"
+            assert frame["deviceId"] == device
+            assert frame["status"] == expected
+            if expected == "played":
+                assert device_ws.output == [
+                    {"type": "audio.start", "sample_rate": 16000},
+                    b"\x02\x00\x01pcm",
+                    {"type": "audio.end", "follow_up": True},
+                ]
+                await _send(agent_ws, request)
+                assert (await _recv(agent_ws))["status"] == "duplicate"
+            else:
+                assert not device_ws.output
+    finally:
+        registry.unregister(device)
+
+
+async def test_followup_requires_agent_authentication(setup) -> None:
+    _cs, client = setup
+    async with client.ws_connect("/agent") as ws:
+        await _send(ws, {"type": "agent.followup", "deviceId": "speaker",
+                         "idempotencyKey": "untrusted", "text": "do not play"})
+        assert (await _recv(ws))["code"] == "UNAUTHORIZED"

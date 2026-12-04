@@ -161,6 +161,11 @@ class LiveService(OpenAILiveLLMService):
             self.audio_diagnostics.pcm("provider", frame.audio, frame.sample_rate)
         await super().push_frame(frame, direction)
 
+    async def seed_followup_context(self, text: str) -> None:
+        await self.send_client_event(live_events.SessionThinkingAppendEvent(
+            delegation_id=None, content="Vauxr has just spoken this assistant reply: " + text,
+        ))
+
     async def request(self, operation: str, payload: dict | None = None, *, timeout: float = 30) -> dict:
         return await self.session._agent_server.realtime_request(
             self.agent_id, self.session.device_id, self.session_id, operation, payload, timeout=timeout,
@@ -177,6 +182,9 @@ class LiveService(OpenAILiveLLMService):
 
     async def _open_turn(self, role: str) -> None:
         if role == "user":
+            from vauxr.devices.registry import note_user_prompt
+
+            note_user_prompt(self.session.device_id)
             self.user_turn_done.clear()
         self.turn_sequence += 1
         self.transcript_turns[role] = f"{self.session_id}-{self.turn_sequence}"
