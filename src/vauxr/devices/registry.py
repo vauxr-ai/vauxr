@@ -29,9 +29,8 @@ PLATFORM_OUTPUT_RATES: dict[str, int] = {
 
 
 @dataclass
-class VoiceOrigin:
+class ConnectionBinding:
     principal: Principal | None = None
-    agent_connection: object | None = None
     followup_keys: set[str] = field(default_factory=set)
     prompt_revision: int = 0
     listening_prompt_revision: int = -1
@@ -50,7 +49,7 @@ class DeviceEntry:
     output_sample_rate: int | None = None
     platform: str | None = None
     fw_version: str | None = None
-    voice_origin: VoiceOrigin = field(default_factory=VoiceOrigin)
+    binding: ConnectionBinding = field(default_factory=ConnectionBinding)
 
 
 _devices: dict[str, DeviceEntry] = {}
@@ -147,10 +146,10 @@ def register(
         entry.platform = prev.platform
         entry.fw_version = prev.fw_version
         entry.output_sample_rate = prev.output_sample_rate
-    if prev is not None and prev.ws is ws and prev.voice_origin.principal == principal:
-        entry.voice_origin = prev.voice_origin
+    if prev is not None and prev.ws is ws and prev.binding.principal == principal:
+        entry.binding = prev.binding
     else:
-        entry.voice_origin.principal = principal
+        entry.binding.principal = principal
     _devices[device_id] = entry
     return entry
 
@@ -231,7 +230,7 @@ def get_all() -> list[DeviceEntry]:
 def note_user_prompt(device_id: str) -> None:
     entry = _devices.get(device_id)
     if entry is not None:
-        entry.voice_origin.prompt_revision += 1
+        entry.binding.prompt_revision += 1
 
 
 def set_state(device_id: str, state: ConnectionState) -> None:
@@ -239,7 +238,7 @@ def set_state(device_id: str, state: ConnectionState) -> None:
     if entry is None:
         return
     if state == "listening" and entry.state != state:
-        entry.voice_origin.listening_prompt_revision = entry.voice_origin.prompt_revision
+        entry.binding.listening_prompt_revision = entry.binding.prompt_revision
     entry.state = state
     entry.last_seen = datetime.now(UTC)
 

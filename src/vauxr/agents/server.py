@@ -24,7 +24,6 @@ from vauxr.agents.followup import Followups
 from vauxr.auth.policy import Operation, Principal, allowed, audit_denial
 from vauxr.auth.service import authenticate, current
 from vauxr.config import get_config
-from vauxr.devices import registry as devices
 from vauxr.devices.config import load_device_display_name
 
 log = logging.getLogger("vauxr.agent_server")
@@ -112,8 +111,6 @@ class AgentServer:
             name = load_device_display_name(get_config().data_dir, device_id)
             if name is not None:
                 frame["deviceDisplayName"] = name
-            if operation == "consult":
-                self._retain_voice_origin(conn, device_id)
             await _send_json(conn.ws, frame)
             result = await asyncio.wait_for(future, timeout)
             if operation == "bootstrap":
@@ -140,14 +137,8 @@ class AgentServer:
         conn = self._connections.get(active.id)
         return conn is not None and not conn.ws.closed and current(conn.principal)
 
-    @staticmethod
-    def _retain_voice_origin(conn: _Connection, device_id: str) -> None:
-        entry = devices.get(device_id)
-        if entry and current(entry.voice_origin.principal) and not entry.ws.closed:
-            entry.voice_origin.agent_connection = conn
-
     def send_transcript(
-        self, device_id: str, text: str, *, listener: DeviceResponseListener | None = None, voice: bool = True,
+        self, device_id: str, text: str, *, listener: DeviceResponseListener | None = None,
     ) -> bool:
         active = agent_registry.get_for_device(device_id)
         if active is None:
@@ -223,8 +214,6 @@ class AgentServer:
             frame["uiContext"] = context
         self._response_origins.append(_ResponseOrigin(
             conn, device_id, admission=admission))
-        if voice:
-            self._retain_voice_origin(conn, device_id)
         # Schedule the WS send on the event loop; the pipeline calls this
         # synchronously, so we return True optimistically once we've queued.
         asyncio.create_task(

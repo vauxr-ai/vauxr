@@ -5,7 +5,7 @@ import asyncio
 import logging
 from collections.abc import Awaitable, Callable
 
-from vauxr.auth.policy import Operation, allowed
+from vauxr.auth.policy import Operation, Role, allowed
 from vauxr.auth.service import current
 from vauxr.devices import registry
 from vauxr.speech.store import get_store, resolve
@@ -29,9 +29,6 @@ class Followups:
             if owner is peer:
                 self._tasks.pop(device_id)
                 task.cancel()
-        for entry in registry.get_all():
-            if entry.voice_origin.agent_connection is peer:
-                entry.voice_origin.agent_connection = None
 
     async def submit(
         self, peer: object, frame: dict[str, object], selected: Callable[[], bool],
@@ -60,22 +57,28 @@ class Followups:
             await result("rejected", "inactive_route")
             return
         entry = registry.get(device_id)
-        if entry is None or entry.ws.closed:
+        if entry is None or entry.ws.closed or entry.state == "offline":
             await result("offline")
             return
-        binding = entry.voice_origin
+        binding = entry.binding
         ws = entry.ws
+
+        def enrolled() -> bool:
+            principal = binding.principal
+            return (principal is not None and principal.role == Role.DEVICE and current(principal)
+                    and allowed(principal, Operation.DEVICE_AUDIO, resource=device_id))
 
         def valid() -> bool:
             live = registry.get(device_id)
-            principal = binding.principal
-            return (selected() and live is not None and live.ws is ws and live.voice_origin is binding
-                    and not ws.closed and binding.agent_connection is peer and current(principal)
-                    and allowed(principal, Operation.DEVICE_AUDIO, resource=device_id)
+            return (selected() and live is not None and live.ws is ws and live.binding is binding
+                    and not ws.closed and live.state != "offline" and enrolled()
                     and not get_store().chat_only(device_id))
 
-        if not valid():
-            await result("rejected", "unverified_voice_origin")
+        if not enrolled():
+            await result("rejected", "unauthenticated_device")
+            return
+        if get_store().chat_only(device_id):
+            await result("rejected", "chat_only")
             return
         if key in binding.followup_keys:
             await result("duplicate")
@@ -118,7 +121,7 @@ class Followups:
                         return
                     listening |= state == "listening"
                     await asyncio.sleep(_CHECK_SECONDS)
-                await result("cancelled", "origin_lost")
+                await result("cancelled", "route_or_connection_lost")
             finally:
                 if self._tasks.get(device_id, (None, None))[1] is asyncio.current_task():
                     self._tasks.pop(device_id, None)

@@ -222,7 +222,7 @@ async def test_unauth_message_returns_unauthorized(setup) -> None:
 @pytest.mark.parametrize(
     "scenario,initial,expected",
     [
-        ("idle", "idle", "played"),
+        ("no_prior_voice", "idle", "played"),
         ("warm", "idle", "played"),
         ("processing", "processing", "played"),
         ("timeout", "listening", "played"),
@@ -230,7 +230,11 @@ async def test_unauth_message_returns_unauthorized(setup) -> None:
         ("expired", "speaking", "expired"),
         ("reconnect", "processing", "cancelled"),
         ("route_change", "processing", "cancelled"),
-        ("unverified", "idle", "rejected"),
+        ("unauthenticated_device", "idle", "rejected"),
+        ("wrong_principal", "idle", "rejected"),
+        ("closed_socket", "idle", "offline"),
+        ("inactive_agent", "idle", "rejected"),
+        ("unknown_target", "idle", "offline"),
         ("offline", "idle", "offline"),
     ],
 )
@@ -274,6 +278,9 @@ async def test_agent_followup(setup, monkeypatch, scenario, initial, expected) -
     device = "followup-speaker"
     seed("followup-device-token", Role.DEVICE, device)
     principal = authenticate("followup-device-token")
+    if scenario == "wrong_principal":
+        seed("other-followup-token", Role.DEVICE, "other-speaker")
+        principal = authenticate("other-followup-token")
     device_ws = DeviceWs()
     if scenario == "warm":
         manager = RealtimeManager()
@@ -304,10 +311,16 @@ async def test_agent_followup(setup, monkeypatch, scenario, initial, expected) -
             await _send(agent_ws, {"type": "agent.auth", "token": tok})
             await _recv(agent_ws)
             if scenario != "offline":
-                registry.register(device, device_ws, principal=principal)
+                registry.register(
+                    device, device_ws, principal=None if scenario == "unauthenticated_device" else principal,
+                )
                 registry.set_state(device, initial)
-                assert cs.send_transcript(device, "original question", voice=scenario != "unverified")
-                assert (await _recv(agent_ws))["type"] == "agent.transcript"
+                device_ws.closed = scenario == "closed_socket"
+            if scenario == "inactive_agent":
+                other, _ = await create_integration("Current agent", "openclaw")
+                cr.activate(other.id)
+            if scenario == "unknown_target":
+                request["deviceId"] = "mistyped-speaker"
             await _send(agent_ws, request)
             if initial != "idle":
                 assert (await _recv(agent_ws))["status"] == "held"
@@ -326,8 +339,12 @@ async def test_agent_followup(setup, monkeypatch, scenario, initial, expected) -
             frame = await _recv(agent_ws)
             assert frame["type"] == "agent.followup.result"
             assert frame["idempotencyKey"] == "one"
-            assert frame["deviceId"] == device
+            assert frame["deviceId"] == request["deviceId"]
             assert frame["status"] == expected
+            if scenario in {"unauthenticated_device", "wrong_principal"}:
+                assert frame["reason"] == "unauthenticated_device"
+            if scenario == "inactive_agent":
+                assert frame["reason"] == "inactive_route"
             if expected == "played":
                 assert device_ws.output == [
                     {"type": "audio.start", "sample_rate": 16000},
