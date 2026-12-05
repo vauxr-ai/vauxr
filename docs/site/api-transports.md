@@ -5,7 +5,7 @@ For REST operations see [HTTP API](api.md); for identity and routing see
 [types and instances](concepts.md). The [coverage ledger](https://github.com/vauxr-ai/vauxr/blob/docs/complete-api-reference/docs/site/api-transport-coverage.json)
 records registration, evidence, consumer revisions and verification limits.
 
-VXR-11 follow-up and yielded-consult behavior is source-checked at
+Follow-up and yielded-consult behavior is source-checked at
 **529615505360e447b15bc8cfba9d935b7475eb34**; the rest of the reference retains
 the baseline above.
 

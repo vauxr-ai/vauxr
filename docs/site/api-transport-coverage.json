@@ -195,7 +195,7 @@
     "Wyoming provider TCP protocol (not registered client-facing API)",
     "Generated/vendor code, firmware builds and optional dependency internals"
   ],
-  "vxr11_followup_delta": {
+  "followup_delta": {
     "server_revision": "529615505360e447b15bc8cfba9d935b7475eb34",
     "device_operations_added": [
       "realtime.followup.ready",
