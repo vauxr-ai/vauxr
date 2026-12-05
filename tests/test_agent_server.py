@@ -224,6 +224,7 @@ async def test_unauth_message_returns_unauthorized(setup) -> None:
     [
         ("no_prior_voice", "idle", "played"),
         ("standard_capable", "idle", "played"),
+        ("standard_capable_warm", "idle", "played"),
         ("realtime_legacy_warm", "idle", "played"),
         ("realtime_lookalike", "idle", "played"),
         ("realtime_capable", "idle", "played"),
@@ -273,7 +274,7 @@ async def test_agent_followup(setup, monkeypatch, scenario, initial, expected) -
 
     async def synth(_text, *, on_sample_rate, **_kwargs):
         on_sample_rate(16000)
-        yield b"pcm"
+        yield b"pcm!"
 
     monkeypatch.setattr(followup, "synthesize", synth)
     monkeypatch.setattr(followup, "_CHECK_SECONDS", 0.001)
@@ -294,7 +295,9 @@ async def test_agent_followup(setup, monkeypatch, scenario, initial, expected) -
     monkeypatch.setattr(native_followup, "play", native_play)
     if scenario.startswith("realtime_"):
         monkeypatch.setattr(get_store(), "voice_settings", lambda *_: {"mode": "realtime"})
-    if scenario == "realtime_legacy_warm":
+    elif scenario.startswith("standard_"):
+        monkeypatch.setattr(get_store(), "voice_settings", lambda *_: {"mode": "standard"})
+    if scenario in {"realtime_legacy_warm", "standard_capable_warm"}:
         manager = RealtimeManager()
         monkeypatch.setattr("vauxr.realtime.session.get_manager", lambda: manager)
         context = Mock()
@@ -322,7 +325,7 @@ async def test_agent_followup(setup, monkeypatch, scenario, initial, expected) -
                 entry = registry.register(
                     device, device_ws, principal=None if scenario == "unauthenticated_device" else principal,
                 )
-                if native_requested or scenario == "standard_capable":
+                if native_requested or scenario in {"standard_capable", "standard_capable_warm"}:
                     entry.binding.capabilities = frozenset({"realtime.followup"})
                 elif scenario == "realtime_lookalike":
                     entry.binding.capabilities = frozenset({"realtime.followup.v2"})
@@ -365,7 +368,7 @@ async def test_agent_followup(setup, monkeypatch, scenario, initial, expected) -
             if expected == "played" and not native_requested:
                 assert device_ws.output == [
                     {"type": "audio.start", "sample_rate": 16000},
-                    b"\x02\x00\x01pcm",
+                    b"\x02\x00\x01pcm!",
                     {"type": "audio.end", "follow_up": True},
                 ]
                 await _send(agent_ws, request)

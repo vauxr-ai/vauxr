@@ -4,6 +4,7 @@ from __future__ import annotations
 import asyncio
 import logging
 from collections.abc import Awaitable, Callable
+from contextlib import aclosing
 
 from vauxr.auth.policy import Operation, Role, allowed
 from vauxr.auth.service import current
@@ -15,7 +16,11 @@ from vauxr.utils import make_binary_frame
 log = logging.getLogger(__name__)
 
 HOLD_SECONDS = 30.0
-_PLAY_SECONDS = 60.0
+_PLAY_OVERHEAD_SECONDS = 60.0
+_PLAY_STALL_SECONDS = 30.0
+_MAX_AUDIO_SECONDS = 300
+_PREFILL_SECONDS = 0.75
+_FRAME_SECONDS = 0.1
 _CHECK_SECONDS = 0.05
 _MAX_KEYS = 1024
 
@@ -147,6 +152,7 @@ async def _play(entry: registry.DeviceEntry, text: str, valid: Callable[[], bool
     device_id = entry.id
     rate: int | None = None
     started = False
+    completed = False
 
     def on_rate(value: int) -> None:
         nonlocal rate
@@ -156,36 +162,86 @@ async def _play(entry: registry.DeviceEntry, text: str, valid: Callable[[], bool
         return (registry.get(device_id) is entry and entry.abort_event is abort and not abort.is_set()
                 and entry.state == "speaking")
 
-    async def stream() -> bool:
-        nonlocal started
-        async for chunk in synthesize(
+    loop = asyncio.get_running_loop()
+    began = loop.time()
+
+    async def stream() -> str:
+        nonlocal started, completed
+        sent = 0
+        next_send = 0.0
+
+        def deadline(audio_seconds: float) -> float:
+            return min(loop.time() + _PLAY_STALL_SECONDS, began + _PLAY_OVERHEAD_SECONDS + audio_seconds)
+
+        pcm = synthesize(
             text, device_id=device_id, selection=resolve(device_id),
             target_rate=entry.output_sample_rate, abort_event=abort, on_sample_rate=on_rate,
-        ):
-            if not owns() or not valid():
-                return False
-            if not started:
-                await entry.ws.send_json({"type": "audio.start", "sample_rate": rate})
-                started = True
-            if not owns() or not valid():
-                return False
-            await entry.ws.send_bytes(make_binary_frame(0x02, registry.next_seq(device_id), chunk))
-        return started
+        )
+        async with asyncio.timeout_at(deadline(0)) as watchdog, aclosing(pcm):
+            async for chunk in pcm:
+                if not chunk:
+                    continue
+                if rate is None or rate <= 0 or len(chunk) % 2:
+                    raise ValueError("Follow-up TTS must provide a sample rate and aligned PCM16")
+                bytes_per_second = rate * 2
+                if sent + len(chunk) > _MAX_AUDIO_SECONDS * bytes_per_second:
+                    raise ValueError("Follow-up audio is too long")
+                if not owns() or not valid():
+                    return "cancelled"
+                if not started:
+                    await entry.ws.send_json({"type": "audio.start", "sample_rate": rate})
+                    started = True
 
-    manager = get_manager()
-    try:
-        async with asyncio.timeout(_PLAY_SECONDS):
-            if await stream() and owns() and valid():
+                prefill = int(rate * _PREFILL_SECONDS) * 2
+                frame_size = max(1, int(rate * _FRAME_SECONDS)) * 2
+                offset = 0
+                while offset < len(chunk):
+                    limit = frame_size
+                    if sent < prefill:
+                        limit = min(limit, prefill - sent)
+                    delay = next_send - loop.time()
+                    if delay > 0:
+                        await asyncio.sleep(delay)
+                    if not owns() or not valid():
+                        return "cancelled"
+                    frame = chunk[offset:offset + limit]
+                    await entry.ws.send_bytes(make_binary_frame(0x02, registry.next_seq(device_id), frame))
+                    # Only the first prefill may burst. Base later deadlines on
+                    # actual sends, not a schedule that accumulates missed slots.
+                    if sent >= prefill:
+                        next_send = loop.time() + len(frame) / bytes_per_second
+                    sent += len(frame)
+                    offset += len(frame)
+                    watchdog.reschedule(deadline(sent / bytes_per_second))
+            if started and owns() and valid():
                 await manager.seed_followup_context(device_id, text)
                 if owns() and valid() and await manager.send_prompt_audio_end(device_id, follow_up=True):
+                    completed = True
                     return "played"
             return "rejected" if owns() and valid() else "cancelled"
+
+    async def wait_for_loss() -> None:
+        while owns() and valid():
+            try:
+                await asyncio.wait_for(abort.wait(), _CHECK_SECONDS)
+            except TimeoutError:
+                pass
+
+    manager = get_manager()
+    playback = asyncio.create_task(stream())
+    ownership = asyncio.create_task(wait_for_loss())
+    try:
+        done, _ = await asyncio.wait((playback, ownership), return_when=asyncio.FIRST_COMPLETED)
+        return playback.result() if playback in done else "cancelled"
     except Exception:  # noqa: BLE001 - provider failures must stay inside this playback task.
         log.warning("Follow-up playback failed")
-        return "rejected" if valid() else "cancelled"
+        return "rejected" if owns() and valid() else "cancelled"
     finally:
+        for task in (playback, ownership):
+            task.cancel()
+        await asyncio.gather(playback, ownership, return_exceptions=True)
         if owns():
-            if started and valid():
+            if started and not completed and valid():
                 # Release incomplete playback without reopening the mic.
                 try:
                     async with asyncio.timeout(1):

@@ -236,8 +236,10 @@ There is no alternate speaker or replay across reconnects.
 
 - **Standard and Realtime without the exact capability:** WebSocket
   `audio.start`, `0x02` PCM, then `audio.end` with `follow_up: true` on
-  success. `played` means the server completed these sends, not that a
-  speaker was heard.
+  success. After a short prefill, PCM is sent at playback speed so fast TTS
+  does not overflow the device buffer. This also applies when Standard has a
+  warm WebRTC peer. `played` means the server completed these sends, not that
+  a speaker was heard.
 - **Realtime with `realtime.followup` in authenticated `hello.caps`:** the
   server sends a native wake on `/ws`. Cold devices send `realtime.start`
   with the matching `followup_request_id` and a new `startup_id`, then
