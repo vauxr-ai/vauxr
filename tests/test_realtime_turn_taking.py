@@ -636,3 +636,41 @@ async def test_standard_transport_depends_on_capability_not_pipeline(client, mon
             while manager.can_accept_offer("dev1"):
                 await asyncio.sleep(.005)
         assert startup.closed
+
+
+@pytest.mark.parametrize("event", ["silence", "speech", "pause", "replacement"])
+async def test_physical_standard_followup_deadline_is_owner_scoped(monkeypatch, event):
+    from types import SimpleNamespace
+
+    import vauxr.realtime.session as realtime_session
+
+    manager = realtime_session.RealtimeManager()
+    monkeypatch.setattr(realtime_session, "get_manager", lambda: manager)
+    monkeypatch.setattr(realtime_session, "get_taper", lambda _: SimpleNamespace(t_idle1_ms=10))
+    ws = _FakeWs()
+    device = "dev-followup-timeout"
+    dev_reg.register(device, ws=ws)
+    manager._device_wakes[device] = object()
+    session = realtime_session.RealtimeSession(device, agent_server=object())
+    manager._sessions[device] = session
+    try:
+        assert await session._send_audio_end(True)
+        assert dev_reg.get(device).state == "listening"
+        deadline = session._listen_timer
+        assert deadline is not None
+        if event == "speech":
+            session._cancel_listen_timer()  # accepted UserStartedSpeakingFrame
+        elif event == "pause":
+            session.set_mic_paused(True)
+        elif event == "replacement":
+            manager._sessions[device] = realtime_session.RealtimeSession(device, agent_server=object())
+        await asyncio.gather(deadline, return_exceptions=True)
+        assert [event["follow_up"] for event in _audio_ends(ws)] == (
+            [True, False] if event == "silence" else [True]
+        )
+        if event == "silence":
+            assert dev_reg.get(device).state == "idle"
+            assert not session.is_closed  # warm wake can reuse the peer
+    finally:
+        await session.close()
+        dev_reg.unregister(device)

@@ -10,6 +10,8 @@ import time
 from typing import Any, Callable
 import numpy as np
 
+from vauxr.devices.settings import get_taper
+
 log = logging.getLogger('vauxr.device_activity')
 
 
@@ -79,6 +81,8 @@ class DeviceActivity:
         self.requested_follow_up = follow_up
         self.window_seconds = seconds
         self.window_deadline = None
+        if self.state == 'quiet':
+            self._state('listening')
         if self.state == 'listening':
             self.last_sent = float('-inf')
 
@@ -186,6 +190,8 @@ class DeviceActivity:
                             'processing' if self.delegations or self.processing else 'listening')
             if self.state == 'processing' and not self.processing and not self.delegations:
                 self._state('listening')
+            if self.state == 'quiet':
+                return
             if self.state != 'listening' and now - self.changed >= self.WORK_LIMIT:
                 await self.stop()
                 return
@@ -199,13 +205,20 @@ class DeviceActivity:
                     elif now >= self.window_deadline:
                         await self.stop()
                         return
+            listen_expired = False
             if self.state == 'listening':
                 if (self.followup_done is not None and not self.followup_done.done()
                         and not self.followup_audible):
                     return
                 if self.last_sent != float('-inf'):
-                    return
-                message = {'type': 'audio.end', 'follow_up': True}
+                    # Default silence expiry retains the peer for a warm wake.
+                    # Explicit tool requests keep their existing stop semantics.
+                    idle = get_taper(self.session.device_id).t_idle1_ms / 1000
+                    if (self.requested_follow_up is not None or self.pending_writes
+                            or self.delegations or self.processing or now - self.last_sent < idle):
+                        return
+                    listen_expired = True
+                message = {'type': 'audio.end', 'follow_up': not listen_expired}
             elif now - self.last_sent < 1:
                 return
             elif self.state == 'output':
@@ -228,7 +241,14 @@ class DeviceActivity:
             if revision == self.revision and self.admitted():
                 self.last_sent = now
                 self.session._touch_activity()
-                if self.followup_done is not None and self.state == 'listening':
+                if listen_expired:
+                    from vauxr.devices.registry import set_state
+
+                    self._state('quiet')
+                    set_state(self.session.device_id, 'idle')
+                    log.info('physical_live device=%s state=quiet reason=listen_timeout',
+                             self.session.device_id)
+                elif self.followup_done is not None and self.state == 'listening':
                     from vauxr.devices.registry import set_state
 
                     set_state(self.session.device_id, 'listening')

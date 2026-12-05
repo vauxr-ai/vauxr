@@ -4,7 +4,7 @@ import asyncio
 import json
 from importlib.metadata import version
 from types import SimpleNamespace
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, Mock
 
 import pytest
 
@@ -281,3 +281,168 @@ async def test_disconnected_media_authority(env, monkeypatch, response, finish):
         await asyncio.gather(receiver, return_exceptions=True)
         track.stop()
         device_registry.unregister("speaker")
+
+
+async def test_barge_in_drops_old_end_without_blocking_spoken_repair(monkeypatch):
+    from pipecat.frames.frames import InterruptionFrame
+
+    manager = realtime_session.RealtimeManager()
+    monkeypatch.setattr(realtime_session, "get_manager", lambda: manager)
+    monkeypatch.setattr(realtime_llm, "_follow_up_mode_for", lambda _: "auto")
+    monkeypatch.setattr(realtime_llm, "get_segmentation", lambda _: SimpleNamespace(sentence=True))
+    spoken = asyncio.Queue()
+    first_output = asyncio.Event()
+    interrupted = asyncio.Event()
+    read = asyncio.Event()
+    read.set()
+    messages = asyncio.Queue()
+
+    class Socket:
+        closed = False
+
+        async def send_str(self, text):
+            await messages.put(json.loads(text))
+
+    class Agent:
+        listener = None
+
+        def get_active_agent(self, _device):
+            return SimpleNamespace(id="agent")
+
+        def retain_media_turn(self, *args):
+            pass
+
+        def release_media_turn(self, *args):
+            pass
+
+        def add_response_listener(self, _device, listener):
+            self.listener = listener
+
+        def remove_response_listener(self, *_args):
+            pass
+
+        def send_transcript(self, _device, text):
+            reply = {
+                "first": "What else? [[follow_up]]",
+                "second": "A longer reply.",
+                "cut-in": "Say it again.",
+            }[text]
+            self.listener["on_delta"]("run", reply)
+            self.listener["on_end"]("run")
+            return True
+
+    async def synthesize(text, *args, **kwargs):
+        await spoken.put(text)
+        if text == "A longer reply.":
+            read.clear()
+        yield b"\0\x40" * 4800
+
+    monkeypatch.setattr(realtime_wyoming, "synthesize", synthesize)
+    device_registry.register("speaker", ws=Socket())
+    server = Agent()
+    session = realtime_session.RealtimeSession("speaker", server)
+    manager._sessions["speaker"] = session
+    track = RawAudioTrack(24000, auto_silence=False)
+    adapter = SimpleNamespace(_client=SimpleNamespace(_audio_output_track=track, _can_send=lambda: True))
+    consumption = AudioConsumption(adapter)
+
+    class Output(BaseOutputTransport):
+        async def process_frame(self, frame, direction):
+            await super().process_frame(frame, direction)
+            if isinstance(frame, InterruptionFrame):
+                interrupted.set()
+
+        async def start(self, frame):
+            await super().start(frame)
+            await self.set_transport_ready(frame)
+
+        async def write_audio_frame(self, frame):
+            if not read.is_set():
+                session._on_bot_started_speaking()
+                first_output.set()
+            return await consumption.write_audio_frame(frame)
+
+    llm = AgentLLMService(device_id="speaker", agent_server=server,
+                         turn_complete_factory=session._agent_turn_complete_callback)
+    output = Output(TransportParams(audio_out_enabled=True, audio_out_sample_rate=24000))
+    task = PipelineTask(Pipeline([
+        llm, realtime_wyoming.WyomingTTSService(), output, OutputDrainTap(consumption.drained),
+    ]), params=PipelineParams(audio_out_sample_rate=24000))
+    session._task = task
+
+    async def receive():
+        while True:
+            await read.wait()
+            await track.recv()
+
+    receiver = asyncio.create_task(receive())
+    runner = asyncio.create_task(PipelineRunner(handle_sigint=False).run(task))
+    context = LLMContext([])
+
+    async def say(text):
+        session._turn_generation += 1
+        context.add_message({"role": "user", "content": text})
+        await task.queue_frame(LLMContextFrame(context))
+
+    try:
+        await say("first")
+        assert await asyncio.wait_for(messages.get(), 4) == {"type": "audio.end", "follow_up": True}
+        assert (await spoken.get()).strip() == "What else?"
+        await say("second")
+        await asyncio.wait_for(first_output.wait(), 3)
+        assert await spoken.get() == "A longer reply."
+        old, = session._agent_media
+        session._on_interruption()
+        assert old in session._agent_media  # Cut-in is not proof of media drain.
+        await task.queue_frame(InterruptionFrame())
+        await asyncio.wait_for(interrupted.wait(), 2)
+        session._on_bot_stopped_speaking()
+        read.set()
+        await say("cut-in")
+        assert await asyncio.wait_for(spoken.get(), 3) == "Say it again."
+        assert await asyncio.wait_for(messages.get(), 3) == {"type": "audio.end", "follow_up": False}
+        assert not session._pending_ends
+        assert old not in session._agent_media
+        assert device_registry.get("speaker").state == "idle"
+    finally:
+        read.set()
+        await session.close()
+        await asyncio.wait_for(runner, 3)
+        receiver.cancel()
+        await asyncio.gather(receiver, return_exceptions=True)
+        track.stop()
+        device_registry.unregister("speaker")
+
+
+async def test_interruption_cancels_streaming_segment_pump_without_end_marker(monkeypatch):
+    started = asyncio.Event()
+    remove_listener = Mock()
+
+    def send(_device, _text):
+        started.set()
+        return True  # No backend end event will arrive before interruption.
+
+    agent = SimpleNamespace(
+        add_response_listener=lambda *_: None,
+        remove_response_listener=remove_listener,
+        send_transcript=send,
+    )
+    monkeypatch.setattr(realtime_llm, "get_segmentation", lambda _: SimpleNamespace(
+        sentence=False, idle=True, idle_pause_ms=20,
+    ))
+    llm = AgentLLMService(device_id="speaker", agent_server=agent)
+    monkeypatch.setattr(llm, "push_frame", AsyncMock())
+    monkeypatch.setattr(llm, "start_processing_metrics", AsyncMock())
+    monkeypatch.setattr(llm, "stop_processing_metrics", AsyncMock())
+    turn = asyncio.create_task(llm._run_turn(LLMContext([{"role": "user", "content": "hello"}])))
+    await asyncio.wait_for(started.wait(), 1)
+    turn.cancel()
+    done, _ = await asyncio.wait({turn}, timeout=1)
+    if not done:
+        turn.cancel()
+        await asyncio.gather(turn, return_exceptions=True)
+        pytest.fail("interrupted turn still waits for its segment pump")
+    assert turn.cancelled()
+    remove_listener.assert_called_once()
+    assert not any(isinstance(call.args[0], LLMFullResponseEndFrame)
+                   for call in llm.push_frame.await_args_list)

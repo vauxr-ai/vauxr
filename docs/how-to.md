@@ -138,6 +138,13 @@ until both inventory and a real interaction have been checked.
 | Agent text received | TTS deployment/voice and output transport | Preview success proves physical playback |
 | Audio sent | Device consumption/playback and follow-up state | A send receipt proves audible output |
 
+For a physical WebRTC speaker, a reply can reopen the microphone for a short
+follow-up window (eight seconds by default). With no new speech, it returns to
+warm-quiet: the microphone pauses but the peer is still available for a warm
+wake. After cutting in, the replacement reply determines whether the speaker
+listens again. If the ring stays active, check the server's `audio.end` control
+and look for `reason=listen_timeout` or `reason=interruption` in its logs.
+
 Stop/abort before replacing a turn. Cancellation is cooperative and does not
 necessarily cancel remote agent/tool work. Check external action status before
 retrying an uncertain prompt. Persistent retry, bounded producer queues and

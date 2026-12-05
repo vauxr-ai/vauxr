@@ -113,8 +113,16 @@ class _MediaCompletion:
 
     async def output_drained(self) -> None:
         if self.abort in self.session._agent_media and not self.session._closed:
-            self.session._drained_media.add(self.abort)
-            await self.session._drain_ends()
+            # A replacement marker plus transport drain proves no cut-off
+            # audio is still queued; interruption alone is not that proof.
+            for interrupted in tuple(self.session._interrupted_media - {self.abort}):
+                if self.session._agent_media_generation[interrupted] < self.generation:
+                    self.session._release_agent_media(interrupted)
+            if self.abort in self.session._interrupted_media:
+                self.session._release_agent_media(self.abort)
+            else:
+                self.session._drained_media.add(self.abort)
+                await self.session._drain_ends()
 
 
 class RealtimeSession:
@@ -153,6 +161,9 @@ class RealtimeSession:
         self._pending_ends: deque[tuple[bool, bool, asyncio.Event | None]] = deque()
         self._agent_media: dict[asyncio.Event, str] = {}
         self._drained_media: set[asyncio.Event] = set()
+        self._agent_media_generation: dict[asyncio.Event, int] = {}
+        self._interrupted_media: set[asyncio.Event] = set()
+        self._listen_timer: asyncio.Task | None = None
         self._bot_stop_credits = 0
         # Bot-speaking bookkeeping. Wyoming TTS speaks one sentence per run_tts,
         # so a single reply produces several BotStarted/BotStoppedSpeaking pairs.
@@ -495,6 +506,7 @@ class RealtimeSession:
                     else:
                         # Warm wake can resume RTP without a WS cue. Only an
                         # accepted speech turn restores timeout diagnostics.
+                        session._cancel_listen_timer()
                         session._set_audio_input_expected(True)
                         log.info("realtime[%s]: VAD speech START", session.device_id)
                         # A real turn-level start opened a turn — its transcript
@@ -735,13 +747,23 @@ class RealtimeSession:
     def _on_interruption(self) -> None:
         """Pipecat broadcasts InterruptionFrame on every user-turn start.
 
-        Only treat it as barge-in when a reply is still playing or in the
-        post-TTS drain window. A normal follow-up/wake start would otherwise
-        leave ``_user_barged_in`` set through this turn's own TTS, and
-        ``_drain_ends`` would flip a statement's follow_up=false to true.
+        Agent turns retire their interrupted control entries by identity.
+        The legacy bot-idle fallback only sets its one-shot override while
+        a reply is still playing or in the post-TTS drain window.
         """
         if self._reply_active():
             self._user_barged_in = True
+        interrupted = self._agent_media.keys() - self._interrupted_media
+        if interrupted:
+            # Pipecat may drop an end marker even in a quiet gap. Retire
+            # its control entry, not its authority: only transport drain
+            # or peer teardown proves the old media cannot still play.
+            self._interrupted_media.update(interrupted)
+            self._pending_ends = deque(
+                end for end in self._pending_ends if end[2] not in interrupted
+            )
+            self._user_barged_in = False
+            log.info("realtime[%s]: reason=interruption retired previous end", self.device_id)
 
     def _barge_in_enabled(self) -> bool:
         return barge_in_enabled(registry.get_config_for(self.device_id))
@@ -767,6 +789,7 @@ class RealtimeSession:
         self._mic_paused = paused
         self._set_audio_input_expected(not paused)
         if paused:
+            self._cancel_listen_timer()
             self._turn_active = False
         else:
             self._touch_activity()
@@ -788,12 +811,15 @@ class RealtimeSession:
             return None
         abort = asyncio.Event()
         self._agent_media[abort] = active.id
+        self._agent_media_generation[abort] = self._turn_generation
         self._agent_server.retain_media_turn(active.id, abort, self.close)
         return _MediaCompletion(self, abort)
 
     def _release_agent_media(self, abort: asyncio.Event | None) -> None:
         if abort is not None:
             self._drained_media.discard(abort)
+            self._interrupted_media.discard(abort)
+            self._agent_media_generation.pop(abort, None)
             self._agent_media.pop(abort, None)
             self._agent_server.release_media_turn(abort)
 
@@ -802,7 +828,8 @@ class RealtimeSession:
         media_abort: asyncio.Event | None = None,
     ) -> None:
         """Called when an LLM turn ends. Queue its audio.end in turn order."""
-        if self._closed or self._ended_notified:
+        if (self._closed or self._ended_notified or media_abort in self._interrupted_media
+                or (media_abort is not None and media_abort not in self._agent_media)):
             return
         self._touch_activity()
         user_text = _latest_user_text(self._context)
@@ -842,8 +869,11 @@ class RealtimeSession:
         """
         self._turn_active = False
         self._touch_activity()
+        if not self._pending_ends and not self._awaiting_reply:
+            self._arm_listen_timer()
 
     def _on_bot_started_speaking(self) -> None:
+        self._cancel_listen_timer()
         self._bot_speaking += 1
         # Reply is now playing — close the PROCESSING window so genuine barge-in
         # over the bot works again (the strict barge-in VAD profile, applied just
@@ -998,13 +1028,36 @@ class RealtimeSession:
         # follow_up:false → Warm-quiet on the device; keep the Pipecat session alive.
         registry.set_state(self.device_id, "listening" if follow_up and not self._mic_paused else "idle")
         if follow_up:
+            if not self._turn_active and not self._awaiting_reply:
+                self._arm_listen_timer()
             log.info("realtime[%s]: follow_up=true — stay listening", self.device_id)
         else:
+            self._cancel_listen_timer()
             log.info(
                 "realtime[%s]: follow_up=false — Warm-quiet (session stays alive)",
                 self.device_id,
             )
         return True
+
+    def _cancel_listen_timer(self) -> None:
+        timer, self._listen_timer = self._listen_timer, None
+        if timer is not None and timer is not asyncio.current_task():
+            timer.cancel()
+
+    def _arm_listen_timer(self) -> None:
+        self._cancel_listen_timer()
+        if not self.is_physical_live or self._live_service is not None or self._mic_paused:
+            return
+        self._listen_timer = asyncio.create_task(self._expire_listening())
+
+    async def _expire_listening(self) -> None:
+        try:
+            await asyncio.sleep(get_taper(self.device_id).t_idle1_ms / 1000)
+            if await self._send_audio_end(False):
+                log.info("realtime[%s]: state=quiet reason=listen_timeout", self.device_id)
+        finally:
+            if self._listen_timer is asyncio.current_task():
+                self._listen_timer = None
 
     def _set_audio_input_expected(self, expected: bool) -> None:
         """Match timeout diagnostics to the device's intentional mic pause.
@@ -1030,6 +1083,7 @@ class RealtimeSession:
         if self._ended_notified:
             return
         self._ended_notified = True
+        self._cancel_listen_timer()
         self._pending_ends.clear()
         self._bot_stop_credits = 0
         self._cancel_drain_timer()
@@ -1050,6 +1104,7 @@ class RealtimeSession:
                 self._startup.close()
             log.info("realtime[%s]: closing session", self.device_id)
             self._cancel_drain_timer()
+            self._cancel_listen_timer()
             if self._backstop_task is not None:
                 self._backstop_task.cancel()
             if self._rtp_diag_task is not None:
