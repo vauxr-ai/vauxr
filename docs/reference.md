@@ -45,6 +45,8 @@ lost mutation response is not proof that nothing committed.
 | Physical realtime startup | Nonzero 32-bit `startup_id`; `next_seq` is next 16-bit WS sequence | [startup.py](../src/vauxr/realtime/startup.py) |
 | Plugin `/agent` | `agent.auth` → `agent.ready`; device/run or `requestId` correlation | [agents/server.py](../src/vauxr/agents/server.py) |
 
+For asynchronous replies, see the [follow-up frames and playback paths](site/api-transports.md#asynchronous-voice-follow-up).
+
 Names are display metadata, never identity keys. [Architecture](../ARCHITECTURE.md#realtime-cold-to-warm-handoff)
 explains WS-to-RTP ordering and why transport readiness differs from provider readiness.
 
