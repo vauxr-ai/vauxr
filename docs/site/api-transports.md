@@ -72,7 +72,7 @@ All rows require the bound device identity. Fields below are in addition to `typ
 | `realtime.followup.rejected` | `request_id: string`, optional `reason: string`; fails the matching wake before ready. Unknown reasons are logged as `unknown`. |
 | `realtime.pause` | Pause realtime microphone admission (warm quiet), no acknowledgement. |
 | `realtime.resume` | Resume realtime microphone admission, no acknowledgement. |
-| `realtime.stop` | Stop peer/startup and abort local turn, no acknowledgement. |
+| `realtime.stop` | Optional `reason: string` for [stop diagnostics](#realtime-stop-diagnostics). Stops peer/startup and aborts the local turn regardless of reason; no acknowledgement. |
 | `device.button` | Optional `button: string` (default `action`), `gesture: string` (default empty). Schedules configured button action using authenticated device identity; not an arbitrary webhook target. |
 
 Permissions map respectively to `device.connect`, `device.audio`,
@@ -82,6 +82,23 @@ integration credentials cannot impersonate a device here.
 Rate hints: positive numeric `output_sample_rate`, falling back to `sample_rate`,
 are converted to integer Hz; then persisted output rate, then platform defaults
 apply. These are playback hints, **not** microphone-format negotiation.
+
+### Realtime stop diagnostics
+
+An authenticated device can send `{"type":"realtime.stop","reason":"warm_taper_expired"}`
+when its warm peer times out. The server logs `realtime.stop reason=warm_taper_expired`
+at INFO. If the field is omitted, no reason is logged; an unrecognized value
+(including a non-string or `null`) is logged as `unknown`, never as raw device input.
+Internal cleanup supplies no device reason.
+
+The allowlist is:
+
+- Lifecycle: `normal_stop`, `warm_taper_expired`, `peer_dropped`, `already_open`.
+- Startup and capture: `start_send_failed`, `capture_alloc_failed`, `ready_timeout`,
+  `ready_audio_end`, `capture_failed`, `webrtc_not_inited`, `loop_alloc_failed`,
+  `http_alloc_failed`.
+- Peer and media: `peer_open_failed`, `peer_new_conn_failed`, `peer_connect_failed`,
+  `peer_connect_timeout`, `media_start_failed`, `media_ready_send_failed`.
 
 ### Server → device controls and audio
 

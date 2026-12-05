@@ -1,35 +1,30 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 906 340" role="img" aria-labelledby="title desc">
-  <title id="title">Asynchronous voice follow-up</title>
-  <desc id="desc">The current agent addresses one enrolled device. The server holds a busy device for up to 30 seconds. Standard and legacy Realtime use WebSocket PCM. Capable Realtime prepares a new or existing peer, waits for readiness, then speaks through WebRTC and waits for drain. Native failures do not retry through WebSocket PCM.</desc>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 464" role="img" aria-labelledby="title desc">
+  <title id="title">How a voice follow-up reaches one device</title>
+  <desc id="desc">The agent addresses one device. The server checks the route and waits if busy. Capable Realtime devices play over WebRTC after readiness; other devices play over WebSocket. Both paths stay on the original device. A failed native attempt is not retried over WebSocket.</desc>
   <defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0L10 5L0 10Z" fill="#3656a3"/></marker></defs>
-  <rect width="906" height="340" rx="16" fill="#f3f5fc"/>
+  <rect width="720" height="464" rx="16" fill="#f3f5fc"/>
   <g fill="none" stroke="#3656a3" stroke-width="2" marker-end="url(#arrow)">
-    <path d="M242 138H280"/>
-    <path d="M498 138H536"/>
-    <path d="M498 138H516V270H536"/>
-    <path d="M389 188V220"/>
+    <path d="M360 132V152"/>
+    <path d="M360 236V250H182V270"/>
+    <path d="M360 236V250H538V270"/>
   </g>
-  <g font-family="system-ui, sans-serif" fill="#172342" font-size="15">
-    <text x="24" y="44" font-size="24" font-weight="700">A voice follow-up stays on the addressed device</text>
-    <rect x="24" y="88" width="218" height="100" rx="8" fill="white" stroke="#7b8ab0"/>
-    <text x="48" y="118" font-weight="700">Admit follow-up</text>
-    <text x="48" y="143">Current agent and exact</text>
-    <text x="48" y="164">enrolled device socket</text>
-    <rect x="280" y="88" width="218" height="100" rx="8" fill="white" stroke="#7b8ab0"/>
-    <text x="304" y="118" font-weight="700">Wait if busy</text>
-    <text x="304" y="143">Up to 30 seconds;</text>
-    <text x="304" y="164">then play only if idle</text>
-    <rect x="536" y="88" width="346" height="100" rx="8" fill="white" stroke="#7b8ab0"/>
-    <text x="560" y="118" font-weight="700">Standard or legacy Realtime</text>
-    <text x="560" y="143">WebSocket PCM (0x02)</text>
-    <text x="560" y="164">End with follow-up listening</text>
-    <rect x="536" y="220" width="346" height="100" rx="8" fill="white" stroke="#7b8ab0"/>
-    <text x="560" y="250" font-weight="700">Realtime + hello capability</text>
-    <text x="560" y="275">Cold: offer · Warm: reuse peer</text>
-    <text x="560" y="296">Ready → WebRTC speech → drain</text>
-    <rect x="24" y="220" width="474" height="100" rx="8" fill="white" stroke="#7b8ab0"/>
-    <text x="48" y="250" font-weight="700">Stop instead of rerouting</text>
-    <text x="48" y="275">Lost route/socket, new prompt during listening hold,</text>
-    <text x="48" y="296">or hold expiry. No PCM retry after native failure.</text>
+  <g font-family="system-ui, sans-serif" text-anchor="middle" fill="#172342" font-size="17">
+    <text x="360" y="42" font-size="25" font-weight="700">How a voice follow-up reaches one device</text>
+    <rect x="132" y="64" width="456" height="68" rx="9" fill="white" stroke="#7787ac"/>
+    <text x="360" y="93" font-weight="700">Agent</text>
+    <text x="360" y="118">Sends a voice reply addressed to one device</text>
+    <rect x="132" y="152" width="456" height="84" rx="9" fill="white" stroke="#7787ac"/>
+    <text x="360" y="181" font-weight="700">Vauxr server</text>
+    <text x="360" y="206">Checks the route and waits briefly if the device is busy</text>
+    <rect x="20" y="270" width="324" height="114" rx="9" fill="#e7efff" stroke="#7787ac"/>
+    <text x="182" y="299" font-weight="700">Device · native Realtime</text>
+    <text x="182" y="324">New or existing peer; wait for ready</text>
+    <text x="182" y="347">Play over WebRTC, then drain audio</text>
+    <rect x="376" y="270" width="324" height="114" rx="9" fill="white" stroke="#7787ac"/>
+    <text x="538" y="299" font-weight="700">Device · compatibility path</text>
+    <text x="538" y="324">Standard or older Realtime</text>
+    <text x="538" y="347">Play audio over WebSocket</text>
+    <text x="360" y="420" font-weight="700">Both paths stay on the addressed device.</text>
+    <text x="360" y="445">If native playback fails, the server does not retry over WebSocket.</text>
   </g>
 </svg>
