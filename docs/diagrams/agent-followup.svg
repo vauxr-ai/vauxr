@@ -1,30 +1,57 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 464" role="img" aria-labelledby="title desc">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 840 640" role="img" aria-labelledby="title desc">
   <title id="title">How a voice follow-up reaches one device</title>
-  <desc id="desc">The agent addresses one device. The server checks the route and waits if busy. Capable Realtime devices play over WebRTC after readiness; other devices play over WebSocket. Both paths stay on the original device. A failed native attempt is not retried over WebSocket.</desc>
-  <defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0L10 5L0 10Z" fill="#3656a3"/></marker></defs>
-  <rect width="720" height="464" rx="16" fill="#f3f5fc"/>
+  <desc id="desc">The agent sends text over its WebSocket. Vauxr checks the active route and device
+    connection, then waits if the device is busy. Capable Realtime devices receive WebRTC audio;
+    compatibility devices receive WebSocket audio. A native failure is not retried over WebSocket.
+    A separate yielded consult with no final text updates private context without speaking.</desc>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M0 0L10 5L0 10Z" fill="#3656a3"/>
+    </marker>
+  </defs>
+
+  <rect width="840" height="640" rx="16" fill="#f3f5fc"/>
   <g fill="none" stroke="#3656a3" stroke-width="2" marker-end="url(#arrow)">
-    <path d="M360 132V152"/>
-    <path d="M360 236V250H182V270"/>
-    <path d="M360 236V250H538V270"/>
+    <path d="M420 150V172"/>
+    <path d="M420 276V291H219V309"/>
+    <path d="M420 276V291H621V309"/>
   </g>
-  <g font-family="system-ui, sans-serif" text-anchor="middle" fill="#172342" font-size="17">
-    <text x="360" y="42" font-size="25" font-weight="700">How a voice follow-up reaches one device</text>
-    <rect x="132" y="64" width="456" height="68" rx="9" fill="white" stroke="#7787ac"/>
-    <text x="360" y="93" font-weight="700">Agent</text>
-    <text x="360" y="118">Sends a voice reply addressed to one device</text>
-    <rect x="132" y="152" width="456" height="84" rx="9" fill="white" stroke="#7787ac"/>
-    <text x="360" y="181" font-weight="700">Vauxr server</text>
-    <text x="360" y="206">Checks the route and waits briefly if the device is busy</text>
-    <rect x="20" y="270" width="324" height="114" rx="9" fill="#e7efff" stroke="#7787ac"/>
-    <text x="182" y="299" font-weight="700">Device · native Realtime</text>
-    <text x="182" y="324">New or existing peer; wait for ready</text>
-    <text x="182" y="347">Play over WebRTC, then drain audio</text>
-    <rect x="376" y="270" width="324" height="114" rx="9" fill="white" stroke="#7787ac"/>
-    <text x="538" y="299" font-weight="700">Device · compatibility path</text>
-    <text x="538" y="324">Standard or older Realtime</text>
-    <text x="538" y="347">Play audio over WebSocket</text>
-    <text x="360" y="420" font-weight="700">Both paths stay on the addressed device.</text>
-    <text x="360" y="445">If native playback fails, the server does not retry over WebSocket.</text>
+
+  <g font-family="sans-serif" text-anchor="middle" fill="#172342" font-size="17">
+    <text x="420" y="40" font-size="25" font-weight="700">How a voice follow-up reaches one device</text>
+
+    <rect x="98" y="62" width="644" height="88" rx="10" fill="white" stroke="#7787ac"/>
+    <text x="420" y="87" font-weight="700">1 · The agent sends text for one device</text>
+    <text x="420" y="112" font-family="monospace">/agent WebSocket · agent.followup · deviceId</text>
+    <text x="420" y="134" font-size="15">There is no POST /api/agent/followup route.</text>
+
+    <rect x="98" y="172" width="644" height="104" rx="10" fill="white" stroke="#7787ac"/>
+    <text x="420" y="197" font-weight="700">2 · Vauxr checks the active route and device connection</text>
+    <text x="420" y="221" font-family="monospace" font-size="15">AgentServer._handle_authenticated_message → Followups.submit</text>
+    <text x="420" y="245">Ignore repeats; wait up to 30 seconds if the device is busy.</text>
+    <text x="420" y="265" font-family="monospace" font-size="15">idempotencyKey · HOLD_SECONDS · agent.followup.result</text>
+
+    <rect x="24" y="309" width="390" height="186" rx="10" fill="#e7efff" stroke="#7787ac"/>
+    <text x="219" y="337" font-weight="700">3a · Native Realtime</text>
+    <text x="219" y="362">Ask the device to start or reuse a peer.</text>
+    <text x="219" y="383" font-family="monospace" font-size="15">realtime.followup · cold / warm</text>
+    <text x="219" y="407">Wait for the device, peer and provider.</text>
+    <text x="219" y="428" font-family="monospace" font-size="15">realtime.followup.ready</text>
+    <text x="219" y="452">Speak over WebRTC and let audio drain.</text>
+    <text x="219" y="474" font-family="monospace" font-size="15">session.commentary.append</text>
+
+    <rect x="426" y="309" width="390" height="186" rx="10" fill="white" stroke="#7787ac"/>
+    <text x="621" y="337" font-weight="700">3b · Standard or older Realtime</text>
+    <text x="621" y="362">Speak using WebSocket audio instead.</text>
+    <text x="621" y="383" font-family="monospace" font-size="15">audio.start → 0x02 PCM → audio.end</text>
+    <text x="621" y="407">If a Live peer is still connected,</text>
+    <text x="621" y="428">save it as context without speaking again.</text>
+    <text x="621" y="452" font-family="monospace" font-size="15">session.thinking.append</text>
+
+    <text x="420" y="523" font-weight="700">Both paths stay on the addressed device. No WebSocket retry after native failure.</text>
+
+    <rect x="24" y="546" width="792" height="74" rx="10" fill="white" stroke="#7787ac" stroke-dasharray="5 4"/>
+    <text x="420" y="574">Separate consult flow: if the backend yields with no final text, update context quietly.</text>
+    <text x="420" y="599" font-family="monospace" font-size="15">BackendWorker.consult · prefers_spoken=False → session.thinking.append</text>
   </g>
 </svg>
