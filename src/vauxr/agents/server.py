@@ -405,6 +405,7 @@ class AgentServer:
                 "agent.response.error",
                 "agent.realtime.result",
                 "agent.ui.name.update",
+                "agent.ui.action",
             }
         ):
             audit_denial(authenticated)
@@ -429,6 +430,38 @@ class AgentServer:
                         and self._connections.get(route.id) is conn and current(conn.principal))
 
             await self._followups.submit(conn, msg, selected, lambda result: _send_json(conn.ws, result))
+            return
+        if msg_type == "agent.ui.action":
+            request_id = msg.get("requestId")
+            if not isinstance(request_id, str) or not 1 <= len(request_id) <= 64:
+                return
+            reply = {"type": "agent.ui.result", "requestId": request_id, "deviceId": device_id}
+            action = msg.get("action")
+            try:
+                if (set(msg) != {"type", "deviceId", "requestId", "action"}
+                        or not isinstance(device_id, str) or not 1 <= len(device_id) <= 128
+                        or not is_selected or not isinstance(action, dict)):
+                    raise ValueError("invalid listening action")
+                op = action.get("op")
+                if op == "voice_end" and set(action) == {"op"}:
+                    follow_up, seconds = False, 0
+                elif op == "voice_follow_up" and set(action) == {"op", "seconds"}:
+                    follow_up, seconds = True, action["seconds"]
+                    if type(seconds) is not int or not 1 <= seconds <= 8:
+                        raise ValueError("invalid follow-up window")
+                else:
+                    raise ValueError("unknown listening action")
+
+                # Keep the legacy wire name for physical Live controls only.
+                # The controller checks current peer ownership, startup and mute.
+                from vauxr.realtime.session import get_manager
+
+                get_manager().request_listening_transition(device_id, follow_up, seconds)
+                reply["result"] = {"requested": True, "op": op, "seconds": seconds,
+                                   "completion": "after consumed speech and outstanding backend work"}
+            except ValueError:
+                reply["error"] = "Voice action unavailable"
+            await _send_json(conn.ws, reply)
             return
         origin = None
         if msg_type == "agent.ui.name.update":

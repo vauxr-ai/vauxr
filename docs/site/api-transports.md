@@ -283,6 +283,19 @@ session + fragment ID. Non-bootstrap/release operations require a current scope.
 Plugin deduplicates realtime request work by request identity and serializes
 non-consult work per device; this is not an HTTP idempotency guarantee.
 
+### Physical Live listening controls
+
+The selected, authenticated integration can send `agent.ui.action` for a
+physical Live session. The legacy frame name does not grant browser control.
+Send exactly `type`, `deviceId`, `requestId` (1–64 characters) and `action`:
+`{"op":"voice_end"}` to end listening, or
+`{"op":"voice_follow_up","seconds":4}` for a follow-up window of 1–8 whole seconds.
+
+`agent.ui.result` echoes the request and device IDs. A successful reply
+(`result.requested: true`) acknowledges the request, not a completed transition:
+speech and outstanding backend work drain first. Unsupported operations,
+inactive devices, and muted sessions return an error.
+
 ### Agent display name update (internal integration contract)
 
 An authenticated peer permitted `voice.respond` can update a registered agent

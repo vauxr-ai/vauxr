@@ -385,3 +385,63 @@ async def test_followup_requires_agent_authentication(setup) -> None:
         await _send(ws, {"type": "agent.followup", "deviceId": "speaker",
                          "idempotencyKey": "untrusted", "text": "do not play"})
         assert (await _recv(ws))["code"] == "UNAUTHORIZED"
+
+
+async def test_ui_action_only_controls_selected_physical_live_device(
+    setup: tuple[AgentServer, TestClient], monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from types import SimpleNamespace
+    from unittest.mock import Mock
+
+    from vauxr.realtime.session import RealtimeManager, get_manager
+
+    _, client = setup
+    agent, token = await create_integration("Selected Agent", "openclaw")
+    _, other_token = await create_integration("Other Agent", "openclaw")
+    cr.activate(agent.id)
+
+    manager = RealtimeManager()
+    monkeypatch.setattr("vauxr.realtime.session._manager", manager)
+    assert get_manager() is manager
+    activity = Mock()
+    manager._sessions["physical"] = SimpleNamespace(
+        is_peer_live=lambda: True, _live_service=SimpleNamespace(device_activity=activity),
+    )
+    manager._sessions["browser"] = SimpleNamespace(
+        is_peer_live=lambda: True, _live_service=SimpleNamespace(device_activity=None),
+    )
+
+    async with client.ws_connect("/agent") as ws, client.ws_connect("/agent") as other:
+        for peer, bearer in ((ws, token), (other, other_token)):
+            await _send(peer, {"type": "agent.auth", "token": bearer})
+            assert (await _recv(peer))["type"] == "agent.ready"
+
+        async def act(peer, device_id: str, action: dict[str, object]) -> dict[str, object]:
+            await _send(peer, {"type": "agent.ui.action", "deviceId": device_id,
+                               "requestId": "plugin-request", "action": action})
+            reply = await _recv(peer)
+            assert reply["type"] == "agent.ui.result"
+            assert reply["requestId"] == "plugin-request"
+            assert reply["deviceId"] == device_id
+            return reply
+
+        for action, follow_up, seconds in (
+            ({"op": "voice_end"}, False, 0),
+            ({"op": "voice_follow_up", "seconds": 4}, True, 4),
+        ):
+            reply = await act(ws, "physical", action)
+            assert reply["result"] == {
+                "requested": True, "op": action["op"], "seconds": seconds,
+                "completion": "after consumed speech and outstanding backend work",
+            }
+            activity.request_transition.assert_called_once_with(follow_up, seconds)
+            activity.reset_mock()
+
+        for removed in ("navigate", "highlight", "read", "interface_read", "interface_save", "rename_agent"):
+            assert "error" in await act(ws, "physical", {"op": removed, "revision": "old"})
+        assert "error" in await act(ws, "physical", {"op": "voice_end", "seconds": 0})
+        assert "error" in await act(ws, "physical", {"op": "voice_follow_up", "seconds": True})
+        assert "error" in await act(ws, "physical", {"op": "voice_follow_up", "seconds": 9})
+        assert "error" in await act(ws, "browser", {"op": "voice_end"})
+        assert "error" in await act(other, "physical", {"op": "voice_end"})
+        activity.request_transition.assert_not_called()

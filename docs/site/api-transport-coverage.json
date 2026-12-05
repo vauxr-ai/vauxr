@@ -66,7 +66,8 @@
     "agent.response.end",
     "agent.response.error",
     "agent.realtime.result",
-    "agent.ui.name.update"
+    "agent.ui.name.update",
+    "agent.ui.action"
   ],
   "agent_handshake_operation": "agent.auth",
   "realtime_backend_operations": [
