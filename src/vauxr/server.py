@@ -126,6 +126,10 @@ async def handle_text(
 
         if get_manager().accept_followup_ready(ctx.device_id, ws, msg.get("request_id")):
             ctx.realtime = ctx.realtime_media = True
+    elif msg_type == "realtime.followup.rejected":
+        from vauxr.realtime.session import get_manager
+
+        get_manager().reject_followup(ctx.device_id, ws, msg.get("request_id"), msg.get("reason"))
     elif msg_type == "realtime.media_ready":
         if (ctx.startup is not None and type(msg.get("startup_id")) is int
                 and type(msg.get("next_seq")) is int):

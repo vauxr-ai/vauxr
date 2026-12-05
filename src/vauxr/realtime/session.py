@@ -32,7 +32,7 @@ from vauxr.config import get_config
 from vauxr.devices.config import barge_in_enabled
 from vauxr.devices.settings import get_realtime_vad, get_realtime_vad_barge_in, get_taper
 from vauxr.pipeline import strip_follow_up_tag
-from vauxr.realtime.followup import FollowupWake
+from vauxr.realtime.followup import DEVICE_REJECTION_REASONS, FollowupWake
 from vauxr.speech.store import Selection, resolve
 
 log = logging.getLogger("vauxr.realtime")
@@ -1185,7 +1185,7 @@ class RealtimeManager:
 
     def arm_followup(self, device_id: str, ws: web.WebSocketResponse, nonce: object, startup_id: object) -> bool:
         wake = self.followup_wakes.get(device_id)
-        if (wake is None or wake.warm or not wake.matches(ws, nonce)
+        if (wake is None or wake.warm or wake.rejection is not None or not wake.matches(ws, nonce)
                 or type(startup_id) is not int or not 0 < startup_id <= 0xffffffff):
             return False
         if wake.generation is not None:
@@ -1205,6 +1205,8 @@ class RealtimeManager:
             reason = "nonce_mismatch"
         elif not wake.valid():
             reason = "authority_lost"
+        elif wake.rejection is not None:
+            reason = "device_already_rejected"
         elif not wake.warm and wake.generation is None:
             reason = "cold_not_armed"
         else:
@@ -1213,6 +1215,19 @@ class RealtimeManager:
             return True
         log.info("realtime.followup.ready rejected reason=%s", reason)
         return False
+
+    def reject_followup(
+        self, device_id: str, ws: web.WebSocketResponse, nonce: object, reason: object,
+    ) -> bool:
+        """Commit one terminal pre-ready rejection from the admitted socket."""
+        wake = self.followup_wakes.get(device_id)
+        if wake is None or wake.ready or wake.rejection is not None or not wake.matches(ws, nonce):
+            return False
+        wake.rejection = reason if isinstance(reason, str) and reason in DEVICE_REJECTION_REASONS else "unknown"
+        wake.rejected.set()
+        log.info("realtime.followup.rejected accepted path=%s reason=%s",
+                 "warm" if wake.warm else "cold", wake.rejection)
+        return True
 
     async def seed_followup_context(self, device_id: str, text: str) -> None:
         """Insert spoken assistant context without triggering another response."""

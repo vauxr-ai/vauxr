@@ -21,6 +21,12 @@ log = logging.getLogger(__name__)
 READY_SECONDS = 15
 PLAY_SECONDS = 60
 
+DEVICE_REJECTION_REASONS = frozenset({
+    "before_hello", "invalid_request", "policy_disabled", "cue_active", "playback_active",
+    "state_mismatch", "nonce_or_phase_gate", "conv_running", "task_alloc_failed", "peer_unavailable",
+    "media_resume_failed", "ready_send_failed", "cancelled", "capture_failed", "startup_failed",
+})
+
 
 @dataclass
 class FollowupWake:
@@ -31,6 +37,8 @@ class FollowupWake:
     generation: object | None = None
     startup_id: int | None = None
     ready: bool = False
+    rejection: str | None = None
+    rejected: asyncio.Event = field(default_factory=asyncio.Event)
 
     def matches(self, ws: web.WebSocketResponse, nonce: object) -> bool:
         return ws is self.ws and nonce == self.nonce and self.valid()
@@ -62,6 +70,9 @@ async def play(
                 return status
             log.info("realtime.followup sent path=%s", path)
             while valid() and manager.followup_wakes.get(device_id) is wake:
+                if wake.rejection is not None:
+                    status, reason = "rejected", "device_rejected"
+                    return status
                 session = manager._sessions.get(device_id)
                 owns_session = (session is not None and session._owns_control() and
                                 (session is warm_session if warm else session._device_wake is wake.generation
@@ -81,7 +92,12 @@ async def play(
                     else:
                         activity = service.device_activity
                         break
-                await asyncio.sleep(.05)
+                # A device rejection wakes this wait immediately. The periodic
+                # check still tracks peer/provider readiness and route ownership.
+                try:
+                    await asyncio.wait_for(wake.rejected.wait(), .05)
+                except TimeoutError:
+                    pass
             else:
                 status, reason = "cancelled", "route_or_wake_lost"
                 return status
@@ -126,7 +142,7 @@ async def play(
         if manager.followup_wakes.get(device_id) is wake:
             manager.followup_wakes.pop(device_id)
             live = registry.get(device_id)
-            if (status != "played" and (activity is None or not activity.followup_audible)
+            if (status != "played" and wake.rejection is None and (activity is None or not activity.followup_audible)
                     and live is not None and live.ws is wake.ws):
                 try:
                     async with asyncio.timeout(1):

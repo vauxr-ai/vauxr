@@ -62,6 +62,7 @@ async def test_native_followup_waits_for_exact_ready_and_never_uses_ws_audio(pat
             session._device_wake = manager._device_wakes[device_id]
             manager._sessions[device_id] = session
         assert manager.accept_followup_ready(device_id, ws, nonce)
+        assert not manager.reject_followup(device_id, ws, nonce, "cancelled")
         await asyncio.sleep(.06)
         service.speak_followup.assert_not_awaited()
         provider_ready.set()
@@ -140,6 +141,45 @@ async def test_replaced_device_socket_never_receives_cancellation() -> None:
         assert not manager.accept_followup_ready(device_id, ws, trigger["request_id"])
         assert await asyncio.wait_for(task, 1) == "cancelled"
         assert replacement.frames.empty() and ws.frames.empty()
+    finally:
+        if not task.done():
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+        registry.unregister(device_id)
+
+
+@pytest.mark.parametrize("warm,reason,expected", [
+    (True, "conv_running", "conv_running"),
+    (False, "untrusted private content", "unknown"),
+    (False, {"private": "payload"}, "unknown"),
+])
+async def test_device_rejection_fails_fast_once(warm, reason, expected, caplog) -> None:
+    caplog.set_level("INFO")
+    manager = RealtimeManager()
+    ws, other = DeviceSocket(), DeviceSocket()
+    device_id = "private-device-id"
+    entry = registry.register(device_id, ws)
+    if warm:
+        manager._sessions[device_id] = SimpleNamespace(
+            is_peer_live=lambda: True, _owns_control=lambda: True,
+        )
+    task = asyncio.create_task(followup.play(manager, entry, "private reply", lambda: True))
+    try:
+        start = await asyncio.wait_for(ws.frames.get(), 1)
+        nonce = start["request_id"]
+        assert not manager.reject_followup(device_id, other, nonce, reason)
+        assert not manager.reject_followup(device_id, ws, "wrong", reason)
+        assert manager.reject_followup(device_id, ws, nonce, reason)
+        assert not manager.reject_followup(device_id, ws, nonce, "state_mismatch")
+        assert not manager.accept_followup_ready(device_id, ws, nonce)
+        assert await asyncio.wait_for(task, 1) == "rejected"
+        assert not manager.reject_followup(device_id, ws, nonce, reason)
+        assert ws.frames.empty() and other.frames.empty()
+        assert entry.state == "idle"
+        assert f"accepted path={start['path']} reason={expected}" in caplog.text
+        assert "status=rejected reason=device_rejected" in caplog.text
+        assert all(private not in caplog.text for private in
+                   (nonce, device_id, "private reply", "untrusted private content", "payload"))
     finally:
         if not task.done():
             task.cancel()
