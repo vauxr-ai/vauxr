@@ -194,5 +194,24 @@
     "Static assets and artifact binary downloads (not audio)",
     "Wyoming provider TCP protocol (not registered client-facing API)",
     "Generated/vendor code, firmware builds and optional dependency internals"
-  ]
+  ],
+  "followup_delta": {
+    "server_revision": "529615505360e447b15bc8cfba9d935b7475eb34",
+    "device_operations_added": [
+      "realtime.followup.ready",
+      "realtime.followup.rejected"
+    ],
+    "agent_authenticated_operations_added": [
+      "agent.followup"
+    ],
+    "route_registrations_added": 0,
+    "source_paths": [
+      "src/vauxr/agents/followup.py",
+      "src/vauxr/realtime/followup.py",
+      "src/vauxr/realtime/session.py",
+      "src/vauxr/realtime/live.py",
+      "src/vauxr/server.py"
+    ],
+    "reference": "api-transports.md#asynchronous-voice-follow-up"
+  }
 }

@@ -32,6 +32,7 @@ from vauxr.config import get_config
 from vauxr.devices.config import barge_in_enabled
 from vauxr.devices.settings import get_realtime_vad, get_realtime_vad_barge_in, get_taper
 from vauxr.pipeline import strip_follow_up_tag
+from vauxr.realtime.followup import DEVICE_REJECTION_REASONS, FollowupWake
 from vauxr.speech.store import Selection, resolve
 
 log = logging.getLogger("vauxr.realtime")
@@ -500,6 +501,7 @@ class RealtimeSession:
                         # may now be relayed to the device.
                         if not await session._snapshot_speech_selection():
                             return
+                        registry.note_user_prompt(session.device_id)
                         session._turn_generation += 1
                         session._turn_active = True
                         session._touch_activity()
@@ -971,9 +973,9 @@ class RealtimeSession:
             return False
         return await _send_json(_device_ws(self.device_id), message)
 
-    async def _send_audio_end(self, follow_up: bool, *, resume_mic: bool = False) -> None:
+    async def _send_audio_end(self, follow_up: bool, *, resume_mic: bool = False) -> bool:
         if self._closed or self._ended_notified or not self._owns_control():
-            return
+            return False
         # Keep diagnostics active until control delivery succeeds, including if
         # an earlier turn was quiet or this send is cancelled.
         self._set_audio_input_expected(True)
@@ -986,7 +988,7 @@ class RealtimeSession:
             or self._closed or self._ended_notified or not self._owns_control()
             or _device_ws(self.device_id) is not ws
         ):
-            return
+            return False
         if resume_mic and follow_up and generation == self._audio_input_generation:
             self.set_mic_paused(False)
         if not follow_up and generation == self._audio_input_generation:
@@ -1002,6 +1004,7 @@ class RealtimeSession:
                 "realtime[%s]: follow_up=false — Warm-quiet (session stays alive)",
                 self.device_id,
             )
+        return True
 
     def _set_audio_input_expected(self, expected: bool) -> None:
         """Match timeout diagnostics to the device's intentional mic pause.
@@ -1082,6 +1085,7 @@ class RealtimeManager:
     """Tracks per-device pre-roll buffers, conversation log, and live sessions."""
 
     def __init__(self) -> None:
+        self.followup_wakes: dict[str, FollowupWake] = {}
         self._live_devices: set[str] = set()
         self._startups: dict[str, Any] = {}
         self._device_wakes: dict[str, object] = {}
@@ -1166,18 +1170,88 @@ class RealtimeManager:
         session = self._sessions.get(device_id)
         return session is not None and session.is_peer_live()
 
-    async def send_prompt_audio_end(self, device_id: str, follow_up: bool) -> None:
-        """Complete WS button playback and synchronize a retained realtime peer."""
+    def followup_state(self, entry: registry.DeviceEntry) -> registry.ConnectionState:
+        """A retained peer can have work in flight even when WS state is idle."""
+        session = self._sessions.get(entry.id)
+        if session is not None and session.is_peer_live():
+            activity = getattr(getattr(session, "_live_service", None), "device_activity", None)
+            if session._reply_active() or (activity is not None and activity.state == "output"):
+                return "speaking"
+            if session._awaiting_reply or (activity is not None and activity.state in {"startup", "processing"}):
+                return "processing"
+            if session._turn_active or (activity is not None and activity.state == "speech"):
+                return "listening"
+        return entry.state
+
+    def arm_followup(self, device_id: str, ws: web.WebSocketResponse, nonce: object, startup_id: object) -> bool:
+        wake = self.followup_wakes.get(device_id)
+        if (wake is None or wake.warm or wake.rejection is not None or not wake.matches(ws, nonce)
+                or type(startup_id) is not int or not 0 < startup_id <= 0xffffffff):
+            return False
+        if wake.generation is not None:
+            return wake.startup_id == startup_id and self._wake_generations.get(device_id) is wake.generation
+        wake.generation = self._wake_generations[device_id] = self._device_wakes[device_id] = object()
+        wake.startup_id = startup_id
+        self._live_devices.add(device_id)
+        return True
+
+    def accept_followup_ready(self, device_id: str, ws: web.WebSocketResponse, nonce: object) -> bool:
+        wake = self.followup_wakes.get(device_id)
+        if wake is None:
+            reason = "no_pending_wake"
+        elif wake.ws is not ws:
+            reason = "socket_mismatch"
+        elif wake.nonce != nonce:
+            reason = "nonce_mismatch"
+        elif not wake.valid():
+            reason = "authority_lost"
+        elif wake.rejection is not None:
+            reason = "device_already_rejected"
+        elif not wake.warm and wake.generation is None:
+            reason = "cold_not_armed"
+        else:
+            wake.ready = True
+            log.info("realtime.followup.ready accepted path=%s", "warm" if wake.warm else "cold")
+            return True
+        log.info("realtime.followup.ready rejected reason=%s", reason)
+        return False
+
+    def reject_followup(
+        self, device_id: str, ws: web.WebSocketResponse, nonce: object, reason: object,
+    ) -> bool:
+        """Commit one terminal pre-ready rejection from the admitted socket."""
+        wake = self.followup_wakes.get(device_id)
+        if wake is None or wake.ready or wake.rejection is not None or not wake.matches(ws, nonce):
+            return False
+        wake.rejection = reason if isinstance(reason, str) and reason in DEVICE_REJECTION_REASONS else "unknown"
+        wake.rejected.set()
+        log.info("realtime.followup.rejected accepted path=%s reason=%s",
+                 "warm" if wake.warm else "cold", wake.rejection)
+        return True
+
+    async def seed_followup_context(self, device_id: str, text: str) -> None:
+        """Insert spoken assistant context without triggering another response."""
+        session = self._sessions.get(device_id)
+        if session is None or not session.is_peer_live():
+            return
+        service = getattr(session, "_live_service", None)
+        if service is not None:
+            await service.seed_followup_context(text)
+        if session._context is not None:
+            session._context.add_message({"role": "assistant", "content": text})
+
+    async def send_prompt_audio_end(self, device_id: str, follow_up: bool) -> bool:
+        """Complete WS playback and synchronize a retained realtime peer."""
         session = self._sessions.get(device_id)
         if session is not None:
-            await session._send_audio_end(follow_up, resume_mic=True)
-        else:
-            ws = _device_ws(device_id)
-            wake = self._wake_generations.get(device_id)
-            delivered = await _send_json(ws, {"type": "audio.end", "follow_up": follow_up})
-            if (delivered and self._sessions.get(device_id) is None
-                    and self._wake_generations.get(device_id) is wake and _device_ws(device_id) is ws):
-                registry.set_state(device_id, "listening" if follow_up else "idle")
+            return await session._send_audio_end(follow_up, resume_mic=True)
+        ws = _device_ws(device_id)
+        wake = self._wake_generations.get(device_id)
+        delivered = await _send_json(ws, {"type": "audio.end", "follow_up": follow_up})
+        if (delivered and self._sessions.get(device_id) is None
+                and self._wake_generations.get(device_id) is wake and _device_ws(device_id) is ws):
+            registry.set_state(device_id, "listening" if follow_up else "idle")
+        return delivered
 
     def request_listening_transition(self, device_id: str, follow_up: bool, seconds: int) -> None:
         session = self._sessions.get(device_id)
@@ -1378,6 +1452,13 @@ class RealtimeManager:
         if startup is not None and (startup.closed or type(body.get("startup_id")) is not int
                                     or body["startup_id"] != startup.id):
             raise RealtimeOfferConflict("Offer does not belong to this startup")
+        followup = self.followup_wakes.get(device_id)
+        cold = followup if followup is not None and not followup.warm else None
+        if cold is not None and (cold.generation is None or
+                                 self._wake_generations.get(device_id) is not cold.generation
+                                 or type(body.get("startup_id")) is not int
+                                 or body["startup_id"] != cold.startup_id or not cold.valid()):
+            raise RealtimeOfferConflict("Offer does not belong to this follow-up")
         handler = self._request_handler()
         req = SmallWebRTCRequest.from_dict(
             {k: body[k] for k in ("sdp", "type", "pc_id", "restart_pc") if k in body}
@@ -1396,6 +1477,9 @@ class RealtimeManager:
                 await connection.disconnect()
                 raise RealtimeOfferConflict("Realtime wake superseded or already connected")
             existing = self._sessions.get(device_id)
+            if existing is not None and cold is not None and existing._device_wake is cold.generation:
+                await connection.disconnect()
+                raise RealtimeOfferConflict("Follow-up wake already connected")
             if existing is not None:
                 if device_id in self._startups and existing._startup is self._startups[device_id]:
                     await connection.disconnect()
@@ -1406,6 +1490,8 @@ class RealtimeManager:
                     raise RealtimeOfferConflict("Realtime wake superseded")
             session = RealtimeSession(device_id, self._agent_server)
             session._startup = self._startups.get(device_id)
+            if cold is not None:
+                session._mic_paused = True
             self._sessions[device_id] = session
             try:
                 await session.start(connection)

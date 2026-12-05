@@ -761,3 +761,50 @@ async def test_telemetry_requires_owner_cookie(method, outcome, role):
         )
         assert response.status == (outcome if role == "owner" else 401)
         assert "-secret" not in await response.text()
+
+
+async def test_followup_capability_is_bound_to_authenticated_hello_socket():
+    async with TestClient(TestServer(make_app())) as client:
+        async with client.ws_connect("/ws") as ws:
+            await ws.send_json({"type": "hello", "device_id": "speaker", "token": "device-secret",
+                                "caps": ["realtime.followup"]})
+            assert (await ws.receive_json(timeout=2))["type"] == "hello"
+            entry = device_registry.get("speaker")
+            assert entry.binding.capabilities == {"realtime.followup"}
+            await ws.send_json({"type": "voice.start"})
+            assert (await ws.receive_json(timeout=2))["type"] == "ready"
+            assert device_registry.get("speaker").binding is entry.binding
+
+        async with client.ws_connect("/ws") as ws:
+            await ws.send_json({"type": "hello", "device_id": "speaker", "token": "device-secret"})
+            assert (await ws.receive_json(timeout=2))["type"] == "hello"
+            assert not device_registry.get("speaker").binding.capabilities
+
+
+@pytest.mark.parametrize("fields,expected", [
+    ({"reason": "ready_timeout"}, "ready_timeout"),
+    ({"reason": "normal_stop"}, "normal_stop"),
+    ({"reason": "private-value"}, "unknown"),
+    ({"reason": {"private-value": "secret"}}, "unknown"),
+    ({"reason": ["private-value"]}, "unknown"),
+    ({"reason": None}, "unknown"),
+    ({"reason": True}, "unknown"),
+    ({"reason": 17}, "unknown"),
+    ({}, None),
+])
+async def test_realtime_stop_reason_logs_only_safe_values(fields, expected, monkeypatch, caplog):
+    from vauxr.realtime.session import get_manager
+
+    stop = AsyncMock()
+    monkeypatch.setattr(get_manager(), "stop", stop)
+    caplog.set_level("INFO", logger="vauxr.server")
+    async with TestClient(TestServer(make_app())) as client, client.ws_connect("/ws") as ws:
+        await ws.send_json({"type": "hello", "device_id": "speaker", "token": "device-secret"})
+        assert (await ws.receive_json(timeout=2))["type"] == "hello"
+        await ws.send_json({"type": "realtime.stop", **fields})
+        # This same-socket response fences completion of the preceding stop.
+        await ws.send_json({"type": "hello"})
+        assert (await ws.receive_json(timeout=2))["type"] == "hello"
+        stop.assert_awaited_once_with("speaker")
+        messages = [r.getMessage() for r in caplog.records if r.getMessage().startswith("realtime.stop ")]
+        assert messages == ([] if expected is None else [f"realtime.stop reason={expected}"])

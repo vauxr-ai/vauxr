@@ -421,3 +421,41 @@ async def test_prompt_follow_up_reopens_mic_only_after_current_control_delivery(
     assert session._mic_paused is (intervening not in ("none", "speech"))
     expected = {"none": "listening", "pause": "idle"}.get(intervening, "processing")
     assert device_registry.get(session.device_id).state == expected
+
+async def test_agent_error_reaches_real_rtvi_and_completes(monkeypatch: pytest.MonkeyPatch) -> None:
+    from pipecat.frames.frames import ErrorFrame, OutputTransportMessageUrgentFrame
+    from pipecat.processors.aggregators.llm_context import LLMContext
+    from pipecat.processors.frame_processor import FrameDirection
+    from pipecat.processors.frameworks.rtvi import RTVIProcessor
+
+    callbacks = {}
+    complete = AsyncMock()
+    rtvi = RTVIProcessor()
+    outbound = AsyncMock()
+    monkeypatch.setattr(rtvi, "push_frame", outbound)
+
+    def send_transcript(*_args: object) -> bool:
+        callbacks["on_error"]("run", "test backend error")
+        return True
+
+    agent = SimpleNamespace(
+        send_transcript=send_transcript,
+        add_response_listener=lambda _device, listener: callbacks.update(listener),
+        remove_response_listener=lambda *_args: None,
+    )
+    llm = AgentLLMService(device_id="log-health-test", agent_server=agent, on_turn_complete=complete)
+
+    async def route(frame, direction=FrameDirection.DOWNSTREAM):
+        if direction == FrameDirection.UPSTREAM:
+            assert isinstance(frame, ErrorFrame)
+            assert isinstance(frame.error, str)
+            assert frame.error == "test backend error"
+            await rtvi.process_frame(frame, direction)
+
+    monkeypatch.setattr(llm, "push_frame", route)
+    await llm._run_turn(LLMContext([{"role": "user", "content": "hello"}]))
+    transport = [call.args[0] for call in outbound.await_args_list
+                 if isinstance(call.args[0], OutputTransportMessageUrgentFrame)]
+    assert len(transport) == 1
+    assert transport[0].message["data"]["error"] == "test backend error"
+    complete.assert_awaited_once_with(False, "")

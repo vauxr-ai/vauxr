@@ -268,3 +268,32 @@ async def test_requested_followup_is_bounded_and_cannot_override_mute():
     for seconds in [0, 9, True, 1.5]:
         with pytest.raises(ValueError):
             activity.request_transition(True, seconds)
+
+
+async def test_native_followup_uses_audio_drain_and_opens_listening() -> None:
+    clock, fw, _session, activity = setup_activity()
+    done = activity.begin_followup(lambda: True)
+    await activity.tick()
+    assert not done.done()
+    assert not any(m['type'] == 'audio.end' for m in fw.messages)
+    track = RawAudioTrack(24000, auto_silence=False)
+    activity.bind_track(track)
+    pcm = b'\x00\x40' * 240
+    await activity.provider_audio(pcm)
+    await activity.tick()
+    assert not done.done()
+    written = track.add_audio_bytes(pcm)
+    await asyncio.wait_for(track.recv(), 1)
+    await asyncio.wait_for(written, 1)
+    track.stop()
+    clock.advance(activity.QUIET_GAP + 0.1)
+    await activity.tick()
+    assert done.result() is True
+    assert fw.messages[-1] == {'type': 'audio.end', 'follow_up': True}
+
+
+async def test_native_followup_interruption_is_not_played() -> None:
+    _clock, _fw, _session, activity = setup_activity()
+    done = activity.begin_followup(lambda: True)
+    await activity.interrupt()
+    assert done.result() is False

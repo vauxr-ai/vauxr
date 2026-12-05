@@ -102,6 +102,30 @@ drain has a separate calculated timeout. These are implementation bounds, not
 end-to-end latency promises. Browser/provider-specific live mode also exists in
 `realtime/live.py`; it must not be confused with the standard Wyoming/channel path.
 
+### Asynchronous voice follow-up
+
+An authenticated integration can send an [asynchronous follow-up](docs/site/api-transports.md#asynchronous-voice-follow-up)
+to its selected device without an outstanding voice turn. The server binds
+delivery and deduplication to that enrolled connection. A busy device can hold
+a reply briefly; a lost route, replacement connection or new prompt during a
+listening hold does not move the reply to another speaker.
+
+![Server follow-up flow: one addressed device, two playback paths](docs/diagrams/agent-followup.svg)
+
+Standard and older Realtime devices receive WebSocket PCM. Only a Realtime device
+that advertises `realtime.followup` in its authenticated hello uses native Live
+speech. Cold wakes negotiate a new peer without prompt pre-roll; warm wakes reuse
+the peer. The server waits for readiness and output drain rather than treating
+a wake or media connection as completed playback. Once attempted, native delivery
+does not fall back to WebSocket PCM. If the device later closes the peer after
+its warm idle timeout, it can report `warm_taper_expired` as a
+[stop diagnostic](docs/site/api-transports.md#realtime-stop-diagnostics).
+That reason does not affect cleanup.
+
+If a Live consultation yields without a result, the orchestration gets a private,
+non-spoken status update. It is not a completion or failure report. Later voice
+delivery, if requested, is a separate follow-up addressed to the device.
+
 ### Segmentation and speech selection
 
 Standard turns resolve a speech selection at turn start. Deployments/endpoints

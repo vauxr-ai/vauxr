@@ -191,6 +191,8 @@ WS_OPERATIONS = {
     "realtime.media_ready": Operation.DEVICE_CONTROL,
     "realtime.pause": Operation.DEVICE_CONTROL,
     "realtime.resume": Operation.DEVICE_CONTROL,
+    "realtime.followup.ready": Operation.DEVICE_CONTROL,
+    "realtime.followup.rejected": Operation.DEVICE_CONTROL,
     "realtime.stop": Operation.DEVICE_CONTROL,
     "device.button": Operation.DEVICE_BUTTON,
 }

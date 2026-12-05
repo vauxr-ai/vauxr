@@ -121,6 +121,15 @@ async def handle_text(
             _voice_abort(ctx)
     elif msg_type == "realtime.start":
         await _realtime_start(state, ws, ctx, msg)
+    elif msg_type == "realtime.followup.ready":
+        from vauxr.realtime.session import get_manager
+
+        if get_manager().accept_followup_ready(ctx.device_id, ws, msg.get("request_id")):
+            ctx.realtime = ctx.realtime_media = True
+    elif msg_type == "realtime.followup.rejected":
+        from vauxr.realtime.session import get_manager
+
+        get_manager().reject_followup(ctx.device_id, ws, msg.get("request_id"), msg.get("reason"))
     elif msg_type == "realtime.media_ready":
         if (ctx.startup is not None and type(msg.get("startup_id")) is int
                 and type(msg.get("next_seq")) is int):
@@ -131,7 +140,7 @@ async def handle_text(
     elif msg_type == "realtime.resume":
         _realtime_resume(ctx)
     elif msg_type == "realtime.stop":
-        await _realtime_stop(ctx)
+        await _realtime_stop(ctx, message=msg)
     elif msg_type == "device.button":
         await _device_button(state, ctx, msg)
     else:
@@ -227,7 +236,8 @@ async def _hello(ws: web.WebSocketResponse, ctx: ConnectionCtx, msg: dict[str, A
     # without waiting for the first voice turn.
     if device_key:
         ctx.device_id = device_key
-        registry.register(device_key, ws=ws)
+        entry = registry.register(device_key, ws=ws, principal=ctx.principal)
+        entry.binding.capabilities = frozenset(caps_list)
         platform = msg.get("platform") if isinstance(msg.get("platform"), str) else None
         fw_version = msg.get("fw_version") if isinstance(msg.get("fw_version"), str) else None
         registry.set_hello_info(device_key, platform=platform, fw_version=fw_version)
@@ -322,7 +332,7 @@ async def _voice_start(
         ctx.state = ConnectionState.IDLE
         return
     ctx.state = ConnectionState.LISTENING
-    registry.register(device_id, ws=ws, name=msg.get("name"))
+    registry.register(device_id, ws=ws, name=msg.get("name"), principal=ctx.principal)
     rate = registry.apply_output_sample_rate(device_id, msg)
     if rate is not None:
         ctx.output_sample_rate = rate
@@ -344,6 +354,7 @@ class _VoiceTurnOutput:
     device_id: str
     completed: bool = False
     failed: bool = False
+    follow_up: bool = False
 
     def turn_completed(self) -> None:
         self.completed = True
@@ -358,6 +369,8 @@ class _VoiceTurnOutput:
         message = parse_text_message(data)
         if message and message.get("type") == "error":
             self.failed = True
+        if message and message.get("type") == "audio.end":
+            self.follow_up = message.get("follow_up") is True
         if not self.closed:
             await self.ws.send_str(data)
 
@@ -374,6 +387,7 @@ async def _voice_end(state: AppState, ws: web.WebSocketResponse, ctx: Connection
         )
         return
 
+    registry.note_user_prompt(ctx.device_id)
     ctx.state = ConnectionState.PROCESSING
     registry.set_state(ctx.device_id, "processing")
     device_id = ctx.device_id
@@ -423,7 +437,7 @@ async def _voice_end(state: AppState, ws: web.WebSocketResponse, ctx: Connection
             e = registry.get(device_id)
             if e is entry and e is not None and e.abort_event is abort:
                 ctx.state = ConnectionState.IDLE
-                registry.set_state(device_id, "idle")
+                registry.set_state(device_id, "listening" if output.follow_up else "idle")
                 e.abort_event = None
 
     asyncio.create_task(_run())
@@ -450,6 +464,7 @@ async def _realtime_start(
     # utterance gets buffered and never processed until it disconnects.
     from vauxr.chat import is_active
     if is_active(device_id):
+        log.info("realtime.start rejected reason=active_text_request")
         await send_json(ws, {"type": "error", "code": "VOICE_CONFLICT",
                              "message": "A text request is active; wait for its result before starting voice"})
         return
@@ -463,6 +478,7 @@ async def _realtime_start(
         if not conflict and explicit_live and store.voice_settings(device_id)["mode"] != "realtime":
             conflict = "Live is not selected. Select an enabled Live override or agent default."
         if conflict:
+            log.info("realtime.start rejected reason=voice_policy_conflict")
             await send_json(ws, {"type": "error", "code": "VOICE_CONFLICT", "message": conflict})
             return
     # The Live flag is client-controlled. Only a durable browser enrollment
@@ -480,18 +496,29 @@ async def _realtime_start(
                 "message": "Realtime transport is not enabled for this device",
             },
         )
-        log.warning(
-            "realtime.start from %s rejected — realtime unavailable (enabled=%s host=%r transport=%s)",
-            device_id,
-            rt.enabled,
-            bool(rt.host),
-            selected_transport,
-        )
+        log.warning("realtime.start rejected reason=transport_unavailable enabled=%s host_configured=%s",
+                    rt.enabled, bool(rt.host))
+        return
+
+    if "followup_request_id" in msg:
+        from vauxr.realtime.session import get_manager
+
+        if store.voice_settings(device_id)["mode"] != "realtime":
+            log.info("realtime.start rejected reason=followup_mode_not_realtime")
+            return
+        if not get_manager().arm_followup(device_id, ws, msg["followup_request_id"], msg.get("startup_id")):
+            log.info("realtime.start rejected reason=followup_wake_mismatch")
+            return
+        ctx.realtime = True
+        ctx.startup = None
+        ctx.realtime_media = True
+        await send_json(ws, {"type": "ready"})
+        log.info("realtime.start accepted path=followup_cold")
         return
 
     ctx.device_id = device_id
     ctx.realtime = True
-    registry.register(device_id, ws=ws, name=msg.get("name"))
+    registry.register(device_id, ws=ws, name=msg.get("name"), principal=ctx.principal)
     rate = registry.apply_output_sample_rate(device_id, msg)
     if rate is not None:
         ctx.output_sample_rate = rate
@@ -502,6 +529,7 @@ async def _realtime_start(
     if (ctx.startup is not None and not ctx.startup.closed
             and type(msg.get("startup_id")) is int and msg["startup_id"] == ctx.startup.id):
         await send_json(ws, {"type": "ready"})
+        log.info("realtime.start accepted path=cold_retry")
         return
     if manager.has_live_session(device_id) and "startup_id" not in msg:
         ctx.realtime_media = True
@@ -509,7 +537,7 @@ async def _realtime_start(
         # turn on the WebRTC track — no WS pre-roll or device-VAD marker.
         registry.set_state(device_id, "listening")
         await send_json(ws, {"type": "ready"})
-        log.info("realtime.start from %s — warm re-wake on live session", device_id)
+        log.info("realtime.start accepted path=warm")
         return
 
     persisted_live = pipeline_mode(registry.get_config_for(device_id)) == "realtime"
@@ -518,6 +546,7 @@ async def _realtime_start(
 
         from vauxr.speech.store import get_store as speech_store
         if speech_store().voice_settings(device_id)["mode"] != "realtime" or not os.environ.get("OPENAI_API_KEY"):
+            log.info("realtime.start rejected reason=live_provider_unavailable")
             ctx.realtime = False
             await send_json(ws, {"type": "error", "code": "REALTIME_UNAVAILABLE",
                                 "message": "Select Realtime in speech settings and configure the server OpenAI key"})
@@ -526,6 +555,7 @@ async def _realtime_start(
     await manager.stop(device_id)
     entry = registry.get(device_id)
     if not current(ctx.principal) or entry is None or entry.ws is not ws:
+        log.info("realtime.start rejected reason=device_ownership_lost")
         await ws.close()
         return
     ctx.realtime = True
@@ -534,11 +564,13 @@ async def _realtime_start(
         ctx.realtime_media = True
         registry.set_state(device_id, "listening")
         await send_json(ws, {"type": "realtime.armed"})
+        log.info("realtime.start accepted path=explicit_live")
         return
 
     ctx.realtime_media = False
     startup_id = msg.get("startup_id")
     if type(startup_id) is not int or not 0 < startup_id <= 0xffffffff:
+        log.info("realtime.start rejected reason=invalid_startup_id")
         await _realtime_stop(ctx)
         await send_json(ws, {"type": "error", "code": "REALTIME_STARTUP_REQUIRED",
                              "message": "Device requires the streaming startup protocol"})
@@ -563,6 +595,7 @@ async def _realtime_start(
     ctx.state = ConnectionState.LISTENING
     registry.set_state(device_id, "listening")
     await send_json(ws, {"type": "ready"})
+    log.info("realtime.start accepted path=cold")
 
 
 def _realtime_pause(ctx: ConnectionCtx) -> None:
@@ -572,6 +605,9 @@ def _realtime_pause(ctx: ConnectionCtx) -> None:
     from vauxr.realtime.session import get_manager
 
     get_manager().set_mic_paused(ctx.device_id, True)
+    entry = registry.get(ctx.device_id)
+    if entry is not None and entry.state == "listening":
+        registry.set_state(ctx.device_id, "idle")
     log.info("realtime.pause from %s", ctx.device_id)
 
 
@@ -581,13 +617,33 @@ def _realtime_resume(ctx: ConnectionCtx) -> None:
         return
     from vauxr.realtime.session import get_manager
 
+    entry = registry.get(ctx.device_id)
+    if entry is not None and entry.state == "speaking":
+        registry.abort_active_turn(ctx.device_id)
     get_manager().set_mic_paused(ctx.device_id, False)
+    if entry is not None and entry.state != "processing":
+        registry.set_state(ctx.device_id, "listening")
     log.info("realtime.resume from %s", ctx.device_id)
 
 
-async def _realtime_stop(ctx: ConnectionCtx) -> None:
+_REALTIME_STOP_REASONS = frozenset({
+    "start_send_failed", "capture_alloc_failed", "ready_timeout", "ready_audio_end",
+    "capture_failed", "webrtc_not_inited", "loop_alloc_failed", "http_alloc_failed",
+    "peer_open_failed", "peer_new_conn_failed", "peer_connect_failed", "peer_connect_timeout",
+    "media_start_failed", "media_ready_send_failed", "warm_taper_expired", "peer_dropped",
+    "normal_stop", "already_open",
+})
+
+
+async def _realtime_stop(ctx: ConnectionCtx, *, message: dict[str, Any] | None = None) -> None:
     if not ctx.device_id:
         return
+    # Only the authenticated WS dispatcher passes a device message; internal
+    # cleanup and legacy frames without a reason keep their existing behavior.
+    if message is not None and "reason" in message:
+        reason = message["reason"]
+        code = reason if isinstance(reason, str) and reason in _REALTIME_STOP_REASONS else "unknown"
+        log.info("realtime.stop reason=%s", code)
     from vauxr.realtime.session import get_manager
 
     _voice_abort(ctx)
