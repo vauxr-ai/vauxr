@@ -19,7 +19,6 @@ from typing import Any
 
 from loguru import logger
 from pipecat.frames.frames import (
-    ErrorFrame,
     Frame,
     LLMContextFrame,
     LLMFullResponseEndFrame,
@@ -300,7 +299,7 @@ class AgentLLMService(LLMService):
 
         if error:
             logger.error("AgentLLM error for {}: {}", self._device_id, error)
-            await self.push_error(ErrorFrame(error))
+            await self.push_error(error)
             if on_turn_complete:
                 await self._maybe_await(on_turn_complete(False, ""))
             return
