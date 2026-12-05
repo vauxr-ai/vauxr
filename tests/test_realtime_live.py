@@ -24,12 +24,14 @@ from pipecat.transports.smallwebrtc.transport import RawAudioTrack, SmallWebRTCC
 from vauxr.realtime.live import LiveService
 
 
-@pytest.mark.parametrize('physical', [False, True])
-async def test_installed_live_audio_delegation_recording_and_shutdown(monkeypatch, physical):
+@pytest.mark.parametrize('physical,yielded', [(False, False), (True, False), (True, True)])
+async def test_installed_live_audio_delegation_recording_and_shutdown(monkeypatch, physical, yielded):
     assert version("pipecat-ai") == "1.9.0"
     monkeypatch.setenv("OPENAI_API_KEY", "local-test-only")
     wire, operations, output_audio = [], [], []
     started, delegated, release, spoken, received_mic, disconnected = (asyncio.Event() for _ in range(6))
+
+    thinking = asyncio.Event()
 
     async def request(agent, device, session, operation, payload, timeout):
         assert (agent, device) == ("selected", "browser")
@@ -39,7 +41,7 @@ async def test_installed_live_audio_delegation_recording_and_shutdown(monkeypatc
             assert records[0]["text"] == "Turn on the lamp"
             delegated.set()
             await release.wait()
-            return {"text": "The backend action completed once."}
+            return {"text": "", "yielded": True} if yielded else {"text": "The backend action completed once."}
         return {"recorded": len(payload["fragments"])}
 
     session = SimpleNamespace(_agent_server=SimpleNamespace(realtime_request=request), device_id="browser",
@@ -127,6 +129,8 @@ async def test_installed_live_audio_delegation_recording_and_shutdown(monkeypatc
                     ]:
                         await ws.send(json.dumps(update))
                     received_mic.set()
+                elif event["type"] == "session.thinking.append" and event["delegation_id"] == "one":
+                    thinking.set()
                 elif event["type"] == "session.commentary.append":
                     await ws.send(json.dumps({"type": "session.output_transcript.delta", "delta": "Done"}))
                     spoken.set()
@@ -193,6 +197,14 @@ async def test_installed_live_audio_delegation_recording_and_shutdown(monkeypatc
                     await asyncio.sleep(0.01)
             assert b"".join(output_audio) == expected_audio + correction_audio
             release.set()
+            if yielded:
+                await asyncio.wait_for(thinking.wait(), 5)
+                await llm.finish_transcript()
+                assert [(e["type"], e["content"]) for e in wire if e.get("delegation_id") == "one"] == [
+                    ("session.thinking.append", "The backend yielded and has not reported a final result."),
+                ]
+                assert not spoken.is_set()
+                return
             await asyncio.wait_for(spoken.wait(), 5)
             await wait_for_controls(lambda ts: any(t["text"] == "Done" for t in ts))
             if physical:

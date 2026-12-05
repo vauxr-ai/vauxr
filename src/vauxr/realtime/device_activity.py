@@ -38,6 +38,30 @@ class DeviceActivity:
         self.window_seconds = 0
         self.window_deadline: float | None = None
 
+        self.followup_done: asyncio.Future[bool] | None = None
+        self.followup_valid: Callable[[], bool] | None = None
+        self.followup_audible = False
+
+    def begin_followup(self, valid: Callable[[], bool]) -> asyncio.Future[bool]:
+        self.followup_valid = valid
+        self.followup_done = asyncio.get_running_loop().create_future()
+        self.followup_audible = False
+        self.requested_follow_up = None
+        self.window_deadline = None
+        self.user_speaking = False
+        self.processing = True
+        self._state('processing')
+        return self.followup_done
+
+    def end_followup(self) -> None:
+        self._finish_followup(False)
+        self.followup_done = None
+        self.followup_valid = None
+
+    def _finish_followup(self, played: bool) -> None:
+        if self.followup_done is not None and not self.followup_done.done():
+            self.followup_done.set_result(played)
+
     def owns(self):
         return (not self.closed and not self.session._closed and
                 not self.session._ended_notified and self.session._owns_control())
@@ -45,7 +69,8 @@ class DeviceActivity:
     def admitted(self):
         startup = getattr(self.session, "_startup", None)
         return (self.owns() and (startup is None or (startup.complete and startup.provider_ready))
-                and not self.session._mic_paused)
+                and not self.session._mic_paused
+                and (self.followup_valid is None or self.followup_valid()))
 
     def request_transition(self, follow_up: bool, seconds: int) -> None:
         if (not self.admitted() or type(follow_up) is not bool or type(seconds) is not int
@@ -175,6 +200,9 @@ class DeviceActivity:
                         await self.stop()
                         return
             if self.state == 'listening':
+                if (self.followup_done is not None and not self.followup_done.done()
+                        and not self.followup_audible):
+                    return
                 if self.last_sent != float('-inf'):
                     return
                 message = {'type': 'audio.end', 'follow_up': True}
@@ -200,6 +228,11 @@ class DeviceActivity:
             if revision == self.revision and self.admitted():
                 self.last_sent = now
                 self.session._touch_activity()
+                if self.followup_done is not None and self.state == 'listening':
+                    from vauxr.devices.registry import set_state
+
+                    set_state(self.session.device_id, 'listening')
+                    self._finish_followup(True)
                 if first_notice:
                     log.info('physical_live activity=%s control=%s', self.state, message['type'])
 
@@ -223,6 +256,8 @@ class DeviceActivity:
             epoch = self.epoch
             frame = await recv()
             if epoch == self.epoch and self.admitted() and audible(frame.to_ndarray().tobytes()):
+                if self.followup_done is not None:
+                    self.followup_audible = True
                 self.last_output = self.clock()
                 self.processing = False
                 self._state('output')
@@ -232,6 +267,7 @@ class DeviceActivity:
     async def interrupt(self):
         if not self.admitted():
             return
+        self._finish_followup(False)
         self.epoch += 1
         self.pending_writes = 0
         self.processing = self.user_speaking = False
@@ -253,6 +289,7 @@ class DeviceActivity:
             asyncio.create_task(self.session.close())
 
     def close(self):
+        self._finish_followup(False)
         self.closed = True
         self.epoch += 1
         if self.task and self.task is not asyncio.current_task():

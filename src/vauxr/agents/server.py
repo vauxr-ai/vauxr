@@ -20,6 +20,7 @@ from aiohttp import WSMsgType, web
 
 import vauxr.agents.registry as agent_registry
 import vauxr.auth.connections as auth_connections
+from vauxr.agents.followup import Followups
 from vauxr.auth.policy import Operation, Principal, allowed, audit_denial
 from vauxr.auth.service import authenticate, current
 from vauxr.config import get_config
@@ -67,6 +68,7 @@ async def _send_json(ws: web.WebSocketResponse, obj: dict[str, Any]) -> None:
 
 class AgentServer:
     def __init__(self) -> None:
+        self._followups = Followups()
         self._realtime_requests: dict[str, tuple[_Connection, str, asyncio.Future]] = {}
         self._connections: dict[str, _Connection] = {}
         # Bounded admission history survives listener removal / local cancellation.
@@ -334,6 +336,7 @@ class AgentServer:
 
                 await self._handle_authenticated_message(conn, payload)
         finally:
+            self._followups.disconnect(conn)
             auth_connections.release(conn.authority)
             auth_done.set()
             timeout_task.cancel()
@@ -415,6 +418,7 @@ class AgentServer:
             or not isinstance(msg.get("type"), str)
             or msg.get("type")
             not in {
+                "agent.followup",
                 "agent.response.delta",
                 "agent.response.end",
                 "agent.response.error",
@@ -436,6 +440,16 @@ class AgentServer:
             return
         msg_type = msg["type"]
         is_selected = active is not None and active.id == conn.agent.id
+        if msg_type == "agent.followup":
+            agent_id = conn.agent.id
+
+            def selected() -> bool:
+                route = agent_registry.get_for_device(device_id) if isinstance(device_id, str) else None
+                return (route is not None and route.id == agent_id and not conn.ws.closed
+                        and self._connections.get(route.id) is conn and current(conn.principal))
+
+            await self._followups.submit(conn, msg, selected, lambda result: _send_json(conn.ws, result))
+            return
         origin = None
         if msg_type == "agent.ui.action":
             request_id = msg.get("requestId")

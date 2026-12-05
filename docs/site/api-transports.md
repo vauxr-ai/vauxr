@@ -5,6 +5,10 @@ For REST operations see [HTTP API](api.md); for identity and routing see
 [types and instances](concepts.md). The [coverage ledger](https://github.com/vauxr-ai/vauxr/blob/docs/complete-api-reference/docs/site/api-transport-coverage.json)
 records registration, evidence, consumer revisions and verification limits.
 
+VXR-11 follow-up and yielded-consult behavior is source-checked at
+**529615505360e447b15bc8cfba9d935b7475eb34**; the rest of the reference retains
+the baseline above.
+
 ## Routes and authority
 
 | Method/path | Status | Contract |
@@ -58,12 +62,14 @@ All rows require the bound device identity. Fields below are in addition to `typ
 
 | Type | Fields, defaults and effect |
 | --- | --- |
-| `hello` | First-frame credential/identity as above; optional `caps: string[]` (non-strings ignored, default empty), `platform: string`, `fw_version: string`, output-rate hints below. Registers an idle device and returns server policy. |
+| `hello` | First-frame credential/identity as above; optional `caps: string[]` (non-strings ignored, default empty), `platform: string`, `fw_version: string`, output-rate hints below. Registers an idle device and returns server policy. The exact `realtime.followup` capability applies only to this authenticated connection. |
 | `voice.start` | Optional `name` (registration metadata), output-rate hints. Aborts old standard turn, clears capture, resolves speech settings, enters listening and returns `ready`. Ignored during active realtime. |
 | `voice.end` | No fields. Ends standard capture and starts asynchronous processing; without listening returns `INVALID_STATE` / `Not in listening state`. Ignored during realtime. |
 | `abort` | No fields. Clears standard capture/active output or stops realtime; no success acknowledgement. |
-| `realtime.start` | Optional `name`, rate hints; physical cold wake requires `startup_id: integer` in 1…4294967295. `mode: "live"` explicitly selects browser Live subject to durable browser enrollment/policy; otherwise selected pipeline applies. Returns `ready` or browser Live `realtime.armed`. |
+| `realtime.start` | Optional `name`, rate hints; physical cold wake requires `startup_id: integer` in 1…4294967295. `mode: "live"` explicitly selects browser Live subject to durable browser enrollment/policy; otherwise selected pipeline applies. Returns `ready` or browser Live `realtime.armed`. Native cold follow-up also supplies `followup_request_id: string`. |
 | `realtime.media_ready` | `startup_id: integer`, `next_seq: integer`; closes the WS pre-roll segment only when startup ID matches and next sequence is exact. Invalid types/stale IDs do not complete startup. |
+| `realtime.followup.ready` | `request_id: string`; signals media readiness for the matching native wake on this socket, after arming on the cold path. Not a playback receipt. |
+| `realtime.followup.rejected` | `request_id: string`, optional `reason: string`; fails the matching wake before ready. Unknown reasons are logged as `unknown`. |
 | `realtime.pause` | Pause realtime microphone admission (warm quiet), no acknowledgement. |
 | `realtime.resume` | Resume realtime microphone admission, no acknowledgement. |
 | `realtime.stop` | Stop peer/startup and abort local turn, no acknowledgement. |
@@ -85,6 +91,8 @@ apply. These are playback hints, **not** microphone-format negotiation.
 | `ready` | No additional fields; capture/start accepted, not completed audio |
 | `realtime.armed` | Browser Live armed; send SDP offer next |
 | `realtime.ready` | Realtime pipeline ready; not a playback receipt |
+| `realtime.followup` | `request_id: string` (32 hex characters), `path: "cold" \| "warm"`, `expect_user: false`; prepares media for a native reply, without asking for user speech. |
+| `realtime.followup.cancel` | `request_id: string`; best-effort cleanup of an abandoned wake before audible output, not another delivery attempt. |
 | `speech.start` | Realtime detected speech |
 | `transcript` | `text: string`, recognized user utterance |
 | `audio.start` | Standard PCM output includes `sample_rate: integer` Hz; realtime control may omit it because media is on RTP |
@@ -192,6 +200,39 @@ returns `FORBIDDEN` without closing the shared integration. Recognized stale
 output is discarded without cancelling unrelated devices or backend work.
 Unknown authenticated operations instead fail authorization and close.
 
+### Asynchronous voice follow-up
+
+Send `{"type":"agent.followup","deviceId":"DEVICE_ID","idempotencyKey":"RESULT_ID","text":"The report is ready."}`
+on the current authenticated `/agent` socket with `voice.respond`. The agent
+must be selected for the exact connected, enrolled device; no previous voice
+turn or run ID is required. Only these fields are accepted. `deviceId` is
+1–256 characters, `idempotencyKey` is 1–128, and `text` is at most 2,000 and
+must not be blank. Requests without string correlation fields are ignored.
+Keys are reserved on the current device connection, not across reconnects.
+
+`agent.followup.result` echoes `deviceId` and `idempotencyKey` with `status`
+and optional `reason`. `held` is interim: a busy device has up to 30 seconds
+to become idle. Terminal status is `played`, `duplicate`, `offline`,
+`rejected`, `expired` or `cancelled`. Route or socket loss cancels pending
+delivery; a new prompt cancels a hold that was in a listening window.
+There is no alternate speaker or replay across reconnects.
+
+- **Standard and Realtime without the exact capability:** WebSocket
+  `audio.start`, `0x02` PCM, then `audio.end` with `follow_up: true` on
+  success. `played` means the server completed these sends, not that a
+  speaker was heard.
+- **Realtime with `realtime.followup` in authenticated `hello.caps`:** the
+  server sends a native wake on `/ws`. Cold devices send `realtime.start`
+  with the matching `followup_request_id` and a new `startup_id`, then
+  negotiate `/api/offer` with that startup ID and signal readiness. This is
+  not a user-prompt startup: skip WS microphone pre-roll and
+  `realtime.media_ready`. Warm devices reuse the live peer and signal
+  readiness without a new start or offer. The server waits up to 15 seconds
+  for the matching device, peer and provider to be ready. Success requires
+  native WebRTC output to drain before `audio.end` with `follow_up: true`
+  and the follow-up listening transition; `played` is still server-side evidence. Native rejection, timeout or
+  failure never retries via WebSocket PCM.
+
 ### Realtime backend exchange (internal integration contract)
 
 Server sends `agent.realtime.request` with string `requestId` (32 hex characters),
@@ -208,8 +249,13 @@ send backend cancellation. Check backend status before retrying an action.
 | --- | --- | --- |
 | `bootstrap` | `{}` | `instructions: string`, `messages: {role,content}[]`, `sessionId: string`; opens ephemeral scope on durable device conversation |
 | `record` | `fragments: array` (max 64) | `recorded: integer`; records without dispatching actions |
-| `consult` | `request: string` (max 32000 characters at plugin) | `text: string`; dispatches latest consultation and may execute tools |
+| `consult` | `request: string` (max 32000 characters at plugin) | `text: string`, optional `yielded: boolean`; dispatches latest consultation and may execute tools |
 | `release` | `{}` | `released:true`; drops ephemeral scope, not durable transcript |
+
+When a Live consult returns `yielded: true` with empty or blank text, the server
+reports internally that the backend yielded and has not reported a final result.
+This private thinking update is not spoken and does not claim the action failed
+or succeeded. A yielded consult is not itself an asynchronous voice follow-up.
 
 Each record fragment has `id` matching `[a-zA-Z0-9_-]{1,100}`, `role` user or
 assistant, `text: string` up to 16000 characters and optional `delivered: boolean`.
@@ -240,7 +286,8 @@ but the inspected server does not emit it; do not depend on it.
 
 ## WebRTC signaling: POST `/api/offer`
 
-Send JSON after a successful `realtime.start`. Authentication accepts an exact
+Send JSON after a successful `realtime.start` (including a native cold
+follow-up arm). Authentication accepts an exact
 `Authorization: Bearer DEVICE_CREDENTIAL` or a body `token: string`. If both are
 present they must authenticate to the same principal. Device identity must match
 the credential's subject (`realtime.offer` permission); owner/integration tokens
