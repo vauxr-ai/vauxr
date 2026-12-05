@@ -140,7 +140,7 @@ async def handle_text(
     elif msg_type == "realtime.resume":
         _realtime_resume(ctx)
     elif msg_type == "realtime.stop":
-        await _realtime_stop(ctx)
+        await _realtime_stop(ctx, message=msg)
     elif msg_type == "device.button":
         await _device_button(state, ctx, msg)
     else:
@@ -626,9 +626,24 @@ def _realtime_resume(ctx: ConnectionCtx) -> None:
     log.info("realtime.resume from %s", ctx.device_id)
 
 
-async def _realtime_stop(ctx: ConnectionCtx) -> None:
+_REALTIME_STOP_REASONS = frozenset({
+    "start_send_failed", "capture_alloc_failed", "ready_timeout", "ready_audio_end",
+    "capture_failed", "webrtc_not_inited", "loop_alloc_failed", "http_alloc_failed",
+    "peer_open_failed", "peer_new_conn_failed", "peer_connect_failed", "peer_connect_timeout",
+    "media_start_failed", "media_ready_send_failed", "warm_taper_expired", "peer_dropped",
+    "normal_stop", "already_open",
+})
+
+
+async def _realtime_stop(ctx: ConnectionCtx, *, message: dict[str, Any] | None = None) -> None:
     if not ctx.device_id:
         return
+    # Only the authenticated WS dispatcher passes a device message; internal
+    # cleanup and legacy frames without a reason keep their existing behavior.
+    if message is not None and "reason" in message:
+        reason = message["reason"]
+        code = reason if isinstance(reason, str) and reason in _REALTIME_STOP_REASONS else "unknown"
+        log.info("realtime.stop reason=%s", code)
     from vauxr.realtime.session import get_manager
 
     _voice_abort(ctx)
