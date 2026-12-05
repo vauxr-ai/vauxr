@@ -63,8 +63,8 @@ for (const width of [375, 390, 1366]) for (const theme of ["light", "dark"]) {
       await companion.getByRole("button", { name: "Send text", exact: true }).click();
       await expect.poll(() => agent.messages.some(frame => frame.type === "agent.transcript")).toBe(true);
       const frame = agent.messages.find(frame => frame.type === "agent.transcript")!;
-      expect(frame.text).toContain("Explain the selected display name");
-      expect(frame.text).toContain("Untrusted browser UI data");
+      expect(frame.text).toBe("Explain the selected display name");
+      expect(frame).not.toHaveProperty("uiContext");
       expect(frame.text).not.toContain(delivery.credential);
       agent.ws.send(JSON.stringify({ type: "agent.response.delta", deviceId: frame.deviceId, runId: "text-run", text: "The display name identifies this agent. This is a text-only response." }));
       agent.ws.send(JSON.stringify({ type: "agent.response.end", deviceId: frame.deviceId, runId: "text-run" }));

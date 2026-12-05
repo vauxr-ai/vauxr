@@ -8,45 +8,19 @@ const listAgents = vi.fn(async () => agents);
 vi.mock("../hooks/useAgents", () => ({ useAgents: () => ({ listAgents }) }));
 const credential = () => "browser-private";
 function setup() {
-  let revision = 0;
-  const fetcher = vi.fn(async (path: string, init?: RequestInit) => {
-    const body = JSON.parse(String(init?.body || "{}"));
+  const fetcher = vi.fn(async (path: string, _init?: RequestInit) => {
     const response = path.endsWith("/speech") ? { policy: { agent_id: "agent" } }
-      : path.endsWith("/context") ? { ...body, revision: `revision-${++revision}` }
       : {};
     return new Response(JSON.stringify(response), { status: 200 });
   });
   vi.stubGlobal("fetch", fetcher); setCsrf("csrf");
   return fetcher;
 }
-const props = { browserId: "B1", credential, epoch: 1, route: "agents",
-  selection: { id: "agent", name: "Household" }, onSwitch: vi.fn() };
+const props = { browserId: "B1", credential, epoch: 1, onSwitch: vi.fn() };
 
 afterEach(() => { vi.unstubAllGlobals(); vi.clearAllMocks(); });
 
-test("saves display name directly with browser and CSRF proof, without confirmation", async () => {
-  const fetcher = setup(); const user = userEvent.setup();
-  const mounted = render(<CompanionControls {...props} />);
-  await waitFor(() => expect(screen.getByLabelText("Display name")).toBeEnabled());
-  await user.type(screen.getByLabelText("Display name"), "Kitchen");
-  await user.click(screen.getByText("Save display name"));
-  await waitFor(() => expect(fetcher.mock.calls.some(([path]) => path === "/api/agents/agent")).toBe(true));
-  const call = fetcher.mock.calls.find(([path]) => path === "/api/agents/agent")!;
-  expect(call[1]?.method).toBe("PATCH");
-  expect(JSON.parse(String(call[1]?.body))).toEqual({ name: "Kitchen" });
-  expect(screen.queryByRole("group")).not.toBeInTheDocument();
-  mounted.rerender(<CompanionControls {...props} route="settings" selection={null} />);
-  expect(screen.queryByLabelText("Display name")).not.toBeInTheDocument();
-  for (const [path, init] of fetcher.mock.calls.filter(([path]) => path.includes("/companion/"))) {
-    const headers = new Headers(init?.headers);
-    expect(headers.get("X-Vauxr-Browser")).toBe("browser-private");
-    expect(headers.get("X-CSRF-Token")).toBe("csrf");
-    expect(String(init?.body)).not.toContain("browser-private");
-    expect(path).not.toContain("?");
-  }
-});
-
-test("switch affects only proven browser and reconnect republishes context without mic access", async () => {
+test("switch affects only proven browser and reconnect refreshes routing without publishing page state or accessing the mic", async () => {
   const fetcher = setup(); const user = userEvent.setup();
   const getUserMedia = vi.fn(); vi.stubGlobal("navigator", { mediaDevices: { getUserMedia } });
   const mounted = render(<CompanionControls {...props} />);
@@ -56,9 +30,15 @@ test("switch affects only proven browser and reconnect republishes context witho
   const selection = fetcher.mock.calls.find(([path]) => path.endsWith("/select"));
   expect(JSON.parse(String(selection?.[1]?.body))).toEqual({ browser_id: "B1", agent_id: "other" });
   expect(fetcher.mock.calls.some(([path]) => path.includes("activate"))).toBe(false);
-  const before = fetcher.mock.calls.filter(([path]) => path.endsWith("/context")).length;
+  const before = fetcher.mock.calls.filter(([path]) => path.endsWith("/speech")).length;
   mounted.rerender(<CompanionControls {...props} epoch={2} />);
-  await waitFor(() => expect(fetcher.mock.calls.filter(([path]) => path.endsWith("/context")).length).toBeGreaterThan(before));
+  await waitFor(() => expect(fetcher.mock.calls.filter(([path]) => path.endsWith("/speech"))).toHaveLength(before + 1));
+  expect(fetcher.mock.calls.filter(([path]) => path.includes("/companion/")).map(([path]) => path))
+    .toEqual(["/api/companion/select"]);
+  const headers = new Headers(selection?.[1]?.headers);
+  expect(headers.get("X-Vauxr-Browser")).toBe("browser-private");
+  expect(headers.get("X-CSRF-Token")).toBe("csrf");
+  expect(String(selection?.[1]?.body)).not.toContain("browser-private");
   expect(getUserMedia).not.toHaveBeenCalled();
 });
 

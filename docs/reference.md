@@ -58,26 +58,16 @@ explains WS-to-RTP ordering and why transport readiness differs from provider re
 | Standard segment queue | Unbounded pending text; serial synthesis; cooperative abort between callbacks |
 | Retired connection close | 2 s observation deadline; failed/noncooperative attempts remain retained |
 | Realtime prefill | 120 ms default, constructor accepts `(0, 500]` ms; not sustained backpressure |
-| Companion context | 128 transient views, 1 h expiry; authority and routing fingerprint rechecked |
-| Companion UI delivery | 64 pending events total, 4/device; 10 s receipt timeout |
 | Browser text turn | 120 s deadline; 32,000-character response cap; uncertain actions must not be blindly retried |
-| Static interface source | Title 120, HTML 20,000, CSS 12,000 characters; exact document revision required for save |
 
 Sources: [output buffer](../src/vauxr/realtime/output_buffer.py),
 [connection teardown](../src/vauxr/auth/connections.py),
-[Companion](../src/vauxr/companion.py), [chat](../src/vauxr/chat.py),
-[interface](../src/vauxr/interface.py). These are resource limits, not latency or
+[browser text chat](../src/vauxr/chat.py). These are resource limits, not latency or
 exactly-once external-action promises.
 
-## Browser and static interface contracts
+## Browser credential contracts
 
 Owner HTTP calls pass through [ownerFetch](../web-client/src/auth/api.ts), which
 removes Authorization headers and sends same-origin cookies. Lifecycle client
 calls intentionally omit cookies and use their scoped bearer. Browser voice
 has a separately persisted identity; logging into the portal is not its enrollment.
-
-The static interface is sanitized HTML/CSS, not a script runner. Saving requires
-the exact revision returned by read; conflict means refresh before saving.
-Preview does not publish. Resource loading, scripts, forms and frames are blocked
-by its sanitizer/CSP. Companion UI receipts report whether the page applied an
-action, not conversation continuity or approval for arbitrary tools.

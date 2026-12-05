@@ -303,7 +303,8 @@ invisible controls cannot catch clicks or Tab during the animation.
 Keep every section’s short tagline visible when selected and unselected, on both
 desktop and mobile. On mobile, keep two columns, hide the chevrons, and let labels
 and taglines wrap without horizontal overflow. Selection must not change the
-height of a navigation item.
+height of a navigation item. Settings navigation is owner-driven; the voice
+companion does not change the selected section or highlight controls.
 
 ### Privacy and telemetry
 

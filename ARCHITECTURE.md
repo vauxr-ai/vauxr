@@ -259,12 +259,10 @@ state before retrying.
 
 ### The portal is not an arbitrary execution environment
 
-Owner management and enrolled browser voice use different authority. Companion
-context is explicitly untrusted descriptive data, bound to current authority and
-a revision; UI events need correlated receipts. The static interface accepts only
-bounded HTML/CSS with sanitization and CSP. It does not provide shell, script or
-network execution. These are implemented boundaries, not claims that every
-provider or browser error path has been fault-tested.
+Owner management and enrolled browser voice use different credentials. Browser
+text chat and conversation-agent selection require both a valid owner session
+and proof of the enrolled browser identity. Browsing Settings or selecting an
+agent to inspect does not send page content to the conversation agent.
 
 For guided practice see the [tutorial](docs/tutorial.md), for operational steps
 see [how-to guides](docs/how-to.md), and for exact limits see [reference](docs/reference.md).

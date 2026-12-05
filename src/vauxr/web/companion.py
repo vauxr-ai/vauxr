@@ -8,7 +8,6 @@ from collections.abc import Awaitable, Callable
 
 from aiohttp import web
 
-from vauxr import companion
 from vauxr.auth.policy import Role
 from vauxr.auth.service import authenticate, get_store
 from vauxr.config_files import unique_object
@@ -43,20 +42,10 @@ def attach_companion(app: web.Application, boundary: Callable[[Handler], Handler
             if not isinstance(body, dict) or body.pop("browser_id", None) != browser.subject:
                 raise ValueError()
             action = request.match_info["action"]
-            if action == "events":
-                if body:
-                    raise ValueError()
-                result = {"events": companion.events(browser.subject)}
-            elif action == "ack":
-                companion.acknowledge(browser.subject, body)
-                result = {"ok": True}
-            elif action == "context":
-                result = companion.publish(browser, body)
-            elif action == "select":
+            if action == "select":
                 if set(body) != {"agent_id"} or not isinstance(body["agent_id"], str):
                     raise ValueError()
                 speech_store().update(body, browser.subject)
-                companion._views.pop(companion._key(browser.subject), None)
                 result = {"agent_id": body["agent_id"]}
             elif action == "chat":
                 from vauxr.chat import ChatError, run_chat
@@ -83,6 +72,6 @@ def attach_companion(app: web.Application, boundary: Callable[[Handler], Handler
         except OSError:
             return web.json_response({"error": "Save unavailable; refresh before retrying"}, status=503)
         except (ValueError, TypeError, KeyError, TimeoutError):
-            return web.json_response({"error": "Context changed or invalid request; refresh before retrying"}, status=409)
+            return web.json_response({"error": "Invalid companion request; refresh before retrying"}, status=409)
 
     app.router.add_post("/api/companion/{action}", boundary(operation))

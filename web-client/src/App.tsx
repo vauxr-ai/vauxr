@@ -8,7 +8,7 @@ import Layout from "./components/Layout";
 import Sidebar, { type SectionId } from "./components/Sidebar";
 import TalkPanel, { type TalkMode } from "./components/TalkPanel";
 import { AppearanceProvider } from "./components/Appearance";
-import CompanionControls, { type Selection } from "./components/CompanionControls";
+import CompanionControls from "./components/CompanionControls";
 import Companion from "./components/Companion";
 import { companionStatus } from "./hooks/companionStatus";
 import { useActiveRoute } from "./hooks/useActiveRoute";
@@ -46,26 +46,6 @@ function OwnerApp() {
   const [companionOpen, setCompanionOpen] = useState(false);
   const [viewContext, setViewContext] = useState("Agents");
   const activeRoute = useActiveRoute();
-  const [selection, setSelection] = useState<Selection | null>(null);
-  useEffect(() => {
-    const action = (raw: Event) => {
-      const event = (raw as CustomEvent).detail;
-      if (event.op === "navigate" && ["agents", "devices", "settings"].includes(event.route) && !settingsDirty) {
-        setActiveSection(event.route);
-        requestAnimationFrame(() => event.acknowledge(true));
-      } else if (event.op === "highlight" && activeSection === "agents" && selection?.id === event.resource_id) {
-        const target = document.querySelector<HTMLInputElement>('[data-vauxr-control="agent-name"]');
-        if (!target) { event.acknowledge(false); return; }
-        target.scrollIntoView({block:"center"}); target.focus();
-        target.style.outline = "3px solid #8b5cf6";
-        window.setTimeout(() => {target.style.outline = "";}, 3000);
-        event.acknowledge(true);
-      } else event.acknowledge(false);
-    };
-    window.addEventListener("vauxr-ui-action", action);
-    return () => window.removeEventListener("vauxr-ui-action", action);
-  }, [activeSection, selection?.id, settingsDirty]);
-
   const browserCredential = useCallback(() => credential.current, []);
   const [enrollingBrowser, setEnrollingBrowser] = useState(false);
   useEffect(() => {
@@ -598,7 +578,7 @@ function OwnerApp() {
               />
             </>
           ) : (
-            <AgentsPanel refreshVersion={agentsRefreshVersion} onContext={setViewContext} onSelection={setSelection} browserDeviceId={deviceId} browserConnected={isConnected} browserCredential={browserCredential} />
+            <AgentsPanel refreshVersion={agentsRefreshVersion} onContext={setViewContext} browserDeviceId={deviceId} browserConnected={isConnected} browserCredential={browserCredential} />
           )}
 
         </div>
@@ -627,8 +607,7 @@ function OwnerApp() {
           }
         >
           <CompanionControls browserId={deviceId} credential={browserCredential}
-            epoch={connectionEpoch} route={activeSection}
-            selection={activeSection === "agents" ? selection : null}
+            epoch={connectionEpoch}
             onSwitch={stopVoice} />
           {micUnavailable && !chatOnly && <MicWarning />}
           {(voiceConflict ||

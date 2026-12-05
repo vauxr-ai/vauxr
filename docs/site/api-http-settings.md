@@ -196,23 +196,6 @@ a referenced non-Ollama profile is unsupported. Example
 `{"provider":"ollama","endpoint":"http://ollama.lan:11434","model":"<installed-model>"}`.
 400 validation; 503 storage unavailable. Deletion is in [control reference](api-http-control.md).
 
-## Static interface authoring
-
-Owner, no queries. POST JSON at most 128 KiB/10 seconds; no duplicate keys.
-
-| Method/path | Body | Success |
-| --- | --- | --- |
-| GET /api/interface | None | `{title,html,css,revision,published:boolean}` |
-| POST /api/interface | Exactly `{title,html,css,revision}` | Updated source object |
-| POST /api/interface/preview | Exactly `{title,html,css}` | `{document:string}` rendered HTML |
-
-Title is nonempty trimmed string ≤120 without controls, HTML ≤20000 and CSS
-≤12000 characters. Save requires exact revision from GET for optimistic
-concurrency. Preview does not save. HTML is allowlist-sanitized; CSP forbids
-scripts/network/resources/forms. This is static content, not a code runner.
-409 invalid source/stale revision; 503 storage unavailable. Example preview:
-`{"title":"Patio","html":"<p>Welcome</p>","css":"p { color: green; }"}`.
-
 ## Browser companion: POST /api/companion/{action} — internal portal contract
 
 Owner plus exact `X-Vauxr-Browser` device proof of kind browser. No queries;
@@ -221,20 +204,13 @@ contains top-level `browser_id` equal to proof subject, plus exact fields below:
 
 | Action | Other fields | Success |
 | --- | --- | --- |
-| events | None | `{events:[event objects]}` for this browser |
-| ack | `event_id:string,applied:boolean` | `{ok:true}` |
-| context | `route,resource_type,resource_id,setting_key,current_value` | Same context plus `revision:string` |
-| select | `agent_id:string` | `{agent_id}` and clears transient context |
+| select | `agent_id:string` | `{agent_id}`, saved for this browser |
 | chat | `request_id:string,text:string` | `{request_id,text:string}` reply |
 
-Context route is agents/devices/settings. To publish no selection, all resource
-fields are null. Selected context only supports route agents, resource_type
-agent, setting_key name, registered resource_id and current_value equal to its
-current safe display name. Context expires after one hour. Events are transient
-correlated navigate/highlight requests, include event_id and action fields;
-acknowledgement is not authorization for unrelated actions. Chat request_id is
-32 lowercase hex; text trimmed 1–2000. Chat is conditional on combined app state,
-not available in standalone make_http_app. Example context:
-`{"browser_id":"<this-browser-id>","route":"settings","resource_type":null,"resource_id":null,"setting_key":null,"current_value":null}`.
-401 absent owner; 403 invalid browser proof; 404 unknown action; 409 invalid/stale
-context, voice conflict or chat conflict; 503 save/text transport unavailable.
+Chat request IDs are 32 lowercase hex characters. Text is trimmed and must
+contain 1–2000 characters after trimming. Chat requires the combined application;
+it is unavailable in standalone `make_http_app`. The agent receives the text,
+not the current page or selected UI controls.
+
+401 absent owner; 403 invalid browser proof; 404 unknown action; 409 invalid
+request, voice conflict or chat conflict; 503 save/text transport unavailable.

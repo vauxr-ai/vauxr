@@ -1,7 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { ComponentProps } from "react";
 import TelemetrySettings from "./TelemetrySettings";
-import InterfaceEditor from "./InterfaceEditor";
 import PluginsPanel from "./PluginsPanel";
 import PluginSettings from "./PluginSettings";
 import AccessPanel from "./AccessPanel";
@@ -50,12 +49,6 @@ const screens: {
     label: "Apps & Integrations",
     description: "Connect external agents",
     icon: "connection",
-  },
-  {
-    id: "interfaces",
-    label: "Interfaces",
-    description: "Isolated HTML & CSS surface",
-    icon: "devices",
   },
   {
     id: "webhooks",
@@ -159,9 +152,6 @@ export default function SettingsPanel(
             </p>
             <IntegrationEnrollment />
           </section>
-        )}
-        {screen === "interfaces" && (
-          <InterfaceEditor onDirtyChange={setDirty} />
         )}
         {screen === "security" && <AccessPanel mode="security" />}
         {screen === "webhooks" && (

@@ -14,7 +14,6 @@ import aiohttp
 from langchain_core.runnables import RunnableLambda
 from langsmith import tracing_context
 
-from vauxr import companion
 from vauxr.agents import registry
 from vauxr.agents.support import EMPTY, validate
 from vauxr.config import get_config
@@ -128,53 +127,6 @@ async def _answer(
     ]
     if not implementation["household"]:
         tools = []
-    if companion.turn_context(device_id) is not None:
-        tools.append(
-            {
-                "type": "function",
-                "function": {
-                    "name": "vauxr_context_action",
-                    "description": "Requested navigation, highlight or selected-agent rename. Use the fresh exact UI revision/resource ID from the supplied context; no second confirmation.",
-                    "parameters": {
-                        "type": "object",
-                        "properties": {
-                            "op": {
-                                "type": "string",
-                                "enum": [
-                                    "navigate",
-                                    "highlight",
-                                    "rename_agent",
-                                    "interface_read",
-                                    "interface_save",
-                                ],
-                            },
-                            "document_revision": {"type": "string"},
-                            "title": {"type": "string"},
-                            "html": {"type": "string"},
-                            "css": {"type": "string"},
-                            "revision": {"type": "string"},
-                            "resource_id": {"type": "string"},
-                            "name": {"type": "string"},
-                            "route": {"type": "string", "enum": ["agents", "devices", "settings"]},
-                            "control": {"type": "string", "enum": ["agent_name"]},
-                        },
-                        "required": ["op", "revision"],
-                        "additionalProperties": False,
-                    },
-                },
-            }
-        )
-    if companion.turn_context(device_id) is not None:
-        tools.append(
-            {
-                "type": "function",
-                "function": {
-                    "name": "vauxr_context_read",
-                    "description": "Read fresh sanitized UI context.",
-                    "parameters": {"type": "object", "properties": {}, "additionalProperties": False},
-                },
-            }
-        )
     tool_names = {tool["function"]["name"] for tool in tools}
     phase = "metadata"
     try:
@@ -194,7 +146,6 @@ async def _answer(
                     raise ValueError()
 
             delivered_actions: dict[str, dict] = {}
-            context_actions: dict[str, dict] = {}
 
             async def model(state: State) -> dict:
                 async with session.post(
@@ -243,9 +194,7 @@ async def _answer(
                     try:
                         if not isinstance(name, str) or name not in tool_names:
                             raise ValueError()
-                        if name == "vauxr_context_read" and args == {}:
-                            result = companion.turn_context(device_id) or {"error": "UI context unavailable"}
-                        elif name == "vauxr_household_list" and args == {}:
+                        if name == "vauxr_household_list" and args == {}:
                             result = {
                                 "actions": [{"id": hook.id, "name": hook.name} for hook in webhooks.get_all()]
                             }
@@ -261,18 +210,11 @@ async def _answer(
                             else:
                                 result = await webhooks.execute_named(key, device_id)
                                 delivered_actions[key] = result
-                        elif name == "vauxr_context_action" and isinstance(args, dict):
-                            action_key = json.dumps(args, sort_keys=True)
-                            if action_key in context_actions:
-                                result = {**context_actions[action_key], "reused_result": True}
-                            else:
-                                result = await companion.execute(device_id, args)
-                                context_actions[action_key] = result
                         else:
                             raise ValueError()
                     except (ValueError, TypeError, KeyError, OSError, TimeoutError):
                         result = {
-                            "error": "Action unavailable or context changed; check state before retrying"
+                            "error": "Action unavailable; check state before retrying"
                         }
                     messages.append({"role": "tool", "tool_name": name, "content": json.dumps(result)})
                 return {"messages": messages, "calls": []}
@@ -281,7 +223,7 @@ async def _answer(
                 "messages": [
                     {"role": "system", "content": implementation["system"]},
                     *_history.get(key, []),
-                    {"role": "user", "content": text + companion.untrusted(device_id)},
+                    {"role": "user", "content": text},
                 ],
                 "calls": [],
                 "rounds": 0,

@@ -105,9 +105,8 @@ def build() -> dict:
     }
 ```
 
-`household: False` omits the named household webhook tools. It does **not**
-disable all tools: browser context tools can still be supplied by the shared
-runner when authorized context exists.
+`household: False` omits the named household webhook tools. The shared runner
+does not supply browser-control tools.
 
 ### Register it without replacing existing types
 

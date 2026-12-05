@@ -199,8 +199,8 @@ Server sends:
 ```
 
 Optional `deviceDisplayName: string` is validated stored display metadata, never
-identity or a routing key; optional `uiContext: object` is companion context.
-`text` may include untrusted companion context. Plugin responds with:
+identity or a routing key. Vauxr forwards the transcript text without browser
+page context. The plugin responds with:
 
 ```json
 {"type":"agent.response.delta","deviceId":"DEVICE_ID","runId":"RUN_ID","text":"It is noon."}
@@ -283,19 +283,14 @@ session + fragment ID. Non-bootstrap/release operations require a current scope.
 Plugin deduplicates realtime request work by request identity and serializes
 non-consult work per device; this is not an HTTP idempotency guarantee.
 
-### Companion operations (internal integration contract)
+### Agent display name update (internal integration contract)
 
-Authenticated peers permitted `voice.respond` may send these operations, without
-a per-turn lease. They are not general public plugin tool APIs.
+An authenticated peer permitted `voice.respond` can update a registered agent
+display name without a voice turn. This does not control the browser.
 
 | Type | Exact fields besides type | Reply |
 | --- | --- | --- |
-| `agent.ui.action` | `deviceId: string`, `requestId: string` (1–64 chars), `action: object` | `agent.ui.result` echoing requestId/deviceId, with `result` or `error` string |
-| `agent.ui.name.update` | `deviceId: string` (1–128 chars), `requestId: string` (1–64), `resourceId: string`, `newValue` (validated by agent rename) | Same envelope, `result:{resource_id,name}` or `error:"Name update unavailable"` |
-
-Extra keys/invalid fields on action are silently ignored; name-update validation
-returns the error envelope. Action availability/target schemas belong to current
-companion UI context and implementation, not a stable arbitrary-execution API.
+| `agent.ui.name.update` | `deviceId: string` (1–128 chars), `requestId: string` (1–64), `resourceId: string`, `newValue` (validated by agent rename) | `agent.ui.result` echoing requestId/deviceId, with `result:{resource_id,name}` or `error:"Name update unavailable"` |
 
 The current plugin reconnects with exponential delay starting at one second,
 capped at 30 seconds, and authenticates each new socket. This is consumer
