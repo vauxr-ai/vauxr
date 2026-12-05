@@ -24,7 +24,8 @@ class DeviceSocket:
 
 
 @pytest.mark.parametrize("path", ["warm", "cold"])
-async def test_native_followup_waits_for_exact_ready_and_never_uses_ws_audio(path: str) -> None:
+async def test_native_followup_waits_for_exact_ready_and_never_uses_ws_audio(path: str, caplog) -> None:
+    caplog.set_level("INFO")
     manager = RealtimeManager()
     ws, other = DeviceSocket(), DeviceSocket()
     device_id = "native-followup"
@@ -72,6 +73,13 @@ async def test_native_followup_waits_for_exact_ready_and_never_uses_ws_audio(pat
         assert await asyncio.wait_for(task, 1) == "played"
         assert ws.frames.empty() and other.frames.empty()
         assert not manager.accept_followup_ready(device_id, ws, nonce)
+        assert f"realtime.followup sent path={path}" in caplog.text
+        assert f"realtime.followup.ready accepted path={path}" in caplog.text
+        assert "rejected reason=socket_mismatch" in caplog.text
+        assert "rejected reason=nonce_mismatch" in caplog.text
+        assert "rejected reason=no_pending_wake" in caplog.text
+        assert f"finished path={path} status=played reason=completed stage=audio_drain" in caplog.text
+        assert all(private not in caplog.text for private in (nonce, device_id, "Nova update"))
     finally:
         if not task.done():
             task.cancel()
@@ -79,21 +87,38 @@ async def test_native_followup_waits_for_exact_ready_and_never_uses_ws_audio(pat
         registry.unregister(device_id)
 
 
-async def test_timeout_cancels_once_and_does_not_retry(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(followup, "READY_SECONDS", .02)
+@pytest.mark.parametrize("stage", ["cold_arm", "device_ready", "provider_ready"])
+async def test_timeout_cancels_once_and_does_not_retry(monkeypatch, caplog, stage) -> None:
+    monkeypatch.setattr(followup, "READY_SECONDS", .12)
+    caplog.set_level("INFO")
     manager = RealtimeManager()
     ws = DeviceSocket()
     device_id = "native-followup-timeout"
     entry = registry.register(device_id, ws)
+    if stage != "cold_arm":
+        manager._sessions[device_id] = SimpleNamespace(
+            is_peer_live=lambda: True, _owns_control=lambda: True,
+            _live_service=SimpleNamespace(provider_ready=asyncio.Event()),
+        )
+    task = asyncio.create_task(followup.play(manager, entry, "Never played", lambda: True))
     try:
-        assert await followup.play(manager, entry, "Never played", lambda: True) == "rejected"
-        start, cancel = ws.frames.get_nowait(), ws.frames.get_nowait()
-        assert cancel == {"type": "realtime.followup.cancel", "request_id": start["request_id"]}
-        assert start["path"] == "cold"
+        start = await asyncio.wait_for(ws.frames.get(), 1)
+        if stage == "provider_ready":
+            assert manager.accept_followup_ready(device_id, ws, start["request_id"])
+        assert await asyncio.wait_for(task, 1) == "rejected"
+        assert ws.frames.get_nowait() == {
+            "type": "realtime.followup.cancel", "request_id": start["request_id"],
+        }
+        path = "cold" if stage == "cold_arm" else "warm"
+        assert start["path"] == path
+        assert f"finished path={path} status=rejected reason=timeout stage={stage}" in caplog.text
         assert ws.frames.empty()
-        assert not manager.can_accept_offer(device_id)
+        assert not manager.followup_wakes
         assert entry.state == "idle"
     finally:
+        if not task.done():
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
         registry.unregister(device_id)
 
 

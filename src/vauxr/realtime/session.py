@@ -1197,10 +1197,22 @@ class RealtimeManager:
 
     def accept_followup_ready(self, device_id: str, ws: web.WebSocketResponse, nonce: object) -> bool:
         wake = self.followup_wakes.get(device_id)
-        if wake is None or not wake.matches(ws, nonce) or (not wake.warm and wake.generation is None):
-            return False
-        wake.ready = True
-        return True
+        if wake is None:
+            reason = "no_pending_wake"
+        elif wake.ws is not ws:
+            reason = "socket_mismatch"
+        elif wake.nonce != nonce:
+            reason = "nonce_mismatch"
+        elif not wake.valid():
+            reason = "authority_lost"
+        elif not wake.warm and wake.generation is None:
+            reason = "cold_not_armed"
+        else:
+            wake.ready = True
+            log.info("realtime.followup.ready accepted path=%s", "warm" if wake.warm else "cold")
+            return True
+        log.info("realtime.followup.ready rejected reason=%s", reason)
+        return False
 
     async def seed_followup_context(self, device_id: str, text: str) -> None:
         """Insert spoken assistant context without triggering another response."""

@@ -44,6 +44,7 @@ async def play(
     device_id = entry.id
     warm_session = manager._sessions.get(device_id)
     warm = warm_session is not None and warm_session.is_peer_live()
+    path = "warm" if warm else "cold"
     wake = FollowupWake(entry.ws, warm, valid)
     manager.followup_wakes[device_id] = wake
     registry.set_state(device_id, "processing")
@@ -51,51 +52,77 @@ async def play(
     session = None
     native_finished = False
     status = "rejected"
+    pending = "trigger_send"
+    reason = "completed"
     try:
         async with asyncio.timeout(READY_SECONDS):
             if not await _send_json(wake.ws, {"type": "realtime.followup", "request_id": wake.nonce,
-                                             "path": "warm" if warm else "cold", "expect_user": False}):
-                return "offline"
+                                             "path": path, "expect_user": False}):
+                status, reason = "offline", "trigger_not_sent"
+                return status
+            log.info("realtime.followup sent path=%s", path)
             while valid() and manager.followup_wakes.get(device_id) is wake:
                 session = manager._sessions.get(device_id)
                 owns_session = (session is not None and session._owns_control() and
                                 (session is warm_session if warm else session._device_wake is wake.generation
                                  and wake.generation is not None))
-                if wake.ready and owns_session and session.is_peer_live():
+                if not wake.ready:
+                    pending = "cold_arm" if not warm and wake.generation is None else "device_ready"
+                elif not owns_session:
+                    pending = "session_missing" if session is None else "session_ownership"
+                elif not session.is_peer_live():
+                    pending = "peer_ready"
+                else:
                     service = getattr(session, "_live_service", None)
-                    if service is not None and service.provider_ready.is_set() and service.device_activity:
+                    if service is None or not service.provider_ready.is_set():
+                        pending = "provider_ready"
+                    elif not service.device_activity:
+                        pending = "device_activity"
+                    else:
                         activity = service.device_activity
                         break
                 await asyncio.sleep(.05)
             else:
-                return "cancelled"
+                status, reason = "cancelled", "route_or_wake_lost"
+                return status
 
         # The device has resumed media without opening its mic. Re-enable native
         # input handling now so the existing Live interruption path owns barge-in.
         if not valid():
-            return "cancelled"
+            status, reason = "cancelled", "route_or_wake_lost"
+            return status
         def owns_output() -> bool:
             return (valid() and manager.followup_wakes.get(device_id) is wake
                     and manager._sessions.get(device_id) is session
                     and session.is_peer_live() and session._owns_control())
 
+        pending = "provider_submit"
         done = activity.begin_followup(owns_output)
         session.set_mic_paused(False)
         async with asyncio.timeout(PLAY_SECONDS):
             await service.speak_followup(text)
+            pending = "audio_drain"
             while owns_output():
                 if done.done():
                     native_finished = True
                     status = "played" if done.result() else "cancelled"
+                    reason = "completed" if status == "played" else "native_not_completed"
                     return status
                 await asyncio.sleep(.05)
-        return "cancelled"
+        status, reason = "cancelled", "output_ownership_lost"
+        return status
     except TimeoutError:
-        return "rejected" if valid() else "cancelled"
+        status, reason = ("rejected" if valid() else "cancelled"), "timeout"
+        return status
+    except asyncio.CancelledError:
+        status, reason = "cancelled", "task_cancelled"
+        raise
     except Exception:  # noqa: BLE001 - provider errors must not escape the delivery task.
-        log.warning("Native Realtime follow-up failed")
-        return "rejected" if valid() else "cancelled"
+        status, reason = ("rejected" if valid() else "cancelled"), "error"
+        return status
     finally:
+        log.info("realtime.followup finished path=%s status=%s reason=%s stage=%s",
+                 path, status, reason, pending)
         if manager.followup_wakes.get(device_id) is wake:
             manager.followup_wakes.pop(device_id)
             live = registry.get(device_id)
