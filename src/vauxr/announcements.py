@@ -24,7 +24,6 @@ log = logging.getLogger("vauxr.button")
 
 
 ANNOUNCEMENT_LIMIT = 8
-ANNOUNCEMENT_TTL = 30.0
 ANNOUNCEMENT_TEXT_LIMIT = 2000
 _ANNOUNCEMENT_CHECK = .05
 _ANNOUNCEMENT_FRAME_SECONDS = .1
@@ -44,7 +43,7 @@ class AnnouncementResult(Enum):
 @dataclass
 class _AnnouncementQueue:
     device: registry.DeviceEntry
-    waiting: deque[tuple[float, str]] = field(default_factory=deque)
+    waiting: deque[str] = field(default_factory=deque)
 
     def matches(self, live: registry.DeviceEntry | None) -> bool:
         # Voice starts can republish the entry on the same authenticated socket.
@@ -52,9 +51,6 @@ class _AnnouncementQueue:
                 and live.binding is self.device.binding and not live.ws.closed
                 and live.state != "offline")
 
-    def expire(self, now: float) -> None:
-        while self.waiting and self.waiting[0][0] <= now:
-            self.waiting.popleft()
 
 
 _announcement_queues: dict[str, _AnnouncementQueue] = {}
@@ -88,10 +84,7 @@ async def submit_announcement(
                                     "message": get_store().no_voice_message()})
         return AnnouncementResult.UNAVAILABLE
 
-    now = asyncio.get_running_loop().time()
-    if queue is not None and queue.matches(device):
-        queue.expire(now)
-    else:
+    if queue is not None and not queue.matches(device):
         queue = None
     if (queue is None or not queue.waiting) and _can_announce(device, agent_server):
         return await _play_announcement(device, text)
@@ -104,7 +97,7 @@ async def submit_announcement(
         task.add_done_callback(_announcement_workers.discard)
     if len(queue.waiting) >= ANNOUNCEMENT_LIMIT:
         return AnnouncementResult.FULL
-    queue.waiting.append((now + ANNOUNCEMENT_TTL, text))
+    queue.waiting.append(text)
     return AnnouncementResult.QUEUED
 
 
@@ -112,17 +105,15 @@ async def _drain_announcements(queue: _AnnouncementQueue, agent_server: AgentSer
     from vauxr.speech.store import get_store
 
     device_id = queue.device.id
-    loop = asyncio.get_running_loop()
     try:
         while (device := registry.get(device_id)) is not None and queue.matches(device):
-            queue.expire(loop.time())
             if not queue.waiting or get_store().chat_only(device_id):
                 return
             if _can_announce(device, agent_server):
-                _, text = queue.waiting.popleft()
+                text = queue.waiting.popleft()
                 await _play_announcement(device, text)
             else:
-                await asyncio.sleep(min(_ANNOUNCEMENT_CHECK, max(0, queue.waiting[0][0] - loop.time())))
+                await asyncio.sleep(_ANNOUNCEMENT_CHECK)
     except Exception:
         log.exception("announcement queue failed for %s", device_id)
     finally:

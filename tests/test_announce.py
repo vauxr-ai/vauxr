@@ -144,8 +144,7 @@ async def test_busy_queue_shares_fifo_with_button_and_isolated_by_device(client,
     assert entry.state == "idle" and entry.abort_event is None
 
 
-async def test_queue_bound_expiry_and_disconnect(client, monkeypatch):
-    monkeypatch.setattr(announcements, "ANNOUNCEMENT_TTL", .08)
+async def test_queue_bound_and_disconnect(client, monkeypatch):
     monkeypatch.setattr(announcements, "ANNOUNCEMENT_LIMIT", 2)
     ws = FakeWs()
     registry.register("dev1", ws)
@@ -154,10 +153,8 @@ async def test_queue_bound_expiry_and_disconnect(client, monkeypatch):
     assert (await _post_announce(client, "dev1", "one")).status == 202
     assert (await _post_announce(client, "dev1", "two")).status == 202
     assert (await _post_announce(client, "dev1", "three")).status == 429
-    await _wait_for_idle_worker("dev1")
     assert ws.text == ws.binary == []
 
-    assert (await _post_announce(client, "dev1", "discard on disconnect")).status == 202
     registry.unregister("dev1", ws)
     replacement = FakeWs()
     registry.register("dev1", replacement)
@@ -165,6 +162,18 @@ async def test_queue_bound_expiry_and_disconnect(client, monkeypatch):
     assert replacement.text == replacement.binary == []
     assert (await _post_announce(client, "dev1", "new connection")).status == 200
     assert replacement.binary and not ws.binary
+
+
+async def test_queued_announcement_survives_more_than_30_seconds(client):
+    ws = FakeWs()
+    registry.register("dev1", ws)
+    registry.set_state("dev1", "speaking")
+    assert (await _post_announce(client, "dev1", "still waiting")).status == 202
+    await asyncio.sleep(31)
+    assert ws.text == ws.binary == []
+    registry.set_state("dev1", "idle")
+    await _wait_for_idle_worker("dev1")
+    assert ws.binary
 
 
 async def test_warm_quiet_waits_for_voice_and_held_followup(client, monkeypatch):
