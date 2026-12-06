@@ -31,8 +31,6 @@ async def test_installed_live_audio_delegation_recording_and_shutdown(monkeypatc
     wire, operations, output_audio = [], [], []
     started, delegated, release, spoken, received_mic, disconnected = (asyncio.Event() for _ in range(6))
 
-    thinking = asyncio.Event()
-
     async def request(agent, device, session, operation, payload, timeout):
         assert (agent, device) == ("selected", "browser")
         operations.append((operation, payload))
@@ -130,8 +128,6 @@ async def test_installed_live_audio_delegation_recording_and_shutdown(monkeypatc
                     ]:
                         await ws.send(json.dumps(update))
                     received_mic.set()
-                elif event["type"] == "session.thinking.append" and event["delegation_id"] == "one":
-                    thinking.set()
                 elif event["type"] == "session.commentary.append":
                     await ws.send(json.dumps({"type": "session.output_transcript.delta", "delta": "Done"}))
                     spoken.set()
@@ -197,12 +193,11 @@ async def test_installed_live_audio_delegation_recording_and_shutdown(monkeypatc
             assert b"".join(output_audio) == expected_audio + correction_audio
             release.set()
             if yielded:
-                await asyncio.wait_for(thinking.wait(), 5)
+                await asyncio.wait_for(spoken.wait(), 5)
                 await llm.finish_transcript()
                 assert [(e["type"], e["content"]) for e in wire if e.get("delegation_id") == "one"] == [
-                    ("session.thinking.append", "The backend yielded and has not reported a final result."),
+                    ("session.commentary.append", "I’ve started working on that in the background. I’ll report back."),
                 ]
-                assert not spoken.is_set()
                 return
             await asyncio.wait_for(spoken.wait(), 5)
             await wait_for_controls(lambda ts: any(t["text"] == "Done" for t in ts))
@@ -298,7 +293,7 @@ async def test_consult_claim_records_only_earlier_fragments_and_has_one_owner(mo
     delegated = {"id": "delegated", "role": "user", "text": "  Check the lamp, please.  "}
     assistant = {"id": "assistant", "role": "assistant", "text": "Let me check."}
     llm.fragments.extend([casual, delegated, assistant])
-    llm.latest_consultable_user = "delegated"
+    llm.consultable_user_ids = ["delegated"]
 
     claim = asyncio.create_task(llm.claim_consultation())
     await asyncio.wait_for(entered.wait(), 1)
@@ -333,13 +328,13 @@ async def test_failed_dispatch_and_overlapping_consult_do_not_replay_user_turn(m
     monkeypatch.setattr(worker, "send_job_response", AsyncMock())
     first = {"id": "original", "role": "user", "text": "Check the lamp."}
     llm.fragments.append(first)
-    llm.latest_consultable_user = "original"
+    llm.consultable_user_ids = ["original"]
 
     dispatch = asyncio.create_task(worker.consult(SimpleNamespace(job_id="original")))
     await asyncio.wait_for(entered.wait(), 1)
     later = {"id": "later", "role": "user", "text": "Thanks."}
     llm.fragments.append(later)
-    llm.latest_consultable_user = "later"
+    llm.consultable_user_ids = ["later"]
     await worker.consult(SimpleNamespace(job_id="overlap"))
     assert worker.send_job_update.call_args.args[1]["prefers_spoken"] is False
     await llm.flush_transcript()
@@ -368,7 +363,7 @@ async def test_record_ack_loss_cannot_reclassify_turn_as_consultation(monkeypatc
     llm = LiveService(session, "selected", {"realtime_model": "gpt-live-1", "realtime_voice": "cedar"})
     user = {"id": "newest", "role": "user", "text": "Do something."}
     llm.fragments.append(user)
-    llm.latest_consultable_user = "newest"
+    llm.consultable_user_ids = ["newest"]
     flush = asyncio.create_task(llm.flush_transcript())
     await asyncio.wait_for(entered.wait(), 1)
     claim = asyncio.create_task(llm.claim_consultation())
@@ -377,7 +372,7 @@ async def test_record_ack_loss_cannot_reclassify_turn_as_consultation(monkeypatc
     if newer_turn_arrives:
         later = {"id": "correction", "role": "user", "text": "Actually, never mind."}
         llm.fragments.append(later)
-        llm.latest_consultable_user = "correction"
+        llm.consultable_user_ids = ["correction"]
         expected.append(later)
     release.set()
     with pytest.raises(ConnectionError):
