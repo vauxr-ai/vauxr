@@ -2,7 +2,8 @@
   <title id="title">How a voice follow-up reaches one device</title>
   <desc id="desc">The agent sends text over its WebSocket. Vauxr checks the active route and device
     connection, then waits if the device is busy. Capable Realtime devices receive WebRTC audio;
-    compatibility devices receive WebSocket audio. A native failure is not retried over WebSocket.
+    compatibility devices receive paced WebSocket audio with an estimated drain before follow-up.
+    A native failure is not retried over WebSocket.
     A separate yielded consult with no final text updates private context without speaking.</desc>
   <defs>
     <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
@@ -42,11 +43,12 @@
 
     <rect x="426" y="309" width="390" height="186" rx="10" fill="white" stroke="#7787ac"/>
     <text x="621" y="337" font-weight="700">3b · Standard or older Realtime</text>
-    <text x="621" y="362">Speak using WebSocket audio instead.</text>
-    <text x="621" y="383" font-family="monospace" font-size="15">audio.start → 0x02 PCM → audio.end</text>
-    <text x="621" y="407">If a Live peer is still connected,</text>
-    <text x="621" y="428">save it as context without speaking again.</text>
-    <text x="621" y="452" font-family="monospace" font-size="15">session.thinking.append</text>
+    <text x="621" y="362">Pace PCM against the estimated buffer.</text>
+    <text x="621" y="383" font-family="monospace" font-size="15">audio.start → 0x02 PCM</text>
+    <text x="621" y="407">Wait for estimated drain, then listen.</text>
+    <text x="621" y="428" font-family="monospace" font-size="15">audio.end · follow_up: true</text>
+    <text x="621" y="452" font-size="15">A live peer also gets silent context seeding.</text>
+    <text x="621" y="474" font-family="monospace" font-size="15">session.thinking.append</text>
 
     <text x="420" y="523" font-weight="700">Both paths stay on the addressed device. No WebSocket retry after native failure.</text>
 

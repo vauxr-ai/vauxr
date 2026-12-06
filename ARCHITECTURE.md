@@ -112,9 +112,12 @@ listening hold does not move the reply to another speaker.
 
 ![Server follow-up flow: one addressed device, two playback paths](docs/diagrams/agent-followup.svg)
 
-Standard and older Realtime devices receive WebSocket PCM. Only a Realtime device
-that advertises `realtime.followup` in its authenticated hello uses native Live
-speech. Cold wakes negotiate a new peer without prompt pre-roll; warm wakes reuse
+Standard and older Realtime devices receive WebSocket PCM. The server paces
+against a rolling estimate of buffered audio and waits for its estimated drain
+before `audio.end(follow_up=true)`, which can resume a warm mic. Firmware does
+not acknowledge WS playback drain; short clips or tails below its buffering
+threshold can remain queued until `audio.end`. Only a Realtime device that
+advertises `realtime.followup` in its authenticated hello uses native Live speech. Cold wakes negotiate a new peer without prompt pre-roll; warm wakes reuse
 the peer. The server waits for readiness and output drain rather than treating
 a wake or media connection as completed playback. Once attempted, native delivery
 does not fall back to WebSocket PCM. If the device later closes the peer after

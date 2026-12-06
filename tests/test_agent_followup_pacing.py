@@ -40,42 +40,102 @@ def speaker(monkeypatch: pytest.MonkeyPatch) -> AsyncIterator:
 
 
 @pytest.mark.parametrize("stall", ["provider", "socket"])
-async def test_prefill_and_no_catch_up(speaker, monkeypatch: pytest.MonkeyPatch, stall: str) -> None:
+async def test_rolling_prefill_refills_but_stays_bounded(
+    speaker, monkeypatch: pytest.MonkeyPatch, stall: str,
+) -> None:
     ws, entry, manager = speaker
     rate = 24000  # Use the effective rate reported by TTS, not the device hint.
     pcm = b"\x01\x02" * rate
+    loop = asyncio.get_running_loop()
+    real_time = loop.time
+    now = real_time()
+
+    async def advance(delay: float) -> None:
+        nonlocal now
+        now += delay
 
     async def synth(_text: str, *, on_sample_rate, **_kwargs: object) -> AsyncIterator[bytes]:
         on_sample_rate(rate)
-        yield pcm  # Oversized provider event crosses the prefill boundary.
+        yield pcm
         if stall == "provider":
-            await asyncio.sleep(.31)
-        yield pcm[:9600]  # 200 ms; must not be flushed in a catch-up burst.
+            await advance(1)
+        yield pcm
 
     if stall == "socket":
         send = ws.send_bytes
 
         async def slow_send(frame: bytes) -> None:
-            if len(ws.frames) == 11:
-                await asyncio.sleep(.31)
+            if len(ws.frames) == 10:
+                await advance(1)
             await send(frame)
 
         monkeypatch.setattr(ws, "send_bytes", slow_send)
+    monkeypatch.setattr(loop, "time", lambda: now)
+    monkeypatch.setattr(followup.asyncio, "sleep", advance)
     monkeypatch.setattr(followup, "synthesize", synth)
-    assert await followup._play(entry, "test", lambda: True) == "played"
+    try:
+        assert await followup._play(entry, "test", lambda: True) == "played"
+    finally:
+        monkeypatch.setattr(loop, "time", real_time)
+
     assert ws.control == [{"type": "audio.start", "sample_rate": rate}]
     times, frames = zip(*ws.frames, strict=True)
     assert [f[:3] for f in frames] == [b"\x02" + i.to_bytes(2, "big") for i in range(1, len(frames) + 1)]
-    assert b"".join(f[3:] for f in frames) == pcm + pcm[:9600]
-    assert sum(len(f) - 3 for f in frames[:8]) == 36000  # .75s prefill
+    assert b"".join(f[3:] for f in frames) == pcm + pcm
     assert all(len(f) - 3 <= 4800 for f in frames)
-    assert times[9] - times[8] >= .085  # At most one 100ms slice immediately after prefill.
-    assert times[-1] - times[-2] >= .085
+    assert times[5] - times[0] == pytest.approx(0, abs=.001)
+    assert times[6] - times[5] == pytest.approx(.1)
+    assert times[10] - times[9] >= 1
+    assert times[15] - times[10] == pytest.approx(0, abs=.001)
+    assert times[16] - times[15] == pytest.approx(.1)
+    assert times[-1] - times[-2] == pytest.approx(.1)
+    assert now - times[-1] == pytest.approx(.9)
     manager.send_prompt_audio_end.assert_awaited_once_with(entry.id, follow_up=True)
 
 
+@pytest.mark.parametrize(("seconds", "after_last"), [(.2, .35), (.4, .7)])
+async def test_waits_for_estimated_drain_before_seed_and_listen(
+    speaker, monkeypatch: pytest.MonkeyPatch, seconds: float, after_last: float,
+) -> None:
+    ws, entry, manager = speaker
+    loop = asyncio.get_running_loop()
+    real_time = loop.time
+    now = real_time()
+    steps: list[str] = []
+
+    async def advance(delay: float) -> None:
+        nonlocal now
+        assert steps == []
+        assert len(ws.frames) == round(seconds / .1)
+        now += delay
+
+    async def synth(_text: str, *, on_sample_rate, **_kwargs: object) -> AsyncIterator[bytes]:
+        on_sample_rate(16000)
+        yield b"\0\0" * int(16000 * seconds)
+
+    async def seed(_device_id: str, _text: str) -> None:
+        assert now - ws.frames[-1][0] == pytest.approx(after_last)
+        steps.append("seed")
+
+    async def end(_device_id: str, *, follow_up: bool) -> bool:
+        assert follow_up
+        steps.append("listen")
+        return True
+
+    manager.seed_followup_context.side_effect = seed
+    manager.send_prompt_audio_end.side_effect = end
+    monkeypatch.setattr(loop, "time", lambda: now)
+    monkeypatch.setattr(followup.asyncio, "sleep", advance)
+    monkeypatch.setattr(followup, "synthesize", synth)
+    try:
+        assert await followup._play(entry, "test", lambda: True) == "played"
+    finally:
+        monkeypatch.setattr(loop, "time", real_time)
+    assert steps == ["seed", "listen"]
+
+
 @pytest.mark.parametrize("loss", ["abort", "route", "peer", "task"])
-@pytest.mark.parametrize("blocked", ["provider", "pacer", "socket"])
+@pytest.mark.parametrize("blocked", ["provider", "pacer", "socket", "drain"])
 async def test_cancels_pending_playback(speaker, monkeypatch: pytest.MonkeyPatch, loss: str, blocked: str) -> None:
     ws, entry, manager = speaker
     waiting = asyncio.Event()
@@ -88,6 +148,9 @@ async def test_cancels_pending_playback(speaker, monkeypatch: pytest.MonkeyPatch
                 yield b"\0\0"
                 waiting.set()
                 await asyncio.Future()
+            elif blocked == "drain":
+                yield b"\0\0" * 6400
+                waiting.set()
             else:
                 yield b"\0\0" * 32000
         finally:
@@ -100,7 +163,7 @@ async def test_cancels_pending_playback(speaker, monkeypatch: pytest.MonkeyPatch
             waiting.set()
             await asyncio.Future()
         await real_send(frame)
-        if len(ws.frames) == 9:  # Prefill plus one paced slice, before its 100ms sleep.
+        if blocked == "pacer" and len(ws.frames) == 6:  # Before waiting to send the next slice.
             waiting.set()
 
     monkeypatch.setattr(ws, "send_bytes", send)
@@ -127,6 +190,7 @@ async def test_cancels_pending_playback(speaker, monkeypatch: pytest.MonkeyPatch
     assert closed.is_set()
     assert len(ws.frames) == count
     assert entry.abort_event is None or loss == "peer"
+    manager.seed_followup_context.assert_not_awaited()
     assert not any(call.kwargs["follow_up"] for call in manager.send_prompt_audio_end.await_args_list)
 
 
