@@ -33,6 +33,7 @@ from pipecat.workers.base_worker import BaseWorker
 from pipecat.workers.runner import WorkerRunner
 
 import vauxr.agents.registry as agent_registry
+from vauxr.devices import registry as device_registry
 from vauxr.config import get_config
 from vauxr.realtime.audio_diagnostics import LiveAudioDiagnostics
 from vauxr.realtime.gain import apply_gain, db_to_linear
@@ -90,7 +91,13 @@ class LiveService(OpenAILiveLLMService):
         self.session = session
         from vauxr.realtime.device_activity import DeviceActivity
         self.startup = getattr(session, "_startup", None)
-        self.device_activity = DeviceActivity(session) if session.is_physical_live else None
+        self.device_activity = None
+        if session.is_physical_live:
+            self.device_activity = DeviceActivity(session)
+        else:
+            entry = device_registry.get(getattr(session, "device_id", ""))
+            if entry is not None and "realtime.followup" in entry.binding.capabilities:
+                self.device_activity = DeviceActivity(session, browser_socket=entry.ws)
         self.agent_id = agent_id
         self.session_id = secrets.token_hex(16)
         self.fragments: list[dict[str, object]] = []
@@ -121,7 +128,7 @@ class LiveService(OpenAILiveLLMService):
         if activity:
             if evt.type == "session.started":
                 activity.ready = True
-            elif evt.type in ("session.closed", "error"):
+            elif evt.type == "session.closed" or (evt.type == "error" and self.session.is_physical_live):
                 await activity.stop()
             elif isinstance(evt, live_events.SessionDelegationCreatedEvent):
                 await activity.delegation(evt.delegation.id, True)

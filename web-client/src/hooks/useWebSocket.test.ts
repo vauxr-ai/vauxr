@@ -67,6 +67,7 @@ function defaultOpts() {
     onReady: vi.fn(),
     onTranscript: vi.fn(),
     onAudioFrame: vi.fn(),
+    onPushAudio: vi.fn(),
     onAudioEnd: vi.fn(),
     onError: vi.fn(),
   };
@@ -187,17 +188,17 @@ describe("useWebSocket", () => {
       return buf;
     }
 
-    it("opts.onAudioFrame called with payload", () => {
+    it("opts.onPushAudio called with payload", () => {
       const opts = defaultOpts();
       const { result } = renderHook(() => useWebSocket(opts));
       act(() => result.current.connect("ws://localhost:8765", "dev1", "tok"));
       act(() => lastWs().simulateOpen());
 
-      const payload = new Uint8Array([5, 6, 7]);
+      const payload = new Uint8Array([5, 6, 7, 8]);
       act(() => lastWs().simulateMessage(makeBinaryFrame(0x03, payload)));
 
-      expect(opts.onAudioFrame).toHaveBeenCalledTimes(1);
-      const received = new Uint8Array(opts.onAudioFrame.mock.calls[0][0] as ArrayBuffer);
+      expect(opts.onPushAudio).toHaveBeenCalledTimes(1);
+      const received = new Uint8Array(opts.onPushAudio.mock.calls[0][0] as ArrayBuffer);
       expect(received).toEqual(payload);
     });
 
@@ -207,10 +208,10 @@ describe("useWebSocket", () => {
       act(() => result.current.connect("ws://localhost:8765", "dev1", "tok"));
       act(() => lastWs().simulateOpen());
 
-      const payload = new Uint8Array([5, 6, 7]);
+      const payload = new Uint8Array([5, 6, 7, 8]);
       act(() => lastWs().simulateMessage(makeBinaryFrame(0x03, payload)));
 
-      expect(findLog(result.current.log, "First push audio frame, 3 bytes")).toBeDefined();
+      expect(findLog(result.current.log, "First push audio frame, 4 bytes")).toBeDefined();
     });
 
     it("unknown frame types are silently ignored", () => {
@@ -370,4 +371,24 @@ it("exposes connecting and transport failure separately from disconnected idle",
   act(() => result.current.disconnect());
   expect(result.current.state).toBe("disconnected");
   expect(result.current.connectionError).toBe("");
+});
+it("advertises native follow-up and sends push and turn PCM to different handlers", () => {
+  const opts = { ...defaultOpts(), onControl: vi.fn() };
+  const { result } = renderHook(() => useWebSocket(opts));
+  act(() => result.current.connect("wss://voice.example/ws", "browser", "scoped-token"));
+  const wire = lastWs();
+  act(() => wire.simulateOpen());
+  expect(JSON.parse(wire.sent[0] as string)).toEqual({
+    type: "hello", device_id: "browser", token: "scoped-token", caps: ["ws", "webrtc", "realtime.followup"],
+  });
+  const message = { type: "realtime.followup", path: "cold", request_id: "aa".repeat(16), expect_user: false };
+  act(() => wire.simulateMessage(JSON.stringify(message)));
+  expect(opts.onControl).toHaveBeenCalledWith(message);
+  act(() => {
+    wire.simulateMessage(JSON.stringify({ type: "audio.start", sample_rate: 24000 }));
+    wire.simulateMessage(Uint8Array.of(3, 0, 1, 4, 5).buffer);
+    wire.simulateMessage(Uint8Array.of(2, 0, 2, 6, 7).buffer);
+  });
+  expect(opts.onPushAudio).toHaveBeenCalledWith(Uint8Array.of(4, 5).buffer, 24000);
+  expect(opts.onAudioFrame).toHaveBeenCalledExactlyOnceWith(Uint8Array.of(6, 7).buffer);
 });

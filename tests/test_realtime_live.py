@@ -545,3 +545,143 @@ async def test_device_startup_retains_history_without_unsolicited_opening(monkey
         if session._live_service:
             await session._live_service.cleanup()
         await connection.disconnect()
+
+
+@pytest.mark.parametrize("barge_in", [False, True])
+async def test_browser_live_warm_followup_uses_production_track(
+    monkeypatch: pytest.MonkeyPatch, barge_in: bool,
+) -> None:
+    import math
+    import struct
+
+    from aiortc import MediaStreamTrack, RTCConfiguration, RTCPeerConnection, RTCSessionDescription
+    from aiortc.mediastreams import MediaStreamError
+    from websockets.asyncio.server import ServerConnection
+
+    import vauxr.agents.registry as agent_registry
+    from vauxr.devices import registry
+    from vauxr.realtime import device_activity, followup, session as realtime_session
+
+    monkeypatch.setenv("OPENAI_API_KEY", "local-test-only")
+    monkeypatch.setenv("no_proxy", "127.0.0.1")
+    monkeypatch.setattr(agent_registry, "get_active", lambda: SimpleNamespace(id="selected", type="openclaw"))
+    monkeypatch.setattr(device_activity, "get_taper", lambda _: SimpleNamespace(t_idle1_ms=0))
+    manager = realtime_session.RealtimeManager()
+    monkeypatch.setattr(realtime_session, "_manager", manager)
+    manager.configure(SimpleNamespace(realtime_request=AsyncMock(return_value={"instructions": "", "messages": []})))
+    remote = RTCPeerConnection(RTCConfiguration(iceServers=[]))
+    remote.addTransceiver("audio", direction="recvonly")
+    channel = remote.createDataChannel("chat")
+    received_audio = asyncio.Event()
+    receiver: asyncio.Task[None] | None = None
+
+    @remote.on("track")
+    def on_track(track: MediaStreamTrack) -> None:
+        nonlocal receiver
+
+        async def consume() -> None:
+            try:
+                while True:
+                    audio = (await track.recv()).to_ndarray()
+                    if abs(audio.astype("int32")).max() > 100:
+                        received_audio.set()
+            except MediaStreamError:
+                return
+
+        receiver = asyncio.create_task(consume())
+
+    @channel.on("open")
+    def ping() -> None:
+        channel.send("ping")
+
+    commentary = asyncio.Event()
+    provide_reply = asyncio.Event()
+
+    async def provider(ws: ServerConnection) -> None:
+        async for raw in ws:
+            event = json.loads(raw)
+            if event["type"] == "session.start":
+                await ws.send(json.dumps({"type": "session.started", "session": {"id": "local"}}))
+            if event["type"] == "session.commentary.append":
+                commentary.set()
+                await provide_reply.wait()
+                if barge_in:
+                    await ws.send(json.dumps({"type": "session.input_transcript.delta", "delta": "Wait."}))
+                else:
+                    pcm = struct.pack("<7200h", *(
+                        int(9000 * math.sin(2 * math.pi * 440 * i / 24000)) for i in range(7200)
+                    ))
+                    await ws.send(json.dumps({"type": "session.output_audio.delta",
+                                              "delta": base64.b64encode(pcm).decode()}))
+
+    controls: asyncio.Queue[dict[str, object]] = asyncio.Queue()
+
+    async def collect(raw: str) -> None:
+        controls.put_nowait(json.loads(raw))
+
+    async def expect_control(kind: str) -> dict[str, object]:
+        async with asyncio.timeout(5):
+            while (message := await controls.get())["type"] != kind:
+                assert message["type"] not in {"audio.start", "audio.end", "speech.start", "error"}, message
+            return message
+
+    device = "browser-warm"
+    ws = SimpleNamespace(closed=False, send_str=collect)
+    entry = registry.register(device, ws)
+    entry.binding.capabilities = frozenset({"webrtc", "realtime.followup"})
+    registry.set_state(device, "listening")
+    manager._live_devices.add(device)
+    handler = manager._request_handler()
+    handler.update_ice_servers([])
+    playing: asyncio.Task[str] | None = None
+    initialize = LiveService.__init__
+    async with serve(provider, "127.0.0.1", 0) as server:
+        def local_provider(service: LiveService, *args: object) -> None:
+            initialize(service, *args)
+            service.base_url = f"ws://127.0.0.1:{server.sockets[0].getsockname()[1]}"
+
+        monkeypatch.setattr(LiveService, "__init__", local_provider)
+        try:
+            await remote.setLocalDescription(await remote.createOffer())
+            offer = remote.localDescription
+            assert offer is not None
+            answer = await asyncio.wait_for(
+                manager.handle_offer(device, {"sdp": offer.sdp, "type": offer.type}), 5,
+            )
+            assert answer is not None
+            await remote.setRemoteDescription(RTCSessionDescription(sdp=answer["sdp"], type=answer["type"]))
+            await expect_control("realtime.ready")
+            session = manager._sessions[device]
+            assert not session.is_physical_live
+            async with asyncio.timeout(3):
+                while manager.followup_state(entry) != "idle":
+                    await asyncio.sleep(.01)
+            playing = asyncio.create_task(followup.play(manager, entry, "Test update", lambda: True))
+            wake = await expect_control("realtime.followup")
+            assert wake["path"] == "warm" and wake["expect_user"] is False
+            assert manager.accept_followup_ready(device, ws, wake["request_id"])
+            await asyncio.wait_for(commentary.wait(), 5)
+            assert not playing.done()
+            provide_reply.set()
+            if barge_in:
+                assert await asyncio.wait_for(playing, 5) == "cancelled"
+                assert not received_audio.is_set()
+            else:
+                await expect_control("audio.start")
+                await asyncio.wait_for(received_audio.wait(), 5)
+                assert not playing.done(), "track consumption starts playback; it does not complete the drain"
+                assert await expect_control("audio.end") == {"type": "audio.end", "follow_up": False}
+                assert await asyncio.wait_for(playing, 5) == "played"
+            assert manager._sessions[device] is session and session.is_peer_live()
+        finally:
+            provide_reply.set()
+            if playing is not None and not playing.done():
+                playing.cancel()
+                await asyncio.gather(playing, return_exceptions=True)
+            await asyncio.wait_for(manager.stop(device), 5)
+            await remote.close()
+            if receiver is not None:
+                receiver.cancel()
+                await asyncio.gather(receiver, return_exceptions=True)
+            await handler.close()
+            registry.unregister(device, ws)

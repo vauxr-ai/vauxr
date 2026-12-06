@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen } from "@testing-library/react";
 import App from "./App";
 
 const mocks = vi.hoisted(() => ({
-  audio: { startCapture: vi.fn(), stopCapture: vi.fn(), stopPlayback: vi.fn() },
+  audio: { startCapture: vi.fn(), stopCapture: vi.fn(), stopPlayback: vi.fn(), setOutputVolume: vi.fn(), setMuted: vi.fn() },
   ws: { state: "connected", disconnect: vi.fn(), sendVoiceStart: vi.fn(), setState: vi.fn(), addLog: vi.fn(), log: [] },
 }));
 vi.mock("./auth/OwnerGate", () => ({ default: ({ children }: any) => children }));

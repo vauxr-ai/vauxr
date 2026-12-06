@@ -173,3 +173,130 @@ describe("Pipecat data-channel heartbeat", () => {
     unmount();
   });
 });
+
+const followupId = "ac".repeat(16);
+const followupControl = { type: "realtime.followup", request_id: followupId, path: "cold", expect_user: false };
+
+function nativeSetup() {
+  let allowPlay!: () => void;
+  let denyPlay!: (error: Error) => void;
+  const audio = Object.assign(new EventTarget(), {
+    pause: vi.fn(),
+    play: vi.fn(() => new Promise<void>((resolve, reject) => {
+      allowPlay = resolve; denyPlay = reject;
+    })),
+    srcObject: null,
+    volume: 1,
+    muted: false,
+  });
+  const peers: Peer[] = [];
+  class Peer extends EventTarget {
+    constructor() { super(); peers.push(this); }
+    connectionState = "connected";
+    iceGatheringState = "complete";
+    localDescription = { sdp: "test offer" };
+    createOffer = vi.fn(async () => this.localDescription);
+    setLocalDescription = vi.fn(async () => {});
+    setRemoteDescription = vi.fn(async () => {});
+    createDataChannel = () => ({});
+    addTransceiver = vi.fn();
+    addTrack = vi.fn();
+    close = vi.fn();
+    ontrack?: (e: { track: MediaStreamTrack }) => void;
+  }
+  const fetchOffer = vi.fn(async (_url: string, _init: RequestInit) =>
+    ({ ok: true, json: async () => ({ type: "answer", sdp: "test answer" }) }));
+  const getUserMedia = vi.fn(async () => ({ getTracks: () => [] }));
+  vi.stubGlobal("RTCPeerConnection", Peer);
+  vi.stubGlobal("Audio", class { constructor() { return audio; } });
+  vi.stubGlobal("MediaStream", class {});
+  vi.stubGlobal("navigator", { mediaDevices: { getUserMedia } });
+  vi.stubGlobal("fetch", fetchOffer);
+  const send = vi.fn();
+  const { result } = renderHook(() => useRealtime(send));
+  const followup = (message = followupControl, allowed = true) =>
+    act(() => result.current.followup(message, "browser", "scoped-token", allowed));
+  const control = (message: Parameters<typeof result.current.control>[0]) =>
+    act(async () => result.current.control(message));
+  const track = Object.assign(new EventTarget(), { kind: "audio", muted: false, readyState: "live" }) as MediaStreamTrack;
+  const onTrack = () => act(() => peers[0].ontrack?.({ track }));
+  return { result, followup, control, peers, send, getUserMedia, fetchOffer, onTrack, audio,
+    playable: () => act(async () => allowPlay()),
+    blocked: () => act(async () => denyPlay(new Error("Autoplay denied"))) };
+}
+
+it("correlates the cold arm and offer; waits for provider and real audio element playback before ready", async () => {
+  const t = nativeSetup();
+  act(() => t.result.current.volume(0.35, true));
+  t.followup();
+  const [start] = t.send.mock.calls[0];
+  expect(start).toEqual({ type: "realtime.start", mode: "live",
+    followup_request_id: followupId, startup_id: expect.any(Number) });
+  expect(start.startup_id).toBeGreaterThan(0);
+  expect(t.peers[0].addTransceiver).toHaveBeenCalledWith("audio", { direction: "recvonly" });
+  expect(t.getUserMedia).not.toHaveBeenCalled();
+  expect(t.fetchOffer).not.toHaveBeenCalled();
+  await t.control({ type: "ready" });
+  const [url, init] = t.fetchOffer.mock.calls[0];
+  expect(url).toBe("/api/offer");
+  expect(init).toMatchObject({ credentials: "omit", headers: { Authorization: "Bearer scoped-token" } });
+  expect(JSON.parse(init.body as string)).toMatchObject({ startup_id: start.startup_id, device_id: "browser" });
+
+  t.onTrack();
+  expect(t.audio.srcObject).not.toBeNull();
+  expect(t.audio).toMatchObject({ volume: 0.35, muted: true });
+  await t.control({ type: "realtime.ready" });
+  expect(t.send).toHaveBeenCalledTimes(1);
+  await t.playable();
+  expect(t.send).toHaveBeenLastCalledWith({ type: "realtime.followup.ready", request_id: followupId });
+  expect(t.result.current.receiveOnly).toBe(true);
+  await t.control({ type: "audio.start" });
+  expect(t.result.current.state).toBe("playback");
+  await t.control({ type: "audio.end" });
+  expect(t.result.current.state).toBe("standby");
+  const warmId = "be".repeat(16);
+  t.followup({ ...followupControl, request_id: warmId, path: "warm" });
+  expect(t.send).toHaveBeenLastCalledWith({ type: "realtime.followup.ready", request_id: warmId });
+  expect(t.peers).toHaveLength(1);
+  await t.control({ type: "realtime.followup.cancel", request_id: followupId });
+  expect(t.peers[0].close).not.toHaveBeenCalled();
+  await t.control({ type: "realtime.followup.cancel", request_id: warmId });
+  expect(t.peers[0].close).toHaveBeenCalledOnce();
+});
+
+it("rejects policy, malformed wakes, unavailable warm peers, and autoplay failure", async () => {
+  const t = nativeSetup();
+  t.followup(followupControl, false);
+  t.followup({ ...followupControl, expect_user: true });
+  t.followup({ ...followupControl, path: "warm" });
+  expect(t.send.mock.calls.map(([m]) => m)).toEqual(
+    ["policy_disabled", "invalid_request", "peer_unavailable"].map(reason =>
+      ({ type: "realtime.followup.rejected", request_id: followupId, reason })),
+  );
+  expect(t.peers).toHaveLength(0);
+  t.followup();
+  await t.control({ type: "ready" });
+  t.onTrack();
+  await t.blocked();
+  expect(t.send).toHaveBeenCalledWith({ type: "realtime.followup.rejected", request_id: followupId, reason: "media_resume_failed" });
+  expect(t.result.current.state).toBe("stopped");
+  expect(t.audio.srcObject).toBeNull();
+  expect(t.getUserMedia).not.toHaveBeenCalled();
+});
+
+it("bounds a pending cold wake and ignores its late playback completion", async () => {
+  vi.useFakeTimers();
+  try {
+    const t = nativeSetup();
+    t.followup();
+    await t.control({ type: "ready" });
+    t.onTrack();
+    await act(async () => vi.advanceTimersByTimeAsync(14000));
+    expect(t.send).toHaveBeenCalledWith({ type: "realtime.followup.rejected", request_id: followupId, reason: "startup_failed" });
+    await t.playable();
+    expect(t.send).not.toHaveBeenCalledWith({ type: "realtime.followup.ready", request_id: followupId });
+    expect(t.result.current.state).toBe("stopped");
+  } finally {
+    vi.useRealTimers();
+  }
+});

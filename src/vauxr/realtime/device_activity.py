@@ -1,7 +1,4 @@
-"""Physical GPT-Live activity translated to existing firmware lifecycle controls.
-
-Silence/packet arrival is not activity. Browser sessions do not use this bridge.
-"""
+"""Track Live speech and RTP drain without treating silence packets as activity."""
 from __future__ import annotations
 
 import asyncio
@@ -10,6 +7,9 @@ import time
 from typing import Any, Callable
 import numpy as np
 
+from aiohttp import web
+
+from vauxr.devices import registry
 from vauxr.devices.settings import get_taper
 
 log = logging.getLogger('vauxr.device_activity')
@@ -25,8 +25,12 @@ class DeviceActivity:
     WORK_LIMIT = 300.0
     START_LIMIT = 15.0
 
-    def __init__(self, session: Any, *, clock: Callable[[], float] = time.monotonic):
+    def __init__(
+        self, session: Any, *, clock: Callable[[], float] = time.monotonic,
+        browser_socket: web.WebSocketResponse | None = None,
+    ) -> None:
         self.session, self.clock = session, clock
+        self.browser_socket = browser_socket
         self.state = 'startup'
         self.changed = clock()
         self.last_sent = self.last_output = self.last_input = float('-inf')
@@ -64,7 +68,11 @@ class DeviceActivity:
         if self.followup_done is not None and not self.followup_done.done():
             self.followup_done.set_result(played)
 
-    def owns(self):
+    def owns(self) -> bool:
+        if self.browser_socket is not None:
+            entry = registry.get(self.session.device_id)
+            if entry is None or entry.ws is not self.browser_socket or self.browser_socket.closed:
+                return False
         return (not self.closed and not self.session._closed and
                 not self.session._ended_notified and self.session._owns_control())
 
@@ -75,7 +83,8 @@ class DeviceActivity:
                 and (self.followup_valid is None or self.followup_valid()))
 
     def request_transition(self, follow_up: bool, seconds: int) -> None:
-        if (not self.admitted() or type(follow_up) is not bool or type(seconds) is not int
+        if (self.browser_socket is not None or not self.admitted()
+                or type(follow_up) is not bool or type(seconds) is not int
                 or (follow_up and not 1 <= seconds <= 8) or (not follow_up and seconds != 0)):
             raise ValueError("invalid or muted listening transition")
         self.requested_follow_up = follow_up
@@ -109,7 +118,9 @@ class DeviceActivity:
             self.last_sent = float('-inf')
 
     async def input_audio(self, frame):
-        if not self.admitted():
+        # Browser Live already uses provider-owned turn detection. Do not add
+        # a second VAD or change its input pipeline for unsolicited output.
+        if self.browser_socket is not None or not self.admitted():
             return
         if self._vad is None:
             from pipecat.audio.vad.silero import SileroVADAnalyzer
@@ -142,6 +153,9 @@ class DeviceActivity:
         if not delta.strip() or not self.admitted():
             return
         if role == 'user':
+            if self.browser_socket is not None:
+                # GPT-Live handles barge-in itself; it need not emit an InterruptionFrame.
+                self._finish_followup(False)
             self.requested_follow_up = None
             self.window_deadline = None
             self.last_input = self.clock()
@@ -178,7 +192,7 @@ class DeviceActivity:
             if self.state == 'startup':
                 if self.ready:
                     self._state('listening')
-                elif now - self.changed >= self.START_LIMIT:
+                elif self.browser_socket is None and now - self.changed >= self.START_LIMIT:
                     await self.stop()
                     return
             if self.state == 'speech' and now - self.last_input > self.QUIET_GAP:
@@ -190,6 +204,9 @@ class DeviceActivity:
                             'processing' if self.delegations or self.processing else 'listening')
             if self.state == 'processing' and not self.processing and not self.delegations:
                 self._state('listening')
+            if self.browser_socket is not None:
+                await self._tick_browser(now)
+                return
             if self.state == 'quiet':
                 return
             if self.state != 'listening' and now - self.changed >= self.WORK_LIMIT:
@@ -256,6 +273,37 @@ class DeviceActivity:
                 if first_notice:
                     log.info('physical_live activity=%s control=%s', self.state, message['type'])
 
+    async def _tick_browser(self, now: float) -> None:
+        """Publish only download-side controls for a native browser reply."""
+        if self.followup_done is None:
+            if self.state == 'listening' and not self.pending_writes and not self.delegations:
+                entry = registry.get(self.session.device_id)
+                if entry is not None and entry.state == 'listening':
+                    idle = get_taper(self.session.device_id).t_idle1_ms / 1000
+                    # Preserve the warm peer without a firmware mic control.
+                    if now - self.changed >= idle:
+                        registry.set_state(self.session.device_id, 'idle')
+            return
+        if self.followup_done.done() or not self.followup_audible:
+            return
+        if self.state == 'output' and self.last_sent == float('-inf'):
+            message = {'type': 'audio.start', 'sample_rate': 24000}
+        elif self.state == 'listening' and not self.pending_writes and not self.delegations:
+            message = {'type': 'audio.end', 'follow_up': False}
+        else:
+            return
+        revision = self.revision
+        try:
+            sent = await asyncio.wait_for(self.session._send_control(message), 1)
+        except (TimeoutError, ConnectionError):
+            sent = False
+        if not sent:
+            self._finish_followup(False)
+        elif revision == self.revision and self.admitted():
+            self.last_sent = now
+            if message['type'] == 'audio.end':
+                self._finish_followup(True)
+
     def bind_output(self, output):
         write = output.write_audio_frame
         async def tracked(frame):
@@ -297,6 +345,9 @@ class DeviceActivity:
 
     async def stop(self):
         if self.closed:
+            return
+        if self.browser_socket is not None:
+            self.close()
             return
         owned = self.owns()
         if owned:
