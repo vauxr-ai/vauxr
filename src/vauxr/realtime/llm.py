@@ -89,7 +89,7 @@ class OutputDrainTap(FrameProcessor):
     """Observe ends after TTS serialization and the transport's audio queue.
 
     Pipecat 1.9 preserves the original LLM end frame through both queues.
-    Interrupted/dropped markers deliberately retain authority until teardown.
+    An interrupted turn retains authority until replacement output drains or the peer closes.
     """
 
     def __init__(self, consumed: Callable[[], Awaitable[bool]], **kwargs) -> None:
@@ -254,6 +254,7 @@ class AgentLLMService(LLMService):
         sent = self._agent_server.send_transcript(self._device_id, text)
         accumulated = ""
         error: str | None = None
+        cancelled = False
         try:
             if not sent:
                 error = "Active agent not connected (openclaw-direct is not supported in realtime)"
@@ -281,21 +282,31 @@ class AgentLLMService(LLMService):
                     elif kind == "error":
                         error = payload
                         break
+        except asyncio.CancelledError:
+            cancelled = True
+            raise
         finally:
             self._agent_server.remove_response_listener(self._device_id, listener)
             if segmenter is not None and pump is not None:
-                if error is not None:
-                    # Drop buffered (unspoken) text and release the pump — abort()
-                    # doesn't emit the end sentinel pump_segments waits on.
+                if cancelled:
+                    # Interruption cancels this turn before the segmenter can
+                    # signal normal end. Do not wait for a sentinel or emit
+                    # an end marker for output Pipecat is about to discard.
                     segmenter.abort()
-                    seg_out.put_nowait(None)
-                await pump
+                    pump.cancel()
+                    await asyncio.gather(pump, return_exceptions=True)
+                else:
+                    if error is not None:
+                        segmenter.abort()
+                        seg_out.put_nowait(None)
+                    await pump
             await self.stop_processing_metrics()
-            end = LLMFullResponseEndFrame()
-            drained = getattr(on_turn_complete, "output_drained", None)
-            if drained is not None:
-                end.metadata["vauxr_output_drained"] = drained
-            await self.push_frame(end)
+            if not cancelled:
+                end = LLMFullResponseEndFrame()
+                drained = getattr(on_turn_complete, "output_drained", None)
+                if drained is not None:
+                    end.metadata["vauxr_output_drained"] = drained
+                await self.push_frame(end)
 
         if error:
             logger.error("AgentLLM error for {}: {}", self._device_id, error)

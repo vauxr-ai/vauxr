@@ -38,6 +38,11 @@ dev = [
 realtime = [
     # Realtime transport policy relies on the verified 1.9.0 track/watchdog semantics.
     "pipecat-ai[webrtc,silero]==1.9.0",
+    # Temporary Voice PE compatibility pins: newer versions stalled the DTLS handshake.
+    # Revisit together after validating a newer stack on Voice PE.
+    "aiortc==1.17.0",
+    "cryptography==50.0.2",
+    "pyOpenSSL==26.4.0",
     # Pipecat's smallwebrtc request/connection handlers import fastapi/starlette
     # (SmallWebRTCRequest model) and websockets (connection callback); neither is
     # pulled by the [webrtc] extra.

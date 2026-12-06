@@ -77,8 +77,11 @@ async def test_speech_work_and_reply_survive_eight_seconds_then_silence_expires(
         clock.advance()
         await activity.provider_audio(bytes(960))
         await activity.tick()
-    assert len(fw.messages) == count  # silence must not refresh the idle lease
-    assert fw.expired()
+    assert fw.messages[count:] == [{'type': 'audio.end', 'follow_up': False}]
+    assert activity.state == 'quiet' and not fw.open_mic
+    await activity.transcript('user', 'warm wake')
+    await activity.tick()
+    assert fw.messages[-1] == {'type': 'speech.start'}
     assert not session.close.called
 
 
@@ -91,7 +94,7 @@ async def test_silent_microphone_uses_real_pinned_vad_without_activity():
     assert activity.state == 'listening'
     clock.advance(9)
     await activity.tick()
-    assert fw.expired()
+    assert fw.messages[-1] == {'type': 'audio.end', 'follow_up': False}
 
 
 async def test_real_output_writer_and_track_consumption_keep_playback_active():
@@ -215,7 +218,7 @@ async def test_processing_lease_preserves_microphone_for_next_utterance():
     await activity.tick()
     clock.advance(9)
     await activity.tick()
-    assert fw.expired(), 'real inactivity still expires after work ends'
+    assert fw.messages[-1] == {'type': 'audio.end', 'follow_up': False}
 
 
 async def test_requested_end_waits_for_real_consumption_and_backend_action():
