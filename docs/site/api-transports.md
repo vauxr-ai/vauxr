@@ -268,7 +268,7 @@ send backend cancellation. Check backend status before retrying an action.
 | --- | --- | --- |
 | `bootstrap` | `{}` | `instructions: string`, `messages: {role,content}[]`, `sessionId: string`; opens ephemeral scope on durable device conversation |
 | `record` | `fragments: array` (max 64) | `recorded: integer`; records without dispatching actions |
-| `consult` | `request: string` (max 32000 characters at plugin) | `text: string`, optional `yielded: boolean`; dispatches latest consultation and may execute tools |
+| `consult` | `request: string` (max 32000 characters at plugin) | `text: string`, optional `yielded: boolean`; dispatches verbatim speech from the latest complete, unrecorded user turn and may execute tools |
 | `release` | `{}` | `released:true`; drops ephemeral scope, not durable transcript |
 
 When a Live consult returns `yielded: true` with empty or blank text, the server
@@ -280,6 +280,11 @@ Each record fragment has `id` matching `[a-zA-Z0-9_-]{1,100}`, `role` user or
 assistant, `text: string` up to 16000 characters and optional `delivered: boolean`.
 Undelivered assistant output is marked delivery-unconfirmed; record identity is
 session + fragment ID. Non-bootstrap/release operations require a current scope.
+A turn sent through `consult` is omitted from `record`: the backend dispatch
+owns its user history entry even if its acknowledgement is lost. If no new
+complete turn is available, there is no consult request. Casual user turns
+and spoken assistant fragments continue through `record`.
+
 Plugin deduplicates realtime request work by request identity and serializes
 non-consult work per device; this is not an HTTP idempotency guarantee.
 

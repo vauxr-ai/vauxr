@@ -21,7 +21,7 @@ from pipecat.workers.runner import WorkerRunner
 from pipecat.transports.base_transport import TransportParams
 from pipecat.transports.smallwebrtc.transport import RawAudioTrack, SmallWebRTCClient, SmallWebRTCOutputTransport
 
-from vauxr.realtime.live import LiveService
+from vauxr.realtime.live import BackendWorker, LiveService
 
 
 @pytest.mark.parametrize('physical,yielded', [(False, False), (True, False), (True, True)])
@@ -38,7 +38,8 @@ async def test_installed_live_audio_delegation_recording_and_shutdown(monkeypatc
         operations.append((operation, payload))
         if operation == "consult":
             records = [f for op, p in operations if op == "record" for f in p["fragments"]]
-            assert records[0]["text"] == "Turn on the lamp"
+            assert payload == {"request": "Turn on the lamp"}
+            assert not any(f["role"] == "user" and f["text"] == payload["request"] for f in records)
             delegated.set()
             await release.wait()
             return {"text": "", "yielded": True} if yielded else {"text": "The backend action completed once."}
@@ -180,9 +181,7 @@ async def test_installed_live_audio_delegation_recording_and_shutdown(monkeypatc
             await worker.queue_frame(InputAudioRawFrame(bytes(960), 24000, 1))
             await asyncio.wait_for(received_mic.wait(), 5)
             assert output_audio
-            assert operations[0][0] == "record"
-            consultation = next(payload for op, payload in operations if op == "consult")
-            assert "Turn on the lamp" not in consultation["request"], "do not replay transcript as new prompt"
+            assert operations[0] == ("consult", {"request": "Turn on the lamp"})
             assert not spoken.is_set()
             await wait_for_controls(lambda ts: len([t for t in ts if t["final"]]) == 4)
             finals = [t for t in transcripts() if t["final"]]
@@ -218,13 +217,13 @@ async def test_installed_live_audio_delegation_recording_and_shutdown(monkeypatc
             await llm.finish_transcript()
             recorded = [f for op, payload in operations if op == "record" for f in payload["fragments"]]
             assert [f["text"] for f in recorded] == [
-                "Turn on the lamp", "I will check.", "Working on", "Actually, stop.", "Done",
+                "I will check.", "Working on", "Actually, stop.", "Done",
             ]
             assert len({f["id"] for f in recorded}) == len(recorded)
-            assert [f["id"] for f in recorded] == [t["turn_id"] for t in transcripts() if t["final"]]
+            assert [f["id"] for f in recorded] == [t["turn_id"] for t in transcripts() if t["final"]][1:]
             assert sum(t["final"] and t["text"] == "Done" for t in transcripts()) == 1
             await llm.finish_transcript()
-            assert len([f for op, p in operations if op == "record" for f in p["fragments"]]) == 5
+            assert len([f for op, p in operations if op == "record" for f in p["fragments"]]) == 4
             from vauxr.devices.metrics import get_store
             totals = get_store().view("browser", "1h")["totals"]
             assert totals["realtime_user_turns"] == 2
@@ -279,6 +278,115 @@ async def test_record_retry_preserves_turn_ids_and_serializes_flushes(monkeypatc
     assert len(calls) == 3
     assert written == {"user-turn": "Turn on the lamp", "partial-turn": "Working on"}
     assert llm.fragments == []
+
+
+async def test_consult_claim_records_only_earlier_fragments_and_has_one_owner(monkeypatch):
+    monkeypatch.setenv("OPENAI_API_KEY", "local-test-only")
+    entered, release = asyncio.Event(), asyncio.Event()
+
+    async def request(agent, device, scope, operation, payload, timeout):
+        assert operation == "record"
+        if payload["fragments"][0]["id"] == "casual":
+            entered.set()
+            await release.wait()
+        return {}
+
+    agent_server = SimpleNamespace(realtime_request=AsyncMock(side_effect=request))
+    session = SimpleNamespace(_agent_server=agent_server, device_id="browser", is_physical_live=False)
+    llm = LiveService(session, "selected", {"realtime_model": "gpt-live-1", "realtime_voice": "cedar"})
+    casual = {"id": "casual", "role": "user", "text": "Good morning."}
+    delegated = {"id": "delegated", "role": "user", "text": "  Check the lamp, please.  "}
+    assistant = {"id": "assistant", "role": "assistant", "text": "Let me check."}
+    llm.fragments.extend([casual, delegated, assistant])
+    llm.latest_consultable_user = "delegated"
+
+    claim = asyncio.create_task(llm.claim_consultation())
+    await asyncio.wait_for(entered.wait(), 1)
+    competing = asyncio.create_task(llm.claim_consultation())
+    flush = asyncio.create_task(llm.flush_transcript())
+    release.set()
+    assert await asyncio.gather(claim, competing, flush) == [delegated["text"], None, None]
+    # A missing consult acknowledgement must not release the claimed turn
+    # back to either persistence path.
+    assert await llm.claim_consultation() is None
+    assert [c.args[4]["fragments"] for c in agent_server.realtime_request.call_args_list] == [
+        [casual], [assistant],
+    ]
+
+
+async def test_failed_dispatch_and_overlapping_consult_do_not_replay_user_turn(monkeypatch):
+    monkeypatch.setenv("OPENAI_API_KEY", "local-test-only")
+    entered, release = asyncio.Event(), asyncio.Event()
+
+    async def request(agent, device, scope, operation, payload, timeout):
+        if operation == "consult":
+            entered.set()
+            await release.wait()
+            raise ConnectionError("dispatch may have committed")
+        return {}
+
+    agent_server = SimpleNamespace(realtime_request=AsyncMock(side_effect=request))
+    session = SimpleNamespace(_agent_server=agent_server, device_id="browser", is_physical_live=False)
+    llm = LiveService(session, "selected", {"realtime_model": "gpt-live-1", "realtime_voice": "cedar"})
+    worker = BackendWorker(llm)
+    monkeypatch.setattr(worker, "send_job_update", AsyncMock())
+    monkeypatch.setattr(worker, "send_job_response", AsyncMock())
+    first = {"id": "original", "role": "user", "text": "Check the lamp."}
+    llm.fragments.append(first)
+    llm.latest_consultable_user = "original"
+
+    dispatch = asyncio.create_task(worker.consult(SimpleNamespace(job_id="original")))
+    await asyncio.wait_for(entered.wait(), 1)
+    later = {"id": "later", "role": "user", "text": "Thanks."}
+    llm.fragments.append(later)
+    llm.latest_consultable_user = "later"
+    await worker.consult(SimpleNamespace(job_id="overlap"))
+    assert worker.send_job_update.call_args.args[1]["prefers_spoken"] is False
+    await llm.flush_transcript()
+    release.set()
+    with pytest.raises(ConnectionError):
+        await dispatch
+    await worker.consult(SimpleNamespace(job_id="no-new-turn"))
+    assert worker.send_job_update.call_args.args[1]["prefers_spoken"] is False
+    assert [c.args[3:5] for c in agent_server.realtime_request.call_args_list] == [
+        ("consult", {"request": first["text"]}), ("record", {"fragments": [later]}),
+    ]
+
+
+@pytest.mark.parametrize("newer_turn_arrives", [False, True])
+async def test_record_ack_loss_cannot_reclassify_turn_as_consultation(monkeypatch, newer_turn_arrives):
+    monkeypatch.setenv("OPENAI_API_KEY", "local-test-only")
+    entered, release = asyncio.Event(), asyncio.Event()
+
+    async def request(agent, device, scope, operation, payload, timeout):
+        entered.set()
+        await release.wait()
+        raise ConnectionError("record may have committed")
+
+    agent_server = SimpleNamespace(realtime_request=AsyncMock(side_effect=request))
+    session = SimpleNamespace(_agent_server=agent_server, device_id="browser", is_physical_live=False)
+    llm = LiveService(session, "selected", {"realtime_model": "gpt-live-1", "realtime_voice": "cedar"})
+    user = {"id": "newest", "role": "user", "text": "Do something."}
+    llm.fragments.append(user)
+    llm.latest_consultable_user = "newest"
+    flush = asyncio.create_task(llm.flush_transcript())
+    await asyncio.wait_for(entered.wait(), 1)
+    claim = asyncio.create_task(llm.claim_consultation())
+    await asyncio.sleep(0)  # Let the old consultation observe the record-owned turn.
+    expected = [user]
+    if newer_turn_arrives:
+        later = {"id": "correction", "role": "user", "text": "Actually, never mind."}
+        llm.fragments.append(later)
+        llm.latest_consultable_user = "correction"
+        expected.append(later)
+    release.set()
+    with pytest.raises(ConnectionError):
+        await flush
+    assert await claim is None
+    assert llm.fragments == expected
+    agent_server.realtime_request.side_effect = None
+    await llm.flush_transcript()
+    assert [c.args[4]["fragments"] for c in agent_server.realtime_request.call_args_list] == [[user], expected]
 
 
 @pytest.mark.parametrize("failure", ["lost_ack", "invalid_context"])

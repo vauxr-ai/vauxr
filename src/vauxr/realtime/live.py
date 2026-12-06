@@ -52,22 +52,31 @@ class BackendWorker(BaseWorker):
     def __init__(self, live: LiveService) -> None:
         super().__init__()
         self.live = live
+        self.consult_lock = asyncio.Lock()
 
-    @job(name="run", sequential=True)
+    @job(name="run")
     async def consult(self, message: BusJobRequestMessage) -> None:
-        await self.live.flush_transcript(wait_for_user=True)
-        request = "Consult the latest outstanding request in this realtime conversation."
-        result = await self.live.request("consult", {"request": request}, timeout=300)
-        text = str(result.get("text", ""))
-        yielded = result.get("yielded") is True and not text.strip()
-        if yielded:
-            # Pipecat drops empty updates and speaks a no-answer fallback.
-            # Give it a real state update on the private thinking channel.
-            text = "The backend yielded and has not reported a final result."
+        if self.consult_lock.locked():
+            # Do not queue a duplicate job that could claim a subsequent utterance.
+            text, prefers_spoken = "A backend consultation is already in progress.", False
+        else:
+            async with self.consult_lock:
+                text, prefers_spoken = await self._consult_latest()
         await self.send_job_update(
-            message.job_id, {"text": text, "is_final": True, "prefers_spoken": not yielded},
+            message.job_id, {"text": text, "is_final": True, "prefers_spoken": prefers_spoken},
         )
         await self.send_job_response(message.job_id, {"text": text})
+
+    async def _consult_latest(self) -> tuple[str, bool]:
+        request = await self.live.claim_consultation()
+        if request is None:
+            return "No new complete utterance is available for backend consultation.", False
+        result = await self.live.request("consult", {"request": request}, timeout=300)
+        text = str(result.get("text", ""))
+        if result.get("yielded") is True and not text.strip():
+            # Pipecat drops empty updates and speaks a no-answer fallback.
+            return "The backend yielded and has not reported a final result.", False
+        return text, True
 
 
 class LiveService(OpenAILiveLLMService):
@@ -85,6 +94,7 @@ class LiveService(OpenAILiveLLMService):
         self.agent_id = agent_id
         self.session_id = secrets.token_hex(16)
         self.fragments: list[dict[str, object]] = []
+        self.latest_consultable_user: str | None = None
         self.turn_sequence = 0
         self.transcript_turns: dict[str, str] = {}
         self.provider_ready = asyncio.Event()
@@ -207,6 +217,7 @@ class LiveService(OpenAILiveLLMService):
             from vauxr.devices.registry import note_user_prompt
 
             note_user_prompt(self.session.device_id)
+            self.latest_consultable_user = None
             self.user_turn_done.clear()
         self.turn_sequence += 1
         self.transcript_turns[role] = f"{self.session_id}-{self.turn_sequence}"
@@ -229,8 +240,10 @@ class LiveService(OpenAILiveLLMService):
             record(self.session.device_id, "realtime_user_turns" if role == "user" else "realtime_assistant_turns")
             # The SDK transcript writer appends immutable, idempotent messages.
             # Only a closed turn is a record; UI snapshots/deltas are not records.
-            self.fragments.append({"id": self.transcript_turns[role], "role": role,
-                                   "text": text, "delivered": False})
+            turn_id = self.transcript_turns[role]
+            self.fragments.append({"id": turn_id, "role": role, "text": text, "delivered": False})
+            if role == "user" and text.strip():
+                self.latest_consultable_user = turn_id
             if not self.finishing and (self.flush_task is None or self.flush_task.done()):
                 self.flush_task = asyncio.create_task(self._flush_later())
             await self._send_transcript_turn(role, text, final=True)
@@ -310,17 +323,44 @@ class LiveService(OpenAILiveLLMService):
             # still finish; a later bootstrap creates a fresh transient scope.
             pass
 
-    async def flush_transcript(self, *, wait_for_user: bool = False) -> None:
-        if wait_for_user:
-            # Delegation may precede Pipecat's quiet-gap final. Do not dispatch
-            # without the request in history, or manufacture a mid-sentence turn.
-            # This worker wait does not block provider audio or transcript frames.
-            await self.user_turn_done.wait()
+    async def claim_consultation(self) -> str | None:
+        """Hand the latest complete user turn exclusively to the backend dispatch."""
+        # Bind before waiting. A correction arriving while we wait must not
+        # become the request for a delegation created for a different utterance.
+        turn_id = self.transcript_turns.get("user") or self.latest_consultable_user
+        if turn_id is None or self.finishing:
+            return None
+        await self.user_turn_done.wait()
         async with self.flush_lock:
-            while self.fragments:
-                batch = self.fragments[:64]
-                await self.request("record", {"fragments": batch})
-                del self.fragments[:len(batch)]
+            while self.fragments and self.latest_consultable_user == turn_id and not self.finishing:
+                index = next((i for i, fragment in enumerate(self.fragments) if fragment["id"] == turn_id), None)
+                if index is None:
+                    return None
+                if index:
+                    # Earlier turns must be in history before dispatching this new one.
+                    await self._record_batch(min(index, 64))
+                    continue
+                # A failed consult ACK may still mean dispatch persisted the turn.
+                # Never send this fragment again via record or a later consult.
+                fragment = self.fragments.pop(0)
+                self.latest_consultable_user = None
+                return str(fragment["text"])
+        return None
+
+    async def _record_batch(self, limit: int) -> None:
+        batch = self.fragments[:limit]
+        if any(fragment["id"] == self.latest_consultable_user for fragment in batch):
+            # A lost ACK leaves this batch retryable by ID, but not consultable.
+            self.latest_consultable_user = None
+        await self.request("record", {"fragments": batch})
+        del self.fragments[:len(batch)]
+
+    async def flush_transcript(self) -> None:
+        while True:
+            async with self.flush_lock:
+                if not self.fragments:
+                    return
+                await self._record_batch(64)
 
 
 class OutputGain(FrameProcessor):
