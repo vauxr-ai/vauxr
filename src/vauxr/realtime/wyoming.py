@@ -6,9 +6,13 @@ This preserves existing behavior; it is not chunk-streaming latency validation.
 
 from __future__ import annotations
 
-from collections.abc import AsyncGenerator, AsyncIterator, Callable
+from collections import deque
+from collections.abc import AsyncGenerator, AsyncIterator, Awaitable, Callable
 
-from pipecat.frames.frames import ErrorFrame, Frame, InterruptionFrame, TranscriptionFrame
+from pipecat.frames.frames import (
+    ErrorFrame, Frame, InterruptionFrame, TranscriptionFrame,
+    VADUserStartedSpeakingFrame, VADUserStoppedSpeakingFrame,
+)
 from pipecat.processors.frame_processor import FrameDirection
 from pipecat.services.settings import STTSettings, TTSSettings
 from pipecat.services.stt_service import SegmentedSTTService
@@ -22,18 +26,51 @@ from vauxr.speech.wyoming_tts import synthesize
 
 
 class WyomingSTTService(SegmentedSTTService):
-    def __init__(self, *, selection: Callable[[], Selection] = resolve, device_id: str | None = None, **kwargs) -> None:
+    def __init__(
+        self, *, selection: Callable[[], Selection] = resolve,
+        device_id: str | None = None,
+        admit_segment: Callable[[], Awaitable[bool]] | None = None,
+        **kwargs,
+    ) -> None:
         super().__init__(settings=STTSettings(model=None, language=None), **kwargs)
         self._selection = selection
         self._device_id = device_id
+        self._admit_segment = admit_segment
+        self._segment_selection: Selection | None = None
+        self._segment_id = 0
+        self._queued_selections: deque[tuple[int, Selection]] = deque()
+
+    @property
+    def wants_wav_segments(self) -> bool:
+        return False  # Wyoming audio-chunk payloads are raw PCM, not WAV containers.
+
+    async def process_frame(self, frame: Frame, direction: FrameDirection) -> None:
+        if self._admit_segment is not None and direction == FrameDirection.DOWNSTREAM:
+            if isinstance(frame, VADUserStartedSpeakingFrame):
+                if not await self._admit_segment():
+                    self._segment_selection = None
+                    return
+                self._segment_id += 1
+                self._segment_selection = self._selection()
+            elif isinstance(frame, VADUserStoppedSpeakingFrame):
+                selected, self._segment_selection = self._segment_selection, None
+                if selected is None:
+                    self._audio_buffer.clear()
+                    return
+                # Pipecat 1.9 queues one segment on a usable VAD stop. Bind
+                # its provider before dispatch, not when the worker wakes up.
+                if self.is_usable:
+                    self._queued_selections.append((self._segment_id, selected))
+        await super().process_frame(frame, direction)
 
     async def run_stt(self, audio: bytes) -> AsyncGenerator[Frame, None]:
+        queued = self._queued_selections.popleft() if self._queued_selections else None
         if len(audio) < int(0.4 * self.sample_rate * 2):
             return
         try:
-            selected = self._selection()
+            selected = queued[1] if queued else self._selection()
             text = await transcribe([audio], sample_rate=self.sample_rate, backend=selected.stt, device_id=self._device_id)
-            if text.strip():
+            if text.strip() and (queued is None or queued[0] == self._segment_id):
                 yield TranscriptionFrame(text.strip(), self._user_id, time_now_iso8601(), Language.EN)
         except Exception:  # noqa: BLE001
             yield ErrorFrame("Speech STT provider unavailable")

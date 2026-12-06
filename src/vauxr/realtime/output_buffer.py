@@ -6,6 +6,7 @@ adds startup headroom; it is not a cure for sustained producer starvation.
 from __future__ import annotations
 
 import asyncio
+import struct
 
 from pipecat.frames.frames import (
     CancelFrame, EndFrame, InterruptionFrame, LLMFullResponseStartFrame,
@@ -21,11 +22,13 @@ class OutputJitterBuffer(FrameProcessor):
     after interruption. Normal end markers drain held audio, while cancellation
     discards it. Downstream transport still owns pacing and consumption receipts.
     """
-    def __init__(self, *, lead_ms: float = 120, **kwargs):
+    def __init__(self, *, lead_ms: float = 120, smooth_onset: bool = False, **kwargs):
         super().__init__(**kwargs)
         if not 0 < lead_ms <= 500:
             raise ValueError("lead_ms must be in (0, 500]")
         self._lead_ms = lead_ms
+        self._smooth_onset = smooth_onset
+        self._reset_onset()
         self._held = []
         self._held_ms = 0.0
         self._priming = True
@@ -33,6 +36,34 @@ class OutputJitterBuffer(FrameProcessor):
         self._timer = None
         self._lock = asyncio.Lock()
         self._closed = False
+
+    def _reset_onset(self):
+        self._onset_samples = 0
+        self._onset_started = False
+
+    def _shape_onset(self, frame):
+        if not self._smooth_onset:
+            return
+        ramp_samples = max(1, frame.sample_rate * 5 // 1000)
+        if self._onset_samples >= ramp_samples:
+            return
+        stride = frame.num_channels * 2
+        count = min(len(frame.audio) // stride, ramp_samples - self._onset_samples)
+        pcm = bytearray(frame.audio)
+        for i in range(count):
+            gain = (self._onset_samples + i) / ramp_samples
+            for channel in range(frame.num_channels):
+                offset = i * stride + channel * 2
+                sample, = struct.unpack_from("<h", pcm, offset)
+                struct.pack_into("<h", pcm, offset, int(sample * gain))
+        # Preserve the TTS frame type and context: the normal media sender
+        # announces audio.start on this silent write, before audible PCM.
+        if not self._onset_started:
+            pcm[:0] = bytes((frame.sample_rate * 40 // 1000) * stride)
+            self._onset_started = True
+        frame.audio = bytes(pcm)
+        frame.num_frames = len(pcm) // stride
+        self._onset_samples += count
 
     async def _stop_timer(self):
         task, self._timer = self._timer, None
@@ -47,6 +78,7 @@ class OutputJitterBuffer(FrameProcessor):
         for frame in frames:
             if self._closed or epoch != self._epoch:
                 break
+            self._shape_onset(frame)
             await self.push_frame(frame)
 
     async def _timeout(self, epoch):
@@ -73,6 +105,7 @@ class OutputJitterBuffer(FrameProcessor):
                 self._held.clear()
                 self._held_ms = 0.0
                 self._priming = True
+                self._reset_onset()
                 if isinstance(frame, CancelFrame):
                     self._closed = True
                 await self.push_frame(frame, direction)
@@ -89,6 +122,7 @@ class OutputJitterBuffer(FrameProcessor):
                 if isinstance(frame, LLMFullResponseStartFrame):
                     self._epoch += 1
                     self._priming = True
+                    self._reset_onset()
                 if isinstance(frame, EndFrame):
                     self._closed = True
                 await self.push_frame(frame, direction)
@@ -100,6 +134,7 @@ class OutputJitterBuffer(FrameProcessor):
             if self._closed:
                 return
             if not self._priming:
+                self._shape_onset(frame)
                 await self.push_frame(frame, direction)
                 return
             self._held.append(frame)

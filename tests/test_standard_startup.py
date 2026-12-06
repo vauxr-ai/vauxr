@@ -1,7 +1,7 @@
 """Standard WebRTC uses the same ordered admission without selecting Live."""
 import asyncio
 from types import SimpleNamespace
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, Mock
 
 import pytest
 pytest.importorskip("pipecat")
@@ -166,3 +166,180 @@ async def test_standard_pipeline_receives_startup_and_mic_during_playback(monkey
             await asyncio.wait_for(session._runner_task, 3)
         registry.unregister(session.device_id)
         config.reset_config()
+
+
+async def test_cold_standard_routes_ordered_pcm_and_consumes_reply_before_end(monkeypatch):
+    import json
+    import struct
+
+    from pipecat.audio.vad import silero
+    from pipecat.audio.vad.vad_analyzer import VADState
+    from pipecat.transports.base_output import BaseOutputTransport
+    from pipecat.transports.base_transport import TransportParams
+    from pipecat.transports.smallwebrtc import transport as webrtc
+
+    from vauxr.devices import registry
+    from vauxr.realtime import wyoming
+    from vauxr.speech.store import resolve
+
+    class DeterministicVAD:
+        def __init__(self, params):
+            self.params = params
+
+        set_sample_rate = lambda *_: None
+        cleanup = AsyncMock()
+
+        def set_params(self, params):
+            self.params = params
+
+        async def analyze_audio(self, audio):
+            return VADState.SPEAKING if any(audio) else VADState.QUIET
+
+    monkeypatch.setattr(silero, "SileroVADAnalyzer", DeterministicVAD)
+    manager = sessions.RealtimeManager()
+    monkeypatch.setattr(sessions, "_manager", manager)
+    messages, prompts, providers = [], [], []
+    selected = resolve()
+    resolve_onset = Mock(return_value=selected)
+    monkeypatch.setattr(sessions, "resolve", resolve_onset)
+    track = webrtc.RawAudioTrack(24000, auto_silence=False)
+    pending = asyncio.Event()
+    original_add = track.add_audio_bytes
+
+    def add(audio):
+        pending.set()
+        return original_add(audio)
+
+    track.add_audio_bytes = add
+    ready = asyncio.Event()
+
+    class Input(FrameProcessor):
+        async def process_frame(self, frame, direction):
+            await super().process_frame(frame, direction)
+            await self.push_frame(frame, direction)
+            if isinstance(frame, StartFrame):
+                ready.set()
+
+    class Output(BaseOutputTransport):
+        _client = SimpleNamespace(_audio_output_track=track, _can_send=lambda: True)
+
+        async def start(self, frame):
+            await super().start(frame)
+            await self.set_transport_ready(frame)
+
+    class Transport:
+        def __init__(self, **_kwargs):
+            self._input = Input()
+            self._output = Output(TransportParams(audio_out_enabled=True, audio_out_sample_rate=24000))
+
+        def input(self):
+            return self._input
+
+        def output(self):
+            return self._output
+
+        def event_handler(self, _name):
+            return lambda fn: fn
+
+    class Agent:
+        def get_active_agent(self, _device):
+            return SimpleNamespace(id="agent")
+
+        def retain_media_turn(self, *_args):
+            pass
+
+        def release_media_turn(self, *_args):
+            pass
+
+        def add_response_listener(self, _device, listener):
+            self.listener = listener
+
+        def remove_response_listener(self, *_args):
+            pass
+
+        def send_transcript(self, _device, text):
+            prompts.append(text)
+            self.listener["on_delta"]("run", "Reply. [[follow_up]]")
+            self.listener["on_end"]("run")
+            return True
+
+    first = b"\x00\x20" * 2880
+    gap = bytes(2880 * 2)
+    second = b"\x00\xe0" * 2880
+
+    async def synthesize(_text, *, selection, on_sample_rate, **_kwargs):
+        providers.append(selection)
+        on_sample_rate(24000)
+        for audio in (first, gap, second):
+            yield audio
+
+    ws_pcm = b"\x01\x00" * 9600
+    rtp_pcm = b"\x02\x00" * 3200
+    quiet = bytes(640)
+    captured = asyncio.Event()
+    resume = asyncio.Event()
+
+    async def transcribe(chunks, *, backend, sample_rate, **_kwargs):
+        assert backend is selected.stt
+        assert sample_rate == 16000
+        assert chunks == [ws_pcm + rtp_pcm + quiet + bytes(16000)]
+        captured.set()
+        await resume.wait()
+        return "First utterance"
+
+    async def send_str(payload):
+        messages.append(json.loads(payload))
+
+    monkeypatch.setattr(webrtc, "SmallWebRTCTransport", Transport)
+    monkeypatch.setattr(wyoming, "transcribe", transcribe)
+    monkeypatch.setattr(wyoming, "synthesize", synthesize)
+    ws = SimpleNamespace(closed=False, send_str=send_str)
+    registry.register("standard-cold", ws=ws)
+    startup = StartupAudio(1, AsyncMock(), input_rate=16000)
+    startup.append_ws(0, ws_pcm)
+    manager.begin_startup("standard-cold", startup, live=False)
+    session = sessions.RealtimeSession("standard-cold", Agent())
+    session._startup = startup
+    manager._sessions[session.device_id] = session
+    try:
+        monkeypatch.setattr(sessions, "get_config", lambda: SimpleNamespace(
+            realtime=SimpleNamespace(esp32_mode=False),
+        ))
+        await session.start(SimpleNamespace(disconnect=AsyncMock()))
+        await asyncio.wait_for(ready.wait(), 3)
+        await session._task.queue_frame(InputAudioRawFrame(rtp_pcm, 16000, 1))
+        await session._task.queue_frame(InputAudioRawFrame(quiet, 16000, 1))
+        await until(lambda: len(startup._rtp) == 2)
+        assert startup.finish_ws(1, 1)
+        await asyncio.wait_for(captured.wait(), 3)
+        assert messages == [{"type": "speech.start"}]
+        resolve_onset.side_effect = ValueError("Provider changed while STT was working")
+        resume.set()
+        await asyncio.wait_for(pending.wait(), 3)
+        await until(lambda: {"type": "audio.start"} in messages)
+        assert not any(m["type"] == "audio.end" for m in messages)
+
+        expected = (bytes(960 * 2)
+                    + struct.pack("<120h", *(int(8192 * i / 120) for i in range(120)))
+                    + first[240:] + gap + second)
+        observed = bytearray()
+        async with asyncio.timeout(3):
+            while len(observed) < len(expected):
+                observed.extend((await track.recv()).to_ndarray().tobytes())
+        assert bytes(observed) == expected
+        await until(lambda: any(m["type"] == "audio.end" for m in messages))
+        assert prompts == ["First utterance"]
+        assert providers == [selected]
+        resolve_onset.assert_called_once_with(session.device_id)
+        assert messages == [
+            {"type": "speech.start"},
+            {"type": "transcript", "text": "First utterance"},
+            {"type": "audio.start"},
+            {"type": "audio.end", "follow_up": True},
+        ]
+    finally:
+        await session.close()
+        if session._runner_task:
+            await asyncio.wait_for(session._runner_task, 3)
+        track.stop()
+        registry.unregister(session.device_id)
