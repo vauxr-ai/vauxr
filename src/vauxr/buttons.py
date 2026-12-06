@@ -4,6 +4,11 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from collections import deque
+from collections.abc import Callable
+from contextlib import aclosing
+from dataclasses import dataclass, field
+from enum import Enum
 from typing import TYPE_CHECKING, Any
 
 import aiohttp
@@ -53,7 +58,7 @@ async def handle_device_button(
     if kind == "webhook":
         await _dispatch_webhook(device_id, button, gesture, action)
     elif kind == "announce":
-        await _dispatch_announce(device_id, action.get("text") or "")
+        await _dispatch_announce(device_id, action.get("text") or "", agent_server)
     elif kind == "command":
         await _dispatch_command(device_id, action)
     elif kind == "prompt":
@@ -107,54 +112,237 @@ async def _dispatch_webhook(device_id: str, button: str, gesture: str, action: B
         log.warning("webhook dispatch failed")
 
 
-async def _dispatch_announce(device_id: str, text: str) -> None:
+ANNOUNCEMENT_LIMIT = 8
+ANNOUNCEMENT_TTL = 30.0
+ANNOUNCEMENT_TEXT_LIMIT = 2000
+_ANNOUNCEMENT_CHECK = .05
+_ANNOUNCEMENT_FRAME_SECONDS = .1
+_ANNOUNCEMENT_PREFILL_SECONDS = .5
+_ANNOUNCEMENT_DRAIN_MARGIN = .15
+_ANNOUNCEMENT_PLAY_TIMEOUT = 180
+
+
+class AnnouncementResult(Enum):
+    SENT = "sent"
+    QUEUED = "queued"
+    FULL = "full"
+    OFFLINE = "offline"
+    UNAVAILABLE = "unavailable"
+
+
+@dataclass
+class _AnnouncementQueue:
+    device: registry.DeviceEntry
+    waiting: deque[tuple[float, str]] = field(default_factory=deque)
+
+    def matches(self, live: registry.DeviceEntry | None) -> bool:
+        # Voice starts can republish the entry on the same authenticated socket.
+        return (live is not None and live.ws is self.device.ws
+                and live.binding is self.device.binding and not live.ws.closed
+                and live.state != "offline")
+
+    def expire(self, now: float) -> None:
+        while self.waiting and self.waiting[0][0] <= now:
+            self.waiting.popleft()
+
+
+_announcement_queues: dict[str, _AnnouncementQueue] = {}
+_announcement_workers: set[asyncio.Task[None]] = set()
+
+
+def _can_announce(device: registry.DeviceEntry, agent_server: AgentServer | None) -> bool:
+    from vauxr.realtime.session import get_manager
+
+    # The Agent owns a held follow-up before it takes the device's playback slot.
+    # Checking only the registry's state could steal its first idle window.
+    followups = getattr(agent_server, "_followups", None)
+    if followups is not None and device.id in followups._tasks:
+        return False
+    manager = get_manager()
+    return (device.state == "idle" and device.abort_event is None
+            and device.id not in manager.followup_wakes and manager.followup_state(device) == "idle")
+
+
+async def submit_announcement(
+    device: registry.DeviceEntry, text: str, agent_server: AgentServer | None,
+) -> AnnouncementResult:
+    """Stream on an idle device or enqueue without waiting for the current turn."""
+    from vauxr.speech.store import get_store
+
+    queue = _announcement_queues.get(device.id)
+    if registry.get(device.id) is not device or device.ws.closed or device.state == "offline":
+        return AnnouncementResult.OFFLINE
+    if get_store().chat_only(device.id):
+        await _send_text(device.ws, {"type": "error", "code": "VOICE_CONFLICT",
+                                    "message": get_store().no_voice_message()})
+        return AnnouncementResult.UNAVAILABLE
+
+    now = asyncio.get_running_loop().time()
+    if queue is not None and queue.matches(device):
+        queue.expire(now)
+    else:
+        queue = None
+    if (queue is None or not queue.waiting) and _can_announce(device, agent_server):
+        return await _play_announcement(device, text)
+
+    if queue is None:
+        queue = _AnnouncementQueue(device)
+        _announcement_queues[device.id] = queue
+        task = asyncio.create_task(_drain_announcements(queue, agent_server))
+        _announcement_workers.add(task)
+        task.add_done_callback(_announcement_workers.discard)
+    if len(queue.waiting) >= ANNOUNCEMENT_LIMIT:
+        return AnnouncementResult.FULL
+    queue.waiting.append((now + ANNOUNCEMENT_TTL, text))
+    return AnnouncementResult.QUEUED
+
+
+async def _drain_announcements(queue: _AnnouncementQueue, agent_server: AgentServer | None) -> None:
+    from vauxr.speech.store import get_store
+
+    device_id = queue.device.id
+    loop = asyncio.get_running_loop()
+    try:
+        while (device := registry.get(device_id)) is not None and queue.matches(device):
+            queue.expire(loop.time())
+            if not queue.waiting or get_store().chat_only(device_id):
+                return
+            if _can_announce(device, agent_server):
+                _, text = queue.waiting.popleft()
+                await _play_announcement(device, text)
+            else:
+                await asyncio.sleep(min(_ANNOUNCEMENT_CHECK, max(0, queue.waiting[0][0] - loop.time())))
+    except Exception:
+        log.exception("announcement queue failed for %s", device_id)
+    finally:
+        if _announcement_queues.get(device_id) is queue:
+            del _announcement_queues[device_id]
+
+
+async def _dispatch_announce(device_id: str, text: str, agent_server: AgentServer) -> None:
     text = text.strip()
-    if not text:
-        return
     entry = registry.get(device_id)
-    if entry is None:
+    if entry is None or not 1 <= len(text) <= ANNOUNCEMENT_TEXT_LIMIT:
         return
-    if entry.state in ("listening", "processing"):
-        log.info("device.button announce dropped, device busy: %s", device_id)
-        return
-    await announce_to_device(entry, text)
+    result = await submit_announcement(entry, text, agent_server)
+    log.info("device.button announce %s for %s", result.value, device_id)
 
 
-async def announce_to_device(device: Any, text: str) -> bool:
+async def _play_announcement(device: registry.DeviceEntry, text: str) -> AnnouncementResult:
+    # Reserve before yielding; follow-ups already use the same playback state
+    # and user wake/disconnect paths abort it without waiting for the provider.
+    abort = asyncio.Event()
+    device.abort_event = abort
+    registry.set_state(device.id, "speaking")
+
+    def owns() -> bool:
+        return (registry.get(device.id) is device and device.abort_event is abort
+                and device.state == "speaking" and not device.ws.closed and not abort.is_set())
+
+    async def wait_for_loss() -> None:
+        while owns():
+            try:
+                await asyncio.wait_for(abort.wait(), _ANNOUNCEMENT_CHECK)
+            except TimeoutError:
+                pass
+
+    playback = asyncio.create_task(announce_to_device(device, text, abort=abort, owns=owns))
+    interrupted = asyncio.create_task(wait_for_loss())
+    try:
+        async with asyncio.timeout(_ANNOUNCEMENT_PLAY_TIMEOUT):
+            await asyncio.wait((playback, interrupted), return_when=asyncio.FIRST_COMPLETED)
+        if playback.done() and playback.result() and owns():
+            return AnnouncementResult.SENT
+    except (TimeoutError, ConnectionError, RuntimeError):
+        log.warning("announcement playback failed for %s", device.id)
+        playback.cancel()
+        await asyncio.gather(playback, return_exceptions=True)
+        if owns():
+            try:
+                await asyncio.wait_for(_send_text(device.ws, {"type": "audio.end"}), 1)
+            except (TimeoutError, ConnectionError, RuntimeError):
+                pass
+    finally:
+        for task in (playback, interrupted):
+            task.cancel()
+        await asyncio.gather(playback, interrupted, return_exceptions=True)
+        if registry.get(device.id) is device and device.abort_event is abort:
+            device.abort_event = None
+            if device.state == "speaking":
+                registry.set_state(device.id, "idle")
+    return AnnouncementResult.UNAVAILABLE
+
+
+async def announce_to_device(
+    device: Any, text: str, *, abort: asyncio.Event | None = None,
+    owns: Callable[[], bool] = lambda: True,
+) -> bool:
     """Synthesize ``text`` and stream it as 0x03 announce frames."""
     from vauxr.speech.store import get_store
+
+    if not owns():
+        return False
     if get_store().chat_only(device.id):
         await _send_text(device.ws, {"type": "error", "code": "VOICE_CONFLICT",
                                     "message": get_store().no_voice_message()})
         return False
-    abort = asyncio.Event()
-    sent_start = {"v": False}
+    if abort is None:
+        abort = asyncio.Event()
+    rate: int | None = None
+    started = False
 
-    def on_rate(rate: int) -> None:
-        if not sent_start["v"]:
-            asyncio.create_task(
-                _send_text(device.ws, {"type": "audio.start", "sample_rate": rate})
-            )
-            sent_start["v"] = True
+    def on_rate(value: int) -> None:
+        nonlocal rate
+        rate = value
 
+    loop = asyncio.get_running_loop()
+    drain_until = 0.0
     chunk_count = 0
     succeeded = True
     try:
         selection = resolve(device.id)
-        async for chunk in synthesize(
+        async with aclosing(synthesize(
             text, device_id=device.id, selection=selection, target_rate=device.output_sample_rate,
-            abort_event=abort, on_sample_rate=on_rate
-        ):
-            seq = registry.next_seq(device.id)
-            await _send_bytes(device.ws, make_binary_frame(0x03, seq, chunk))
-            chunk_count += 1
+            abort_event=abort, on_sample_rate=on_rate,
+        )) as chunks:
+            async for chunk in chunks:
+                if not owns():
+                    return False
+                if not started and rate is not None:
+                    await _send_text(device.ws, {"type": "audio.start", "sample_rate": rate})
+                    started = True
+                    if not owns():
+                        return False
+                bytes_per_second = 2 * (rate or device.output_sample_rate or 16000)
+                frame_size = 2 * max(1, int(bytes_per_second / 2 * _ANNOUNCEMENT_FRAME_SECONDS))
+                for offset in range(0, len(chunk), frame_size):
+                    # Bound buffered PCM and leave the speaker time to drain
+                    # before the next FIFO entry. Firmware does not acknowledge
+                    # consumption, so use a conservative PCM-duration estimate.
+                    delay = drain_until - loop.time() - _ANNOUNCEMENT_PREFILL_SECONDS
+                    if delay > 0:
+                        await asyncio.sleep(delay)
+                    if not owns():
+                        return False
+                    frame = chunk[offset:offset + frame_size]
+                    await _send_bytes(device.ws, make_binary_frame(0x03, registry.next_seq(device.id), frame))
+                    now = loop.time()
+                    if drain_until <= now:
+                        drain_until = now + _ANNOUNCEMENT_DRAIN_MARGIN
+                    drain_until += len(frame) / bytes_per_second
+                    chunk_count += 1
     except Exception as err:  # noqa: BLE001
         succeeded = False
         log.error("TTS error for announce to %s: %s", device.id, err)
-        await _send_text(device.ws, {"type": "error", "code": "TTS_ERROR",
-                                    "message": "Selected speech provider unavailable"})
+        if owns():
+            await _send_text(device.ws, {"type": "error", "code": "TTS_ERROR",
+                                        "message": "Selected speech provider unavailable"})
 
+    if not owns():
+        return False
     await _send_text(device.ws, {"type": "audio.end"})
+    if chunk_count:
+        await asyncio.sleep(max(0.0, drain_until - loop.time()) + _ANNOUNCEMENT_DRAIN_MARGIN)
     log.info("announce: done %s, %d chunks sent", device.id, chunk_count)
     return succeeded
 
@@ -185,7 +373,7 @@ async def _dispatch_prompt(
     entry = registry.get(device_id)
     if entry is None:
         return
-    if entry.state in ("listening", "processing"):
+    if entry.state in ("listening", "processing", "speaking"):
         log.info("device.button prompt dropped, device busy: %s", device_id)
         return
 
