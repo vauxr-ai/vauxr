@@ -12,6 +12,7 @@ interface Props {
   toggle?: boolean;
   disabled: boolean;
   active: boolean;
+  playbackOnly?: boolean;
   processing?: boolean;
   speaking?: boolean;
   followUp?: boolean;
@@ -126,6 +127,9 @@ export default function TalkButton(props: Props) {
   const { disabled, onTalkStart, onTalkEnd } = props;
   const held = useRef(false);
   const mode = computeMode(props);
+  const label = props.toggle
+    ? props.active ? (props.playbackOnly ? "Stop reply" : "Stop listening") : "Start listening"
+    : LABELS[mode];
 
   const start = useCallback(() => {
     if (disabled || held.current) return;
@@ -186,7 +190,7 @@ export default function TalkButton(props: Props) {
         onTouchCancel={end}
       >
         {mode === "processing" && <Spinner />}
-        <span className="relative z-10">{props.toggle ? (props.active ? "Stop listening" : "Start listening") : LABELS[mode]}</span>
+        <span className="relative z-10">{label}</span>
       </button>
     </div>
   );

@@ -331,11 +331,8 @@ class DeviceActivity:
         write = output.write_audio_frame
         async def tracked(frame):
             epoch = self.epoch
-            # For a seeded reply also drain its non-audible tail; silence
-            # written by the provider is distinct from track-generated silence.
-            meaningful = self.admitted() and (
-                bool(frame.audio) if self.followup_done is not None else audible(frame.audio)
-            )
+            # Live can keep writing zero PCM after speech; forward it without holding the drain open.
+            meaningful = self.admitted() and audible(frame.audio)
             if meaningful:
                 self.pending_writes += 1
             try:

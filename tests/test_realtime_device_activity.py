@@ -1,5 +1,7 @@
 """Clock-driven physical activity and real output-consumption regressions."""
 import asyncio
+import wave
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
@@ -334,6 +336,59 @@ async def test_native_followup_uses_audio_drain_and_respects_opt_in(listen: bool
     await activity.tick()
     assert fw.messages[-1] == {'type': 'audio.end', 'follow_up': False}
     assert sum(m['type'] == 'audio.end' for m in fw.messages) == (2 if listen else 1)
+
+
+@pytest.mark.parametrize("listen", [False, True])
+async def test_native_followup_drains_during_continuous_provider_silence(listen: bool) -> None:
+    clock, fw, _, activity = setup_activity()
+    done = activity.begin_followup(lambda: True, follow_up=listen)
+    track = RawAudioTrack(24000, auto_silence=False)
+    client = SimpleNamespace(_audio_output_track=track, _can_send=lambda: True)
+
+    async def write(frame: OutputAudioRawFrame) -> bool:
+        return await SmallWebRTCClient.write_audio_frame(client, frame)
+
+    output = SimpleNamespace(write_audio_frame=write)
+    activity.bind_output(output)
+    activity.bind_track(track)
+
+    async def enqueue(pcm: bytes) -> asyncio.Task[bool]:
+        await activity.provider_audio(pcm)
+        writer = asyncio.create_task(output.write_audio_frame(OutputAudioRawFrame(pcm, 24000, 1)))
+        await asyncio.sleep(0)
+        assert not writer.done()
+        return writer
+
+    try:
+        # "Hi." synthesized offline with eSpeak NG; no provider or voice recording needed.
+        with wave.open(str(Path(__file__).with_name("fixtures") / "realtime-hi.wav"), "rb") as fixture:
+            speech = fixture.readframes(fixture.getnframes())
+        packet_bytes = 480  # 10 ms of mono 24 kHz PCM16.
+        writer = await enqueue(speech)
+        for offset in range(0, len(speech), packet_bytes):
+            frame = await asyncio.wait_for(track.recv(), 1)
+            assert frame.to_ndarray().tobytes() == speech[offset:offset + packet_bytes]
+        assert await asyncio.wait_for(writer, 1)
+        await activity.tick()
+        assert fw.messages[-1] == {'type': 'audio.start', 'sample_rate': 24000}
+
+        silence = bytes(packet_bytes)
+        for packet in range(1, 106):
+            clock.now = packet / 100
+            writer = await enqueue(silence)
+            # Observe the deadline with a provider write still in flight.
+            await activity.tick()
+            completed_while_writing = done.done()
+            assert (await asyncio.wait_for(track.recv(), 1)).to_ndarray().tobytes() == silence
+            assert await asyncio.wait_for(writer, 1)
+            if clock() < activity.QUIET_GAP:
+                assert not completed_while_writing and activity.blocks_input()
+            else:
+                assert completed_while_writing and done.result() is True
+                assert fw.messages[-1] == {'type': 'audio.end', 'follow_up': listen}
+        assert sum(m['type'] == 'audio.end' for m in fw.messages) == 1
+    finally:
+        track.stop()
 
 
 async def test_native_followup_interruption_is_not_played() -> None:

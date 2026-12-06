@@ -683,6 +683,7 @@ function OwnerApp() {
             talking={
               talkMode === "realtime" ? realtime.state !== "stopped" && realtime.state !== "standby" : talking
             }
+            playbackOnly={talkMode === "realtime" && realtime.state === "playback"}
             followUpListening={followUpListening}
             inputLevel={inputLevel}
             outputVolume={outputVolume}
