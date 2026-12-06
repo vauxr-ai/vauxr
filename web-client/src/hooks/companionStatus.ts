@@ -13,7 +13,7 @@ export function companionStatus({
   capturing: boolean;
   enrolling: boolean;
   state: ConnectionState;
-  realtime: "stopped" | "connecting" | "listening";
+  realtime: "stopped" | "connecting" | "listening" | "playback" | "standby";
   error?: string;
   outputMuted: boolean;
 }) {
@@ -27,6 +27,7 @@ export function companionStatus({
   else if (state === "processing") label = "Thinking";
   else if (state === "speaking") label = "Speaking";
   else if (realtime === "connecting") label = "Starting live voice";
+  else if (realtime === "playback") label = "Live reply · Mic off";
   else if (capturing) label = "Listening";
   else label = "Ready · Mic off";
   return label + (outputMuted ? " · Output muted" : "");
