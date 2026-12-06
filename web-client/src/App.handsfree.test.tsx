@@ -4,7 +4,7 @@ import App from "./App";
 const mocks = vi.hoisted(() => ({
   pcm: undefined as undefined | ((pcm: Int16Array) => void),
   control: {} as any,
-  audio: { startCapture: vi.fn(), stopCapture: vi.fn(), stopPlayback: vi.fn(), queuePlayback: vi.fn(), setPlaybackRate: vi.fn(), resetPlayback: vi.fn() },
+  audio: { startCapture: vi.fn(), stopCapture: vi.fn(), stopPlayback: vi.fn(), setOutputVolume: vi.fn(), setMuted: vi.fn(), queuePlayback: vi.fn(), setPlaybackRate: vi.fn(), resetPlayback: vi.fn() },
   ws: { state: "connected", connect: vi.fn(), disconnect: vi.fn(), sendVoiceStart: vi.fn(), sendAudioFrame: vi.fn(), sendJson: vi.fn(), setState: vi.fn(), addLog: vi.fn(), log: [] },
   request: vi.fn(),
 }));
@@ -187,4 +187,22 @@ it("chat-only policy removes microphone and output controls without starting cap
   expect(mocks.audio.startCapture).toHaveBeenCalledTimes(starts);
   expect(localStorage.setItem).toHaveBeenCalledTimes(modeWrites);
   expect(screen.getByLabelText("Text message")).toBeEnabled();
+});
+
+it("plays idle announcements separately and applies remote volume and mute", async () => {
+  await setup();
+  const audio = new ArrayBuffer(3200);
+  act(() => mocks.control.onAudioFrame(audio));
+  expect(mocks.audio.queuePlayback).not.toHaveBeenCalled();
+  act(() => mocks.control.onPushAudio(audio, 24000));
+  expect(mocks.audio.setPlaybackRate).toHaveBeenLastCalledWith(24000);
+  expect(mocks.audio.queuePlayback).toHaveBeenCalledWith(audio);
+  act(() => mocks.control.onAudioEnd(false));
+  expect(mocks.audio.resetPlayback).toHaveBeenCalledOnce();
+  act(() => mocks.control.onControl({ type: "device.control", command: "set_volume", params: { volume: 35 } }));
+  expect(mocks.audio.setOutputVolume).toHaveBeenLastCalledWith(0.35);
+  act(() => mocks.control.onControl({ type: "device.control", command: "mute" }));
+  expect(mocks.audio.setMuted).toHaveBeenLastCalledWith(true);
+  act(() => mocks.control.onControl({ type: "device.control", command: "unmute" }));
+  expect(mocks.audio.setMuted).toHaveBeenLastCalledWith(false);
 });

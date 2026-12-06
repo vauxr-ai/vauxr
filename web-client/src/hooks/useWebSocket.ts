@@ -22,6 +22,7 @@ interface UseWebSocketOpts {
     role?: string;
     text?: string;
   }) => void;
+  onPushAudio?: (pcm: ArrayBuffer, sampleRate: number) => void;
   onReady: () => void;
   onTranscript: (text: string) => void;
   onAudioStart: (sampleRate: number) => void;
@@ -77,15 +78,17 @@ export function useWebSocket(opts: UseWebSocketOpts) {
             type: "hello",
             device_id: deviceId,
             token,
-            caps: ["ws", "webrtc"],
+            caps: ["ws", "webrtc", "realtime.followup"],
           }),
         );
         addLog("sys", "WebSocket open; authenticating scoped browser device");
       };
 
+      let audioRate = 22050;
       ws.onmessage = (ev) => {
         if (wsRef.current !== ws) return;
         if (ev.data instanceof ArrayBuffer) {
+          if (ev.data.byteLength < 5 || ev.data.byteLength % 2 === 0) return;
           const view = new DataView(ev.data);
           const frameType = view.getUint8(0);
           if (frameType === 0x02 || frameType === 0x03) {
@@ -98,7 +101,8 @@ export function useWebSocket(opts: UseWebSocketOpts) {
                 `First ${label} audio frame, ${payload.byteLength} bytes`,
               );
             }
-            opts.onAudioFrame(payload);
+            if (frameType === 0x03) opts.onPushAudio?.(payload, audioRate);
+            else opts.onAudioFrame(payload);
           }
           return;
         }
@@ -121,6 +125,7 @@ export function useWebSocket(opts: UseWebSocketOpts) {
               break;
             case "audio.start":
               if (typeof msg.sample_rate === "number") {
+                audioRate = msg.sample_rate;
                 opts.onAudioStart(msg.sample_rate);
               }
               break;

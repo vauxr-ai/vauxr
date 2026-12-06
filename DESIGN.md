@@ -265,6 +265,14 @@ same dialog with the draft intact and an actionable message; success closes it.
 Deletion confirmation names the agent. Block deletion of the current default and
 bundled agents; removed-agent device assignments fall back to the default route.
 
+### Browser Talk panel
+
+A Live reply that opens a receive-only connection must not prompt for microphone
+permission or label the browser as listening. Show **Live reply · mic off** while
+the reply plays, then **Click to start listening**. Playback errors should tell
+the listener how to retry from the Talk panel. Keep output controls independent
+of microphone capture.
+
 ### Agent identity and overflow menu
 
 [AgentsPanel](web-client/src/components/AgentsPanel.tsx) has **no whole-row action**

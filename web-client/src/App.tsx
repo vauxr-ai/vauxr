@@ -71,6 +71,7 @@ function OwnerApp() {
   const modeRequest = useRef(0);
   const segmenter = useRef(new SpeechSegmenter());
   const acceptPlayback = useRef(false);
+  const acceptPush = useRef(false);
   const awaitingReady = useRef(false);
   const responseExpected = useRef(false);
   const credential = useRef("");
@@ -90,6 +91,7 @@ function OwnerApp() {
   const [inputLevel, setInputLevel] = useState(0);
   const [outputVolume, setOutputVolumeState] = useState(0.85);
   const [outputMuted, setOutputMutedState] = useState(false);
+  const mutedRef = useRef(false);
   const [latencyMs, setLatencyMs] = useState<number | null>(null);
 
   // Round-trip latency: voice.end → first audio frame back from server.
@@ -98,6 +100,8 @@ function OwnerApp() {
   const wsOpts = useMemo(
     () => ({
       onReady: () => {},
+      onPushAudio: (_pcm: ArrayBuffer, _rate: number) => {},
+      onControl: (_message: Parameters<ReturnType<typeof useRealtime>["control"]>[0]) => {},
       onTranscript: (text: string) => setTranscript(text),
       onAudioStart: (sampleRate: number) => {
         audio.setPlaybackRate(sampleRate);
@@ -124,7 +128,6 @@ function OwnerApp() {
 
   const ws = useWebSocket(wsOpts);
   const realtime = useRealtime(ws.sendJson);
-  Object.assign(wsOpts, { onControl: realtime.control });
   const audio = useAudio({
     onPcmChunk: useCallback(
       (pcm: Int16Array) => {
@@ -163,6 +166,7 @@ function OwnerApp() {
       responseExpected.current = false;
       segmenter.current.reset();
       acceptPlayback.current = false;
+      acceptPush.current = false;
       captureGeneration.current++;
       captureReadyRef.current = false;
       talkingRef.current = false;
@@ -184,6 +188,7 @@ function OwnerApp() {
       responseExpected.current = false;
       segmenter.current.reset();
       acceptPlayback.current = false;
+      acceptPush.current = false;
       captureGeneration.current++;
       captureReadyRef.current = false;
       talkingRef.current = false;
@@ -194,6 +199,22 @@ function OwnerApp() {
   }, [ws.state]);
 
   // Patch the memoized opts to use live refs
+  wsOpts.onControl = (message) => {
+    if (message.type === "realtime.followup") {
+      realtime.followup(message, deviceId, credential.current, talkMode === "realtime" &&
+        modeLoaded && !modeBusy && !chatOnly && !voiceConflict && availableVoiceModes.includes("realtime"));
+    } else if (message.type === "device.control") {
+      const volume = message.params?.volume;
+      if (message.command === "mute") setMuted(true);
+      else if (message.command === "unmute") setMuted(false);
+      else if (message.command === "set_volume" && typeof volume === "number" &&
+          Number.isInteger(volume) && volume >= 0 && volume <= 100) {
+        setVolume(volume / 100);
+      }
+    } else {
+      realtime.control(message);
+    }
+  };
   wsOpts.onReady = () => {
     awaitingReady.current = false;
     if (captureReadyRef.current && talkingRef.current) ws.setState("listening");
@@ -225,7 +246,19 @@ function OwnerApp() {
     ws.setState("speaking");
     audio.queuePlayback(pcm);
   };
+  wsOpts.onPushAudio = (pcm, rate) => {
+    // Push audio is a separate wire frame; it must not open the turn-response gate.
+    if (chatOnly || talkingRef.current || responseExpected.current || realtime.state !== "stopped") return;
+    acceptPush.current = true;
+    audio.setPlaybackRate(rate);
+    audio.queuePlayback(pcm);
+    ws.setState("speaking");
+  };
   wsOpts.onAudioEnd = (followUp: boolean) => {
+    if (acceptPush.current) {
+      acceptPush.current = false;
+      audio.resetPlayback();
+    }
     if (!acceptPlayback.current) return;
     responseExpected.current = false;
     acceptPlayback.current = false;
@@ -253,6 +286,7 @@ function OwnerApp() {
     talkingRef.current = false;
     segmenter.current.reset();
     acceptPlayback.current = false;
+    acceptPush.current = false;
     responseExpected.current = false;
     setTalking(false);
     setInputLevel(0);
@@ -377,10 +411,11 @@ function OwnerApp() {
       if (attempt === modeRequest.current) setModeBusy(false);
     }
   };
-  useEffect(
-    () => realtime.volume(outputVolume, outputMuted),
-    [outputVolume, outputMuted, realtime.state],
-  );
+  useEffect(() => {
+    realtime.volume(outputVolume, outputMuted);
+    audio.setOutputVolume(outputVolume);
+    audio.setMuted(outputMuted);
+  }, [outputVolume, outputMuted, realtime.volume, audio.setOutputVolume, audio.setMuted]);
 
   const startActualTalking = useCallback(async () => {
     if (talkingRef.current) return;
@@ -416,6 +451,7 @@ function OwnerApp() {
       responseExpected.current = false;
       segmenter.current.reset();
       acceptPlayback.current = false;
+      acceptPush.current = false;
       captureGeneration.current++;
       captureReadyRef.current = false;
       talkingRef.current = false;
@@ -442,7 +478,7 @@ function OwnerApp() {
     if (chatOnly || !availableVoiceModes.includes(talkMode === "realtime" ? "realtime" : "standard")
       || voiceConflict || modeBusy || (deviceId && !modeLoaded)) return;
     if (talkMode === "realtime") {
-      if (realtime.state === "stopped")
+      if (realtime.state === "stopped" || realtime.state === "standby")
         await realtime.start(deviceId, credential.current);
       else realtime.stop();
       return;
@@ -474,31 +510,34 @@ function OwnerApp() {
   const handleInterrupt = useCallback(() => {
     responseExpected.current = false;
     acceptPlayback.current = false;
+    acceptPush.current = false;
     audio.stopPlayback();
     ws.sendJson(ABORT_MESSAGE);
     ws.setState("connected");
     ws.addLog("sys", "Playback interrupted");
   }, [audio, ws]);
 
+  const setMuted = useCallback((muted: boolean) => {
+    mutedRef.current = muted;
+    setOutputMutedState(muted);
+    audio.setMuted(muted);
+    realtime.volume(outputVolume, muted);
+  }, [audio, realtime, outputVolume]);
+  const setVolume = useCallback((value: number) => {
+    setOutputVolumeState(value);
+    audio.setOutputVolume(value);
+    realtime.volume(value, mutedRef.current);
+  }, [audio, realtime]);
+
   const handleSetVolume = useCallback(
     (value: number) => {
-      setOutputVolumeState(value);
-      audio.setOutputVolume(value);
-      if (outputMuted && value > 0) {
-        setOutputMutedState(false);
-        audio.setMuted(false);
-      }
+      if (mutedRef.current && value > 0) setMuted(false);
+      setVolume(value);
     },
-    [audio, outputMuted],
+    [setMuted, setVolume],
   );
 
-  const handleToggleMute = useCallback(() => {
-    setOutputMutedState((m) => {
-      const next = !m;
-      audio.setMuted(next);
-      return next;
-    });
-  }, [audio]);
+  const handleToggleMute = useCallback(() => setMuted(!mutedRef.current), [setMuted]);
 
   const isConnected = (CONNECTED_STATES as readonly string[]).includes(
     ws.state,
@@ -511,7 +550,7 @@ function OwnerApp() {
   const capturing =
     talking ||
     followUpListening ||
-    (talkMode === "realtime" && realtime.state !== "stopped");
+    (talkMode === "realtime" && realtime.state !== "stopped" && !realtime.receiveOnly);
   const voiceStatus = companionStatus({
     connected: isConnected,
     capturing,
@@ -634,14 +673,15 @@ function OwnerApp() {
               talkMode === "realtime"
                 ? realtime.state === "listening"
                   ? "Listening — speak naturally to interrupt."
-                  : realtime.state
+                  : realtime.state === "playback" ? "Live reply · mic off"
+                    : realtime.state === "standby" ? "Click to start listening." : realtime.state
                 : undefined
             }
             connectionState={ws.state}
             isConnected={isConnected}
             micUnavailable={micUnavailable}
             talking={
-              talkMode === "realtime" ? realtime.state !== "stopped" : talking
+              talkMode === "realtime" ? realtime.state !== "stopped" && realtime.state !== "standby" : talking
             }
             followUpListening={followUpListening}
             inputLevel={inputLevel}
