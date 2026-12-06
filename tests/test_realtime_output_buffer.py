@@ -135,3 +135,24 @@ async def test_cleanup_drops_pending_audio(probe):
     await asyncio.sleep(.08)
     assert not events
     assert buffer._timer is None
+
+
+async def test_standard_onset_does_not_reprime_between_sentences_and_resets_after_interrupt(probe):
+    buffer, events, send = probe
+    buffer._smooth_onset = True
+    await send(LLMFullResponseStartFrame())
+    # Interrupt while prefilling, before any onset can reach the transport.
+    abandoned = pcm()
+    await send(abandoned)
+    await send(InterruptionFrame())
+    correction, later = pcm(60), pcm()
+    original = correction.audio
+    await send(correction)
+    await send(TTSStoppedFrame())
+    await send(later)
+    assert abandoned not in events
+    assert correction.audio[:1920] == bytes(1920)
+    assert correction.audio[1920:1922] == bytes(2)
+    assert correction.audio[2160:] == original[240:]
+    assert correction.num_frames == 2400
+    assert later.audio == pcm().audio
