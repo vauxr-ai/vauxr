@@ -25,6 +25,7 @@ from pipecat.pipeline.worker import PipelineParams, PipelineWorker
 from pipecat.processors.aggregators.llm_context import LLMContext
 from pipecat.processors.aggregators.llm_response_universal import LLMContextAggregatorPair
 from pipecat.processors.frame_processor import FrameDirection, FrameProcessor
+from pipecat.services.openai._constants import OPENAI_SAMPLE_RATE
 from pipecat.services.openai.live import events as live_events
 from pipecat.services.openai.live.llm import ClientDelegation, OpenAILiveLLMService
 from pipecat.transports.base_transport import TransportParams
@@ -38,6 +39,7 @@ from vauxr.config import get_config
 from vauxr.realtime.audio_diagnostics import LiveAudioDiagnostics
 from vauxr.realtime.gain import apply_gain, db_to_linear
 from vauxr.realtime.transcript import TranscriptRelay
+from vauxr.realtime.transport import use_receive_only_audio_clock
 from vauxr.speech.store import get_store
 
 LIVE_INSTRUCTIONS = (
@@ -163,7 +165,9 @@ class LiveService(OpenAILiveLLMService):
             getattr(self.session, "_receive_only_followup", False)
             or (self.device_activity and self.device_activity.blocks_input())
         ):
-            return
+            # Live needs a running input clock to speak commentary. Forward
+            # silence in its place, never the cold browser or speaker PCM.
+            frame = InputAudioRawFrame(bytes(len(frame.audio)), frame.sample_rate, frame.num_channels)
         if self.audio_diagnostics and isinstance(frame, InputAudioRawFrame):
             self.audio_diagnostics.count("input_frames_at_service")
         if (isinstance(frame, InputAudioRawFrame) and self.startup is not None
@@ -420,9 +424,12 @@ async def start_live(session: Any, connection: Any) -> None:
     context = LLMContext(messages=[{"role": "system", "content": LIVE_INSTRUCTIONS + "\n" + instructions},
                                    *messages])
     user, assistant = LLMContextAggregatorPair(context)
-    transport = SmallWebRTCTransport(webrtc_connection=connection, params=TransportParams(
-        audio_in_enabled=not getattr(session, "_receive_only_followup", False), audio_out_enabled=True,
-    ))
+    transport = SmallWebRTCTransport(webrtc_connection=connection,
+        params=TransportParams(audio_in_enabled=True, audio_out_enabled=True))
+    use_receive_only_audio_clock(
+        transport, connection, sample_rate=OPENAI_SAMPLE_RATE,
+        force=getattr(session, "_receive_only_followup", False),
+    )
     if llm.device_activity:
         llm.device_activity.bind_output(transport.output())
         llm.device_activity.start()
@@ -439,7 +446,7 @@ async def start_live(session: Any, connection: Any) -> None:
     output_buffer = OutputJitterBuffer()
     gain = OutputGain(get_config().realtime.output_gain_db)
     session._task = PipelineWorker(Pipeline([transport.input(), user, llm, gain, output_buffer, transport.output(), assistant]),
-        params=PipelineParams(audio_in_sample_rate=24000, audio_out_sample_rate=24000))
+        params=PipelineParams(audio_in_sample_rate=OPENAI_SAMPLE_RATE, audio_out_sample_rate=24000))
     session._runner = WorkerRunner(handle_sigint=False)
 
     @transport.event_handler("on_client_connected")

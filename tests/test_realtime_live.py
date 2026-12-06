@@ -699,8 +699,9 @@ async def test_browser_live_followup_uses_production_track_without_opening_mic(
                 # become provider input on the cold browser peer.
                 live = session._live_service
                 monkeypatch.setattr(live, "_process_live_frame", AsyncMock())
-                await live.process_frame(InputAudioRawFrame(bytes(960), 24000, 1), FrameDirection.DOWNSTREAM)
-                live._process_live_frame.assert_not_awaited()
+                mic = InputAudioRawFrame(b"\x00\x40" * 480, 24000, 1)
+                await live.process_frame(mic, FrameDirection.DOWNSTREAM)
+                assert live._process_live_frame.await_args.args[0].audio == bytes(960)
         finally:
             provide_reply.set()
             if playing is not None and not playing.done():

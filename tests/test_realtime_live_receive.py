@@ -126,3 +126,128 @@ async def test_blocked_browser_transcript_send_does_not_hold_provider_audio(
             track.stop()
             device_registry.unregister(session.device_id)
             manager._sessions.pop(session.device_id, None)
+
+
+@pytest.mark.parametrize("esp32_compat", ["0", "1"])
+async def test_recvonly_cold_followup_clocks_live_until_playback_completes(
+    monkeypatch: pytest.MonkeyPatch, esp32_compat: str,
+) -> None:
+    """Run the real media/pipeline path against a provider stub that needs input PCM."""
+    from aiortc import RTCConfiguration, RTCPeerConnection, RTCSessionDescription
+    from aiortc.mediastreams import MediaStreamError, MediaStreamTrack
+    from pipecat.services.openai.live.llm import OpenAILiveLLMService
+
+    import vauxr.agents.registry as agent_registry
+    from vauxr.realtime import followup
+
+    monkeypatch.setenv("OPENAI_API_KEY", "local-test-only")
+    monkeypatch.setenv("REALTIME_ESP32", esp32_compat)
+    agent = SimpleNamespace(id="selected", type="openclaw")
+    monkeypatch.setattr(agent_registry, "get_for_device", lambda _: agent)
+    monkeypatch.setattr(followup, "PLAY_SECONDS", 3)
+    manager = RealtimeManager()
+    monkeypatch.setattr(realtime_session, "_manager", manager)
+    manager.configure(SimpleNamespace(realtime_request=AsyncMock(return_value={"messages": []})))
+    manager._request_handler().update_ice_servers([])
+    device_id = "browser-cold-followup"
+    controls: asyncio.Queue[dict[str, object]] = asyncio.Queue()
+
+    async def control(raw: str) -> None:
+        controls.put_nowait(json.loads(raw))
+
+    socket = SimpleNamespace(closed=False, send_str=control)
+    entry = device_registry.register(device_id, socket)
+    entry.binding.capabilities = frozenset({"realtime.followup"})
+    peer = RTCPeerConnection(RTCConfiguration(iceServers=[]))
+    transceiver = peer.addTransceiver("audio", direction="recvonly")
+    channel = peer.createDataChannel("chat")
+    received_audio = asyncio.Event()
+    receiver_tasks: list[asyncio.Task[None]] = []
+    commentary: list[dict[str, object]] = []
+    input_after_commentary: list[tuple[float, bytes]] = []
+
+    @channel.on("open")
+    def ping() -> None:
+        channel.send("ping")
+
+    @peer.on("track")
+    def on_track(track: MediaStreamTrack) -> None:
+        async def receive() -> None:
+            try:
+                while True:
+                    if (await track.recv()).to_ndarray().any():
+                        received_audio.set()
+            except MediaStreamError:
+                pass
+
+        receiver_tasks.append(asyncio.create_task(receive()))
+
+    async def provider(ws: ServerConnection) -> None:
+        async for raw in ws:
+            evt = json.loads(raw)
+            if evt["type"] == "session.start":
+                await ws.send(json.dumps({"type": "session.started", "session": {"id": "local"}}))
+            elif evt["type"] == "session.commentary.append":
+                commentary.append(evt)
+            elif evt["type"] == "session.input_audio.append" and commentary:
+                pcm = base64.b64decode(evt["audio"])
+                input_after_commentary.append((asyncio.get_running_loop().time(), pcm))
+                # The stub intentionally won't generate output unless the PCM
+                # clock continues after commentary; it isn't a model emulator.
+                if len(input_after_commentary) == 8:
+                    audio = base64.b64encode(b"\x00\x40" * 7680).decode()
+                    await ws.send(json.dumps({"type": "session.output_audio.delta", "delta": audio}))
+
+    connect = OpenAILiveLLMService._connect
+    async with serve(provider, "127.0.0.1", 0) as server:
+        async def local_connect(service: OpenAILiveLLMService) -> None:
+            service.base_url = f"ws://127.0.0.1:{server.sockets[0].getsockname()[1]}"
+            await connect(service)
+
+        monkeypatch.setattr(OpenAILiveLLMService, "_connect", local_connect)
+        playing = asyncio.create_task(followup.play(manager, entry, "Synthetic Nova update", lambda: True))
+        session = None
+        try:
+            trigger = await asyncio.wait_for(controls.get(), 1)
+            assert trigger["path"] == "cold" and trigger["expect_user"] is False
+            nonce = trigger["request_id"]
+            assert manager.arm_followup(device_id, socket, nonce, 42)
+            await peer.setLocalDescription(await peer.createOffer())
+            answer = await manager.handle_offer(device_id, {
+                "sdp": peer.localDescription.sdp, "type": "offer", "startup_id": 42,
+            })
+            assert answer is not None
+            session = manager._sessions[device_id]
+            await peer.setRemoteDescription(RTCSessionDescription(sdp=answer["sdp"], type=answer["type"]))
+            assert transceiver.currentDirection == "recvonly"
+            assert session._connection.pc.getTransceivers()[0].receiver.track is None
+            await asyncio.wait_for(session._live_service.provider_ready.wait(), 3)
+            assert manager.accept_followup_ready(device_id, socket, nonce)
+            assert await asyncio.wait_for(playing, 5) == "played"
+            assert received_audio.is_set()
+            assert len(commentary) == 1
+            assert "Synthetic Nova update" in str(commentary[0]["content"])
+            times, samples = zip(*input_after_commentary)
+            assert times[7] - times[0] >= .10
+            assert all(chunk == bytes(960) for chunk in samples)  # 20 ms at 24 kHz, mono PCM16.
+            messages = [controls.get_nowait()["type"] for _ in range(controls.qsize())]
+            assert messages.index("audio.start") < messages.index("audio.end")
+            await manager.stop(device_id)
+            await session._runner.cancel()
+            await asyncio.wait_for(asyncio.shield(session._runner_task), 5)
+            input_count = len(input_after_commentary)
+            await asyncio.sleep(.06)
+            assert len(input_after_commentary) == input_count
+        finally:
+            if not playing.done():
+                playing.cancel()
+                await asyncio.gather(playing, return_exceptions=True)
+            await manager.stop(device_id)
+            if session is not None and not session._runner_task.done():
+                await session._runner.cancel()
+                await asyncio.wait_for(asyncio.shield(session._runner_task), 5)
+            for task in receiver_tasks:
+                task.cancel()
+            await asyncio.gather(*receiver_tasks, return_exceptions=True)
+            await peer.close()
+            device_registry.unregister(device_id)
