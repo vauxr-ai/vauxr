@@ -266,25 +266,33 @@ async def announce(request: web.Request) -> web.Response:
     device = registry.get(device_id)
     if device is None:
         return web.json_response({"error": "device not found"}, status=404)
-    if device.state in ("listening", "processing"):
-        return web.json_response({"error": "device busy"}, status=409)
+    from vauxr.buttons import ANNOUNCEMENT_TEXT_LIMIT, AnnouncementResult, submit_announcement
+    from vauxr.server import APP_STATE
 
     try:
         body = await request.json()
     except (json.JSONDecodeError, ValueError):
         return web.json_response({"error": "invalid JSON"}, status=400)
-    if not isinstance(body, dict) or not isinstance(body.get("text"), str) or not body["text"]:
+    text = body.get("text") if isinstance(body, dict) else None
+    if not isinstance(text, str) or not text.strip():
         return web.json_response({"error": "missing text"}, status=400)
+    if len(text) > ANNOUNCEMENT_TEXT_LIMIT:
+        return web.json_response({"error": "announcement text too long"}, status=400)
 
     from vauxr.speech.store import get_store as voice_store
+
     if voice_store().chat_only(device_id):
         return web.json_response({"error": voice_store().no_voice_message()}, status=409)
-    text: str = body["text"]
-    log.info("announce: synthesizing")
-    from vauxr.buttons import announce_to_device
-
-    if not await announce_to_device(device, text):
-        return web.json_response({"error": "Selected speech provider unavailable"}, status=503)
+    state = request.app.get(APP_STATE)
+    result = await submit_announcement(device, text.strip(), state.agent_server if state else None)
+    if result is AnnouncementResult.QUEUED:
+        return web.json_response({"ok": True, "status": "queued"}, status=202)
+    if result is AnnouncementResult.FULL:
+        return web.json_response({"error": "announcement queue full"}, status=429)
+    if result is AnnouncementResult.OFFLINE:
+        return web.json_response({"error": "device not found"}, status=404)
+    if result is AnnouncementResult.UNAVAILABLE:
+        return web.json_response({"error": "announcement playback unavailable"}, status=503)
     return web.json_response({"ok": True})
 
 
