@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import re
 import secrets
 from collections.abc import Awaitable, Callable
 from dataclasses import asdict
@@ -12,13 +13,17 @@ from pathlib import Path
 
 from aiohttp import web
 
-from vauxr import companion
 from vauxr.agents import registry
 from vauxr.agents.support import runtime_view, validate
 from vauxr.config import get_config
 from vauxr.config_files import unique_object, update_json
 from vauxr.plugins.agents import definition, definitions
 from vauxr.web.owner import session_principal
+
+
+def _safe_name(value: object) -> bool:
+    return (isinstance(value, str) and 1 <= len(value.strip()) <= 120
+            and not re.search(r"[\x00-\x1f\x7f-\x9f\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff]", value))
 
 
 def attach_local_agents(
@@ -60,7 +65,7 @@ def attach_local_agents(
                 if selected["framework"] != "langchain":
                     raise ValueError()
                 name = body["name"]
-                if not companion._safe_name(name):
+                if not _safe_name(name):
                     raise ValueError()
                 agent = registry.Agent(
                     secrets.token_hex(16),

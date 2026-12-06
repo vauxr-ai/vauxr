@@ -9,7 +9,6 @@ import sys
 from collections import deque
 from typing import TYPE_CHECKING
 
-from vauxr import companion
 from vauxr.agents import registry as agents
 from vauxr.auth import connections
 from vauxr.auth.policy import Principal
@@ -116,7 +115,7 @@ async def run_chat(
                         raise ChatError("Text response exceeded its limit")
                     response = text
 
-                await direct.chat(f"vauxr:{device_id}", text + companion.untrusted(device_id), cumulative)
+                await direct.chat(f"vauxr:{device_id}", text, cumulative)
             else:
                 server.add_response_listener(device_id, listener)
                 server.retain_media_turn(agent.id, abort, revoked)

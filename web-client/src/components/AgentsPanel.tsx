@@ -37,13 +37,11 @@ function positionDeleteTooltip(trigger: HTMLElement, pointer?: {x: number; y: nu
 export default function AgentsPanel({
   refreshVersion = 0,
   onContext,
-  onSelection,
   browserDeviceId, browserConnected = false, browserCredential,
 }: {
   refreshVersion?: number;
   browserDeviceId?: string; browserConnected?: boolean; browserCredential?: () => string | null;
   onContext?: (context: string) => void;
-  onSelection?: (selection: { id: string; name: string } | null) => void;
 }) {
   const api = useAgents();
   const runtimeTabsId = useId();
@@ -80,9 +78,6 @@ export default function AgentsPanel({
   useEffect(() => {
     onContext?.(selected?.name || "Agents");
   }, [selected?.name, onContext]);
-  useEffect(() => {
-    onSelection?.(selected ? { id: selected.id, name: selected.name } : null);
-  }, [selected?.id, selected?.name, onSelection]);
   const refresh = async () => {
     try {
       setAgents(await api.listAgents());

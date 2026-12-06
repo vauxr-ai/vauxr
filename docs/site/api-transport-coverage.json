@@ -185,7 +185,7 @@
   "limitations": [
     "Pipecat answer schema described from delegated SmallWebRTC interface and source consumers; optional runtime unavailable for execution.",
     "Sibling api.md and concepts.md are absent at current develop and are restored/integrated by coordinator; links require that integration.",
-    "Not a general companion action or plugin tool reference; companion action payload is current UI context-specific.",
+    "Agent display name updates do not control the browser.",
     "Firmware source inspected read-only against pinned HEAD plus preserved unrelated dirty sdkconfig.",
     "No standard WS capture backpressure guarantee or external-agent cancellation protocol."
   ],

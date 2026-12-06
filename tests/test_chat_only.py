@@ -7,7 +7,7 @@ from aiohttp.test_utils import TestClient, TestServer
 
 from tests import test_agent_voice
 from tests.auth_helpers import TRANSPORT_HEADERS, owner_headers, seed
-from vauxr import chat, companion
+from vauxr import chat
 from vauxr.agents import registry as agents
 from vauxr.auth.policy import Role
 from vauxr.auth.service import get_store
@@ -40,7 +40,6 @@ async def portal(tmp_path, monkeypatch):
         yield client, headers, store, first, second
     chat._active.clear()
     chat._seen.clear()
-    companion._views.clear()
     devices.reset()
 
 
@@ -144,7 +143,7 @@ async def test_physical_conflict_and_browser_voice_rejected_before_media(portal,
     assert agents.get_for_device("physical").id == second.id
 
 
-async def test_text_uses_actual_dispatcher_context_correlations_and_no_voice(portal, monkeypatch):
+async def test_text_uses_actual_dispatcher_correlations_and_no_voice(portal, monkeypatch):
     client, headers, _store, first, second = portal
     await policy(portal)
     from vauxr import pipeline, server
@@ -155,9 +154,6 @@ async def test_text_uses_actual_dispatcher_context_correlations_and_no_voice(por
     agent = await client.ws_connect("/agent", headers=TRANSPORT_HEADERS)
     await agent.send_json({"type": "agent.auth", "token": "agent-secret"})
     assert (await agent.receive_json())["type"] == "agent.ready"
-    ctx = {"browser_id": "B1", "route": "agents", "resource_type": "agent",
-           "resource_id": first.id, "setting_key": "name", "current_value": first.name}
-    assert (await client.post("/api/companion/context", headers=headers, json=ctx)).status == 200
     # A detached earlier transcript must not be mistaken for this HTTP request.
     assert client.app[APP_STATE].agent_server.send_transcript("B1", "Earlier detached transcript")
     assert (await agent.receive_json())["deviceId"] == "B1"
@@ -165,7 +161,8 @@ async def test_text_uses_actual_dispatcher_context_correlations_and_no_voice(por
     pending = asyncio.create_task(client.post("/api/companion/chat", headers=headers, json=body))
     frame = await agent.receive_json()
     assert frame["type"] == "agent.transcript" and frame["deviceId"] == "B1"
-    assert "Explain this name" in frame["text"] and "Untrusted browser UI data" in frame["text"]
+    assert frame["text"] == "Explain this name"
+    assert "uiContext" not in frame
     assert "B1-secret" not in frame["text"] and "agent-secret" not in frame["text"]
     # Request locking reuses #100's active change protection.
     assert (await client.post("/api/companion/select", headers=headers,

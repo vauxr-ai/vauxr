@@ -196,12 +196,8 @@ for (const width of [320, 390, 1440])
       .getByRole("heading", { name: "Connect an agent", exact: true })
       .scrollIntoViewIfNeeded();
     await capture("apps-integrations");
-    await select("Interfaces");
-    await expect(page.getByLabel("HTML source", { exact: true })).toBeVisible();
-    await page
-      .getByRole("heading", { name: "Interfaces", exact: true })
-      .scrollIntoViewIfNeeded();
-    await capture("interfaces");
+    await expect(page.getByRole("navigation", { name: "Settings sections" })
+      .getByRole("button", { name: /^Interfaces/ })).toHaveCount(0);
     await select("Webhooks");
     await expect(page.getByText("No webhooks yet.")).toBeVisible();
     await page

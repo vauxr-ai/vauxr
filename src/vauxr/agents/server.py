@@ -92,12 +92,6 @@ class AgentServer:
         if (active is None or active.id != agent_id or conn is None or conn.ws.closed
                 or not current(conn.principal)):
             raise RuntimeError("Selected Agent is not connected; connect and activate the OpenClaw integration")
-        from vauxr.companion import untrusted
-
-        context = untrusted(device_id)
-        payload = dict(payload or {})
-        if operation == "consult" and context:
-            payload["request"] = str(payload.get("request", "")) + context
         request_id = secrets.token_hex(16)
         future = asyncio.get_running_loop().create_future()
         self._realtime_requests[request_id] = (conn, device_id, future)
@@ -112,13 +106,7 @@ class AgentServer:
             if name is not None:
                 frame["deviceDisplayName"] = name
             await _send_json(conn.ws, frame)
-            result = await asyncio.wait_for(future, timeout)
-            if operation == "bootstrap":
-                context = untrusted(device_id)
-            if operation == "bootstrap" and context:
-                result = {**result, "messages": [*result.get("messages", []),
-                          {"role": "user", "content": context}]}
-            return result
+            return await asyncio.wait_for(future, timeout)
         finally:
             # Cancelling the waiting media session never sends backend cancellation.
             self._realtime_requests.pop(request_id, None)
@@ -189,13 +177,11 @@ class AgentServer:
 
         # device_id comes from the authenticated device turn. Display metadata
         # must never replace it in sessions, response listeners or routing.
-        from vauxr.companion import untrusted
-
         frame = {
             "type": "agent.transcript",
             "deviceId": device_id,
             "sessionKey": f"vauxr:{device_id}",
-            "text": text + untrusted(device_id),
+            "text": text,
         }
         name = load_device_display_name(get_config().data_dir, device_id)
         if name is not None:
@@ -207,11 +193,6 @@ class AgentServer:
                 return False
             admission = object()  # Keep correlation identity, never a reply closure/history.
             self._bound_response_admissions[device_id] = admission
-        from vauxr.companion import turn_context
-
-        context = turn_context(device_id)
-        if context is not None:
-            frame["uiContext"] = context
         self._response_origins.append(_ResponseOrigin(
             conn, device_id, admission=admission))
         # Schedule the WS send on the event loop; the pipeline calls this
@@ -450,25 +431,39 @@ class AgentServer:
 
             await self._followups.submit(conn, msg, selected, lambda result: _send_json(conn.ws, result))
             return
-        origin = None
         if msg_type == "agent.ui.action":
             request_id = msg.get("requestId")
-            if (set(msg) != {"type", "deviceId", "requestId", "action"}
-                    or not isinstance(request_id, str) or not 1 <= len(request_id) <= 64
-                    or not isinstance(device_id, str) or not isinstance(msg["action"], dict)):
+            if not isinstance(request_id, str) or not 1 <= len(request_id) <= 64:
                 return
+            reply = {"type": "agent.ui.result", "requestId": request_id, "deviceId": device_id}
+            action = msg.get("action")
+            try:
+                if (set(msg) != {"type", "deviceId", "requestId", "action"}
+                        or not isinstance(device_id, str) or not 1 <= len(device_id) <= 128
+                        or not is_selected or not isinstance(action, dict)):
+                    raise ValueError("invalid listening action")
+                op = action.get("op")
+                if op == "voice_end" and set(action) == {"op"}:
+                    follow_up, seconds = False, 0
+                elif op == "voice_follow_up" and set(action) == {"op", "seconds"}:
+                    follow_up, seconds = True, action["seconds"]
+                    if type(seconds) is not int or not 1 <= seconds <= 8:
+                        raise ValueError("invalid follow-up window")
+                else:
+                    raise ValueError("unknown listening action")
 
-            async def complete_ui_action() -> None:
-                from vauxr.companion import execute
-                result = {"type": "agent.ui.result", "requestId": request_id, "deviceId": device_id}
-                try:
-                    result["result"] = await execute(device_id, msg["action"])
-                except (ValueError, TypeError, KeyError, OSError, TimeoutError):
-                    result["error"] = "UI context changed or action unavailable; check the page before retrying"
-                await _send_json(conn.ws, result)
+                # Keep the legacy wire name for physical Live controls only.
+                # The controller checks current peer ownership, startup and mute.
+                from vauxr.realtime.session import get_manager
 
-            asyncio.create_task(complete_ui_action())
+                get_manager().request_listening_transition(device_id, follow_up, seconds)
+                reply["result"] = {"requested": True, "op": op, "seconds": seconds,
+                                   "completion": "after consumed speech and outstanding backend work"}
+            except ValueError:
+                reply["error"] = "Voice action unavailable"
+            await _send_json(conn.ws, reply)
             return
+        origin = None
         if msg_type == "agent.ui.name.update":
             request_id = msg.get("requestId")
             try:
@@ -477,8 +472,7 @@ class AgentServer:
                         or not isinstance(device_id, str) or not 1 <= len(device_id) <= 128
                         or not isinstance(msg["resourceId"], str)):
                     raise ValueError("invalid name update")
-                # The authenticated running integration is trusted. UI context identifies
-                # a target; it is not a per-action permission or turn lease.
+                # The authenticated integration supplies the registry ID directly.
                 if not agent_registry.rename(msg["resourceId"], msg["newValue"]):
                     raise ValueError("agent unavailable")
                 await _send_json(conn.ws, {"type": "agent.ui.result", "requestId": request_id,

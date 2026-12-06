@@ -27,8 +27,8 @@ def build() -> dict:
 ```
 
 Expected: a module exporting `build`, returning exactly a system string and a
-boolean. False omits household webhook tools; it does not disable authorized
-browser context tools supplied by the shared runner.
+boolean. False omits household webhook tools; the runner does not supply
+browser-control tools.
 
 ## 2. Register the type
 

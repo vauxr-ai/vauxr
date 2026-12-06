@@ -199,8 +199,8 @@ Server sends:
 ```
 
 Optional `deviceDisplayName: string` is validated stored display metadata, never
-identity or a routing key; optional `uiContext: object` is companion context.
-`text` may include untrusted companion context. Plugin responds with:
+identity or a routing key. Vauxr forwards the transcript text without browser
+page context. The plugin responds with:
 
 ```json
 {"type":"agent.response.delta","deviceId":"DEVICE_ID","runId":"RUN_ID","text":"It is noon."}
@@ -268,7 +268,7 @@ send backend cancellation. Check backend status before retrying an action.
 | --- | --- | --- |
 | `bootstrap` | `{}` | `instructions: string`, `messages: {role,content}[]`, `sessionId: string`; opens ephemeral scope on durable device conversation |
 | `record` | `fragments: array` (max 64) | `recorded: integer`; records without dispatching actions |
-| `consult` | `request: string` (max 32000 characters at plugin) | `text: string`, optional `yielded: boolean`; dispatches latest consultation and may execute tools |
+| `consult` | `request: string` (max 32000 characters at plugin) | `text: string`, optional `yielded: boolean`; dispatches verbatim speech from the latest complete, unrecorded user turn and may execute tools |
 | `release` | `{}` | `released:true`; drops ephemeral scope, not durable transcript |
 
 When a Live consult returns `yielded: true` with empty or blank text, the server
@@ -280,22 +280,35 @@ Each record fragment has `id` matching `[a-zA-Z0-9_-]{1,100}`, `role` user or
 assistant, `text: string` up to 16000 characters and optional `delivered: boolean`.
 Undelivered assistant output is marked delivery-unconfirmed; record identity is
 session + fragment ID. Non-bootstrap/release operations require a current scope.
+A turn sent through `consult` is omitted from `record`: the backend dispatch
+owns its user history entry even if its acknowledgement is lost. If no new
+complete turn is available, there is no consult request. Casual user turns
+and spoken assistant fragments continue through `record`.
+
 Plugin deduplicates realtime request work by request identity and serializes
 non-consult work per device; this is not an HTTP idempotency guarantee.
 
-### Companion operations (internal integration contract)
+### Physical Live listening controls
 
-Authenticated peers permitted `voice.respond` may send these operations, without
-a per-turn lease. They are not general public plugin tool APIs.
+The selected, authenticated integration can send `agent.ui.action` for a
+physical Live session. The legacy frame name does not grant browser control.
+Send exactly `type`, `deviceId`, `requestId` (1–64 characters) and `action`:
+`{"op":"voice_end"}` to end listening, or
+`{"op":"voice_follow_up","seconds":4}` for a follow-up window of 1–8 whole seconds.
+
+`agent.ui.result` echoes the request and device IDs. A successful reply
+(`result.requested: true`) acknowledges the request, not a completed transition:
+speech and outstanding backend work drain first. Unsupported operations,
+inactive devices, and muted sessions return an error.
+
+### Agent display name update (internal integration contract)
+
+An authenticated peer permitted `voice.respond` can update a registered agent
+display name without a voice turn. This does not control the browser.
 
 | Type | Exact fields besides type | Reply |
 | --- | --- | --- |
-| `agent.ui.action` | `deviceId: string`, `requestId: string` (1–64 chars), `action: object` | `agent.ui.result` echoing requestId/deviceId, with `result` or `error` string |
-| `agent.ui.name.update` | `deviceId: string` (1–128 chars), `requestId: string` (1–64), `resourceId: string`, `newValue` (validated by agent rename) | Same envelope, `result:{resource_id,name}` or `error:"Name update unavailable"` |
-
-Extra keys/invalid fields on action are silently ignored; name-update validation
-returns the error envelope. Action availability/target schemas belong to current
-companion UI context and implementation, not a stable arbitrary-execution API.
+| `agent.ui.name.update` | `deviceId: string` (1–128 chars), `requestId: string` (1–64), `resourceId: string`, `newValue` (validated by agent rename) | `agent.ui.result` echoing requestId/deviceId, with `result:{resource_id,name}` or `error:"Name update unavailable"` |
 
 The current plugin reconnects with exponential delay starting at one second,
 capped at 30 seconds, and authenticates each new socket. This is consumer
