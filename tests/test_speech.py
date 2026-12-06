@@ -173,7 +173,7 @@ async def test_midturn_stt_to_multiple_tts_segments(store, monkeypatch):
 
 
 async def test_announcements_snapshot_and_device_isolation(store, monkeypatch):
-    import vauxr.buttons as button_dispatch
+    import vauxr.announcements as announcements
 
     store.update({"tts_backend": "kokoro"}, "a")
     selected = []
@@ -183,10 +183,10 @@ async def test_announcements_snapshot_and_device_isolation(store, monkeypatch):
         store.update({"voices": {"kokoro": "bf"}})
         yield b"\0\0"
 
-    monkeypatch.setattr(button_dispatch, "synthesize", synthesize)
+    monkeypatch.setattr(announcements, "synthesize", synthesize)
     ws = SimpleNamespace(closed=False, send_str=AsyncMock(), send_bytes=AsyncMock())
     for device in ("a", "b"):
-        await button_dispatch.announce_to_device(
+        await announcements.announce_to_device(
             SimpleNamespace(id=device, ws=ws, output_sample_rate=None), "hi"
         )
     assert [(s.tts.id, s.voice_id) for s in selected] == [("kokoro", "af"), ("piper", "amy")]
@@ -340,7 +340,7 @@ async def test_realtime_adapter_reply_snapshot(store, monkeypatch):
 
 
 async def test_announcement_outage_returns_503_and_error_frame(store, monkeypatch):
-    import vauxr.buttons as button_dispatch
+    import vauxr.announcements as announcements
     import vauxr.devices.registry as device_registry
     from vauxr.web.server import make_http_app
 
@@ -350,7 +350,7 @@ async def test_announcement_outage_returns_503_and_error_frame(store, monkeypatc
 
     ws = SimpleNamespace(closed=False, send_str=AsyncMock(), send_bytes=AsyncMock())
     device_registry.register("a", ws=ws)
-    monkeypatch.setattr(button_dispatch, "synthesize", failed)
+    monkeypatch.setattr(announcements, "synthesize", failed)
     async with TestClient(TestServer(make_http_app())) as client:
         response = await client.post(
             "/api/devices/a/announce", json={"text": "hello"}, headers=owner_headers(client)

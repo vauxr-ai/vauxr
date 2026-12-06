@@ -266,7 +266,7 @@ async def announce(request: web.Request) -> web.Response:
     device = registry.get(device_id)
     if device is None:
         return web.json_response({"error": "device not found"}, status=404)
-    from vauxr.buttons import ANNOUNCEMENT_TEXT_LIMIT, AnnouncementResult, submit_announcement
+    from vauxr.announcements import ANNOUNCEMENT_TEXT_LIMIT, AnnouncementResult, submit_announcement
     from vauxr.server import APP_STATE
 
     try:

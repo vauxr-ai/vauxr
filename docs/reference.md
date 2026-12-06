@@ -41,7 +41,7 @@ lost mutation response is not proof that nothing committed.
 | Device `/ws` control | JSON object in a text frame; initial scoped authentication | [protocol.py](../src/vauxr/protocol.py), [server.py](../src/vauxr/server.py) |
 | Device binary audio | Type byte + unsigned 16-bit big-endian sequence + PCM; sequence wraps at 65536 | [protocol.py](../src/vauxr/protocol.py) |
 | Standard mic | 16 kHz mono signed 16-bit PCM; `voice.start` / `voice.end` capture | [server.py](../src/vauxr/server.py) |
-| Reply / announcement | Types `0x02` / `0x03`; output rate signalled separately | [pipeline.py](../src/vauxr/pipeline.py), [buttons.py](../src/vauxr/buttons.py) |
+| Reply / announcement | Types `0x02` / `0x03`; output rate signalled separately | [pipeline.py](../src/vauxr/pipeline.py), [announcements.py](../src/vauxr/announcements.py) |
 | Physical realtime startup | Nonzero 32-bit `startup_id`; `next_seq` is next 16-bit WS sequence | [startup.py](../src/vauxr/realtime/startup.py) |
 | Plugin `/agent` | `agent.auth` → `agent.ready`; device/run or `requestId` correlation | [agents/server.py](../src/vauxr/agents/server.py) |
 

@@ -13,6 +13,7 @@ import pytest
 from aiohttp.test_utils import TestClient, TestServer
 
 import vauxr.agents.registry as agent_registry
+import vauxr.announcements as announcements
 import vauxr.buttons as buttons
 import vauxr.config as cfg_mod
 import vauxr.devices.registry as registry
@@ -55,9 +56,9 @@ def _isolated(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
             yield b"\x00\x01" * 50
 
     monkeypatch.setattr(wyoming_tts, "synthesize", fake_synth)
-    monkeypatch.setattr(buttons, "synthesize", fake_synth)
-    monkeypatch.setattr(buttons, "_ANNOUNCEMENT_DRAIN_MARGIN", 0)
-    monkeypatch.setattr(buttons, "_ANNOUNCEMENT_CHECK", .005)
+    monkeypatch.setattr(announcements, "synthesize", fake_synth)
+    monkeypatch.setattr(announcements, "_ANNOUNCEMENT_DRAIN_MARGIN", 0)
+    monkeypatch.setattr(announcements, "_ANNOUNCEMENT_CHECK", .005)
 
     yield
     registry.reset()
@@ -95,7 +96,7 @@ async def _post_announce(client: TestClient, device: str, text: str):
 
 async def _wait_for_idle_worker(device: str) -> None:
     async with asyncio.timeout(1):
-        while device in buttons._announcement_queues:
+        while device in announcements._announcement_queues:
             await asyncio.sleep(.005)
 
 
@@ -107,7 +108,7 @@ async def test_busy_queue_shares_fifo_with_button_and_isolated_by_device(client,
         on_sample_rate(48000)
         yield b"\0\0"
 
-    monkeypatch.setattr(buttons, "synthesize", synth)
+    monkeypatch.setattr(announcements, "synthesize", synth)
     ws = FakeWs()
     entry = registry.register("dev1", ws)
     registry.set_state("dev1", "listening")
@@ -144,8 +145,8 @@ async def test_busy_queue_shares_fifo_with_button_and_isolated_by_device(client,
 
 
 async def test_queue_bound_expiry_and_disconnect(client, monkeypatch):
-    monkeypatch.setattr(buttons, "ANNOUNCEMENT_TTL", .08)
-    monkeypatch.setattr(buttons, "ANNOUNCEMENT_LIMIT", 2)
+    monkeypatch.setattr(announcements, "ANNOUNCEMENT_TTL", .08)
+    monkeypatch.setattr(announcements, "ANNOUNCEMENT_LIMIT", 2)
     ws = FakeWs()
     registry.register("dev1", ws)
     registry.set_state("dev1", "speaking")
@@ -238,7 +239,7 @@ async def test_new_voice_cancels_a_draining_announcement_without_stale_end(clien
         else:
             yield b"\1\0"
 
-    monkeypatch.setattr(buttons, "synthesize", synth)
+    monkeypatch.setattr(announcements, "synthesize", synth)
     ws = FakeWs()
     registry.register("dev1", ws)
     registry.set_state("dev1", "listening")
@@ -293,9 +294,7 @@ async def test_announce_passes_hello_output_sample_rate(
         seen["target_rate"] = k.get("target_rate")
         yield b"\x00\x01" * 50
 
-    import vauxr.buttons as bd
-
-    monkeypatch.setattr(bd, "synthesize", fake_synth)
+    monkeypatch.setattr(announcements, "synthesize", fake_synth)
 
     res = await client.post("/api/devices/dev1/announce", headers=_auth(client), json={"text": "hello"})
     assert res.status == 200

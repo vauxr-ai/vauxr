@@ -82,6 +82,7 @@ async def test_wyoming_error_is_shared_and_does_not_wait_for_disconnect(neutral_
 
 @pytest.mark.parametrize("path", ["ws", "cold-fallback", "button-prompt", "button-announce", "announce"])
 async def test_transport_paths_resolve_device_selection_once(neutral_store, monkeypatch, path):
+    import vauxr.announcements as announcements
     import vauxr.buttons as button_dispatch
     import vauxr.pipeline as pipeline
     from vauxr.realtime.session import RealtimeManager
@@ -113,7 +114,7 @@ async def test_transport_paths_resolve_device_selection_once(neutral_store, monk
 
     monkeypatch.setattr(pipeline, "transcribe", transcribe)
     monkeypatch.setattr(pipeline, "synthesize", synthesize)
-    monkeypatch.setattr(button_dispatch, "synthesize", synthesize)
+    monkeypatch.setattr(announcements, "synthesize", synthesize)
     monkeypatch.setattr(pipeline, "_route_via_openclaw_direct", route)
     if path == "ws":
         state = AppState(openclaw_client=object(), agent_server=agents)
@@ -133,7 +134,7 @@ async def test_transport_paths_resolve_device_selection_once(neutral_store, monk
     else:
         entry = device_registry.register("device", ws=ws)
         if path == "announce":
-            assert await button_dispatch.announce_to_device(entry, "hello")
+            assert await announcements.announce_to_device(entry, "hello")
         else:
             device_registry.update_config("device", {"button_actions": {
                 "double_press": {"kind": path.removeprefix("button-"), "text": "hello"},
