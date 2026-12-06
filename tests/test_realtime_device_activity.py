@@ -41,13 +41,13 @@ class FirmwareIdle:
     def expired(self): return self.open_mic and self.clock() >= self.deadline
 
 
-def setup_activity():
+def setup_activity(*, await_followup: bool = False):
     clock = Clock()
     fw = FirmwareIdle(clock)
     session = SimpleNamespace(_closed=False, _ended_notified=False, _mic_paused=False,
         _handoff_pending=False, _owns_control=lambda: True, _touch_activity=lambda: None,
         _send_control=fw.send, device_id='unit-test-device', close=AsyncMock())
-    activity = DeviceActivity(session, clock=clock)
+    activity = DeviceActivity(session, clock=clock, await_followup=await_followup)
     activity.ready = True
     return clock, fw, session, activity
 
@@ -83,6 +83,35 @@ async def test_speech_work_and_reply_survive_eight_seconds_then_silence_expires(
     await activity.tick()
     assert fw.messages[-1] == {'type': 'speech.start'}
     assert not session.close.called
+
+
+@pytest.mark.parametrize("follow_up", [False, True])
+async def test_cold_physical_ready_cannot_open_mic_before_seeded_playback(follow_up: bool) -> None:
+    clock, fw, _, activity = setup_activity(await_followup=True)
+    fw.open_mic = False  # realtime.followup has expect_user:false
+    await activity.tick()  # Media is ready, but play() has not claimed it.
+    assert not fw.messages and not fw.open_mic and activity.blocks_input()
+
+    done = activity.begin_followup(lambda: True, follow_up=follow_up)
+    await activity.tick()
+    assert activity.blocks_input() and not fw.open_mic
+    track = RawAudioTrack(24000, auto_silence=False)
+    activity.bind_track(track)
+    try:
+        track.add_audio_bytes(b'\x00\x10' * 240)
+        await asyncio.wait_for(track.recv(), 1)
+        await activity.tick()
+        assert not fw.open_mic and not done.done()
+        clock.advance(2)
+        await activity.tick()
+        assert done.result() and fw.open_mic is follow_up
+        assert fw.messages == [
+            {'type': 'speech.start'},
+            {'type': 'audio.start', 'sample_rate': 24000},
+            {'type': 'audio.end', 'follow_up': follow_up},
+        ]
+    finally:
+        track.stop()
 
 
 async def test_silent_microphone_uses_real_pinned_vad_without_activity():

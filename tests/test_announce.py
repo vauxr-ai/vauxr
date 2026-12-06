@@ -205,7 +205,8 @@ async def test_warm_quiet_waits_for_voice_and_held_followup(client, monkeypatch)
         if result["status"] == "held":
             held.set()
 
-    async def play(entry, text, valid):
+    async def play(entry, text, valid, *, follow_up):
+        assert follow_up is False
         assert valid()
         playing.set()
         await release.wait()

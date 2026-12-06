@@ -203,6 +203,7 @@ class RealtimeSession:
         # latch it; quiet timeout diagnostics are managed separately below.
         self._mic_paused = False
         self._receive_only_followup = False
+        self._cold_followup = False
         self._device_wake = get_manager()._device_wakes.get(device_id)
         self._startup: Any = None
         self._control_ws = _device_ws(device_id)
@@ -1526,6 +1527,7 @@ class RealtimeManager:
             if cold is not None:
                 from vauxr.auth.service import get_store as auth_store
 
+                session._cold_followup = True
                 # Keep the cold wake generation for ownership, but a browser
                 # follow-up runs the receive-only browser policy, not ESP32.
                 binding = auth_store().lifecycle.get("bindings", {}).get(device_id, {})

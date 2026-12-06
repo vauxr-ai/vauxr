@@ -95,7 +95,9 @@ class LiveService(OpenAILiveLLMService):
         self.startup = getattr(session, "_startup", None)
         self.device_activity = None
         if session.is_physical_live:
-            self.device_activity = DeviceActivity(session)
+            self.device_activity = DeviceActivity(
+                session, await_followup=getattr(session, "_cold_followup", False),
+            )
         else:
             entry = device_registry.get(getattr(session, "device_id", ""))
             if entry is not None and "realtime.followup" in entry.binding.capabilities:

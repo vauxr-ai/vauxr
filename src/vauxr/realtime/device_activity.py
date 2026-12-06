@@ -27,10 +27,13 @@ class DeviceActivity:
 
     def __init__(
         self, session: Any, *, clock: Callable[[], float] = time.monotonic,
-        browser_socket: web.WebSocketResponse | None = None,
+        browser_socket: web.WebSocketResponse | None = None, await_followup: bool = False,
     ) -> None:
         self.session, self.clock = session, clock
         self.browser_socket = browser_socket
+        # Media readiness alone must not open the mic on a cold follow-up.
+        # Wait for play() to claim the peer and enter seeded processing.
+        self.await_followup = await_followup
         self.state = 'startup'
         self.changed = clock()
         self.last_sent = self.last_output = self.last_input = float('-inf')
@@ -50,6 +53,7 @@ class DeviceActivity:
         self.listen_after_followup = False
 
     def begin_followup(self, valid: Callable[[], bool], *, follow_up: bool = False) -> asyncio.Future[bool]:
+        self.await_followup = False
         self.listen_after_followup = follow_up
         self.followup_valid = valid
         self.followup_done = asyncio.get_running_loop().create_future()
@@ -78,9 +82,10 @@ class DeviceActivity:
         return (not self.closed and not self.session._closed and
                 not self.session._ended_notified and self.session._owns_control())
 
-    def admitted(self):
+    def admitted(self) -> bool:
         startup = getattr(self.session, "_startup", None)
-        return (self.owns() and (startup is None or (startup.complete and startup.provider_ready))
+        return (not self.await_followup and self.owns()
+                and (startup is None or (startup.complete and startup.provider_ready))
                 and (not self.session._mic_paused or self.followup_done is not None)
                 and (self.followup_valid is None or self.followup_valid()))
 
@@ -89,7 +94,8 @@ class DeviceActivity:
         # from hearing playback echo, without touching an active browser mic.
         done = self.followup_done
         return self.browser_socket is None and (
-            self.session._mic_paused or (done is not None and not (done.done() and done.result()))
+            self.await_followup or self.session._mic_paused
+            or (done is not None and not (done.done() and done.result()))
         )
 
     def request_transition(self, follow_up: bool, seconds: int) -> None:
