@@ -159,6 +159,11 @@ class LiveService(OpenAILiveLLMService):
         await super().send_client_event(event)
 
     async def process_frame(self, frame: Frame, direction: FrameDirection) -> None:
+        if isinstance(frame, InputAudioRawFrame) and (
+            getattr(self.session, "_receive_only_followup", False)
+            or (self.device_activity and self.device_activity.blocks_input())
+        ):
+            return
         if self.audio_diagnostics and isinstance(frame, InputAudioRawFrame):
             self.audio_diagnostics.count("input_frames_at_service")
         if (isinstance(frame, InputAudioRawFrame) and self.startup is not None
@@ -415,8 +420,9 @@ async def start_live(session: Any, connection: Any) -> None:
     context = LLMContext(messages=[{"role": "system", "content": LIVE_INSTRUCTIONS + "\n" + instructions},
                                    *messages])
     user, assistant = LLMContextAggregatorPair(context)
-    transport = SmallWebRTCTransport(webrtc_connection=connection,
-        params=TransportParams(audio_in_enabled=True, audio_out_enabled=True))
+    transport = SmallWebRTCTransport(webrtc_connection=connection, params=TransportParams(
+        audio_in_enabled=not getattr(session, "_receive_only_followup", False), audio_out_enabled=True,
+    ))
     if llm.device_activity:
         llm.device_activity.bind_output(transport.output())
         llm.device_activity.start()

@@ -23,8 +23,9 @@ class DeviceSocket:
         self.frames.put_nowait(json.loads(raw))
 
 
+@pytest.mark.parametrize("listen", [False, True])
 @pytest.mark.parametrize("path", ["warm", "cold"])
-async def test_native_followup_waits_for_exact_ready_and_never_uses_ws_audio(path: str, caplog) -> None:
+async def test_native_followup_waits_for_exact_ready_and_never_uses_ws_audio(path: str, listen: bool, caplog) -> None:
     caplog.set_level("INFO")
     manager = RealtimeManager()
     ws, other = DeviceSocket(), DeviceSocket()
@@ -35,7 +36,7 @@ async def test_native_followup_waits_for_exact_ready_and_never_uses_ws_audio(pat
     service = SimpleNamespace(
         provider_ready=provider_ready, speak_followup=AsyncMock(),
         device_activity=SimpleNamespace(begin_followup=Mock(return_value=done),
-                                        followup_audible=True, end_followup=Mock()),
+                                        followup_audible=True, end_followup=Mock(), browser_socket=None),
     )
     session = SimpleNamespace(
         _owns_control=lambda: True, is_peer_live=lambda: True, _live_service=service,
@@ -44,7 +45,7 @@ async def test_native_followup_waits_for_exact_ready_and_never_uses_ws_audio(pat
     if path == "warm":
         manager._sessions[device_id] = session
 
-    task = asyncio.create_task(followup.play(manager, entry, "Nova update", lambda: True))
+    task = asyncio.create_task(followup.play(manager, entry, "Nova update", lambda: True, follow_up=listen))
     try:
         trigger = await asyncio.wait_for(ws.frames.get(), 1)
         assert trigger == {"type": "realtime.followup", "path": path,
@@ -68,7 +69,8 @@ async def test_native_followup_waits_for_exact_ready_and_never_uses_ws_audio(pat
         provider_ready.set()
         await asyncio.sleep(.06)
         service.speak_followup.assert_awaited_once_with("Nova update")
-        session.set_mic_paused.assert_called_once_with(False)
+        session.set_mic_paused.assert_not_called()
+        assert service.device_activity.begin_followup.call_args.kwargs == {"follow_up": listen}
         assert not task.done()
         done.set_result(True)
         assert await asyncio.wait_for(task, 1) == "played"

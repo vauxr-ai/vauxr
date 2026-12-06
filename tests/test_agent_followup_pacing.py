@@ -90,12 +90,13 @@ async def test_rolling_prefill_refills_but_stays_bounded(
     assert times[16] - times[15] == pytest.approx(.1)
     assert times[-1] - times[-2] == pytest.approx(.1)
     assert now - times[-1] == pytest.approx(.9)
-    manager.send_prompt_audio_end.assert_awaited_once_with(entry.id, follow_up=True)
+    manager.send_prompt_audio_end.assert_awaited_once_with(entry.id, follow_up=False)
 
 
+@pytest.mark.parametrize("listen", [False, True])
 @pytest.mark.parametrize(("seconds", "after_last"), [(.2, .35), (.4, .7)])
 async def test_waits_for_estimated_drain_before_seed_and_listen(
-    speaker, monkeypatch: pytest.MonkeyPatch, seconds: float, after_last: float,
+    speaker, monkeypatch: pytest.MonkeyPatch, seconds: float, after_last: float, listen: bool,
 ) -> None:
     ws, entry, manager = speaker
     loop = asyncio.get_running_loop()
@@ -118,8 +119,8 @@ async def test_waits_for_estimated_drain_before_seed_and_listen(
         steps.append("seed")
 
     async def end(_device_id: str, *, follow_up: bool) -> bool:
-        assert follow_up
-        steps.append("listen")
+        assert follow_up is listen
+        steps.append("end")
         return True
 
     manager.seed_followup_context.side_effect = seed
@@ -128,10 +129,10 @@ async def test_waits_for_estimated_drain_before_seed_and_listen(
     monkeypatch.setattr(followup.asyncio, "sleep", advance)
     monkeypatch.setattr(followup, "synthesize", synth)
     try:
-        assert await followup._play(entry, "test", lambda: True) == "played"
+        assert await followup._play(entry, "test", lambda: True, follow_up=listen) == "played"
     finally:
         monkeypatch.setattr(loop, "time", real_time)
-    assert steps == ["seed", "listen"]
+    assert steps == ["seed", "end"]
 
 
 @pytest.mark.parametrize("loss", ["abort", "route", "peer", "task"])
@@ -238,6 +239,6 @@ async def test_long_playback_budget_tracks_pcm_duration(speaker, monkeypatch: py
     try:
         assert await followup._play(entry, "x" * 2000, lambda: True) == "played"
         assert offset >= 68
-        manager.send_prompt_audio_end.assert_awaited_once_with(entry.id, follow_up=True)
+        manager.send_prompt_audio_end.assert_awaited_once_with(entry.id, follow_up=False)
     finally:
         monkeypatch.setattr(loop, "time", real_time)

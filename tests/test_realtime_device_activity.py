@@ -273,9 +273,11 @@ async def test_requested_followup_is_bounded_and_cannot_override_mute():
             activity.request_transition(True, seconds)
 
 
-async def test_native_followup_uses_audio_drain_and_opens_listening() -> None:
+@pytest.mark.parametrize("listen", [False, True])
+async def test_native_followup_uses_audio_drain_and_respects_opt_in(listen: bool) -> None:
     clock, fw, _session, activity = setup_activity()
-    done = activity.begin_followup(lambda: True)
+    done = activity.begin_followup(lambda: True, follow_up=listen)
+    assert activity.blocks_input()
     await activity.tick()
     assert not done.done()
     assert not any(m['type'] == 'audio.end' for m in fw.messages)
@@ -286,13 +288,23 @@ async def test_native_followup_uses_audio_drain_and_opens_listening() -> None:
     await activity.tick()
     assert not done.done()
     written = track.add_audio_bytes(pcm)
+    clock.advance(activity.QUIET_GAP + 0.1)
+    await activity.tick()
+    assert not done.done() and activity.blocks_input()
     await asyncio.wait_for(track.recv(), 1)
     await asyncio.wait_for(written, 1)
     track.stop()
     clock.advance(activity.QUIET_GAP + 0.1)
     await activity.tick()
     assert done.result() is True
-    assert fw.messages[-1] == {'type': 'audio.end', 'follow_up': True}
+    assert fw.messages[-1] == {'type': 'audio.end', 'follow_up': listen}
+    assert activity.state == ('listening' if listen else 'quiet')
+    assert not activity.blocks_input()
+    activity.end_followup()
+    clock.advance(9)
+    await activity.tick()
+    assert fw.messages[-1] == {'type': 'audio.end', 'follow_up': False}
+    assert sum(m['type'] == 'audio.end' for m in fw.messages) == (2 if listen else 1)
 
 
 async def test_native_followup_interruption_is_not_played() -> None:

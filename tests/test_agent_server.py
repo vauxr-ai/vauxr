@@ -272,7 +272,8 @@ async def test_agent_followup(setup, monkeypatch, scenario, initial, expected) -
         async def send_bytes(self, frame):
             self.output.append(frame)
 
-    async def synth(_text, *, on_sample_rate, **_kwargs):
+    async def synth(text, *, on_sample_rate, **_kwargs):
+        assert text == "Done"
         on_sample_rate(16000)
         yield b"pcm!"
 
@@ -290,6 +291,7 @@ async def test_agent_followup(setup, monkeypatch, scenario, initial, expected) -
         seed("other-followup-token", Role.DEVICE, "other-speaker")
         principal = authenticate("other-followup-token")
     device_ws = DeviceWs()
+    follow_up = scenario in {"standard_capable", "realtime_legacy_warm", "realtime_capable"}
     native_requested = scenario in {"realtime_capable", "realtime_native_failure"}
     native_play = AsyncMock(return_value=expected)
     monkeypatch.setattr(native_followup, "play", native_play)
@@ -303,12 +305,12 @@ async def test_agent_followup(setup, monkeypatch, scenario, initial, expected) -
         context = Mock()
         seed_context = AsyncMock()
 
-        async def audio_end(follow_up, *, resume_mic):
-            assert follow_up and resume_mic
+        async def audio_end(flag, *, resume_mic):
+            assert flag == follow_up and resume_mic
             seed_context.assert_awaited_once_with("Done")
             context.add_message.assert_called_once_with({"role": "assistant", "content": "Done"})
-            await device_ws.send_json({"type": "audio.end", "follow_up": True})
-            registry.set_state(device, "listening")
+            await device_ws.send_json({"type": "audio.end", "follow_up": flag})
+            registry.set_state(device, "listening" if flag else "idle")
             return True
 
         manager._sessions[device] = SimpleNamespace(
@@ -316,7 +318,8 @@ async def test_agent_followup(setup, monkeypatch, scenario, initial, expected) -
             _turn_active=False, _context=context,
             _live_service=SimpleNamespace(seed_followup_context=seed_context), _send_audio_end=audio_end,
         )
-    request = {"type": "agent.followup", "deviceId": device, "idempotencyKey": "one", "text": "Done"}
+    request = {"type": "agent.followup", "deviceId": device, "idempotencyKey": "one",
+               "text": "Done [[follow_up]][[follow_up]]" if follow_up else "Done"}
     try:
         async with client.ws_connect("/agent") as agent_ws:
             await _send(agent_ws, {"type": "agent.auth", "token": tok})
@@ -362,6 +365,8 @@ async def test_agent_followup(setup, monkeypatch, scenario, initial, expected) -
                 assert frame["reason"] == "inactive_route"
             if native_requested:
                 native_play.assert_awaited_once()
+                assert native_play.await_args.args[2] == "Done"
+                assert native_play.await_args.kwargs == {"follow_up": follow_up}
                 assert device_ws.output == []  # No WS audio even when native fails.
             else:
                 native_play.assert_not_awaited()
@@ -369,7 +374,7 @@ async def test_agent_followup(setup, monkeypatch, scenario, initial, expected) -
                 assert device_ws.output == [
                     {"type": "audio.start", "sample_rate": 16000},
                     b"\x02\x00\x01pcm!",
-                    {"type": "audio.end", "follow_up": True},
+                    {"type": "audio.end", "follow_up": follow_up},
                 ]
                 await _send(agent_ws, request)
                 assert (await _recv(agent_ws))["status"] == "duplicate"

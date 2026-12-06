@@ -46,6 +46,7 @@ class FollowupWake:
 
 async def play(
     manager: RealtimeManager, entry: registry.DeviceEntry, text: str, valid: Callable[[], bool],
+    *, follow_up: bool = False,
 ) -> str:
     from vauxr.realtime.session import _send_json
 
@@ -102,8 +103,6 @@ async def play(
                 status, reason = "cancelled", "route_or_wake_lost"
                 return status
 
-        # The device has resumed media without opening its mic. Re-enable native
-        # input handling now so the existing Live interruption path owns barge-in.
         if not valid():
             status, reason = "cancelled", "route_or_wake_lost"
             return status
@@ -113,14 +112,13 @@ async def play(
                     and session.is_peer_live() and session._owns_control())
 
         pending = "provider_submit"
-        done = activity.begin_followup(owns_output)
-        session.set_mic_paused(False)
+        done = activity.begin_followup(owns_output, follow_up=follow_up)
         async with asyncio.timeout(PLAY_SECONDS):
             await service.speak_followup(text)
             pending = "audio_drain"
             while owns_output():
                 if done.done():
-                    native_finished = True
+                    native_finished = done.result() or activity.browser_socket is not None
                     status = "played" if done.result() else "cancelled"
                     reason = "completed" if status == "played" else "native_not_completed"
                     return status
