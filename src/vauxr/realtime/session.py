@@ -244,7 +244,6 @@ class RealtimeSession:
             InputAudioRawFrame,
             InterruptionFrame,
             TranscriptionFrame,
-            UserStartedSpeakingFrame,
             UserStoppedSpeakingFrame,
         )
         from pipecat.pipeline.pipeline import Pipeline
@@ -255,19 +254,18 @@ class RealtimeSession:
             LLMContextAggregatorPair,
             LLMUserAggregatorParams,
         )
+        from pipecat.processors.audio.vad_processor import VADProcessor
         from pipecat.processors.frame_processor import FrameDirection, FrameProcessor
         from pipecat.services.tts_service import TextAggregationMode
         from pipecat.transports.base_transport import TransportParams
         from pipecat.transports.smallwebrtc.transport import SmallWebRTCTransport
+        from pipecat.turns.user_start.vad_user_turn_start_strategy import VADUserTurnStartStrategy
         from pipecat.turns.user_turn_strategies import UserTurnStrategies
 
-        from vauxr.realtime.startup_input import StartupInput
         from vauxr.devices.settings import get_segmentation
         from vauxr.realtime.llm import AgentLLMService, OutputDrainTap
-        from vauxr.realtime.turn import (
-            SuppressibleVADUserTurnStartStrategy,
-            VADStopUserTurnStopStrategy,
-        )
+        from vauxr.realtime.startup_input import StartupInput
+        from vauxr.realtime.turn import VADStopUserTurnStopStrategy
         from vauxr.realtime.wyoming import WyomingSTTService, WyomingTTSService
 
         self._connection = connection
@@ -285,8 +283,11 @@ class RealtimeSession:
         consumption = AudioConsumption(transport.output())
         from vauxr.realtime.output_buffer import OutputJitterBuffer
 
-        output_buffer = OutputJitterBuffer()
-        stt = WyomingSTTService(device_id=self.device_id, selection=self._require_speech_selection)
+        output_buffer = OutputJitterBuffer(smooth_onset=True)
+        stt = WyomingSTTService(
+            device_id=self.device_id, selection=self._require_speech_selection,
+            admit_segment=self._begin_speech_segment,
+        )
         # Per-device segmentation: sentence mode lets pipecat's TTS aggregator cut
         # on sentence boundaries; otherwise TOKEN mode and the upstream
         # IdleSegmenter (in AgentLLMService) owns segmentation.
@@ -345,19 +346,8 @@ class RealtimeSession:
         user_aggregator, assistant_aggregator = LLMContextAggregatorPair(
             context,
             user_params=LLMUserAggregatorParams(
-                vad_analyzer=self._vad_analyzer,
                 user_turn_strategies=UserTurnStrategies(
-                    # Suppress new user-turn starts (and the interruption they
-                    # broadcast) while a reply is pending but the bot hasn't begun
-                    # speaking — stops residual echo from cancelling a real reply.
-                    # Barge-in resumes the moment the bot speaks unless this
-                    # device has barge_in disabled, in which case starts stay
-                    # suppressed for the whole reply (echo can't cut TTS short).
-                    start=[
-                        SuppressibleVADUserTurnStartStrategy(
-                            is_suppressed=self._turns_suppressed
-                        )
-                    ],
+                    start=[VADUserTurnStartStrategy()],
                     stop=[VADStopUserTurnStopStrategy()],
                 ),
             ),
@@ -493,40 +483,13 @@ class RealtimeSession:
                 await super().process_frame(frame, direction)
                 if isinstance(frame, InterruptionFrame):
                     session._on_interruption()
-                elif isinstance(frame, UserStartedSpeakingFrame):
-                    # Server VAD detected speech onset. Tell the device a turn is
-                    # underway so it holds off its active-idle taper — otherwise it
-                    # can fall into warm-quiet mid-utterance (before STT/LLM emits
-                    # the transcript) and mishandle the late reply.
-                    if session._turns_suppressed():
-                        log.info(
-                            "realtime[%s]: ignoring VAD speech START (processing/warm-quiet)",
-                            session.device_id,
-                        )
-                    else:
-                        # Warm wake can resume RTP without a WS cue. Only an
-                        # accepted speech turn restores timeout diagnostics.
-                        session._cancel_listen_timer()
-                        session._set_audio_input_expected(True)
-                        log.info("realtime[%s]: VAD speech START", session.device_id)
-                        # A real turn-level start opened a turn — its transcript
-                        # may now be relayed to the device.
-                        if not await session._snapshot_speech_selection():
-                            return
-                        registry.note_user_prompt(session.device_id)
-                        session._turn_generation += 1
-                        session._turn_active = True
-                        session._touch_activity()
-                        await session._send_control({"type": "speech.start"})
                 elif isinstance(frame, UserStoppedSpeakingFrame):
                     log.info("realtime[%s]: VAD speech STOP", session.device_id)
                 elif isinstance(frame, TranscriptionFrame) and frame.text and frame.text.strip():
                     text = frame.text.strip()
                     log.info("realtime[%s]: transcript %r", session.device_id, text)
-                    # Orphaned transcript: Wyoming transcribed a raw-VAD segment the
-                    # turn controller never promoted to a turn (no turn-level start).
-                    # Relaying it would strand the device in PROCESSING for a reply
-                    # that is never routed. Log it (diagnostic) but don't relay.
+                    # A pause or empty-turn timeout can retire the turn while
+                    # Wyoming is still working. Do not route a late transcript.
                     if not session._turn_active:
                         log.info(
                             "realtime[%s]: dropping orphaned transcript "
@@ -534,15 +497,15 @@ class RealtimeSession:
                             session.device_id,
                             text,
                         )
-                    else:
-                        session._turn_active = False  # one transcript per turn
-                        session._touch_activity()
-                        # A real user turn is headed for the LLM. Open the PROCESSING
-                        # window: until the bot starts speaking, suppress new
-                        # user-turn starts so a residual-echo blip can't trip an
-                        # interruption that cancels this pending reply.
-                        session._awaiting_reply = True
-                        await session._send_control({"type": "transcript", "text": text})
+                        return
+                    session._turn_active = False  # one transcript per turn
+                    session._touch_activity()
+                    # A real user turn is headed for the LLM. Open the PROCESSING
+                    # window: until the bot starts speaking, suppress new
+                    # user-turn starts so a residual-echo blip can't trip an
+                    # interruption that cancels this pending reply.
+                    session._awaiting_reply = True
+                    await session._send_control({"type": "transcript", "text": text})
                 elif isinstance(frame, BotStartedSpeakingFrame):
                     session._on_bot_started_speaking()
                     await session._send_control({"type": "audio.start"})
@@ -556,6 +519,8 @@ class RealtimeSession:
                 StartupInput(self._startup),
                 _MicGate(),
                 _AudioMeter(),
+                # Keep raw VAD boundaries in the same ordered stream as replayed PCM.
+                VADProcessor(vad_analyzer=self._vad_analyzer),
                 stt,
                 _ControlTap(),
                 user_aggregator,
@@ -591,6 +556,23 @@ class RealtimeSession:
         self._runner_task = asyncio.create_task(self._runner.run(self._task))
         self._touch_activity()
         self._backstop_task = asyncio.create_task(self._safety_backstop())
+
+    async def _begin_speech_segment(self) -> bool:
+        """Admit the onset before STT or the turn controller can see the segment."""
+        if self._turns_suppressed():
+            log.info("realtime[%s]: ignoring VAD speech START (processing/paused)", self.device_id)
+            return False
+        self._cancel_listen_timer()
+        self._set_audio_input_expected(True)
+        if not await self._snapshot_speech_selection():
+            return False
+        registry.note_user_prompt(self.device_id)
+        self._turn_generation += 1
+        self._turn_active = True
+        self._touch_activity()
+        log.info("realtime[%s]: VAD speech START", self.device_id)
+        await self._send_control({"type": "speech.start"})
+        return True
 
     def _require_speech_selection(self) -> Selection:
         """Never re-resolve a rejected turn when its buffered audio reaches STT."""
@@ -859,13 +841,8 @@ class RealtimeSession:
     def _on_turn_skipped(self) -> None:
         """A promoted turn was skipped (empty/duplicate transcript, VAD re-finalize).
 
-        It produced no bot speech and never calls _on_turn_complete, so it never
-        clears _turn_active on its own. If a real turn-level start opened it (set
-        _turn_active), leaving the flag stuck true lets a later *orphaned* Wyoming
-        segment — one the turn controller never promoted — match the stale flag and
-        relay a ghost transcript, stranding the device in a phantom PROCESSING turn.
-        Drop the relay gate here. (A genuine next turn re-sets it on its own
-        UserStartedSpeakingFrame, so this can't swallow a real transcript.)
+        No reply will call _on_turn_complete. Retire the transcript gate here
+        so late STT cannot open a new PROCESSING window without a fresh onset.
         """
         self._turn_active = False
         self._touch_activity()
