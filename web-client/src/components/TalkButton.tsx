@@ -13,6 +13,7 @@ interface Props {
   disabled: boolean;
   active: boolean;
   playbackOnly?: boolean;
+  microphonePending?: boolean;
   processing?: boolean;
   speaking?: boolean;
   followUp?: boolean;
@@ -128,7 +129,9 @@ export default function TalkButton(props: Props) {
   const held = useRef(false);
   const mode = computeMode(props);
   const label = props.toggle
-    ? props.active ? (props.playbackOnly ? "Stop reply" : "Stop listening") : "Start listening"
+    ? props.active
+      ? (props.microphonePending ? "Cancel microphone request" : props.playbackOnly ? "Stop reply" : "Stop listening")
+      : "Start listening"
     : LABELS[mode];
 
   const start = useCallback(() => {

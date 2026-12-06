@@ -206,7 +206,9 @@ function nativeSetup() {
   }
   const fetchOffer = vi.fn(async (_url: string, _init: RequestInit) =>
     ({ ok: true, json: async () => ({ type: "answer", sdp: "test answer" }) }));
-  const getUserMedia = vi.fn(async () => ({ getTracks: () => [] }));
+  const micTrack = { readyState: "live", stop: vi.fn() };
+  const stream = { getTracks: () => [micTrack], getAudioTracks: () => [micTrack] };
+  const getUserMedia = vi.fn(async () => stream);
   vi.stubGlobal("RTCPeerConnection", Peer);
   vi.stubGlobal("Audio", class { constructor() { return audio; } });
   vi.stubGlobal("MediaStream", class {});
@@ -220,7 +222,7 @@ function nativeSetup() {
     act(async () => result.current.control(message));
   const track = Object.assign(new EventTarget(), { kind: "audio", muted: false, readyState: "live" }) as MediaStreamTrack;
   const onTrack = () => act(() => peers[0].ontrack?.({ track }));
-  return { result, followup, control, peers, send, getUserMedia, fetchOffer, onTrack, audio,
+  return { result, followup, control, peers, send, getUserMedia, micTrack, stream, fetchOffer, onTrack, audio,
     playable: () => act(async () => allowPlay()),
     blocked: () => act(async () => denyPlay(new Error("Autoplay denied"))) };
 }
@@ -250,10 +252,11 @@ it("correlates the cold arm and offer; waits for provider and real audio element
   await t.playable();
   expect(t.send).toHaveBeenLastCalledWith({ type: "realtime.followup.ready", request_id: followupId });
   expect(t.result.current.receiveOnly).toBe(true);
-  await t.control({ type: "audio.start" });
+  await t.control({ type: "audio.start", request_id: followupId });
   expect(t.result.current.state).toBe("playback");
-  await t.control({ type: "audio.end" });
+  await t.control({ type: "audio.end", request_id: followupId });
   expect(t.result.current.state).toBe("standby");
+  expect(t.getUserMedia).not.toHaveBeenCalled();
   const warmId = "be".repeat(16);
   t.followup({ ...followupControl, request_id: warmId, path: "warm" });
   expect(t.send).toHaveBeenLastCalledWith({ type: "realtime.followup.ready", request_id: warmId });
@@ -296,6 +299,81 @@ it("bounds a pending cold wake and ignores its late playback completion", async 
     await t.playable();
     expect(t.send).not.toHaveBeenCalledWith({ type: "realtime.followup.ready", request_id: followupId });
     expect(t.result.current.state).toBe("stopped");
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+async function readyReply() {
+  const t = nativeSetup();
+  t.followup();
+  await t.control({ type: "ready" });
+  t.onTrack();
+  await t.playable();
+  await t.control({ type: "realtime.ready" });
+  await t.control({ type: "audio.start", request_id: followupId });
+  return t;
+}
+
+const taggedEnd = { type: "audio.end", request_id: followupId, follow_up: true };
+
+it("acquires permitted microphone once after the matching tagged playback ends", async () => {
+  const t = await readyReply();
+  expect(t.getUserMedia).not.toHaveBeenCalled();
+  await t.control({ ...taggedEnd, request_id: "ff".repeat(16) });
+  expect(t.getUserMedia).not.toHaveBeenCalled();
+  await t.control(taggedEnd);
+  await t.control(taggedEnd);
+  expect(t.getUserMedia).toHaveBeenCalledOnce();
+  expect(t.peers[0].close).toHaveBeenCalledOnce();
+  expect(t.peers[1].addTrack).toHaveBeenCalledWith(t.micTrack, t.stream);
+  expect(t.send).toHaveBeenLastCalledWith({ type: "realtime.start", mode: "live" });
+  await t.control({ type: "realtime.armed" });
+  await t.control({ type: "realtime.ready" });
+  expect(t.result.current.state).toBe("listening");
+  expect(t.result.current.receiveOnly).toBe(false);
+});
+
+it("keeps the receive-only peer in standby if microphone permission is denied", async () => {
+  const t = await readyReply();
+  t.getUserMedia.mockRejectedValueOnce(new DOMException("Denied", "NotAllowedError"));
+  await t.control(taggedEnd);
+  await t.control(taggedEnd);
+  expect(t.getUserMedia).toHaveBeenCalledOnce();
+  expect(t.result.current.state).toBe("standby");
+  expect(t.result.current.receiveOnly).toBe(true);
+  expect(t.peers).toHaveLength(1);
+  expect(t.peers[0].close).not.toHaveBeenCalled();
+});
+
+it("discards a late permission grant after Stop without starting another peer", async () => {
+  const t = await readyReply();
+  let grant!: (stream: typeof t.stream) => void;
+  t.getUserMedia.mockImplementationOnce(() => new Promise(resolve => { grant = resolve; }));
+  await t.control(taggedEnd);
+  await t.control(taggedEnd);
+  expect(t.result.current.state).toBe("mic-permission");
+  act(() => t.result.current.stop());
+  await act(async () => grant(t.stream));
+  expect(t.getUserMedia).toHaveBeenCalledOnce();
+  expect(t.micTrack.stop).toHaveBeenCalledOnce();
+  expect(t.peers).toHaveLength(1);
+  expect(t.result.current.state).toBe("stopped");
+});
+
+it("returns to standby when the browser leaves the permission prompt unresolved", async () => {
+  vi.useFakeTimers();
+  try {
+    const t = await readyReply();
+    let grant!: (stream: typeof t.stream) => void;
+    t.getUserMedia.mockImplementationOnce(() => new Promise(resolve => { grant = resolve; }));
+    await t.control(taggedEnd);
+    await act(async () => vi.advanceTimersByTimeAsync(15000));
+    expect(t.result.current.state).toBe("standby");
+    await act(async () => grant(t.stream));
+    expect(t.micTrack.stop).toHaveBeenCalledOnce();
+    expect(t.peers).toHaveLength(1);
+    expect(t.peers[0].close).not.toHaveBeenCalled();
   } finally {
     vi.useRealTimers();
   }

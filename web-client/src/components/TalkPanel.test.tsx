@@ -152,3 +152,13 @@ it.each([
   await userEvent.click(screen.getByRole("button", { name: label }));
   expect(handlers.onTalkStart).toHaveBeenCalledTimes(1);
 });
+
+it("offers cancellation while a Realtime microphone request is pending", async () => {
+  const handlers = renderPanel({
+    talkMode: "realtime",
+    talking: true,
+    microphonePending: true,
+  });
+  await userEvent.click(screen.getByRole("button", { name: "Cancel microphone request" }));
+  expect(handlers.onTalkStart).toHaveBeenCalledOnce();
+});

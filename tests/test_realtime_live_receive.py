@@ -241,8 +241,8 @@ async def test_recvonly_cold_followup_clocks_live_until_playback_completes(
             assert all(chunk == bytes(960) for chunk in samples)  # 20 ms at 24 kHz, mono PCM16.
             messages = [controls.get_nowait() for _ in range(controls.qsize())]
             assert [msg for msg in messages if msg["type"] in {"audio.start", "audio.end", "speech.start"}] == [
-                {"type": "audio.start", "sample_rate": 24000},
-                {"type": "audio.end", "follow_up": False},
+                {"type": "audio.start", "sample_rate": 24000, "request_id": nonce},
+                {"type": "audio.end", "follow_up": False, "request_id": nonce},
             ]
             await manager.stop(device_id)
             await session._runner.cancel()

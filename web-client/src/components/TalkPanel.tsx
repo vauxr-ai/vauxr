@@ -19,6 +19,7 @@ interface Props {
   micUnavailable: boolean;
   talking: boolean;
   playbackOnly?: boolean;
+  microphonePending?: boolean;
   followUpListening: boolean;
   inputLevel: number;
   outputVolume: number;
@@ -100,6 +101,7 @@ export default function TalkPanel(props: Props) {
             disabled={buttonDisabled}
             active={talking}
             playbackOnly={props.playbackOnly}
+            microphonePending={props.microphonePending}
             processing={connectionState === "processing"}
             speaking={connectionState === "speaking"}
             followUp={

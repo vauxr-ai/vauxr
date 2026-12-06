@@ -685,10 +685,12 @@ async def test_browser_live_followup_uses_production_track_without_opening_mic(
                 assert await asyncio.wait_for(playing, 5) == "cancelled"
                 assert not received_audio.is_set()
             else:
-                await expect_control("audio.start")
+                assert (await expect_control("audio.start"))["request_id"] == wake["request_id"]
                 await asyncio.wait_for(received_audio.wait(), 5)
                 assert not playing.done(), "track consumption starts playback; it does not complete the drain"
-                assert await expect_control("audio.end") == {"type": "audio.end", "follow_up": False}
+                assert await expect_control("audio.end") == {
+                    "type": "audio.end", "follow_up": listen, "request_id": wake["request_id"],
+                }
                 assert await asyncio.wait_for(playing, 5) == "played"
             assert manager._sessions[device] is session and session.is_peer_live()
             if path == "cold":

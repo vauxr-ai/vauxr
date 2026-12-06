@@ -297,7 +297,7 @@ class DeviceActivity:
                     log.info('physical_live activity=%s control=%s', self.state, message['type'])
 
     async def _tick_browser(self, now: float) -> None:
-        """Publish only download-side controls for a native browser reply."""
+        """Publish browser playback controls for the current native wake."""
         if self.followup_done is None:
             if self.state == 'listening' and not self.pending_writes and not self.delegations:
                 entry = registry.get(self.session.device_id)
@@ -309,10 +309,16 @@ class DeviceActivity:
             return
         if self.followup_done.done() or not self.followup_audible:
             return
+        from vauxr.realtime.session import get_manager
+
+        # Browser capture must not be armed by a late end from a different wake.
+        wake = get_manager().followup_wakes.get(self.session.device_id)
+        if wake is None or wake.ws is not self.browser_socket:
+            return
         if self.state == 'output' and self.last_sent == float('-inf'):
-            message = {'type': 'audio.start', 'sample_rate': 24000}
+            message = {'type': 'audio.start', 'sample_rate': 24000, 'request_id': wake.nonce}
         elif self.state == 'listening' and not self.pending_writes and not self.delegations:
-            message = {'type': 'audio.end', 'follow_up': False}
+            message = {'type': 'audio.end', 'follow_up': self.listen_after_followup, 'request_id': wake.nonce}
         else:
             return
         revision = self.revision

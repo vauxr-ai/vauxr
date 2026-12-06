@@ -3,11 +3,15 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { observePlayback } from "./realtimeDiagnostics";
 
 type Control = { type: string; code?: string; message?: string; role?: string; text?: string; turn_id?: string; final?: boolean;
-  request_id?: unknown; path?: unknown; expect_user?: unknown; command?: string; params?: { volume?: number } };
-type Wake = { id: string; path: "cold" | "warm"; ready: boolean };
+  request_id?: unknown; path?: unknown; expect_user?: unknown; follow_up?: unknown; command?: string; params?: { volume?: number } };
+type Wake = { id: string; path: "cold" | "warm"; ready: boolean; ended?: boolean; deviceId: string; token: string };
 type TranscriptTurn = { id: string; role: string; text: string; final: boolean };
+const captureMic = () => navigator.mediaDevices.getUserMedia({
+  audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+});
+
 export function useRealtime(send: (message: Record<string, unknown>) => void) {
-  const [state, setState] = useState<"stopped" | "connecting" | "listening" | "playback" | "standby">("stopped");
+  const [state, setState] = useState<"stopped" | "connecting" | "listening" | "playback" | "mic-permission" | "standby">("stopped");
   const [receiveOnly, setReceiveOnly] = useState(false);
   const [error, setError] = useState("");
   const [transcript, setTranscript] = useState("");
@@ -20,6 +24,7 @@ export function useRealtime(send: (message: Record<string, unknown>) => void) {
   const timer = useRef<number>();
   const readyTimer = useRef<number>();
   const request = useRef<AbortController>();
+  const capturePending = useRef(false);
   const wake = useRef<Wake>();
   const playbackReady = useRef(false);
   const negotiated = useRef(false);
@@ -55,6 +60,11 @@ export function useRealtime(send: (message: Record<string, unknown>) => void) {
     setError(message); stop();
   }, [stop]);
   const maybeReady = useCallback(() => {
+    if (mic.current && negotiated.current && readyPeer.current) {
+      window.clearTimeout(readyTimer.current);
+      setState("listening");
+      return;
+    }
     const pending = wake.current;
     if (!pending || pending.ready || !negotiated.current || !playbackReady.current || !readyPeer.current) return;
     pending.ready = true;
@@ -62,52 +72,11 @@ export function useRealtime(send: (message: Record<string, unknown>) => void) {
     if (!mic.current) setState("standby");
     sendRef.current({ type: "realtime.followup.ready", request_id: pending.id });
   }, []);
-  const control = useCallback((message: Control) => {
-    if (message.type === "realtime.followup.cancel" && wake.current?.id === message.request_id && wake.current) {
-      // Do not stop an unrelated or newer peer on a delayed cancel.
-      wake.current = undefined; stop();
-    }
-    if (message.type === "realtime.armed" || (message.type === "ready" && wake.current?.path === "cold" && !wake.current.ready)) { armed.current?.resolve(); armed.current = undefined; }
-    if (message.type === "realtime.ready" && peer.current) {
-      readyPeer.current = true;
-      if (!mic.current) {
-        maybeReady();
-      } else {
-        window.clearTimeout(readyTimer.current); setState("listening");
-      }
-    }
-    if (wake.current?.ready && peer.current && !mic.current) {
-      if (message.type === "audio.start") setState("playback");
-      if (message.type === "audio.end") setState("standby");
-    }
-    if (message.type === "realtime.transcript" && peer.current &&
-        typeof message.text === "string" && typeof message.turn_id === "string" &&
-        (message.role === "user" || message.role === "assistant")) {
-      const existing = turns.current.find(turn => turn.id === message.turn_id);
-      if (existing?.final) return;
-      if (existing) {
-        existing.text = message.text.slice(-6000);
-        existing.final = message.final === true;
-      } else {
-        turns.current.push({ id: message.turn_id, role: message.role,
-          text: message.text.slice(-6000), final: message.final === true });
-      }
-      // Bound retained display history as well as the rendered string.
-      let length = 0;
-      turns.current = turns.current.reverse().filter(turn => {
-        const keep = length < 6000;
-        length += turn.text.length + 8;
-        return keep;
-      }).reverse();
-      setTranscript(turns.current.map(turn =>
-        (turn.role === "user" ? " You: " : " Agent: ") + turn.text).join("").slice(-6000));
-    }
-    if (message.type === "error" && peer.current) {
-      fail(message.message || "Realtime connection failed", "startup_failed");
-    }
-  }, [fail, maybeReady, stop]);
-  const start = useCallback(async (deviceId: string, token: string, cold?: Wake) => {
-    stop(); turns.current = []; setError(""); setTranscript(""); setState("connecting");
+  const start = useCallback(async (deviceId: string, token: string, cold?: Wake, captured?: MediaStream) => {
+    stop();
+    if (!captured) { turns.current = []; setTranscript(""); }
+    if (captured) mic.current = captured;
+    setError(""); setState("connecting");
     wake.current = cold;
     setReceiveOnly(!!cold);
     const attempt = generation.current;
@@ -126,7 +95,7 @@ export function useRealtime(send: (message: Record<string, unknown>) => void) {
       if (cold) {
         pc.addTransceiver("audio", { direction: "recvonly" });
       } else {
-        const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+        const stream = captured ?? await captureMic();
         if (attempt !== generation.current) { stream.getTracks().forEach(t => t.stop()); return; }
         mic.current = stream;
         stream.getTracks().forEach(t => pc.addTrack(t, stream));
@@ -196,6 +165,81 @@ export function useRealtime(send: (message: Record<string, unknown>) => void) {
       fail(e instanceof Error ? e.message : "Realtime failed", "startup_failed");
     }
   }, [fail, maybeReady, stop]);
+  const listenAfterReply = useCallback(async (finished: Wake) => {
+    const attempt = generation.current;
+    let expired = false;
+    const ownsCapture = () => !expired && attempt === generation.current && wake.current === finished;
+    capturePending.current = true;
+    setState("mic-permission");
+    const timeout = window.setTimeout(() => {
+      if (ownsCapture()) setState("standby");
+      // Browsers may leave the permission promise unresolved; discard a late grant.
+      expired = true;
+    }, 15000);
+    try {
+      const stream = await captureMic();
+      if (!ownsCapture() || !stream.getAudioTracks().some(track => track.readyState === "live")) {
+        stream.getTracks().forEach(track => track.stop());
+        if (ownsCapture()) setState("standby");
+        return;
+      }
+      // A recvonly peer cannot send microphone RTP. The normal authenticated
+      // Live start creates a sending peer; don't request the microphone twice.
+      await start(finished.deviceId, finished.token, undefined, stream);
+    } catch {
+      if (ownsCapture()) setState("standby");
+    } finally {
+      window.clearTimeout(timeout);
+      capturePending.current = false;
+    }
+  }, [start]);
+  const control = useCallback((message: Control) => {
+    if (message.type === "realtime.followup.cancel" && wake.current?.id === message.request_id && wake.current) {
+      // Do not stop an unrelated or newer peer on a delayed cancel.
+      wake.current = undefined; stop();
+    }
+    if (message.type === "realtime.armed" || (message.type === "ready" && wake.current?.path === "cold" && !wake.current.ready)) { armed.current?.resolve(); armed.current = undefined; }
+    if (message.type === "realtime.ready" && peer.current) {
+      readyPeer.current = true;
+      maybeReady();
+    }
+    const pending = wake.current;
+    if (pending?.ready && !pending.ended && peer.current && !mic.current &&
+        pending.id === message.request_id) {
+      if (message.type === "audio.start") setState("playback");
+      if (message.type === "audio.end") {
+        pending.ended = true;
+        if (message.follow_up === true && !capturePending.current) {
+          void listenAfterReply(pending);
+        } else setState("standby");
+      }
+    }
+    if (message.type === "realtime.transcript" && peer.current &&
+        typeof message.text === "string" && typeof message.turn_id === "string" &&
+        (message.role === "user" || message.role === "assistant")) {
+      const existing = turns.current.find(turn => turn.id === message.turn_id);
+      if (existing?.final) return;
+      if (existing) {
+        existing.text = message.text.slice(-6000);
+        existing.final = message.final === true;
+      } else {
+        turns.current.push({ id: message.turn_id, role: message.role,
+          text: message.text.slice(-6000), final: message.final === true });
+      }
+      // Bound retained display history as well as the rendered string.
+      let length = 0;
+      turns.current = turns.current.reverse().filter(turn => {
+        const keep = length < 6000;
+        length += turn.text.length + 8;
+        return keep;
+      }).reverse();
+      setTranscript(turns.current.map(turn =>
+        (turn.role === "user" ? " You: " : " Agent: ") + turn.text).join("").slice(-6000));
+    }
+    if (message.type === "error" && peer.current) {
+      fail(message.message || "Realtime connection failed", "startup_failed");
+    }
+  }, [fail, listenAfterReply, maybeReady, stop]);
   const followup = useCallback((message: Control, deviceId: string, token: string, allowed: boolean) => {
     const id = message.request_id;
     if (typeof id !== "string" || !/^[0-9a-f]{32}$/.test(id)) return;
@@ -211,11 +255,11 @@ export function useRealtime(send: (message: Record<string, unknown>) => void) {
           !negotiated.current || !readyPeer.current) {
         reject("peer_unavailable"); return;
       }
-      wake.current = { id, path: "warm", ready: false };
+      wake.current = { id, path: "warm", ready: false, deviceId, token };
       maybeReady();
     } else {
       if (peer.current) { reject("state_mismatch"); return; }
-      void start(deviceId, token, { id, path: "cold", ready: false });
+      void start(deviceId, token, { id, path: "cold", ready: false, deviceId, token });
     }
   }, [maybeReady, start]);
   const volume = useCallback((value: number, muted: boolean) => {
