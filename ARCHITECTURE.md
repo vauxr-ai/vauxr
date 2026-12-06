@@ -35,6 +35,7 @@ configuration, credentials, speech and routing before serving traffic.
 | `src/vauxr/provisioning/` | Signed enrollment, integration pairing, durable credential lifecycle |
 | `src/vauxr/agents/` | Routing metadata, inbound plugin transport, outbound direct OpenClaw, local adapters |
 | `src/vauxr/pipeline.py` | Standard STT → agent/direct reply → segmented TTS and follow-up |
+| `src/vauxr/announcements.py` | Shared HTTP and action-button announcement queue and playback |
 | `src/vauxr/realtime/` | Pipecat sessions, startup input ownership, output consumption, teardown and diagnostics |
 | `src/vauxr/speech/` | Server-owned deployments, immutable selections, Wyoming/OpenAI adapters |
 | `src/vauxr/devices/` | Device config, connected registry, metrics, firmware delivery |

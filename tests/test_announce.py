@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime
@@ -12,11 +13,13 @@ import pytest
 from aiohttp.test_utils import TestClient, TestServer
 
 import vauxr.agents.registry as agent_registry
+import vauxr.announcements as announcements
+import vauxr.buttons as buttons
 import vauxr.config as cfg_mod
 import vauxr.devices.registry as registry
 import vauxr.speech.wyoming_tts as wyoming_tts
 from tests.auth_helpers import create_agent, owner_headers
-from vauxr.web.server import make_http_app
+from vauxr.server import APP_STATE, make_app
 
 
 class FakeWs:
@@ -53,9 +56,9 @@ def _isolated(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
             yield b"\x00\x01" * 50
 
     monkeypatch.setattr(wyoming_tts, "synthesize", fake_synth)
-    import vauxr.buttons as bd
-
-    monkeypatch.setattr(bd, "synthesize", fake_synth)
+    monkeypatch.setattr(announcements, "synthesize", fake_synth)
+    monkeypatch.setattr(announcements, "_ANNOUNCEMENT_DRAIN_MARGIN", 0)
+    monkeypatch.setattr(announcements, "_ANNOUNCEMENT_CHECK", .005)
 
     yield
     registry.reset()
@@ -65,7 +68,7 @@ def _isolated(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
 
 @pytest.fixture
 async def client() -> AsyncIterator[TestClient]:
-    app = make_http_app()
+    app = make_app()
     server = TestServer(app)
     async with TestClient(server) as c:
         yield c
@@ -87,12 +90,174 @@ async def test_announce_unknown_device_404(client: TestClient) -> None:
     assert res.status == 404
 
 
-async def test_announce_busy_device_409(client: TestClient) -> None:
+async def _post_announce(client: TestClient, device: str, text: str):
+    return await client.post(f"/api/devices/{device}/announce", headers=_auth(client), json={"text": text})
+
+
+async def _wait_for_idle_worker(device: str) -> None:
+    async with asyncio.timeout(1):
+        while device in announcements._announcement_queues:
+            await asyncio.sleep(.005)
+
+
+async def test_busy_queue_shares_fifo_with_button_and_isolated_by_device(client, monkeypatch):
+    seen = []
+
+    async def synth(text, *, device_id, on_sample_rate, **kwargs):
+        seen.append((device_id, text))
+        on_sample_rate(48000)
+        yield b"\0\0"
+
+    monkeypatch.setattr(announcements, "synthesize", synth)
     ws = FakeWs()
-    entry = registry.register("dev1", ws=ws)
-    entry.state = "listening"
-    res = await client.post("/api/devices/dev1/announce", headers=_auth(client), json={"text": "hi"})
-    assert res.status == 409
+    entry = registry.register("dev1", ws)
+    registry.set_state("dev1", "listening")
+    voice_owner = entry.abort_event = asyncio.Event()
+    registry.update_config("dev1", {"button_actions": {"double_press": {"kind": "announce", "text": "two"}}})
+    registry.register("dev2", FakeWs())
+    res = await _post_announce(client, "dev1", "one")
+    assert res.status == 202
+    assert await res.json() == {"ok": True, "status": "queued"}
+    await buttons.handle_device_button(
+        device_id="dev1", button="action", gesture="double_press", openclaw_client=None,
+        agent_server=client.server.app[APP_STATE].agent_server,
+    )
+    assert (await _post_announce(client, "dev1", "three")).status == 202
+    assert (await _post_announce(client, "dev2", "independent")).status == 200
+    assert seen == [("dev2", "independent")]
+    assert entry.abort_event is voice_owner and not voice_owner.is_set()
+    assert ws.text == ws.binary == []
+    registry.set_state("dev1", "processing")
+    await asyncio.sleep(.015)
+    assert ws.text == ws.binary == []
+
+    # The next wake can register again using the same socket and binding.
+    entry = registry.register("dev1", ws)
+    registry.set_state("dev1", "listening")
+    await asyncio.sleep(.015)
+    assert ws.text == ws.binary == []
+    registry.set_state("dev1", "idle")
+    await _wait_for_idle_worker("dev1")
+    assert seen == [("dev2", "independent"), ("dev1", "one"), ("dev1", "two"), ("dev1", "three")]
+    assert all(frame[0] == 0x03 for frame in ws.binary)
+    assert [json.loads(message)["type"] for message in ws.text] == ["audio.start", "audio.end"] * 3
+    assert entry.state == "idle" and entry.abort_event is None
+
+
+async def test_queue_bound_expiry_and_disconnect(client, monkeypatch):
+    monkeypatch.setattr(announcements, "ANNOUNCEMENT_TTL", .08)
+    monkeypatch.setattr(announcements, "ANNOUNCEMENT_LIMIT", 2)
+    ws = FakeWs()
+    registry.register("dev1", ws)
+    registry.set_state("dev1", "speaking")
+
+    assert (await _post_announce(client, "dev1", "one")).status == 202
+    assert (await _post_announce(client, "dev1", "two")).status == 202
+    assert (await _post_announce(client, "dev1", "three")).status == 429
+    await _wait_for_idle_worker("dev1")
+    assert ws.text == ws.binary == []
+
+    assert (await _post_announce(client, "dev1", "discard on disconnect")).status == 202
+    registry.unregister("dev1", ws)
+    replacement = FakeWs()
+    registry.register("dev1", replacement)
+    await _wait_for_idle_worker("dev1")
+    assert replacement.text == replacement.binary == []
+    assert (await _post_announce(client, "dev1", "new connection")).status == 200
+    assert replacement.binary and not ws.binary
+
+
+async def test_warm_quiet_waits_for_voice_and_held_followup(client, monkeypatch):
+    from types import SimpleNamespace
+
+    from tests.auth_helpers import seed
+    from vauxr.agents import followup
+    from vauxr.auth.policy import Role
+    from vauxr.auth.service import authenticate
+    from vauxr.realtime.session import get_manager
+
+    seed("speaker-credential", Role.DEVICE, "dev1")
+    ws = FakeWs()
+    registry.register("dev1", ws, principal=authenticate("speaker-credential"))
+    activity = SimpleNamespace(state="output")
+    session = SimpleNamespace(
+        is_peer_live=lambda: True, _live_service=SimpleNamespace(device_activity=activity),
+        _reply_active=lambda: False, _awaiting_reply=False, _turn_active=False, _mic_paused=False,
+    )
+    monkeypatch.setitem(get_manager()._sessions, "dev1", session)
+    followups = client.server.app[APP_STATE].agent_server._followups
+    statuses = []
+    held = asyncio.Event()
+    playing = asyncio.Event()
+    release = asyncio.Event()
+
+    async def report(result):
+        statuses.append(result["status"])
+        if result["status"] == "held":
+            held.set()
+
+    async def play(entry, text, valid):
+        assert valid()
+        playing.set()
+        await release.wait()
+        return "played"
+
+    monkeypatch.setattr(followup, "_play", play)
+    await followups.submit(object(), {
+        "type": "agent.followup", "deviceId": "dev1", "idempotencyKey": "one", "text": "follow-up",
+    }, lambda: True, report)
+    await asyncio.wait_for(held.wait(), 1)
+
+    assert (await _post_announce(client, "dev1", "after follow-up")).status == 202
+    await asyncio.sleep(.015)
+    assert ws.text == ws.binary == [] and not playing.is_set()
+    activity.state = "quiet"
+    session._mic_paused = True
+    await asyncio.wait_for(playing.wait(), 1)
+    assert ws.text == ws.binary == [] and statuses == ["held"]
+    release.set()
+
+    await _wait_for_idle_worker("dev1")
+    assert statuses == ["held", "played"]
+    assert session._mic_paused and activity.state == "quiet"
+    assert ws.binary and [json.loads(msg) for msg in ws.text] == [{"type": "audio.end"}]
+
+
+async def test_new_voice_cancels_a_draining_announcement_without_stale_end(client, monkeypatch):
+    started = asyncio.Event()
+    closed = asyncio.Event()
+
+    async def synth(text, *, on_sample_rate, **kwargs):
+        if text == "queued":
+            on_sample_rate(48000)
+            yield b"\0\0"
+            started.set()
+            try:
+                await asyncio.Future()
+            finally:
+                closed.set()
+        else:
+            yield b"\1\0"
+
+    monkeypatch.setattr(announcements, "synthesize", synth)
+    ws = FakeWs()
+    registry.register("dev1", ws)
+    registry.set_state("dev1", "listening")
+    assert (await _post_announce(client, "dev1", "queued")).status == 202
+    registry.set_state("dev1", "idle")
+    await asyncio.wait_for(started.wait(), 1)
+    assert (await _post_announce(client, "dev1", "later")).status == 202
+    replacement = registry.register("dev1", ws)
+    registry.set_state("dev1", "listening")
+    await asyncio.wait_for(closed.wait(), 1)
+    assert replacement.state == "listening"
+    assert [json.loads(msg)["type"] for msg in ws.text] == ["audio.start"]
+    assert len(ws.binary) == 1
+
+    registry.set_state("dev1", "idle")
+    await _wait_for_idle_worker("dev1")
+    assert len(ws.binary) == 2
+    assert [json.loads(msg)["type"] for msg in ws.text] == ["audio.start", "audio.end"]
 
 
 async def test_announce_missing_text_400(client: TestClient) -> None:
@@ -129,9 +294,7 @@ async def test_announce_passes_hello_output_sample_rate(
         seen["target_rate"] = k.get("target_rate")
         yield b"\x00\x01" * 50
 
-    import vauxr.buttons as bd
-
-    monkeypatch.setattr(bd, "synthesize", fake_synth)
+    monkeypatch.setattr(announcements, "synthesize", fake_synth)
 
     res = await client.post("/api/devices/dev1/announce", headers=_auth(client), json={"text": "hello"})
     assert res.status == 200

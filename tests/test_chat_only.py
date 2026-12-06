@@ -103,11 +103,11 @@ async def test_physical_conflict_and_browser_voice_rejected_before_media(portal,
     result = await client.patch("/api/devices/physical/speech", headers=headers, json={"agent_id": first.id})
     assert result.status == 409
     assert store.path.read_bytes() == before
-    from vauxr import buttons, pipeline, server
+    from vauxr import announcements, buttons, pipeline, server
     resolve = AsyncMock(side_effect=AssertionError("No voice attempt"))
     monkeypatch.setattr(server, "resolve", resolve)
     monkeypatch.setattr(pipeline, "transcribe", resolve)
-    monkeypatch.setattr(buttons, "synthesize", resolve)
+    monkeypatch.setattr(announcements, "synthesize", resolve)
     monkeypatch.setattr(buttons, "run_text_turn", resolve)
     for identity in ("physical", "B1"):
         socket = ws if identity == "physical" else await client.ws_connect("/ws", headers=TRANSPORT_HEADERS)

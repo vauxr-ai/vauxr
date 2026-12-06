@@ -10,12 +10,10 @@ import aiohttp
 
 import vauxr.devices.registry as registry
 import vauxr.web.webhooks as webhooks
+from vauxr.announcements import ANNOUNCEMENT_TEXT_LIMIT, submit_announcement
 from vauxr.devices.config import VALID_GESTURES, ButtonAction
 from vauxr.pipeline import run_text_turn
 from vauxr.protocol import encode_text_message
-from vauxr.speech.store import resolve
-from vauxr.utils import make_binary_frame
-from vauxr.speech.wyoming_tts import synthesize
 
 if TYPE_CHECKING:
     from vauxr.agents.server import AgentServer
@@ -53,7 +51,7 @@ async def handle_device_button(
     if kind == "webhook":
         await _dispatch_webhook(device_id, button, gesture, action)
     elif kind == "announce":
-        await _dispatch_announce(device_id, action.get("text") or "")
+        await _dispatch_announce(device_id, action.get("text") or "", agent_server)
     elif kind == "command":
         await _dispatch_command(device_id, action)
     elif kind == "prompt":
@@ -107,56 +105,13 @@ async def _dispatch_webhook(device_id: str, button: str, gesture: str, action: B
         log.warning("webhook dispatch failed")
 
 
-async def _dispatch_announce(device_id: str, text: str) -> None:
+async def _dispatch_announce(device_id: str, text: str, agent_server: AgentServer) -> None:
     text = text.strip()
-    if not text:
-        return
     entry = registry.get(device_id)
-    if entry is None:
+    if entry is None or not 1 <= len(text) <= ANNOUNCEMENT_TEXT_LIMIT:
         return
-    if entry.state in ("listening", "processing"):
-        log.info("device.button announce dropped, device busy: %s", device_id)
-        return
-    await announce_to_device(entry, text)
-
-
-async def announce_to_device(device: Any, text: str) -> bool:
-    """Synthesize ``text`` and stream it as 0x03 announce frames."""
-    from vauxr.speech.store import get_store
-    if get_store().chat_only(device.id):
-        await _send_text(device.ws, {"type": "error", "code": "VOICE_CONFLICT",
-                                    "message": get_store().no_voice_message()})
-        return False
-    abort = asyncio.Event()
-    sent_start = {"v": False}
-
-    def on_rate(rate: int) -> None:
-        if not sent_start["v"]:
-            asyncio.create_task(
-                _send_text(device.ws, {"type": "audio.start", "sample_rate": rate})
-            )
-            sent_start["v"] = True
-
-    chunk_count = 0
-    succeeded = True
-    try:
-        selection = resolve(device.id)
-        async for chunk in synthesize(
-            text, device_id=device.id, selection=selection, target_rate=device.output_sample_rate,
-            abort_event=abort, on_sample_rate=on_rate
-        ):
-            seq = registry.next_seq(device.id)
-            await _send_bytes(device.ws, make_binary_frame(0x03, seq, chunk))
-            chunk_count += 1
-    except Exception as err:  # noqa: BLE001
-        succeeded = False
-        log.error("TTS error for announce to %s: %s", device.id, err)
-        await _send_text(device.ws, {"type": "error", "code": "TTS_ERROR",
-                                    "message": "Selected speech provider unavailable"})
-
-    await _send_text(device.ws, {"type": "audio.end"})
-    log.info("announce: done %s, %d chunks sent", device.id, chunk_count)
-    return succeeded
+    result = await submit_announcement(entry, text, agent_server)
+    log.info("device.button announce %s for %s", result.value, device_id)
 
 
 async def _dispatch_command(device_id: str, action: ButtonAction) -> None:
@@ -185,7 +140,7 @@ async def _dispatch_prompt(
     entry = registry.get(device_id)
     if entry is None:
         return
-    if entry.state in ("listening", "processing"):
+    if entry.state in ("listening", "processing", "speaking"):
         log.info("device.button prompt dropped, device busy: %s", device_id)
         return
 
@@ -236,14 +191,5 @@ async def _send_text(ws: Any, obj: dict[str, Any]) -> None:
         return
     try:
         await ws.send_str(encode_text_message(obj))
-    except ConnectionResetError:
-        pass
-
-
-async def _send_bytes(ws: Any, data: bytes) -> None:
-    if getattr(ws, "closed", False):
-        return
-    try:
-        await ws.send_bytes(data)
     except ConnectionResetError:
         pass
