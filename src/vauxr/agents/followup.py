@@ -21,6 +21,9 @@ _PLAY_STALL_SECONDS = 30.0
 _MAX_AUDIO_SECONDS = 300
 _PREFILL_SECONDS = 0.75
 _FRAME_SECONDS = 0.1
+# The firmware initially waits for 300 ms of PCM and re-buffers after underruns.
+_DEVICE_PREFILL_SECONDS = 0.30
+_DRAIN_MARGIN_SECONDS = 0.15
 _CHECK_SECONDS = 0.05
 _MAX_KEYS = 1024
 
@@ -168,7 +171,7 @@ async def _play(entry: registry.DeviceEntry, text: str, valid: Callable[[], bool
     async def stream() -> str:
         nonlocal started, completed
         sent = 0
-        next_send = 0.0
+        drain_until: float | None = None
 
         def deadline(audio_seconds: float) -> float:
             return min(loop.time() + _PLAY_STALL_SECONDS, began + _PLAY_OVERHEAD_SECONDS + audio_seconds)
@@ -192,28 +195,44 @@ async def _play(entry: registry.DeviceEntry, text: str, valid: Callable[[], bool
                     await entry.ws.send_json({"type": "audio.start", "sample_rate": rate})
                     started = True
 
-                prefill = int(rate * _PREFILL_SECONDS) * 2
+                device_prefill = int(rate * _DEVICE_PREFILL_SECONDS) * 2
                 frame_size = max(1, int(rate * _FRAME_SECONDS)) * 2
-                offset = 0
-                while offset < len(chunk):
-                    limit = frame_size
-                    if sent < prefill:
-                        limit = min(limit, prefill - sent)
-                    delay = next_send - loop.time()
-                    if delay > 0:
-                        await asyncio.sleep(delay)
+                for offset in range(0, len(chunk), frame_size):
+                    frame = chunk[offset:offset + frame_size]
+                    duration = len(frame) / bytes_per_second
+                    if drain_until is not None:
+                        # Limit the rolling lead, not the rate of each send.
+                        # After a stall only one buffer's worth can refill.
+                        delay = drain_until - loop.time() + duration - _PREFILL_SECONDS
+                        if delay > 0:
+                            await asyncio.sleep(delay)
                     if not owns() or not valid():
                         return "cancelled"
-                    frame = chunk[offset:offset + limit]
                     await entry.ws.send_bytes(make_binary_frame(0x02, registry.next_seq(device_id), frame))
-                    # Only the first prefill may burst. Base later deadlines on
-                    # actual sends, not a schedule that accumulates missed slots.
-                    if sent >= prefill:
-                        next_send = loop.time() + len(frame) / bytes_per_second
                     sent += len(frame)
-                    offset += len(frame)
+                    now = loop.time()
+                    if drain_until is None:
+                        if sent >= device_prefill:
+                            drain_until = now + sent / bytes_per_second + _DRAIN_MARGIN_SECONDS
+                    elif drain_until <= now:
+                        # Rebudget device rebuffering after a source or socket gap.
+                        drain_until = now + duration + _DRAIN_MARGIN_SECONDS
+                    else:
+                        drain_until += duration
                     watchdog.reschedule(deadline(sent / bytes_per_second))
             if started and owns() and valid():
+                # WS writes don't acknowledge speaker drain. Budget the whole
+                # clip if it never filled the firmware's initial reserve (it
+                # may actually remain queued there until audio.end).
+                now = loop.time()
+                if drain_until is None:
+                    assert rate is not None
+                    drain_until = now + sent / (2 * rate)
+                delay = drain_until - now + _DRAIN_MARGIN_SECONDS
+                if delay > 0:
+                    await asyncio.sleep(delay)
+                if not owns() or not valid():
+                    return "cancelled"
                 await manager.seed_followup_context(device_id, text)
                 if owns() and valid() and await manager.send_prompt_audio_end(device_id, follow_up=True):
                     completed = True
