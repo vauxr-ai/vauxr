@@ -1,8 +1,8 @@
 # Setup, operate and recover
 
 For a fresh installation, start with the [README Quick Start](../README.md#quick-start)
-or the [learning tutorial](tutorial.md). Run Compose commands from the repository
-root. Origin/TLS configuration comes before owner login; management tasks below
+or the [learning tutorial](tutorial.md). Run the gateway, owner CLI and Compose
+commands from the repository root. Origin/TLS configuration comes before owner login; management tasks below
 assume a running instance and an authenticated owner portal at its configured origin.
 Refresh state before retrying a mutation whose response was lost: a network error
 can occur after a durable write or an external action.
@@ -154,14 +154,14 @@ limits are collected in the [explanation](../ARCHITECTURE.md).
 ## Browser on another machine or address
 
 The default owner origin is exactly `http://localhost:8080`, so it is intended
-for a browser on the Docker host. If the browser instead uses a LAN IP,
+for a browser on the Vauxr host. If the browser instead uses a LAN IP,
 hostname, or a different external port, set `OWNER_HTTP_ORIGIN` to that exact
 browser origin before starting Vauxr. A `.env` file is one optional mechanism;
 an exported environment variable or your deployment configuration works too.
 
 ```bash
 # Example only: use the exact URL entered in the browser.
-OWNER_HTTP_ORIGIN=http://192.168.1.20:8080 docker compose up -d
+VAUXR_BIND_ADDRESS=0.0.0.0 OWNER_HTTP_ORIGIN=http://192.168.1.20:8080 docker compose up -d
 ```
 
 Restart the stack and run the claim command with the same deployment
@@ -202,7 +202,8 @@ independent. Client UI and real plugin persistence acceptance are separate work.
 
 ## Persistent data
 
-Vauxr bind-mounts `./data` beside the repository-root Compose file into `/data`. This directory
+Native Vauxr defaults to `./data` in the working directory. Compose bind-mounts
+`./data` beside the Compose file into `/data`. This directory
 holds server settings and pairing prompts (`config.json`), the speech registry and
 selections (`speech.json`), agent/integration routing and active selection
 (`agents.json`), private authorization and enrollment proofs (`authz.json`), and
@@ -217,8 +218,7 @@ respectively, into their own `/data` directories for model caches.
 
 ## Automatic storage initialization
 
-This flow requires [automatic setup PR #123](https://github.com/vauxr-ai/vauxr/pull/123)
-until it is merged. From the repository root, run `docker compose up -d --build`.
+From the repository root, follow [Optional Docker deployment](../README.md#optional-docker-deployment).
 Compose runs the one-shot `storage-init` service before Vauxr, Piper and Whisper.
 It creates missing storage roots and speech cache directories. Only `/data`,
 `/data/recordings` and `/data/firmware` directory roots are assigned to the
@@ -233,8 +233,8 @@ unchanged. This is not a data migration or a recursive permissions repair.
 If initialization fails, dependent services are not started. Inspect
 `docker compose logs storage-init`, check that the three bind mounts are writable
 and point to directories rather than files or symbolic links, fix the mount
-permissions through your selected Docker daemon, then repeat
-`docker compose up -d --build`. Do not delete existing data to repair permissions;
+permissions through your selected Docker daemon, then repeat your Compose
+command with the same options. Do not delete existing data to repair permissions;
 for inaccessible existing files, inspect their ownership separately. With rootless
 Docker, container IDs are mapped: do not assume host `chown 100:101` is correct.
 
@@ -245,4 +245,4 @@ Migration is only needed when changing existing named volumes to the new bind mo
 1. **Find the old volumes.** Inspect the services' `/data` mounts with `docker inspect vauxr piper whisper`. If containers were already recreated, use `docker volume ls` and your previous configuration to identify the sources; don't guess between `vauxr_*` and `vauxr-local_*`.
 2. **Stop the services.** Run `docker compose stop vauxr piper whisper`, and stop any other containers sharing those volumes or data directories.
 3. **Back up and copy.** Back up any existing `./data/`, then copy the selected sources into a fresh directory with the layout above, preserving ownership and permissions. Leave the separate `./firmware/` and `./recordings/` mounts unchanged. Check that settings and model files copied successfully before replacing `./data/` with the prepared directory.
-4. **Restart and verify.** Run `docker compose up -d --force-recreate vauxr piper whisper`, then check saved devices, agents, and a voice interaction. If anything fails, stop the services and restore the backup or previous volume mounts.
+4. **Restart and verify.** Run `docker compose --profile local-speech up -d --force-recreate vauxr piper whisper`, then check saved devices, agents, and a voice interaction. If anything fails, stop the services and restore the backup or previous volume mounts.

@@ -43,11 +43,13 @@ def compose_command() -> list[str]:
     """Use a real Compose CLI; allow a standalone binary without a Docker plugin."""
     binary = os.environ.get("COMPOSE_BINARY")
     if binary:
-        command = [str(Path(binary).resolve())]
-    elif shutil.which("docker"):
-        command = ["docker", "compose"]
-    elif shutil.which("docker-compose"):
-        command = ["docker-compose"]
+        command = [str(Path(binary).absolute())]
+        if Path(binary).name == "docker":
+            command.append("compose")
+    elif docker := shutil.which("docker"):
+        command = [docker, "compose"]
+    elif docker_compose := shutil.which("docker-compose"):
+        command = [docker_compose]
     else:
         pytest.skip("Compose CLI required for offline render tests (or set COMPOSE_BINARY)")
     result = subprocess.run([*command, "version"], capture_output=True, text=True, timeout=30, check=False)
@@ -102,3 +104,21 @@ def test_compose_owner_environment(
     assert container_environment["DEVICE_TOKEN"] == ""
     assert "SSL_CERT_FILE" not in container_environment
     assert all("root.crt" not in volume["target"] for volume in service["volumes"])
+
+
+@pytest.mark.parametrize(("extras", "expected"), [(None, "realtime,acme"), ("acme", "acme")])
+def test_bridge_defaults_keep_image_extras_separate_from_realtime_flag(compose_command, extras, expected):
+    env = {"PATH": os.defpath}
+    if extras is not None:
+        env["VAUXR_EXTRAS"] = extras
+    result = subprocess.run(
+        [*compose_command, "--env-file", os.devnull, "-f", str(ROOT / "docker-compose.yml"),
+         "config", "--format", "json"],
+        env=env, capture_output=True, text=True, timeout=30, check=True,
+    )
+    services = json.loads(result.stdout)["services"]
+    assert set(services) == {"storage-init", "vauxr"}
+    gateway = services["vauxr"]
+    assert gateway["environment"]["REALTIME_ENABLED"] == "0"
+    assert gateway["build"]["args"]["VAUXR_EXTRAS"] == expected
+    assert gateway.get("network_mode") != "host"
