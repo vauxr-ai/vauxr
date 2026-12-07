@@ -28,10 +28,12 @@ from aiohttp import web
 
 import vauxr.auth.connections as auth_connections
 import vauxr.devices.registry as registry
+from vauxr.auth.service import get_store as auth_store
 from vauxr.config import get_config
 from vauxr.devices.config import barge_in_enabled
 from vauxr.devices.settings import get_realtime_vad, get_realtime_vad_barge_in, get_taper
 from vauxr.pipeline import strip_follow_up_tag
+from vauxr.realtime.dtls import physical_device_offer
 from vauxr.realtime.followup import DEVICE_REJECTION_REASONS, FollowupWake
 from vauxr.speech.store import Selection, resolve
 
@@ -1525,12 +1527,9 @@ class RealtimeManager:
             session = RealtimeSession(device_id, self._agent_server)
             session._startup = self._startups.get(device_id)
             if cold is not None:
-                from vauxr.auth.service import get_store as auth_store
-
                 session._cold_followup = True
                 # Keep the cold wake generation for ownership, but a browser
                 # follow-up runs the receive-only browser policy, not ESP32.
-                binding = auth_store().lifecycle.get("bindings", {}).get(device_id, {})
                 session._receive_only_followup = binding.get("kind") == "browser"
             self._sessions[device_id] = session
             try:
@@ -1555,7 +1554,14 @@ class RealtimeManager:
                     or (device_id in self._startups and device_id in self._sessions
                         and self._sessions[device_id]._startup is self._startups[device_id])):
                 raise RealtimeOfferConflict("Realtime wake superseded or already connected")
-            answer = await handler.handle_web_request(req, _on_connection)
+            binding = auth_store().lifecycle.get("bindings", {}).get(device_id, {})
+            # Pipecat applies SDP before its callback. aiortc's connect tasks
+            # inherit this offer's policy before constructing any SSL connection.
+            policy = physical_device_offer.set(binding.get("kind") == "physical")
+            try:
+                answer = await handler.handle_web_request(req, _on_connection)
+            finally:
+                physical_device_offer.reset(policy)
             if startup is not None and (startup_error is not None or startup.closed
                     or self._wake_generations.get(device_id) is not wake):
                 # Pinned Pipecat logs callback failures and still registers an
