@@ -13,7 +13,7 @@ the baseline above.
 
 | Method/path | Status | Contract |
 | --- | --- | --- |
-| GET `/ws` | Shipping device transport | WebSocket upgrade, then device credential in JSON control frames |
+| GET `/device` | Shipping device transport | WebSocket upgrade, then device credential in JSON control frames |
 | GET `/agent` | Shipping integration transport | WebSocket upgrade, then `agent.auth` within 10 seconds |
 | POST `/api/offer` | Conditional WebRTC signaling | Device credential, active realtime wake, JSON SDP offer |
 
@@ -40,7 +40,9 @@ than the configured owner origin, and insecure requests when that origin is
 HTTPS (HTTP 403 before upgrade). A non-browser agent may omit Origin. Device
 upgrade itself does not authenticate: successful 101 is not admission to audio.
 
-## Device WebSocket: `/ws`
+## Device WebSocket: `/device`
+
+`/ws` remains a temporary migration alias with identical authentication and behavior.
 
 Text frames are JSON objects with string `type`. Unknown extra keys generally
 are ignored, not a versioned schema negotiation. Malformed/non-object JSON or
@@ -242,7 +244,7 @@ There is no alternate speaker or replay across reconnects.
   speaker drain and may hold short clips or rebuffered tails until `audio.end`.
   `played` reports server-side completion, not confirmed audible playback.
 - **Realtime with `realtime.followup` in authenticated `hello.caps`:** the
-  server sends a native wake on `/ws`. Cold devices send `realtime.start`
+  server sends a native wake on `/device`. Cold devices send `realtime.start`
   with the matching `followup_request_id` and a new `startup_id`, then
   negotiate `/api/offer` with that startup ID and signal readiness. This is
   not a user-prompt startup: skip WS microphone pre-roll and
@@ -346,7 +348,7 @@ Success `200` passes through the Pipecat SmallWebRTC answer object: `sdp: string
 `type:"answer"`, `pc_id: string`. Treat the handle as opaque; it does not grant
 re-offer authority. No public trickle-ICE, peer PATCH, DELETE or cancellation HTTP
 endpoint is registered here. Media then uses negotiated WebRTC RTP/DTLS-SRTP;
-device control stays on `/ws`, not SSE. A successful answer alone is not proof
+device control stays on `/device`, not SSE. A successful answer alone is not proof
 that ICE, authentication-dependent pipeline startup or audible playback completed.
 
 For enrolled physical devices, the gateway limits DTLS to 1.2 so the initial

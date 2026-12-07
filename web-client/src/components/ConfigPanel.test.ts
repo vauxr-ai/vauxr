@@ -1,3 +1,4 @@
+import { afterEach, expect, it, vi } from "vitest";
 import { validateVoiceUrl } from "./ConfigPanel";
 afterEach(() => vi.unstubAllGlobals());
 it("uses exact owner authority and rejects TLS downgrade, other hosts, secrets and query strings", () => {
@@ -6,16 +7,16 @@ it("uses exact owner authority and rejects TLS downgrade, other hosts, secrets a
     host: "voice.example",
     hostname: "voice.example",
   });
-  expect(validateVoiceUrl("wss://voice.example/ws")).toBe(
-    "wss://voice.example/ws",
+  expect(validateVoiceUrl("wss://voice.example/device")).toBe(
+    "wss://voice.example/device",
   );
   for (const url of [
-    "ws://voice.example/ws",
-    "wss://other.example/ws",
-    "wss://voice.example:8765/ws",
-    "wss://user:secret@voice.example/ws",
-    "wss://voice.example/ws?token=secret",
-    "wss://voice.example/ws#secret",
+    "ws://voice.example/device",
+    "wss://other.example/device",
+    "wss://voice.example:8765/device",
+    "wss://user:secret@voice.example/device",
+    "wss://voice.example/device?token=secret",
+    "wss://voice.example/device#secret",
   ])
     expect(() => validateVoiceUrl(url)).toThrow();
 });

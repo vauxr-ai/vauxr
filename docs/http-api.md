@@ -3,7 +3,7 @@
 The control plane listens on port **8080** by default and serves the built portal
 at the same authority. Paths below are relative to that authority; deployment
 ports/origins can differ. Device WebSocket transport is separately available on
-port 8765 at `/ws`. See the [interface reference](reference.md) for wire formats
+port 8765 at `/device`. See the [interface reference](reference.md) for wire formats
 and [configuration](configuration.md) for settings schemas.
 
 This page describes the checked-in routes, not the legacy Postman collection.
