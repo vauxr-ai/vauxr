@@ -135,7 +135,7 @@ async def cors_middleware(request: web.Request, handler) -> web.StreamResponse:
     return resp
 
 
-def _device_dict(d) -> dict[str, Any]:
+def _device_dict(d: registry.DeviceEntry) -> dict[str, Any]:
     from vauxr.speech.store import get_store as voice_store
     chat_only = voice_store().chat_only(d.id)
     out: dict[str, Any] = {
@@ -143,6 +143,7 @@ def _device_dict(d) -> dict[str, Any]:
         "name": d.name,
         **({"chat_only": True} if chat_only else {}),
         "state": d.state,
+        "volume": d.volume,
         "lastSeen": d.last_seen.isoformat().replace("+00:00", "Z"),
         "config": {"pipeline_mode": None if chat_only else pipeline_mode(registry.get_config_for(d.id)), "voice_mode": None if chat_only else voice_mode(registry.get_config_for(d.id)),
                    **{k: v for k, v in d.config.items()

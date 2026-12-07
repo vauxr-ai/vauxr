@@ -42,12 +42,16 @@ All `{device_id}` values are opaque IDs from inventory/enrollment.
 
 | Method | Path | Caller | Result / request |
 | --- | --- | --- | --- |
-| GET | `/api/devices` | O, I | Array of device records: `id`, `name`, `state`, `lastSeen`, `config`; optional platform/firmware metadata |
+| GET | `/api/devices` | O, I | Array of device records: `id`, `name`, `state`, `volume`, `lastSeen`, `config`; optional platform/firmware metadata |
 | GET | `/api/devices/{device_id}/metrics` | O | Metrics; `?window=1h\|24h\|7d\|30d`, default `24h` |
 | GET | `/api/devices/{device_id}/metrics/{window}` | O | Same metrics, explicit window in path |
 | PATCH | `/api/devices/{device_id}` | O | Partial configuration; returns updated device record |
 | POST | `/api/devices/{device_id}/announce` | O, I | `{"text":"Dinner is ready"}`; returns `{"ok":true}` after announcement handling |
 | POST | `/api/devices/{device_id}/command` | O, I | `{"command":"mute"}`; generally returns `{"ok":true}` after dispatch |
+
+The read-only `volume` field is the latest device-reported integer (0–100), or
+`null` when the current connection has not reported a valid value. It is not
+persisted configuration. Sending a command does not update this field.
 
 Device patches accept `name` (string), `voice` (boolean), `follow_up_mode`
 (`auto`, `always`, `never`), `barge_in` (boolean), `output_sample_rate`

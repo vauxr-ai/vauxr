@@ -808,3 +808,75 @@ async def test_realtime_stop_reason_logs_only_safe_values(fields, expected, monk
         stop.assert_awaited_once_with("speaker")
         messages = [r.getMessage() for r in caplog.records if r.getMessage().startswith("realtime.stop ")]
         assert messages == ([] if expected is None else [f"realtime.stop reason={expected}"])
+
+
+async def _reported_volumes(client: TestClient) -> dict[str, int | None]:
+    headers = {**TRANSPORT_HEADERS, "Authorization": "Bearer integration-secret"}
+    response = await client.get("/api/devices", headers=headers)
+    assert response.status == 200
+    return {device["id"]: device["volume"] for device in await response.json()}
+
+
+async def test_volume_api_tracks_reports_not_commands() -> None:
+    async with TestClient(TestServer(make_app())) as client, client.ws_connect("/ws") as ws:
+        await ws.send_json({"type": "hello", "device_id": "speaker", "token": "device-secret", "volume": 0})
+        assert (await ws.receive_json(timeout=2))["type"] == "hello"
+        assert await _reported_volumes(client) == {"speaker": 0}
+
+        headers = {**TRANSPORT_HEADERS, "Authorization": "Bearer integration-secret"}
+        response = await client.post(
+            "/api/devices/speaker/command", headers=headers,
+            json={"command": "set_volume", "params": {"volume": 65}},
+        )
+        assert response.status == 200
+        assert (await ws.receive_json(timeout=2))["command"] == "set_volume"
+        assert await _reported_volumes(client) == {"speaker": 0}
+
+        await ws.send_json({"type": "device.status", "volume": 65})
+        # Read the next response as a barrier and verify same-socket re-registration preserves volume.
+        await ws.send_json({"type": "voice.start"})
+        assert (await ws.receive_json(timeout=2))["type"] == "ready"
+        assert await _reported_volumes(client) == {"speaker": 65}
+
+        for value in (True, 65.0, "65", None, -1, 101, {}, []):
+            await ws.send_json({"type": "device.status", "volume": value})
+            await ws.send_json({"type": "hello", "volume": value})
+            assert (await ws.receive_json(timeout=2))["type"] == "hello"
+            assert await _reported_volumes(client) == {"speaker": 65}
+
+
+async def test_volume_report_only_updates_current_socket_identity() -> None:
+    async with (
+        TestClient(TestServer(make_app())) as client,
+        client.ws_connect("/ws") as old,
+        client.ws_connect("/ws") as other,
+        client.ws_connect("/ws") as replacement,
+    ):
+        await old.send_json({"type": "hello", "device_id": "speaker", "token": "device-secret", "volume": 25})
+        assert (await old.receive_json(timeout=2))["type"] == "hello"
+        await other.send_json(
+            {"type": "hello", "device_id": "other", "token": "other-device-secret", "volume": 33},
+        )
+        assert (await other.receive_json(timeout=2))["type"] == "hello"
+
+        await replacement.send_json({"type": "hello", "device_id": "speaker", "token": "device-secret"})
+        assert (await replacement.receive_json(timeout=2))["type"] == "hello"
+        assert await _reported_volumes(client) == {"speaker": None, "other": 33}
+
+        await old.send_json({"type": "device.status", "volume": 99})
+        assert (await old.receive_json(timeout=2))["code"] == "FORBIDDEN"
+        assert (await old.receive(timeout=2)).type == WSMsgType.CLOSE
+        assert await _reported_volumes(client) == {"speaker": None, "other": 33}
+
+        await replacement.send_json({"type": "device.status", "device_id": "other", "volume": 100})
+        await replacement.send_json({"type": "hello"})
+        assert (await replacement.receive_json(timeout=2))["type"] == "hello"
+        assert await _reported_volumes(client) == {"speaker": 100, "other": 33}
+
+
+async def test_volume_status_requires_device_hello() -> None:
+    async with TestClient(TestServer(make_app())) as client, client.ws_connect("/ws") as ws:
+        await ws.send_json({"type": "voice.start", "device_id": "speaker", "token": "device-secret"})
+        assert (await ws.receive_json(timeout=2))["type"] == "ready"
+        await ws.send_json({"type": "device.status", "volume": 65})
+        assert (await ws.receive_json(timeout=2))["code"] == "FORBIDDEN"
