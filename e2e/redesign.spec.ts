@@ -411,7 +411,7 @@ test("collapsed voice dock reports pending transport and explicit cancellation",
   server,
 }) => {
   let connection: any;
-  await page.routeWebSocket(/\/ws$/, (socket) => {
+  await page.routeWebSocket(/\/device$/, (socket) => {
     connection = socket;
     socket.onMessage(() => {});
   });

@@ -30,7 +30,7 @@ test("realtime playback survives transcript overlap and restart with bounded dia
     };
   });
   let socket: any;
-  await page.routeWebSocket(/\/ws$/, ws => {
+  await page.routeWebSocket(/\/device$/, ws => {
     socket = ws;
     ws.onMessage(raw => {
       if (typeof raw !== "string") return;
