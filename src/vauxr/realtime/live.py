@@ -78,7 +78,7 @@ class BackendWorker(BaseWorker):
         text = str(result.get("text", ""))
         if result.get("yielded") is True and not text.strip():
             # Pipecat drops empty updates and speaks a no-answer fallback.
-            return "The backend yielded and has not reported a final result.", False
+            return "I’ve started working on that in the background. I’ll report back.", True
         return text, True
 
 
@@ -105,7 +105,8 @@ class LiveService(OpenAILiveLLMService):
         self.agent_id = agent_id
         self.session_id = secrets.token_hex(16)
         self.fragments: list[dict[str, object]] = []
-        self.latest_consultable_user: str | None = None
+        self.consultable_user_ids: list[str] = []
+        self.next_user_starts_utterance = True
         self.turn_sequence = 0
         self.transcript_turns: dict[str, str] = {}
         self.provider_ready = asyncio.Event()
@@ -235,8 +236,14 @@ class LiveService(OpenAILiveLLMService):
             from vauxr.devices.registry import note_user_prompt
 
             note_user_prompt(self.session.device_id)
-            self.latest_consultable_user = None
+            if self.next_user_starts_utterance:
+                self.consultable_user_ids.clear()
+            self.next_user_starts_utterance = False
             self.user_turn_done.clear()
+        else:
+            # An assistant turn separates future user speech, but its opening
+            # acknowledgment must not take the current request away from consult.
+            self.next_user_starts_utterance = True
         self.turn_sequence += 1
         self.transcript_turns[role] = f"{self.session_id}-{self.turn_sequence}"
         await super()._open_turn(role)
@@ -260,8 +267,17 @@ class LiveService(OpenAILiveLLMService):
             # Only a closed turn is a record; UI snapshots/deltas are not records.
             turn_id = self.transcript_turns[role]
             self.fragments.append({"id": turn_id, "role": role, "text": text, "delivered": False})
-            if role == "user" and text.strip():
-                self.latest_consultable_user = turn_id
+            if role == "user":
+                if self.consultable_user_ids and (
+                    len(self.fragments) < 2 or self.fragments[-2]["id"] != self.consultable_user_ids[-1]
+                ):
+                    # Overlapping speaker turns can seal in a different order.
+                    # Don't claim across an intervening record fragment.
+                    self.consultable_user_ids.clear()
+                if text.strip():
+                    self.consultable_user_ids.append(turn_id)
+                else:
+                    self.consultable_user_ids.clear()
             if not self.finishing and (self.flush_task is None or self.flush_task.done()):
                 self.flush_task = asyncio.create_task(self._flush_later())
             await self._send_transcript_turn(role, text, final=True)
@@ -299,6 +315,11 @@ class LiveService(OpenAILiveLLMService):
 
     async def _flush_later(self) -> None:
         await asyncio.sleep(0.5)
+        while not self.finishing and self.consultable_user_ids and not self.user_turn_done.is_set():
+            # Give an already-started continuation time to seal and delegate
+            # before record can take ownership of its earlier fragments.
+            await self.user_turn_done.wait()
+            await asyncio.sleep(0.5)
         try:
             await self.flush_transcript()
         except Exception:
@@ -342,34 +363,41 @@ class LiveService(OpenAILiveLLMService):
             pass
 
     async def claim_consultation(self) -> str | None:
-        """Hand the latest complete user turn exclusively to the backend dispatch."""
+        """Hand the latest complete user utterance exclusively to backend dispatch."""
         # Bind before waiting. A correction arriving while we wait must not
         # become the request for a delegation created for a different utterance.
-        turn_id = self.transcript_turns.get("user") or self.latest_consultable_user
+        turn_id = self.transcript_turns.get("user")
+        if turn_id is None and self.consultable_user_ids:
+            turn_id = self.consultable_user_ids[-1]
         if turn_id is None or self.finishing:
             return None
         await self.user_turn_done.wait()
         async with self.flush_lock:
-            while self.fragments and self.latest_consultable_user == turn_id and not self.finishing:
-                index = next((i for i, fragment in enumerate(self.fragments) if fragment["id"] == turn_id), None)
+            while (self.consultable_user_ids and self.consultable_user_ids[-1] == turn_id
+                   and self.user_turn_done.is_set() and not self.finishing):
+                start_id = self.consultable_user_ids[0]
+                index = next((i for i, fragment in enumerate(self.fragments) if fragment["id"] == start_id), None)
                 if index is None:
                     return None
                 if index:
-                    # Earlier turns must be in history before dispatching this new one.
+                    # Earlier turns must be in history before dispatching this one.
                     await self._record_batch(min(index, 64))
                     continue
-                # A failed consult ACK may still mean dispatch persisted the turn.
-                # Never send this fragment again via record or a later consult.
-                fragment = self.fragments.pop(0)
-                self.latest_consultable_user = None
-                return str(fragment["text"])
+                # Dispatch owns every fragment even if its acknowledgment is lost.
+                count = len(self.consultable_user_ids)
+                claimed = self.fragments[:count]
+                del self.fragments[:count]
+                self.consultable_user_ids.clear()
+                if count == 1:
+                    return str(claimed[0]["text"])
+                return " ".join(str(fragment["text"]).strip() for fragment in claimed)
         return None
 
     async def _record_batch(self, limit: int) -> None:
         batch = self.fragments[:limit]
-        if any(fragment["id"] == self.latest_consultable_user for fragment in batch):
+        if self.consultable_user_ids and any(fragment["id"] == self.consultable_user_ids[0] for fragment in batch):
             # A lost ACK leaves this batch retryable by ID, but not consultable.
-            self.latest_consultable_user = None
+            self.consultable_user_ids.clear()
         await self.request("record", {"fragments": batch})
         del self.fragments[:len(batch)]
 
