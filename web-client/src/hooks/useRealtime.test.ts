@@ -267,6 +267,30 @@ it("correlates the cold arm and offer; waits for provider and real audio element
   expect(t.peers[0].close).toHaveBeenCalledOnce();
 });
 
+it("acknowledges warm wakes once while keeping the live microphone active", async () => {
+  const t = nativeSetup();
+  await act(async () => { void t.result.current.start("browser", "scoped-token"); });
+  await t.control({ type: "realtime.armed" });
+  await t.control({ type: "realtime.ready" });
+  t.onTrack();
+  await t.playable();
+  const warm = { ...followupControl, path: "warm" };
+  t.followup(warm);
+  t.followup(warm);
+  expect(t.send.mock.calls.filter(([m]) => m.type === "realtime.followup.ready" && m.request_id === followupId)).toHaveLength(1);
+  expect(t.result.current.state).toBe("listening");
+  await t.control({ type: "audio.end", request_id: "other", follow_up: true });
+  t.followup(warm);
+  expect(t.send.mock.calls.filter(([m]) => m.type === "realtime.followup.ready" && m.request_id === followupId)).toHaveLength(1);
+  await t.control({ type: "audio.end", request_id: followupId, follow_up: true });
+  const next = "be".repeat(16);
+  t.followup({ ...warm, request_id: next });
+  expect(t.send).toHaveBeenLastCalledWith({ type: "realtime.followup.ready", request_id: next });
+  expect(t.getUserMedia).toHaveBeenCalledOnce();
+  expect(t.micTrack.stop).not.toHaveBeenCalled();
+  expect(t.result.current.state).toBe("listening");
+});
+
 it("rejects policy, malformed wakes, unavailable warm peers, and autoplay failure", async () => {
   const t = nativeSetup();
   t.followup(followupControl, false);

@@ -63,7 +63,6 @@ export function useRealtime(send: (message: Record<string, unknown>) => void) {
     if (mic.current && negotiated.current && readyPeer.current) {
       window.clearTimeout(readyTimer.current);
       setState("listening");
-      return;
     }
     const pending = wake.current;
     if (!pending || pending.ready || !negotiated.current || !playbackReady.current || !readyPeer.current) return;
@@ -204,6 +203,11 @@ export function useRealtime(send: (message: Record<string, unknown>) => void) {
       maybeReady();
     }
     const pending = wake.current;
+    if (pending?.ready && pending.path === "warm" && mic.current && peer.current &&
+        message.type === "audio.end" && pending.id === message.request_id) {
+      // Retire only this wake; the live microphone remains active.
+      wake.current = undefined;
+    }
     if (pending?.ready && !pending.ended && peer.current && !mic.current &&
         pending.id === message.request_id) {
       if (message.type === "audio.start") setState("playback");
