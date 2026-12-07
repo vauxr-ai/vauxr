@@ -4,7 +4,7 @@ import { resolve } from 'node:path';
 export const domains = {
   agents: ['agent-confirmation', 'agent-default-dedupe', 'agent-dialog', 'agent-editor', 'agent-menu-motion', 'agent-profiles', 'agent-voice', 'agents-priority', 'agents-menu-icons', 'agents-support-refinements', 'agents-third-round', 'registered-agents'],
   management: ['admin-workflows', 'auth-browser', 'auth-combined', 'devices-refinement', 'integration-metadata', 'plugins', 'settings-feedback', 'support', 'telemetry'],
-  voice: ['chat-only', 'companion', 'realtime-playback', 'speech-layout', 'voice-ui'],
+  voice: ['chat-only', 'companion', 'device-live-gain', 'realtime-playback', 'speech-layout', 'voice-ui'],
   design: ['design-audit', 'design-triage', 'modal-layout', 'redesign'],
 };
 

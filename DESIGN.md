@@ -350,6 +350,9 @@ and TTS stacked in the middle. Directed split/join paths are:
 
 - Voice Device → Speech To Text → Agent.
 - Agent → Text To Speech → Voice Device.
+- In a device’s Live pipeline, show the effective output gain in dB and whether
+  it is inherited or overridden. Save numeric edits explicitly and provide an
+  action to restore the server default. Keep this separate from speaker volume.
 
 Live uses Voice Device ⇄ Realtime Provider ⇄ Agent. Never duplicate endpoint nodes
 on phone. Keep entity icons distinct and cohesive with the violet system.

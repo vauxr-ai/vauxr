@@ -432,7 +432,9 @@ async def start_live(session: Any, connection: Any) -> None:
         if get_config().realtime.esp32_mode:
             from vauxr.realtime.transport import use_websocket_control
             use_websocket_control(connection)
-    llm = LiveService(session, active.id, get_store().voice_settings(session.device_id))
+    speech = get_store()
+    gain_db = speech.realtime_output_gain_db(session.device_id)
+    llm = LiveService(session, active.id, speech.voice_settings(session.device_id))
     # Bootstrap may create remote scope even when its reply fails or is invalid.
     # Give session teardown ownership before the first remote request.
     session._live_service = llm
@@ -474,7 +476,7 @@ async def start_live(session: Any, connection: Any) -> None:
     from vauxr.realtime.output_buffer import OutputJitterBuffer
 
     output_buffer = OutputJitterBuffer()
-    gain = OutputGain(get_config().realtime.output_gain_db)
+    gain = OutputGain(gain_db)
     session._task = PipelineWorker(Pipeline([transport.input(), user, llm, gain, output_buffer, transport.output(), assistant]),
         params=PipelineParams(audio_in_sample_rate=OPENAI_SAMPLE_RATE, audio_out_sample_rate=24000))
     session._runner = WorkerRunner(handle_sigint=False)

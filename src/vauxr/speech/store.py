@@ -20,6 +20,11 @@ from vauxr.speech.catalog import load_backends, parse_backends, validate_backend
 from vauxr.speech.models import Backend, Selection
 
 
+LIVE_GAIN_KEY = "realtime_output_gain_db"
+LIVE_GAIN_MIN_DB = -24
+LIVE_GAIN_MAX_DB = 12
+
+
 class Settings(TypedDict, total=False):
     stt_backend: str
     tts_backend: str
@@ -99,6 +104,9 @@ class SpeechStore:
             raise invalid(self.path, "defaults/devices", "expected objects")
         self._validate_settings(self.defaults, "defaults", False)
         for device_id, settings in self.devices.items():
+            if isinstance(settings, dict) and LIVE_GAIN_KEY in settings:
+                self._validate_gain(settings[LIVE_GAIN_KEY])
+                settings = {key: value for key, value in settings.items() if key != LIVE_GAIN_KEY}
             self._validate_settings(settings, "devices.*", True)
             # Revocation/removal must not make otherwise valid stored overrides
             # unloadable. Missing routing authority is reported as a conflict.
@@ -108,6 +116,17 @@ class SpeechStore:
                 self.agents or device_id in self.assignments
             ):
                 self._validate_device_effective(device_id)
+
+    @staticmethod
+    def _validate_gain(value: object) -> None:
+        # Exact numeric types exclude bool; the bounded comparison excludes NaN and infinity.
+        if type(value) not in (int, float) or not LIVE_GAIN_MIN_DB <= value <= LIVE_GAIN_MAX_DB:
+            raise ValueError(
+                f"{LIVE_GAIN_KEY} must be a finite number from {LIVE_GAIN_MIN_DB} to {LIVE_GAIN_MAX_DB} dB, or null"
+            )
+
+    def realtime_output_gain_db(self, device_id: str) -> float:
+        return self.devices.get(device_id, {}).get(LIVE_GAIN_KEY, get_config().realtime.output_gain_db)
 
     def _validate_settings(self, settings: object, field: str, override: bool) -> None:
         keys = {"stt_backend", "tts_backend", "voices", "mode", "realtime_backend", "realtime_voice"}
@@ -256,6 +275,7 @@ class SpeechStore:
         inherited = self.inherited(device_id)
         override = self.devices.get(device_id, {})
         settings = {**inherited, **override, "voices": {**inherited["voices"], **override.get("voices", {})}}
+        settings.pop(LIVE_GAIN_KEY, None)
         self._validate_settings(settings, f"devices.{device_id}", False)
 
     def conflict(self, device_id: str, *, transport: str | None = None) -> str | None:
@@ -510,6 +530,15 @@ class SpeechStore:
                     raise ValueError("Reset is only available for device overrides")
                 target.clear()
             for key, value in managed_patch.items():
+                if key == LIVE_GAIN_KEY:
+                    if device_id is None or agent_id is not None:
+                        raise ValueError(f"{LIVE_GAIN_KEY} is only available for device overrides")
+                    if value is None:
+                        target.pop(key, None)
+                    else:
+                        self._validate_gain(value)
+                        target[key] = value
+                    continue
                 if key not in {
                     "stt_backend",
                     "tts_backend",
@@ -544,6 +573,9 @@ class SpeechStore:
                 "capabilities": candidate.capabilities,
             }
             candidate._load(result)
+            # Gain is snapshotted at Live startup and cannot change routing or an active session.
+            if set(patch) == {LIVE_GAIN_KEY}:
+                return result
             if device_id and candidate.chat_only(device_id) and (
                 set(patch) - {"agent_id", "reset"}
             ):
@@ -606,9 +638,19 @@ class SpeechStore:
             effective = None
             chat_only = self.chat_only_agent(agent_id) if agent_id else (device_id and self.chat_only(device_id))
             error = None if chat_only else "Selected backend or voice is no longer configured"
+        output_gain = {}
+        if device_id is not None and agent_id is None:
+            output_gain["output_gain"] = {
+                "override_db": self.devices.get(device_id, {}).get(LIVE_GAIN_KEY),
+                "effective_db": self.realtime_output_gain_db(device_id),
+                "server_default_db": get_config().realtime.output_gain_db,
+                "min_db": LIVE_GAIN_MIN_DB,
+                "max_db": LIVE_GAIN_MAX_DB,
+            }
         return {
             "voice": self.voice_settings(device_id or "", agent_id),
             "realtime": {
+                **output_gain,
                 "voices": list(
                     self.backends[self.voice_settings(device_id or "", agent_id)["realtime_backend"]].voices
                 )
