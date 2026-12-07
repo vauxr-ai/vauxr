@@ -556,7 +556,8 @@ function OwnerApp() {
     capturing,
     enrolling: enrollingBrowser,
     state: ws.state,
-    realtime: talkMode === "realtime" ? realtime.state : "stopped",
+    realtime: talkMode !== "realtime" ? "stopped" :
+      realtime.state === "mic-permission" ? "connecting" : realtime.state,
     error: ws.connectionError,
     outputMuted,
   });
@@ -674,7 +675,8 @@ function OwnerApp() {
                 ? realtime.state === "listening"
                   ? "Listening — speak naturally to interrupt."
                   : realtime.state === "playback" ? "Live reply · mic off"
-                    : realtime.state === "standby" ? "Click to start listening." : realtime.state
+                    : realtime.state === "mic-permission" ? "Waiting for microphone permission…"
+                      : realtime.state === "standby" ? "Click to start listening." : realtime.state
                 : undefined
             }
             connectionState={ws.state}
@@ -683,6 +685,8 @@ function OwnerApp() {
             talking={
               talkMode === "realtime" ? realtime.state !== "stopped" && realtime.state !== "standby" : talking
             }
+            playbackOnly={talkMode === "realtime" && realtime.state === "playback"}
+            microphonePending={talkMode === "realtime" && realtime.state === "mic-permission"}
             followUpListening={followUpListening}
             inputLevel={inputLevel}
             outputVolume={outputVolume}

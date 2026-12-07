@@ -547,9 +547,12 @@ async def test_device_startup_retains_history_without_unsolicited_opening(monkey
         await connection.disconnect()
 
 
-@pytest.mark.parametrize("barge_in", [False, True])
-async def test_browser_live_warm_followup_uses_production_track(
-    monkeypatch: pytest.MonkeyPatch, barge_in: bool,
+@pytest.mark.parametrize("path,barge_in,listen", [
+    ("warm", False, False), ("warm", True, True),
+    ("cold", False, False), ("cold", False, True),
+])
+async def test_browser_live_followup_uses_production_track_without_opening_mic(
+    monkeypatch: pytest.MonkeyPatch, path: str, barge_in: bool, listen: bool,
 ) -> None:
     import math
     import struct
@@ -625,12 +628,16 @@ async def test_browser_live_warm_followup_uses_production_track(
                 assert message["type"] not in {"audio.start", "audio.end", "speech.start", "error"}, message
             return message
 
-    device = "browser-warm"
+    from vauxr.auth.service import get_store as auth_store
+
+    device = "browser-followup"
+    monkeypatch.setitem(auth_store().lifecycle, "bindings", {device: {"kind": "browser"}})
     ws = SimpleNamespace(closed=False, send_str=collect)
     entry = registry.register(device, ws)
     entry.binding.capabilities = frozenset({"webrtc", "realtime.followup"})
-    registry.set_state(device, "listening")
-    manager._live_devices.add(device)
+    if path == "warm":
+        registry.set_state(device, "listening")
+        manager._live_devices.add(device)
     handler = manager._request_handler()
     handler.update_ice_servers([])
     playing: asyncio.Task[str] | None = None
@@ -642,23 +649,34 @@ async def test_browser_live_warm_followup_uses_production_track(
 
         monkeypatch.setattr(LiveService, "__init__", local_provider)
         try:
+            startup = {}
+            if path == "cold":
+                playing = asyncio.create_task(followup.play(manager, entry, "Test update", lambda: True,
+                                                            follow_up=listen))
+                wake = await expect_control("realtime.followup")
+                assert wake["path"] == "cold" and wake["expect_user"] is False
+                startup = {"startup_id": 42}
+                assert manager.arm_followup(device, ws, wake["request_id"], startup["startup_id"])
             await remote.setLocalDescription(await remote.createOffer())
             offer = remote.localDescription
             assert offer is not None
             answer = await asyncio.wait_for(
-                manager.handle_offer(device, {"sdp": offer.sdp, "type": offer.type}), 5,
+                manager.handle_offer(device, {"sdp": offer.sdp, "type": offer.type, **startup}), 5,
             )
             assert answer is not None
             await remote.setRemoteDescription(RTCSessionDescription(sdp=answer["sdp"], type=answer["type"]))
             await expect_control("realtime.ready")
             session = manager._sessions[device]
             assert not session.is_physical_live
-            async with asyncio.timeout(3):
-                while manager.followup_state(entry) != "idle":
-                    await asyncio.sleep(.01)
-            playing = asyncio.create_task(followup.play(manager, entry, "Test update", lambda: True))
-            wake = await expect_control("realtime.followup")
-            assert wake["path"] == "warm" and wake["expect_user"] is False
+            assert session._receive_only_followup is (path == "cold")
+            if path == "warm":
+                async with asyncio.timeout(3):
+                    while manager.followup_state(entry) != "idle":
+                        await asyncio.sleep(.01)
+                playing = asyncio.create_task(followup.play(manager, entry, "Test update", lambda: True,
+                                                            follow_up=listen))
+                wake = await expect_control("realtime.followup")
+                assert wake["path"] == "warm" and wake["expect_user"] is False
             assert manager.accept_followup_ready(device, ws, wake["request_id"])
             await asyncio.wait_for(commentary.wait(), 5)
             assert not playing.done()
@@ -667,12 +685,25 @@ async def test_browser_live_warm_followup_uses_production_track(
                 assert await asyncio.wait_for(playing, 5) == "cancelled"
                 assert not received_audio.is_set()
             else:
-                await expect_control("audio.start")
+                assert (await expect_control("audio.start"))["request_id"] == wake["request_id"]
                 await asyncio.wait_for(received_audio.wait(), 5)
                 assert not playing.done(), "track consumption starts playback; it does not complete the drain"
-                assert await expect_control("audio.end") == {"type": "audio.end", "follow_up": False}
+                assert await expect_control("audio.end") == {
+                    "type": "audio.end", "follow_up": listen, "request_id": wake["request_id"],
+                }
                 assert await asyncio.wait_for(playing, 5) == "played"
             assert manager._sessions[device] is session and session.is_peer_live()
+            if path == "cold":
+                from pipecat.frames.frames import InputAudioRawFrame
+                from pipecat.processors.frame_processor import FrameDirection
+
+                # Even a frame injected into the service after playback cannot
+                # become provider input on the cold browser peer.
+                live = session._live_service
+                monkeypatch.setattr(live, "_process_live_frame", AsyncMock())
+                mic = InputAudioRawFrame(b"\x00\x40" * 480, 24000, 1)
+                await live.process_frame(mic, FrameDirection.DOWNSTREAM)
+                assert live._process_live_frame.await_args.args[0].audio == bytes(960)
         finally:
             provide_reply.set()
             if playing is not None and not playing.done():

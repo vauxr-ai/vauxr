@@ -202,6 +202,8 @@ class RealtimeSession:
         # resumes RTP on warm wake without a WS cue, so audio.end must never
         # latch it; quiet timeout diagnostics are managed separately below.
         self._mic_paused = False
+        self._receive_only_followup = False
+        self._cold_followup = False
         self._device_wake = get_manager()._device_wakes.get(device_id)
         self._startup: Any = None
         self._control_ws = _device_ws(device_id)
@@ -962,7 +964,7 @@ class RealtimeSession:
     @property
     def is_physical_live(self) -> bool:
         """Physical wake policy survives retirement of its one-shot PCM buffer."""
-        return self._device_wake is not None or self._startup is not None
+        return not self._receive_only_followup and (self._device_wake is not None or self._startup is not None)
 
     def _owns_control(self) -> bool:
         """Only the exact active peer may change shared device control state."""
@@ -1523,7 +1525,13 @@ class RealtimeManager:
             session = RealtimeSession(device_id, self._agent_server)
             session._startup = self._startups.get(device_id)
             if cold is not None:
-                session._mic_paused = True
+                from vauxr.auth.service import get_store as auth_store
+
+                session._cold_followup = True
+                # Keep the cold wake generation for ownership, but a browser
+                # follow-up runs the receive-only browser policy, not ESP32.
+                binding = auth_store().lifecycle.get("bindings", {}).get(device_id, {})
+                session._receive_only_followup = binding.get("kind") == "browser"
             self._sessions[device_id] = session
             try:
                 await session.start(connection)

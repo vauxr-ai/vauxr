@@ -138,6 +138,7 @@ async def test_recvonly_cold_followup_clocks_live_until_playback_completes(
     from pipecat.services.openai.live.llm import OpenAILiveLLMService
 
     import vauxr.agents.registry as agent_registry
+    from vauxr.auth.service import get_store as auth_store
     from vauxr.realtime import followup
 
     monkeypatch.setenv("OPENAI_API_KEY", "local-test-only")
@@ -150,6 +151,7 @@ async def test_recvonly_cold_followup_clocks_live_until_playback_completes(
     manager.configure(SimpleNamespace(realtime_request=AsyncMock(return_value={"messages": []})))
     manager._request_handler().update_ice_servers([])
     device_id = "browser-cold-followup"
+    monkeypatch.setitem(auth_store().lifecycle, "bindings", {device_id: {"kind": "browser"}})
     controls: asyncio.Queue[dict[str, object]] = asyncio.Queue()
 
     async def control(raw: str) -> None:
@@ -222,6 +224,13 @@ async def test_recvonly_cold_followup_clocks_live_until_playback_completes(
             assert transceiver.currentDirection == "recvonly"
             assert session._connection.pc.getTransceivers()[0].receiver.track is None
             await asyncio.wait_for(session._live_service.provider_ready.wait(), 3)
+            # Exercise media readiness before the device acknowledges the
+            # unsolicited reply; a regular physical wake would arm listening here.
+            activity = session._live_service.device_activity
+            async with asyncio.timeout(2):
+                while not activity.ready:
+                    await asyncio.sleep(.01)
+            await activity.tick()
             assert manager.accept_followup_ready(device_id, socket, nonce)
             assert await asyncio.wait_for(playing, 5) == "played"
             assert received_audio.is_set()
@@ -230,8 +239,11 @@ async def test_recvonly_cold_followup_clocks_live_until_playback_completes(
             times, samples = zip(*input_after_commentary)
             assert times[7] - times[0] >= .10
             assert all(chunk == bytes(960) for chunk in samples)  # 20 ms at 24 kHz, mono PCM16.
-            messages = [controls.get_nowait()["type"] for _ in range(controls.qsize())]
-            assert messages.index("audio.start") < messages.index("audio.end")
+            messages = [controls.get_nowait() for _ in range(controls.qsize())]
+            assert [msg for msg in messages if msg["type"] in {"audio.start", "audio.end", "speech.start"}] == [
+                {"type": "audio.start", "sample_rate": 24000, "request_id": nonce},
+                {"type": "audio.end", "follow_up": False, "request_id": nonce},
+            ]
             await manager.stop(device_id)
             await session._runner.cancel()
             await asyncio.wait_for(asyncio.shield(session._runner_task), 5)

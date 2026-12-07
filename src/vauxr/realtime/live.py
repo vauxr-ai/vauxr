@@ -95,7 +95,9 @@ class LiveService(OpenAILiveLLMService):
         self.startup = getattr(session, "_startup", None)
         self.device_activity = None
         if session.is_physical_live:
-            self.device_activity = DeviceActivity(session)
+            self.device_activity = DeviceActivity(
+                session, await_followup=getattr(session, "_cold_followup", False),
+            )
         else:
             entry = device_registry.get(getattr(session, "device_id", ""))
             if entry is not None and "realtime.followup" in entry.binding.capabilities:
@@ -161,6 +163,13 @@ class LiveService(OpenAILiveLLMService):
         await super().send_client_event(event)
 
     async def process_frame(self, frame: Frame, direction: FrameDirection) -> None:
+        if isinstance(frame, InputAudioRawFrame) and (
+            getattr(self.session, "_receive_only_followup", False)
+            or (self.device_activity and self.device_activity.blocks_input())
+        ):
+            # Live needs a running input clock to speak commentary. Forward
+            # silence in its place, never the cold browser or speaker PCM.
+            frame = InputAudioRawFrame(bytes(len(frame.audio)), frame.sample_rate, frame.num_channels)
         if self.audio_diagnostics and isinstance(frame, InputAudioRawFrame):
             self.audio_diagnostics.count("input_frames_at_service")
         if (isinstance(frame, InputAudioRawFrame) and self.startup is not None
@@ -419,7 +428,10 @@ async def start_live(session: Any, connection: Any) -> None:
     user, assistant = LLMContextAggregatorPair(context)
     transport = SmallWebRTCTransport(webrtc_connection=connection,
         params=TransportParams(audio_in_enabled=True, audio_out_enabled=True))
-    use_receive_only_audio_clock(transport, connection, sample_rate=OPENAI_SAMPLE_RATE)
+    use_receive_only_audio_clock(
+        transport, connection, sample_rate=OPENAI_SAMPLE_RATE,
+        force=getattr(session, "_receive_only_followup", False),
+    )
     if llm.device_activity:
         llm.device_activity.bind_output(transport.output())
         llm.device_activity.start()

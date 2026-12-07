@@ -1,5 +1,7 @@
 """Clock-driven physical activity and real output-consumption regressions."""
 import asyncio
+import wave
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
@@ -41,13 +43,13 @@ class FirmwareIdle:
     def expired(self): return self.open_mic and self.clock() >= self.deadline
 
 
-def setup_activity():
+def setup_activity(*, await_followup: bool = False):
     clock = Clock()
     fw = FirmwareIdle(clock)
     session = SimpleNamespace(_closed=False, _ended_notified=False, _mic_paused=False,
         _handoff_pending=False, _owns_control=lambda: True, _touch_activity=lambda: None,
         _send_control=fw.send, device_id='unit-test-device', close=AsyncMock())
-    activity = DeviceActivity(session, clock=clock)
+    activity = DeviceActivity(session, clock=clock, await_followup=await_followup)
     activity.ready = True
     return clock, fw, session, activity
 
@@ -83,6 +85,35 @@ async def test_speech_work_and_reply_survive_eight_seconds_then_silence_expires(
     await activity.tick()
     assert fw.messages[-1] == {'type': 'speech.start'}
     assert not session.close.called
+
+
+@pytest.mark.parametrize("follow_up", [False, True])
+async def test_cold_physical_ready_cannot_open_mic_before_seeded_playback(follow_up: bool) -> None:
+    clock, fw, _, activity = setup_activity(await_followup=True)
+    fw.open_mic = False  # realtime.followup has expect_user:false
+    await activity.tick()  # Media is ready, but play() has not claimed it.
+    assert not fw.messages and not fw.open_mic and activity.blocks_input()
+
+    done = activity.begin_followup(lambda: True, follow_up=follow_up)
+    await activity.tick()
+    assert activity.blocks_input() and not fw.open_mic
+    track = RawAudioTrack(24000, auto_silence=False)
+    activity.bind_track(track)
+    try:
+        track.add_audio_bytes(b'\x00\x10' * 240)
+        await asyncio.wait_for(track.recv(), 1)
+        await activity.tick()
+        assert not fw.open_mic and not done.done()
+        clock.advance(2)
+        await activity.tick()
+        assert done.result() and fw.open_mic is follow_up
+        assert fw.messages == [
+            {'type': 'speech.start'},
+            {'type': 'audio.start', 'sample_rate': 24000},
+            {'type': 'audio.end', 'follow_up': follow_up},
+        ]
+    finally:
+        track.stop()
 
 
 async def test_silent_microphone_uses_real_pinned_vad_without_activity():
@@ -273,9 +304,11 @@ async def test_requested_followup_is_bounded_and_cannot_override_mute():
             activity.request_transition(True, seconds)
 
 
-async def test_native_followup_uses_audio_drain_and_opens_listening() -> None:
+@pytest.mark.parametrize("listen", [False, True])
+async def test_native_followup_uses_audio_drain_and_respects_opt_in(listen: bool) -> None:
     clock, fw, _session, activity = setup_activity()
-    done = activity.begin_followup(lambda: True)
+    done = activity.begin_followup(lambda: True, follow_up=listen)
+    assert activity.blocks_input()
     await activity.tick()
     assert not done.done()
     assert not any(m['type'] == 'audio.end' for m in fw.messages)
@@ -286,13 +319,76 @@ async def test_native_followup_uses_audio_drain_and_opens_listening() -> None:
     await activity.tick()
     assert not done.done()
     written = track.add_audio_bytes(pcm)
+    clock.advance(activity.QUIET_GAP + 0.1)
+    await activity.tick()
+    assert not done.done() and activity.blocks_input()
     await asyncio.wait_for(track.recv(), 1)
     await asyncio.wait_for(written, 1)
     track.stop()
     clock.advance(activity.QUIET_GAP + 0.1)
     await activity.tick()
     assert done.result() is True
-    assert fw.messages[-1] == {'type': 'audio.end', 'follow_up': True}
+    assert fw.messages[-1] == {'type': 'audio.end', 'follow_up': listen}
+    assert activity.state == ('listening' if listen else 'quiet')
+    assert not activity.blocks_input()
+    activity.end_followup()
+    clock.advance(9)
+    await activity.tick()
+    assert fw.messages[-1] == {'type': 'audio.end', 'follow_up': False}
+    assert sum(m['type'] == 'audio.end' for m in fw.messages) == (2 if listen else 1)
+
+
+@pytest.mark.parametrize("listen", [False, True])
+async def test_native_followup_drains_during_continuous_provider_silence(listen: bool) -> None:
+    clock, fw, _, activity = setup_activity()
+    done = activity.begin_followup(lambda: True, follow_up=listen)
+    track = RawAudioTrack(24000, auto_silence=False)
+    client = SimpleNamespace(_audio_output_track=track, _can_send=lambda: True)
+
+    async def write(frame: OutputAudioRawFrame) -> bool:
+        return await SmallWebRTCClient.write_audio_frame(client, frame)
+
+    output = SimpleNamespace(write_audio_frame=write)
+    activity.bind_output(output)
+    activity.bind_track(track)
+
+    async def enqueue(pcm: bytes) -> asyncio.Task[bool]:
+        await activity.provider_audio(pcm)
+        writer = asyncio.create_task(output.write_audio_frame(OutputAudioRawFrame(pcm, 24000, 1)))
+        await asyncio.sleep(0)
+        assert not writer.done()
+        return writer
+
+    try:
+        # "Hi." synthesized offline with eSpeak NG; no provider or voice recording needed.
+        with wave.open(str(Path(__file__).with_name("fixtures") / "realtime-hi.wav"), "rb") as fixture:
+            speech = fixture.readframes(fixture.getnframes())
+        packet_bytes = 480  # 10 ms of mono 24 kHz PCM16.
+        writer = await enqueue(speech)
+        for offset in range(0, len(speech), packet_bytes):
+            frame = await asyncio.wait_for(track.recv(), 1)
+            assert frame.to_ndarray().tobytes() == speech[offset:offset + packet_bytes]
+        assert await asyncio.wait_for(writer, 1)
+        await activity.tick()
+        assert fw.messages[-1] == {'type': 'audio.start', 'sample_rate': 24000}
+
+        silence = bytes(packet_bytes)
+        for packet in range(1, 106):
+            clock.now = packet / 100
+            writer = await enqueue(silence)
+            # Observe the deadline with a provider write still in flight.
+            await activity.tick()
+            completed_while_writing = done.done()
+            assert (await asyncio.wait_for(track.recv(), 1)).to_ndarray().tobytes() == silence
+            assert await asyncio.wait_for(writer, 1)
+            if clock() < activity.QUIET_GAP:
+                assert not completed_while_writing and activity.blocks_input()
+            else:
+                assert completed_while_writing and done.result() is True
+                assert fw.messages[-1] == {'type': 'audio.end', 'follow_up': listen}
+        assert sum(m['type'] == 'audio.end' for m in fw.messages) == 1
+    finally:
+        track.stop()
 
 
 async def test_native_followup_interruption_is_not_played() -> None:

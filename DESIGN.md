@@ -269,7 +269,8 @@ bundled agents; removed-agent device assignments fall back to the default route.
 
 A Live reply that opens a receive-only connection must not prompt for microphone
 permission or label the browser as listening. Show **Live reply · mic off** while
-the reply plays, then **Click to start listening**. Playback errors should tell
+the reply plays and label its main control **Stop reply**, not **Stop listening**.
+After the reply, show **Click to start listening**. Playback errors should tell
 the listener how to retry from the Talk panel. Keep output controls independent
 of microphone capture.
 

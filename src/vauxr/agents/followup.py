@@ -9,6 +9,7 @@ from contextlib import aclosing
 from vauxr.auth.policy import Operation, Role, allowed
 from vauxr.auth.service import current
 from vauxr.devices import registry
+from vauxr.pipeline import strip_follow_up_tag
 from vauxr.speech.store import get_store, resolve
 from vauxr.speech.wyoming_tts import synthesize
 from vauxr.utils import make_binary_frame
@@ -59,6 +60,11 @@ class Followups:
                 or not 1 <= len(device_id) <= 256 or not 1 <= len(key) <= 128
                 or not isinstance(script, str) or not 1 <= len(script.strip()) <= 2000
                 or len(script) > 2000):
+            await result("rejected", "invalid_request")
+            return
+        text = strip_follow_up_tag(script)
+        follow_up = "[[follow_up]]" in script
+        if not text:
             await result("rejected", "invalid_request")
             return
         if not selected():
@@ -130,9 +136,9 @@ class Followups:
                                 and get_store().voice_settings(device_id)["mode"] == "realtime"):
                             from vauxr.realtime.followup import play
 
-                            status = await play(manager, live, script.strip(), valid)
+                            status = await play(manager, live, text, valid, follow_up=follow_up)
                         else:
-                            status = await _play(live, script.strip(), valid)
+                            status = await _play(live, text, valid, follow_up=follow_up)
                         await result(status)
                         return
                     listening |= state == "listening"
@@ -146,7 +152,9 @@ class Followups:
         self._tasks[device_id] = (peer, asyncio.create_task(deliver()))
 
 
-async def _play(entry: registry.DeviceEntry, text: str, valid: Callable[[], bool]) -> str:
+async def _play(
+    entry: registry.DeviceEntry, text: str, valid: Callable[[], bool], *, follow_up: bool = False,
+) -> str:
     from vauxr.realtime.session import get_manager
 
     abort = asyncio.Event()
@@ -234,7 +242,7 @@ async def _play(entry: registry.DeviceEntry, text: str, valid: Callable[[], bool
                 if not owns() or not valid():
                     return "cancelled"
                 await manager.seed_followup_context(device_id, text)
-                if owns() and valid() and await manager.send_prompt_audio_end(device_id, follow_up=True):
+                if owns() and valid() and await manager.send_prompt_audio_end(device_id, follow_up=follow_up):
                     completed = True
                     return "played"
             return "rejected" if owns() and valid() else "cancelled"

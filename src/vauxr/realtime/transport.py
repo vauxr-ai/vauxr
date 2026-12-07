@@ -34,7 +34,7 @@ def use_websocket_control(connection: SmallWebRTCConnection) -> None:
 
 
 def use_receive_only_audio_clock(
-    transport: SmallWebRTCTransport, connection: SmallWebRTCConnection, *, sample_rate: int,
+    transport: SmallWebRTCTransport, connection: SmallWebRTCConnection, *, sample_rate: int, force: bool = False,
 ) -> None:
     """Clock Live like a muted uplink when the negotiated peer can only listen.
 
@@ -44,7 +44,7 @@ def use_receive_only_audio_clock(
     audio = next((t for t in connection.pc.getTransceivers() if t.kind == "audio"), None)
     # Pipecat forces the preferred direction to sendrecv and may return a
     # track wrapper even when aiortc has no underlying track to receive from.
-    if audio is None or audio.currentDirection != "sendonly" or audio.receiver.track is not None:
+    if not force and (audio is None or audio.currentDirection != "sendonly" or audio.receiver.track is not None):
         return
 
     packet_ms = 20  # Match the muted WebRTC uplink cadence.
