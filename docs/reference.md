@@ -45,6 +45,14 @@ lost mutation response is not proof that nothing committed.
 | Physical realtime startup | Nonzero 32-bit `startup_id`; `next_seq` is next 16-bit WS sequence | [startup.py](../src/vauxr/realtime/startup.py) |
 | Plugin `/agent` | `agent.auth` → `agent.ready`; device/run or `requestId` correlation | [agents/server.py](../src/vauxr/agents/server.py) |
 
+On authenticated device `hello`, firmware may include top-level `"volume": 65`.
+After applying a volume change, firmware can report the new value on that same
+socket with `{"type":"device.status","volume":65}`. Status uses the socket's
+authenticated device identity, not a payload ID. Valid reports are JSON integers
+from 0 through 100. Missing or invalid values are ignored without clearing
+the previous valid report. A new socket starts unknown unless its hello reports
+a value. See [device inventory](http-api.md#devices) for the HTTP projection.
+
 For asynchronous replies, see the [follow-up frames and playback paths](site/api-transports.md#asynchronous-voice-follow-up).
 
 Names are display metadata, never identity keys. [Architecture](../ARCHITECTURE.md#realtime-cold-to-warm-handoff)

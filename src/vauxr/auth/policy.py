@@ -195,4 +195,5 @@ WS_OPERATIONS = {
     "realtime.followup.rejected": Operation.DEVICE_CONTROL,
     "realtime.stop": Operation.DEVICE_CONTROL,
     "device.button": Operation.DEVICE_BUTTON,
+    "device.status": Operation.DEVICE_CONTROL,
 }

@@ -54,6 +54,7 @@ class ConnectionCtx:
     device_id: str | None = None
     principal: Principal | None = None
     authority: auth_connections.Connection | None = None
+    hello_received: bool = False
     audio_chunks: list[bytes] = field(default_factory=list)
     output_sample_rate: int | None = None
     speech_selection: Selection | None = None
@@ -101,6 +102,11 @@ async def handle_text(
             await _realtime_stop(ctx)
     if msg_type == "hello":
         await _hello(ws, ctx, msg)
+    elif msg_type == "device.status":
+        if ctx.device_id is not None:
+            entry = registry.get(ctx.device_id)
+            if entry is not None and entry.ws is ws and entry.binding.principal == ctx.principal:
+                entry.report_volume(msg.get("volume"))
     elif msg_type == "voice.start":
         # Turn-based capture doesn't apply mid-realtime: running it on the same WS
         # would clobber the agent response listener and force registry state to
@@ -153,7 +159,9 @@ async def handle_text(
 async def _authorize_message(ws: web.WebSocketResponse, ctx: ConnectionCtx, msg: dict[str, Any]) -> bool:
     operation = WS_OPERATIONS.get(msg.get("type"))
     principal = authenticate(msg.get("token")) if "token" in msg else ctx.principal
-    resource = msg.get("device_id", ctx.device_id)
+    # Status is telemetry for this socket only, never routed by payload ID.
+    is_status = msg.get("type") == "device.status"
+    resource = ctx.device_id if is_status else msg.get("device_id", ctx.device_id)
     authenticated = current(principal)
     valid = (authenticated and allowed(principal, operation, resource=resource)
              and (ctx.principal is None or principal == ctx.principal)
@@ -161,7 +169,7 @@ async def _authorize_message(ws: web.WebSocketResponse, ctx: ConnectionCtx, msg:
     if ctx.principal is not None:
         live = registry.get(ctx.device_id)
         valid = valid and live is not None and live.ws is ws
-    if not valid:
+    if not valid or (is_status and not ctx.hello_received):
         audit_denial(authenticated)
         await send_json(ws, {"type": "error", "code": "FORBIDDEN" if authenticated else "UNAUTHORIZED",
                              "message": "Access denied"})
@@ -237,6 +245,8 @@ async def _hello(ws: web.WebSocketResponse, ctx: ConnectionCtx, msg: dict[str, A
     if device_key:
         ctx.device_id = device_key
         entry = registry.register(device_key, ws=ws, principal=ctx.principal)
+        ctx.hello_received = True
+        entry.report_volume(msg.get("volume"))
         entry.binding.capabilities = frozenset(caps_list)
         platform = msg.get("platform") if isinstance(msg.get("platform"), str) else None
         fw_version = msg.get("fw_version") if isinstance(msg.get("fw_version"), str) else None

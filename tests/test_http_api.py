@@ -76,6 +76,7 @@ async def test_devices_lists_registered(client: TestClient) -> None:
             "id": "kitchen",
             "name": "Kitchen",
             "state": "listening",
+            "volume": None,
             "lastSeen": "2026-05-17T12:00:00Z",
             "config": {"pipeline_mode": "standard", "voice_mode": "webrtc"},
         }

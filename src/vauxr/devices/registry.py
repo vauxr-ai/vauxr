@@ -51,6 +51,12 @@ class DeviceEntry:
     platform: str | None = None
     fw_version: str | None = None
     binding: ConnectionBinding = field(default_factory=ConnectionBinding)
+    volume: int | None = None
+
+    def report_volume(self, value: object) -> None:
+        # A JSON boolean is not a volume even though bool subclasses int.
+        if type(value) is int and 0 <= value <= 100:
+            self.volume = value
 
 
 _devices: dict[str, DeviceEntry] = {}
@@ -148,7 +154,9 @@ def register(
         entry.fw_version = prev.fw_version
         entry.output_sample_rate = prev.output_sample_rate
     if prev is not None and prev.ws is ws and prev.binding.principal == principal:
+        # Voice starts re-register the same socket; do not lose its telemetry.
         entry.binding = prev.binding
+        entry.volume = prev.volume
     else:
         entry.binding.principal = principal
     _devices[device_id] = entry
