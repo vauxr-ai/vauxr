@@ -349,6 +349,10 @@ endpoint is registered here. Media then uses negotiated WebRTC RTP/DTLS-SRTP;
 device control stays on `/ws`, not SSE. A successful answer alone is not proof
 that ICE, authentication-dependent pipeline startup or audible playback completed.
 
+For enrolled physical devices, the gateway limits DTLS to 1.2 so the initial
+handshake fits in a single datagram for esp_peer firmware. Browser peers keep
+the WebRTC stack's default DTLS version negotiation.
+
 | Status | JSON `{error: string}` conditions |
 | --- | --- |
 | 400 | `Invalid JSON`, `Missing sdp/type` |

@@ -10,16 +10,23 @@ from __future__ import annotations
 import asyncio
 import logging
 import socket
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from aiohttp import web
 
-import vauxr.auth.connections as auth_connections
 import vauxr.agents.registry as agent_registry
-from vauxr.auth.service import authenticate, current, get_store
+import vauxr.auth.connections as auth_connections
 from vauxr.auth.policy import Operation, Principal, Role, allowed, audit_denial
+from vauxr.auth.service import authenticate, current, get_store
 from vauxr.config import get_config
+from vauxr.realtime.dtls import physical_device_offer
 from vauxr.web.server import transport_boundary
+
+if TYPE_CHECKING:
+    from aiortc.rtcdtlstransport import RTCCertificate, SRTPProtectionProfile
+    from OpenSSL.SSL import Context
+
+_DTLS_1_2 = 0xFEFD  # DTLS wire version; pyOpenSSL does not expose a named constant.
 
 log = logging.getLogger("vauxr.realtime")
 _media_authorities: dict[str, list[auth_connections.Connection]] = {}
@@ -105,8 +112,12 @@ def broaden_aiortc_dtls_ciphers() -> None:
         b"AES128-GCM-SHA256:AES128-SHA:AES256-SHA"
     )
 
-    def _patched(self, srtp_profiles):
+    def _patched(self: RTCCertificate, srtp_profiles: list[SRTPProtectionProfile]) -> Context:
         ctx = _orig(self, srtp_profiles)
+        # esp_peer expects an unfragmented initial ClientHello. Offering DTLS 1.3
+        # can add a large key share even when the firmware only negotiates 1.2.
+        if physical_device_offer.get():
+            ctx.set_max_proto_version(_DTLS_1_2)
         ctx.set_cipher_list(_ciphers)
         return ctx
 
