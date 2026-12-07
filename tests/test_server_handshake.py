@@ -39,15 +39,17 @@ async def _recv_json(ws) -> dict:
     return json.loads(msg.data)
 
 
-async def test_voice_start_valid_token_emits_ready(client: TestClient) -> None:
-    async with client.ws_connect("/ws") as ws:
+@pytest.mark.parametrize("path", ["/device", "/ws"])
+async def test_voice_start_valid_token_emits_ready(client: TestClient, path: str) -> None:
+    async with client.ws_connect(path) as ws:
         await ws.send_json({"type": "voice.start", "device_id": "dev1", "token": "ws-test-token"})
         ready = await _recv_json(ws)
         assert ready == {"type": "ready"}
 
 
-async def test_voice_start_invalid_token_emits_error_and_closes(client: TestClient) -> None:
-    async with client.ws_connect("/ws") as ws:
+@pytest.mark.parametrize("path", ["/device", "/ws"])
+async def test_voice_start_invalid_token_emits_error_and_closes(client: TestClient, path: str) -> None:
+    async with client.ws_connect(path) as ws:
         await ws.send_json({"type": "voice.start", "device_id": "dev1", "token": "wrong-token-xxxxx"})
         err = await _recv_json(ws)
         assert err["type"] == "error"
@@ -57,8 +59,9 @@ async def test_voice_start_invalid_token_emits_error_and_closes(client: TestClie
         assert msg.type in (WSMsgType.CLOSE, WSMsgType.CLOSED, WSMsgType.CLOSING)
 
 
-async def test_voice_start_missing_token(client: TestClient) -> None:
-    async with client.ws_connect("/ws") as ws:
+@pytest.mark.parametrize("path", ["/device", "/ws"])
+async def test_voice_start_missing_token(client: TestClient, path: str) -> None:
+    async with client.ws_connect(path) as ws:
         await ws.send_json({"type": "voice.start", "device_id": "dev1"})
         err = await _recv_json(ws)
         assert err == {
@@ -95,8 +98,9 @@ async def test_voice_end_without_voice_start_is_error(client: TestClient) -> Non
         }
 
 
-async def test_voice_start_then_end_transitions_state(client: TestClient) -> None:
-    async with client.ws_connect("/ws") as ws:
+@pytest.mark.parametrize("path", ["/device", "/ws"])
+async def test_voice_start_then_end_transitions_state(client: TestClient, path: str) -> None:
+    async with client.ws_connect(path) as ws:
         await ws.send_json({"type": "voice.start", "device_id": "dev1", "token": "ws-test-token"})
         await _recv_json(ws)  # ready
         # Phase 4 — voice.end is accepted but no pipeline output yet

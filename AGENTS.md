@@ -10,7 +10,7 @@
 
 ### Components & how to run them (dev mode)
 - **Backend voice gateway** (`src/`, entry `python3 -m vauxr`): one aiohttp process that
-  binds **:8765** (device WebSocket, path `/ws`) and **:8080** (HTTP API `/api/*` + serves the
+  binds **:8765** (device WebSocket, path `/device`) and **:8080** (HTTP API `/api/*` + serves the
   built web client). No auth environment variable is required. Owner access requires an exact HTTP/HTTPS owner origin
   and explicit console setup in `docs/authz/owner-v1.md`; `DEVICE_TOKEN` grants no access. Run from the repo root —
   static file serving resolves `web-client/dist` relative to the current working directory.
@@ -21,7 +21,7 @@
 - **Web client** (`web-client/`, React+Vite): `npm run build` emits `web-client/dist`.
   Serve that build through the backend at the exact configured owner origin. The
   cross-origin Vite development server cannot authenticate owner sessions. The browser
-  voice URL uses the same authority and `/ws`, with HTTP/WS by default or optional
+  voice URL uses the same authority and `/device`, with HTTP/WS by default or optional
   verified HTTPS/WSS. There is no shared-token connection form.
 
 ### STT/TTS and realtime (not needed for control-plane work)

@@ -737,6 +737,8 @@ def make_app() -> web.Application:
     app[APP_STATE] = AppState()
     cfg = get_config()
     app.router.add_get(cfg.agent.ws_path, agent_ws_handler)
+    app.router.add_get("/device", device_ws_handler)
+    # Keep the old endpoint available while devices migrate.
     app.router.add_get("/ws", device_ws_handler)
     attach_http_routes(app)
     if cfg.realtime.enabled:

@@ -41,7 +41,7 @@ test("Talk segments real worklet PCM, barges in, persists modes and keeps button
   let nonzeroPcm = false;
   let deviceId = "";
   let socket: any;
-  await page.routeWebSocket(/\/ws$/, ws => {
+  await page.routeWebSocket(/\/device$/, ws => {
     socket = ws;
     ws.onMessage(message => {
       if (typeof message !== "string") { frames++; nonzeroPcm ||= Buffer.from(message).subarray(3).some(v => v !== 0); return; }
@@ -166,7 +166,7 @@ test("Talk segments real worklet PCM, barges in, persists modes and keeps button
 test("Standard failures release real capture and stale response messages cannot restart playback", async ({ page, server }) => {
   let socket: any;
   const messages: string[] = [];
-  await page.routeWebSocket(/\/ws$/, ws => {
+  await page.routeWebSocket(/\/device$/, ws => {
     socket = ws;
     ws.onMessage(message => {
       if (typeof message !== "string") return;

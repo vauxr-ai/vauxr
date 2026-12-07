@@ -178,7 +178,7 @@ network. Establish a browser-trusted certificate first; malformed TLS/proxy
 configuration fails closed and never downgrades to HTTP. The
 [owner boundary](../src/vauxr/web/owner.py) implements exact Host/Origin and proxy checks.
 
-Voice devices connect to `ws://localhost:8765/ws` from the Docker host, or to the
+Voice devices connect to `ws://localhost:8765/device` from the Docker host, or to the
 corresponding reachable server authority when they are remote.
 
 ## Connecting to OpenClaw

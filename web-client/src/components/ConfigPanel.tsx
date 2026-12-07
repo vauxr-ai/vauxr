@@ -11,10 +11,10 @@ export function validateVoiceUrl(value: string) {
     url.password ||
     url.search ||
     url.hash ||
-    url.pathname !== "/ws"
+    url.pathname !== "/device"
   )
     throw new Error(
-      "Use the current server authority (hostname and port), matching WS/WSS transport and /ws path. No credentials or query strings.",
+      "Use the current server authority (hostname and port), matching WS/WSS transport and /device path. No credentials or query strings.",
     );
   return url.href;
 }
@@ -37,7 +37,7 @@ export default function ConfigPanel({
   onDisconnect,
 }: Props) {
   const [url, setUrl] = useState(
-    `${location.protocol === "https:" ? "wss:" : "ws:"}//${location.host}/ws`,
+    `${location.protocol === "https:" ? "wss:" : "ws:"}//${location.host}/device`,
   );
   const [message, setMessage] = useState("");
   const [active, setActive] = useState(false);

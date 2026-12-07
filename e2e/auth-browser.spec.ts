@@ -197,7 +197,7 @@ test("owner setup, signed pairing, scoped browser lifecycle, tabs, reload and lo
   const denied = await page.evaluate(
     ({ token }) =>
       new Promise<boolean>((resolve) => {
-        const ws = new WebSocket("ws://localhost:18080/ws");
+        const ws = new WebSocket("ws://localhost:18080/device");
         ws.onopen = () =>
           ws.send(JSON.stringify({ type: "hello", device_id: "spoof", token }));
         ws.onmessage = (e) => {
@@ -224,7 +224,7 @@ test("owner setup, signed pairing, scoped browser lifecycle, tabs, reload and lo
   );
   await page.getByRole("button", { name: "Expand voice companion" }).click();
   await page.getByText("Browser voice connection", { exact: true }).click();
-  await page.getByLabel("Voice WebSocket URL").fill("ws://localhost:18080/ws");
+  await page.getByLabel("Voice WebSocket URL").fill("ws://localhost:18080/device");
   await page.getByText("Connect browser", { exact: true }).click();
   await expect(
     page.getByText("Connected", { exact: true }).first(),
@@ -278,7 +278,7 @@ test("owner setup, signed pairing, scoped browser lifecycle, tabs, reload and lo
   await tab.goto("/");
   await tab.getByRole("button", { name: "Expand voice companion" }).click();
   await tab.getByText("Browser voice connection", { exact: true }).click();
-  await tab.getByLabel("Voice WebSocket URL").fill("ws://localhost:18080/ws");
+  await tab.getByLabel("Voice WebSocket URL").fill("ws://localhost:18080/device");
   await tab.getByText("Connect browser", { exact: true }).click();
   await expect(tab.getByRole("alert")).toContainText("another tab");
   // Permission denial does not send voice.start or start a turn.
@@ -546,7 +546,7 @@ test("Chromium rejects an untrusted HTTPS/WSS server without certificate bypass"
     const rejected = await socketPage.evaluate(
       () =>
         new Promise<boolean>((resolve) => {
-          const ws = new WebSocket("wss://localhost:18443/ws");
+          const ws = new WebSocket("wss://localhost:18443/device");
           ws.onerror = () => resolve(true);
           ws.onopen = () => {
             ws.close();
