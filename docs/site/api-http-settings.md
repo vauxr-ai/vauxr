@@ -24,12 +24,21 @@ Omitted selection fields stay unchanged; IDs must come from registry GET.
 | mode | `standard` or `realtime` |
 | realtime_backend | String registry ID, kind realtime |
 | realtime_voice | String belonging to selected realtime backend |
+| realtime_output_gain_db | Device route only; finite JSON number from −24 through +12 dB, or null to inherit |
 | agent_id | Device route only; registered agent ID or null (clear assignment) |
 | reset | Boolean; true clears device overrides, not global/agent selections |
 | enabled_modes | Agent only; unique array of `standard`, `realtime`; [] means chat-only |
 | default_mode | Agent only; one of enabled_modes, or null for chat-only |
 
 Device selection fields and individual voices may be null to remove overrides.
+
+Device GET and PATCH include `realtime.output_gain`: `override_db` (null when
+inheriting), `effective_db`, `server_default_db`, `min_db`, and `max_db`.
+The server default is `REALTIME_OUTPUT_GAIN_DB` (6 dB by default). For example,
+PATCH `{"realtime_output_gain_db": 0}` for unity or
+`{"realtime_output_gain_db": null}` to restore inheritance. Strings, booleans
+and non-finite or out-of-range numbers are invalid. The resolved gain applies
+at the next GPT-Live session start, not to Standard speech or device volume.
 Agent policy fields are not device/global fields. Unknown fields are rejected.
 Example device patch `{"agent_id":"<agent-id>","reset":true}`. Example agent
 chat-only patch `{"enabled_modes":[]}` automatically sets default_mode null if

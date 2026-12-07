@@ -3,6 +3,7 @@ import VoiceSample, { type BrowserVoiceProps } from "./VoiceSample";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { ownerFetch } from "../auth/api";
 import { PipelineGraph } from "./AgentPipeline";
+import LiveOutputGain, { type OutputGain } from "./LiveOutputGain";
 import RefreshButton from "./RefreshButton";
 
 type Backend = { id: string; kind: "stt" | "tts" | "realtime"; model: string; voices: string[]; readiness: string };
@@ -11,6 +12,7 @@ type View = {
   defaults: Selection; overrides: Selection; backends: Backend[];
   effective: { stt_backend: string; tts_backend: string; voice_id: string } | null;
   voice?: { mode: "standard" | "realtime" | null; realtime_backend: string; realtime_voice: string };
+  realtime?: { output_gain?: OutputGain };
   error?: string | null;
   policy: { assigned: boolean; agent_id: string; fallback_agent?: string; agents: { id: string; name: string }[]; available_modes: string[]; conflict?: string | null; chat_only?: boolean };
 };
@@ -67,6 +69,7 @@ export default function DeviceVoicePipeline({ deviceId, onModeChange, transport,
   const mode = data?.voice?.mode || "standard";
   const tts = data?.backends.find(b => b.id === data.effective?.tts_backend);
   const realtime = data?.backends.find(b => b.id === data.voice?.realtime_backend);
+  const gain = data?.realtime?.output_gain;
   const agent = data?.policy.agents.find(a => a.id === data.policy.agent_id);
   function select(label: string, value: string, inherited: string | undefined, options: { value: string; label: string }[], onChange: (value: string) => void) {
     return <label className="device-field speech-field">{label}<select aria-label={label} value={value} onChange={event => onChange(event.target.value)}><option value="">Use agent default{inherited ? ` (${inherited})` : ""}</option>{options.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}</select></label>;
@@ -103,9 +106,12 @@ export default function DeviceVoicePipeline({ deviceId, onModeChange, transport,
                 {tts && select("Voice", data.overrides.voices?.[tts.id] || "", data.defaults.voices?.[tts.id] || tts.voices[0], tts.voices.map(value => ({value, label:value})), value => save({voices:{[tts.id]:value || null}}))}
               </>}
             </div>
+            {mode === "realtime" && gain && <LiveOutputGain
+              key={`${deviceId}:${gain.override_db}:${gain.effective_db}`}
+              gain={gain} onSave={realtime_output_gain_db => save({ realtime_output_gain_db })} />}
           </>}
           <button type="button" onClick={() => save({reset:true})}>Reset voice overrides</button>
-          <p className="device-muted">Changes save automatically. Stop voice before changing agents or modes; reconnect for transport and provider changes.</p>
+          <p className="device-muted">Pipeline selections save automatically. Stop voice before changing agents or modes; reconnect for transport and provider changes.</p>
         </fieldset>}
       </div>
     </>}
