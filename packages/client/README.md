@@ -12,61 +12,30 @@ package. The in-repository web app resolves the package through npm workspaces.
 For a separate app, `npm pack -w @vauxr/client` builds a local tarball you can
 install by file path. This workflow does not require a registry release.
 
-Call this function with an already enrolled device ID and its scoped
-credential. Use HTTPS or localhost for browser media access. Wait for
-`IDLE`, then click Action, speak, and click Finish to send the utterance.
+Pass an existing button, an enrolled device ID and its scoped credential.
+The example uses the built-in Web Audio adapter; see [Adapters](#adapters) if
+your bundler needs a separate PCM worklet URL. Wait for `IDLE`, click to speak,
+then click the same button to finish. Call `disconnect()` when removing the UI.
 
 ```ts
-import { VauxrClient, VauxrState, type AudioAdapter, type WakeWordAdapter } from "@vauxr/client";
+import { VauxrClient, VauxrState } from "@vauxr/client";
 
-export function mountVoice(
-  root: HTMLElement,
-  deviceUrl: string,
-  deviceId: string,
-  deviceCredential: string,
-  adapters: { audio?: AudioAdapter; wakeWord?: WakeWordAdapter } = {},
-) {
-  const action = document.createElement("button");
-  const finish = document.createElement("button");
-  const powerOff = document.createElement("button");
-  const status = document.createElement("p");
-  const transcript = document.createElement("p");
-  action.textContent = "Action";
-  action.disabled = true;
-  finish.textContent = "Finish";
-  finish.disabled = true;
-  powerOff.textContent = "Disconnect";
-  status.textContent = VauxrState.DISCONNECTED;
-  root.append(action, finish, powerOff, status, transcript);
-
-  const showError = (error: Error) => { status.textContent = error.message; };
+export function connectVoice(button: HTMLButtonElement, url: string, deviceId: string, credential: string) {
   const client = new VauxrClient({
-    ...adapters,
-    onState(state) {
-      status.textContent = state;
-      action.disabled = ![VauxrState.IDLE, VauxrState.FOLLOW_UP].includes(state);
-      finish.disabled = state !== VauxrState.LISTENING;
-    },
-    onTranscript(text) { transcript.textContent = text; },
-    onError: showError,
+    onState: state => console.info(state),
+    onTranscript: text => console.info(text),
+    onError: error => console.error(error),
   });
-  action.onclick = () => { void client.action().catch(showError); };
-  finish.onclick = () => client.endUtterance();
-  powerOff.onclick = () => client.disconnect();
-  try {
-    client.connect(deviceUrl, deviceId, deviceCredential);
-  } catch (error) {
-    showError(error instanceof Error ? error : new Error(String(error)));
-  }
-  return () => {
-    client.disconnect();
-    for (const element of [action, finish, powerOff, status, transcript]) element.remove();
-  };
+  button.onclick = () => client.state === VauxrState.LISTENING
+    ? client.endUtterance() : void client.action().catch(console.error);
+  client.connect(url, deviceId, credential);
+  return client;
 }
 ```
 
 Use an absolute `ws://` or `wss://` URL ending in `/device`, without credentials,
-query or fragment. An HTTPS page should use WSS. If the client can't reach
+query or fragment. Use HTTPS (with WSS) or localhost for browser media access.
+Handle synchronous connection errors at the call site. If the client can't reach
 `IDLE`, check the endpoint and enrollment before diagnosing audio. A Standard
 reply also needs a configured agent and speech services. Don't put device
 credentials in source, query strings or console logs.
@@ -101,7 +70,7 @@ reported failures. Handle method throws and rejected promises separately.
 
 ## Adapters
 
-Pass an `audio` or `wakeWord` adapter in the quickstart's optional final argument.
+Pass an `audio` or `wakeWord` adapter in the `VauxrClient` constructor options.
 If your bundler does not serve the PCM worklet beside the package module, serve
 the exported `@vauxr/client/pcm-capture.worklet.js` as a static asset and pass its
 served URL as the second argument to `createWebAudioAdapter({}, workletUrl)`.

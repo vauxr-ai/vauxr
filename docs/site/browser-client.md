@@ -8,7 +8,7 @@ want to try voice, use the Voice Assistant in the Vauxr console instead.
 ## Start with Standard voice
 
 1. Follow the [package quickstart](https://github.com/vauxr-ai/vauxr/blob/develop/packages/client/README.md#quickstart)
-   to build from a checkout and mount the example. For a separate app, the
+   to build from a checkout and wire up an existing button. For a separate app, the
    quickstart uses a local package tarball; no registry release is assumed.
 2. Supply a separately enrolled device ID and its device-scoped credential.
    Enrollment, credential storage and reconnect policy belong to the host.
@@ -16,9 +16,9 @@ want to try voice, use the Voice Assistant in the Vauxr console instead.
 3. Use a secure browser context (HTTPS or localhost) and a reachable
    `/device` WebSocket endpoint. Wait for `VauxrState.IDLE`, then start
    Action from a click and grant microphone permission.
-4. Speak and call `endUtterance()`. With an agent and speech services
-   configured, expect processing followed by a spoken reply. Call
-   `disconnect()` when removing the device UI.
+4. Speak, then click the same button to call `endUtterance()`. With an agent and
+   speech services configured, expect processing followed by a spoken reply.
+   Call `disconnect()` when removing the device UI.
 
 ## Choose a transport
 
