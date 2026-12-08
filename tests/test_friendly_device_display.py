@@ -27,7 +27,7 @@ B = "dev_" + "b" * 64
 @pytest.fixture
 async def wire(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> AsyncIterator[TestClient]:
     config.reset_config()
-    monkeypatch.setenv("DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("VAUXR_DATA_DIR", str(tmp_path))
     monkeypatch.setenv("OPENCLAW_URL", "")
     monkeypatch.setenv("REALTIME_ENABLED", "0")
     auth._store = None

@@ -50,31 +50,28 @@ def validate_prompts(value: object) -> Prompts:
 
 
 def prompts_path() -> Path:
-    return Path(get_config().data_dir) / "config.json"
+    return Path(get_config().data_dir) / "pairing-overrides.json"
 
 
 def load_prompts() -> Prompts:
     path = prompts_path()
-    data = read_json(path) if path.exists() else {}
-    if not isinstance(data, dict) or not isinstance(data.get("pairing", {}), dict):
-        raise invalid(path, "pairing", "expected an object")
+    if path.exists():
+        value = read_json(path)
+    else:
+        path = Path(get_config().config_dir) / "config.json"
+        data = read_json(path) if path.exists() else {}
+        if not isinstance(data, dict) or not isinstance(data.get("pairing", {}), dict):
+            raise invalid(path, "pairing", "expected an object")
+        value = data.get("pairing", {}).get("prompts", DEFAULT_PROMPTS.copy())
     try:
-        return validate_prompts(data.get("pairing", {}).get("prompts", DEFAULT_PROMPTS.copy()))
+        return validate_prompts(value)
     except ValueError:
-        raise invalid(path, "pairing.prompts", "expected intro (1–400 characters) and code (1–200 characters), with {code} exactly once in code only") from None
+        raise invalid(path, "pairing.prompts", "expected valid intro and code strings with {code} in code only") from None
 
 
 def save_prompts(value: object) -> Prompts:
     prompts = validate_prompts(value)
-    path = prompts_path()
-
-    def change(data: dict) -> dict:
-        pairing = data.get("pairing", {})
-        if not isinstance(pairing, dict):
-            raise invalid(path, "pairing", "expected an object")
-        return {**data, "pairing": {**pairing, "prompts": prompts}}
-
-    update_json(path, change)
+    update_json(prompts_path(), lambda _: dict(prompts))
     return prompts
 
 

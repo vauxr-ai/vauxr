@@ -11,7 +11,7 @@ from vauxr.config_files import update_json
 
 @pytest.fixture(autouse=True)
 def isolated(monkeypatch, tmp_path):
-    monkeypatch.setenv("DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("VAUXR_DATA_DIR", str(tmp_path))
     monkeypatch.setenv("OPENCLAW_URL", "")
     reset_config()
     registry._reset_for_tests()

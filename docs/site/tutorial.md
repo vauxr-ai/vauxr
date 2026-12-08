@@ -106,7 +106,7 @@ Standard speech providers and a separately enrolled browser/device.
 ## Keep what you built
 
 Keep the module and definition together. Instance identity/routing persists in
-`agents.json`; model choices persist in `local-agent-models.json` under `DATA_DIR`.
+`agents.json`; model choices persist in `local-agent-models.json` under `VAUXR_DATA_DIR`.
 Do not remove a definition while its instances still depend on it. To remove an
 instance, make another agent default first and use Delete Agent.
 

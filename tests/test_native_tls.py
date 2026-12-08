@@ -23,7 +23,7 @@ def isolated(tmp_path, monkeypatch):
     for name in list(__import__('os').environ):
         if name.startswith(('HTTPS_', 'ACME_', 'OWNER_')):
             monkeypatch.delenv(name)
-    monkeypatch.setenv('DATA_DIR', str(tmp_path))
+    monkeypatch.setenv('VAUXR_DATA_DIR', str(tmp_path))
     monkeypatch.setenv('REALTIME_ENABLED', '0')
     config.reset_config()
     auth._store = None

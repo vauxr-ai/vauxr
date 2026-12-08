@@ -274,7 +274,7 @@ def test_corruption_clears_grants(env, mutation):
 @pytest.mark.parametrize("role,subject", [("device", "speaker"), ("integration", "agent")])
 async def test_http_transport_csrf_roles_subject_delivery_and_no_cors(
         tmp_path, monkeypatch, scheme, role, subject):
-    monkeypatch.setenv("DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("VAUXR_DATA_DIR", str(tmp_path))
     monkeypatch.delenv("OWNER_HTTPS_ORIGIN", raising=False)
     monkeypatch.delenv("OWNER_TRUSTED_PROXIES", raising=False)
     monkeypatch.setenv("OWNER_HTTPS_ORIGIN" if scheme == "https" else "OWNER_HTTP_ORIGIN",
@@ -917,7 +917,7 @@ async def test_live_start_rechecks_authority_after_teardown(env, monkeypatch, tm
     monkeypatch.setenv("REALTIME_ENABLED", "1")
     monkeypatch.setenv("REALTIME_HOST", "127.0.0.1")
     monkeypatch.setenv("OPENAI_API_KEY", "local-test-only")
-    monkeypatch.setenv("DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("VAUXR_DATA_DIR", str(tmp_path))
     config.reset_config()
     speech.get_store().update({"mode": "realtime"})
     manager = realtime_session.RealtimeManager()

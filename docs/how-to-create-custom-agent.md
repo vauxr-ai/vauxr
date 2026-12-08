@@ -76,7 +76,7 @@ A text reply does not prove microphone capture, synthesis or physical playback.
 ## 4. Keep or remove the instance
 
 Its identity/routing persists in `agents.json`; per-instance model selection
-persists in `local-agent-models.json` under `DATA_DIR`. Saved profiles remain in
+persists in `local-agent-models.json` under `VAUXR_DATA_DIR`. Saved profiles remain in
 provider settings. Preserve these along with the other [persistent stores](how-to.md#persistent-data).
 To remove an instance, make another agent default first, then use its Delete
 Agent action. Refresh inventory after an uncertain response before retrying.

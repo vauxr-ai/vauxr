@@ -29,7 +29,7 @@ HEADERS = {"Host": "owner.example", "Origin": ORIGIN, "X-Forwarded-Proto": "http
 @pytest.fixture(autouse=True)
 def isolated(monkeypatch, tmp_path):
     config.reset_config()
-    monkeypatch.setenv("DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("VAUXR_DATA_DIR", str(tmp_path))
     monkeypatch.setenv("OWNER_HTTPS_ORIGIN", ORIGIN)
     monkeypatch.setenv("OWNER_TRUSTED_PROXIES", "127.0.0.1/32")
     monkeypatch.delenv("OWNER_HTTP_ORIGIN", raising=False)

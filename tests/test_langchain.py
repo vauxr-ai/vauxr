@@ -19,7 +19,7 @@ from vauxr.web.server import make_http_app
 
 @pytest.fixture(autouse=True)
 def isolated(monkeypatch, tmp_path):
-    monkeypatch.setenv("DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("VAUXR_DATA_DIR", str(tmp_path))
     monkeypatch.setenv("OPENCLAW_URL", "")
     monkeypatch.setenv("OWNER_HTTPS_ORIGIN", "https://owner.example")
     monkeypatch.setenv("OWNER_TRUSTED_PROXIES", "127.0.0.1/32")

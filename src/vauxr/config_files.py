@@ -42,12 +42,21 @@ def read_json(path: Path) -> object:
         raise invalid(path, "$", "configuration must be readable") from None
 
 
+def seed_json(path: Path, payload: object) -> None:
+    """Publish a complete seed without replacing a file created concurrently."""
+    _write_json(path, payload, replace=False)
+
+
 def write_json(path: Path, payload: object) -> None:
     """Replace one JSON snapshot durably using a same-directory temporary file.
 
     File and directory fsync errors propagate, including errors after replace;
     callers must reread before assuming a failed call left the old state intact.
     This function does not lock: use update_json for read/modify/write."""
+    _write_json(path, payload, replace=True)
+
+
+def _write_json(path: Path, payload: object, *, replace: bool) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     fd, temporary = tempfile.mkstemp(prefix=f".{path.stem}-", dir=path.parent)
     try:
@@ -56,7 +65,14 @@ def write_json(path: Path, payload: object) -> None:
             stream.write("\n")
             stream.flush()
             os.fsync(stream.fileno())
-        os.replace(temporary, path)
+        if replace:
+            os.replace(temporary, path)
+        else:
+            # Linking the flushed file is atomic and cannot clobber existing settings.
+            try:
+                os.link(temporary, path)
+            except FileExistsError:
+                return
         directory = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY)
         try:
             os.fsync(directory)

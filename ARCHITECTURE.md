@@ -44,8 +44,9 @@ configuration, credentials, speech and routing before serving traffic.
 
 ## Authority and persistence
 
-`DATA_DIR` defaults to `./data` for native runs; the Docker image uses `/data`.
-It must be writable. `config.json` owns nonsecret server settings, including
+`VAUXR_DATA_DIR` defaults to `./data` for native runs; the Docker image uses `/data`.
+It must be writable. `VAUXR_CONFIG_DIR` defaults to `./config` (Docker:
+`/config`); its `config.json` may be read-only. The file owns nonsecret server settings, including
 listener and owner trust configuration; environment variables supply absent values. `agents.json` owns routing
 metadata, while `authz.json` owns credential/enrollment authority. `speech.json`
 owns speech providers and inherited selections. Device settings and provider
@@ -205,7 +206,8 @@ or enrollment finishes. Code/audio remain in RAM only; approved credentials
 still follow the existing signed redemption and durable-save flow.
 
 The portal's **Pairing and access → Edit pairing messages** stores `intro` and
-`code` text in `config.json` under `pairing.prompts`. Owner-session/CSRF-protected POSTs
+`code` overrides in the data directory's `pairing-overrides.json`. Without an
+override, Vauxr uses `pairing.prompts` from `config.json`. Owner-session/CSRF-protected POSTs
 to `/api/enrollment/v1/prompts` and `/save-prompts` read/write these settings.
 The welcome is limited to 400 characters and must not contain `{code}`; the
 code announcement is limited to 200 characters and must contain `{code}` once.

@@ -1,16 +1,25 @@
 # Persistent configuration
 
-Vauxr stores settings in `DATA_DIR`: `./data` relative to the working
-directory for native runs, or `/data` in Docker. Missing files start fresh.
+Vauxr keeps server configuration and mutable state in separate directories.
+
+| Environment variable | Native default | Docker image | Contents |
+| --- | --- | --- | --- |
+| `VAUXR_CONFIG_DIR` | `./config` | `/config` | Nonsecret `config.json`; can be provisioned read-only |
+| `VAUXR_DATA_DIR` | `./data` | `/data` | Writable runtime state and credentials |
+
+Relative paths are resolved from the process working directory. The old
+`DATA_DIR` variable is ignored. See [manual migration](how-to.md#migrating-existing-installations)
+if upgrading from a single-directory install.
 Malformed settings stop startup with a diagnostic that omits secret
 values. Restart after manual edits; management API changes apply to new turns.
 
 | To configure… | Edit or manage… |
 | --- | --- |
-| Listeners, owner access, WebRTC, speech bootstrap, telemetry or pairing prompts | [`config.json`](#server-settings-and-pairing) |
+| Listeners, owner access, WebRTC, speech bootstrap, telemetry or initial pairing prompts | [`config.json`](#server-settings-and-pairing) |
 | Speech providers, defaults and device overrides | [`speech.json`](#speech-providers-and-selections) |
 | Agent routing and the active agent | [`agents.json`](#agents-and-enrollment) |
 | Names, transport, follow-up, barge-in, output rate or buttons | `devices.json` |
+| Pairing prompts saved in the owner portal | `pairing-overrides.json` (in the data directory; takes precedence over initial prompts) |
 | Provider credentials saved in the owner portal | `settings-secrets.json` (private; not returned by the API) |
 | Owner authorization, credential verifiers or enrollment proofs | `authz.json` (managed by Vauxr) |
 
@@ -20,10 +29,11 @@ Certificates and model caches live separately. Lock files store no settings.
 
 ## Server settings and pairing
 
-Put nonsecret settings in `data/config.json` (or `$DATA_DIR/config.json`).
-A fresh install does not need this file: Vauxr writes initial pairing prompts
-without saving environment values or credentials. To customize it, create the
-file before starting, or edit it and restart. For example:
+Put nonsecret settings in `config/config.json` (or `$VAUXR_CONFIG_DIR/config.json`).
+Startup creates missing directories and seeds a missing file with built-in pairing
+prompts only. It does not write environment overrides or credentials to the file
+and never overwrites an existing file. Provision it before first boot or edit it
+and restart. For example:
 
 ```json
 {
@@ -105,8 +115,8 @@ change which origin Vauxr trusts.
 | `pairing.prompts.intro` | None | 1–400 characters; no `{code}` placeholder |
 | `pairing.prompts.code` | None | 1–200 characters; exactly one `{code}` placeholder |
 
-The pairing API updates only the prompts. Activating an agent does not write
-`config.json`. Set `DATA_DIR` in the environment because it locates the file.
+The pairing API saves edits in the writable data directory, not in
+`config.json`. Activating an agent does not write `config.json`.
 
 **Keep secrets out of `config.json`, examples and Git.** Inject
 `OPENCLAW_TOKEN`, `OPERATOR_TOKEN`, `OPENAI_API_KEY` and AWS credentials through

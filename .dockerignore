@@ -4,6 +4,7 @@
 .codex
 .agents
 data
+config
 recordings
 firmware
 node_modules

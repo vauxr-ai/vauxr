@@ -309,7 +309,7 @@ async def test_authenticated_toggle_preview_csrf_and_unknown_input(tmp_path, mon
 
     monkeypatch.setattr(Telemetry, '_http_send', unavailable_collector)
     reset_config()
-    monkeypatch.setenv('DATA_DIR', str(tmp_path))
+    monkeypatch.setenv('VAUXR_DATA_DIR', str(tmp_path))
     monkeypatch.setenv('OWNER_HTTPS_ORIGIN', 'https://owner.example')
     monkeypatch.setenv('OWNER_TRUSTED_PROXIES', '127.0.0.1/32')
     monkeypatch.delenv('OWNER_HTTP_ORIGIN', raising=False)
@@ -437,7 +437,7 @@ async def test_deployment_opt_out_overrides_owner_enable(
 ):
     from vauxr.config_files import write_json
 
-    write_json(tmp_path / "config.json", {"telemetry": {"enabled": configured_enabled}})
+    write_json(tmp_path / "config" / "config.json", {"telemetry": {"enabled": configured_enabled}})
     monkeypatch.setenv("VAUXR_TELEMETRY_ENABLED", environment)
     monkeypatch.setenv("OWNER_HTTPS_ORIGIN", "https://owner.example")
     monkeypatch.setenv("OWNER_TRUSTED_PROXIES", "127.0.0.1/32")

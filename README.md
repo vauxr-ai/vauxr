@@ -68,7 +68,7 @@ password manager, acknowledge that save, and then log in. No auth token or
 Vauxr enables WebRTC by default for capable clients. With no configuration, the
 trusted origin is `http://localhost:8080`; its local IPv4 address is selected
 for ICE. For a physical device or remote browser, set `owner.origin` in
-[`data/config.json`](docs/configuration.md#server-settings-and-pairing) to the
+[`config/config.json`](docs/configuration.md#server-settings-and-pairing) to the
 exact reachable HTTP or HTTPS origin. If it resolves to a local IPv4 interface,
 Vauxr uses that address for ICE. Otherwise set `realtime.host` explicitly; a client falls back to WebSocket when no usable ICE host is found.
 
@@ -95,18 +95,18 @@ For a smaller image without WebRTC, add `--build-arg VAUXR_EXTRAS=acme` to the b
 docker build -t vauxr:local .
 docker run -d --name vauxr \
   -p 127.0.0.1:8080:8080 -p 127.0.0.1:8765:8765 \
-  -e REALTIME_ENABLED=0 -v vauxr-data:/data vauxr:local
+  -e REALTIME_ENABLED=0 -v vauxr-config:/config -v vauxr-data:/data vauxr:local
 docker exec -it vauxr vauxr-owner claim
 ```
 
-The named volume survives container replacement. If you already have
+The named volumes keep configuration and state across container replacement. If you already have
 `config.json`, set `realtime.enabled` to `false` for bridge networking;
 the saved setting overrides the environment variable. See
 [storage initialization](docs/how-to.md#automatic-storage-initialization) for
 existing bind mounts. The image does not start speech services. Configure
 Wyoming endpoints reachable **from the container**; container loopback is not
 the Docker host. When switching back to native Python, stop the container
-first, reuse or restore its data with permissions for your native user, and
+first, reuse or restore its configuration and data with permissions for your native user, and
 update saved speech endpoints and `realtime.enabled` as needed.
 
 For a browser on another machine, configure its [exact owner origin](docs/how-to.md#browser-on-another-machine-or-address)

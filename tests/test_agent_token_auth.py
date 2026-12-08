@@ -27,7 +27,7 @@ DEVICE_TOKEN = "tok-auth"
 def _isolated(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
     cfg_mod.reset_config()
     monkeypatch.setenv("DEVICE_TOKEN", DEVICE_TOKEN)
-    monkeypatch.setenv("DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("VAUXR_DATA_DIR", str(tmp_path))
     monkeypatch.setenv("OPENCLAW_URL", "")
     agent_registry._reset_for_tests()
     agent_registry.load()

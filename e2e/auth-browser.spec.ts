@@ -18,7 +18,7 @@ function consoleCode(recover = false) {
     "python3",
     [
       "-c",
-      `from pathlib import Path; import os; from vauxr.auth.store import CredentialStore; from vauxr.auth.owner import OwnerAuth; o=OwnerAuth(CredentialStore(Path(os.environ['DATA_DIR'])/'authz.json')); print(o.console_claim(recover=${recover ? "True" : "False"}))`,
+      `from pathlib import Path; import os; from vauxr.auth.store import CredentialStore; from vauxr.auth.owner import OwnerAuth; o=OwnerAuth(CredentialStore(Path(os.environ['VAUXR_DATA_DIR'])/'authz.json')); print(o.console_claim(recover=${recover ? "True" : "False"}))`,
     ],
     { cwd: root, env: environment, encoding: "utf8" },
   ).trim();
@@ -45,7 +45,8 @@ test.beforeEach(async () => {
     STT_URL: "tcp://127.0.0.1:1",
     TTS_URL: "tcp://127.0.0.1:1",
     PYTHONPATH: resolve(root, "src"),
-    DATA_DIR: data,
+    VAUXR_CONFIG_DIR: resolve(data, "config"),
+    VAUXR_DATA_DIR: data,
     OWNER_HTTP_ORIGIN: origin,
     HTTP_PORT: "18080",
     WS_PORT: "18765",

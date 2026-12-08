@@ -17,7 +17,7 @@ from vauxr.server import make_app
 def _device_token(monkeypatch: pytest.MonkeyPatch, tmp_path):
     cfg_mod.reset_config()
     monkeypatch.setenv("DEVICE_TOKEN", "ws-test-token")
-    monkeypatch.setenv("DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("VAUXR_DATA_DIR", str(tmp_path))
     from tests.auth_helpers import seed
     from vauxr.auth.policy import Role
     seed("ws-test-token", Role.DEVICE, "dev1")

@@ -747,7 +747,7 @@
             "auth": {
               "type": "noauth"
             },
-            "description": "Serves DATA_DIR/firmware/<name>.bin. 404 if missing or the name is not a simple .bin filename."
+            "description": "Serves VAUXR_DATA_DIR/firmware/<name>.bin. 404 if missing or the name is not a simple .bin filename."
           },
           "event": [
             {

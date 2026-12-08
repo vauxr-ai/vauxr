@@ -111,7 +111,7 @@ async def test_readiness_probe_is_bounded_and_credentialed(fake_openai, monkeypa
 
 
 def test_catalog_offers_openai_as_option_with_piper_default(tmp_path, monkeypatch):
-    monkeypatch.setenv("DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("VAUXR_DATA_DIR", str(tmp_path))
     monkeypatch.delenv("OPENAI_API_KEY", raising=False)
     config.reset_config()
     without_key = load_backends(config.get_config())

@@ -21,7 +21,8 @@ assert setup
 
 @pytest.fixture(autouse=True)
 def isolated(monkeypatch, tmp_path):
-    monkeypatch.setenv("DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("VAUXR_DATA_DIR", str(tmp_path))
+    (tmp_path / "config").mkdir()
     monkeypatch.setenv("OPENCLAW_URL", "")
     monkeypatch.delenv("DEVICE_ID_LENGTH", raising=False)
     config.reset_config()
@@ -104,21 +105,23 @@ def test_prefix_collision_cannot_claim_another_key(setup, monkeypatch):
 @pytest.mark.parametrize("scheme", ["ws", "wss", "http", "https"])
 def test_direct_websocket_endpoint_schemes(tmp_path, scheme):
     url = f"{scheme}://agent.example:18789/"
-    (tmp_path / "config.json").write_text(json.dumps({"openclaw": {"url": url}}))
+    (tmp_path / "config" / "config.json").write_text(json.dumps({"openclaw": {"url": url}}))
     assert config.get_config().openclaw.url == url
 
 
 def test_pairing_edit_preserves_other_server_settings(tmp_path):
-    path = tmp_path / "config.json"
+    path = tmp_path / "config" / "config.json"
     settings = {
         "server": {"http_port": 9090},
         "realtime": {"enabled": True},
         "openclaw": {"url": "wss://agent.example"},
+        "pairing": {"prompts": {"intro": "Provisioned", "code": "Pairing code: {code}"}},
     }
     path.write_text(json.dumps(settings))
+    assert load_prompts() == settings["pairing"]["prompts"]
     save_prompts({"intro": "Pair now", "code": "Code: {code}"})
-    saved = json.loads(path.read_text())
-    assert {key: saved[key] for key in settings} == settings
+    assert json.loads(path.read_text()) == settings
+    assert json.loads((tmp_path / "pairing-overrides.json").read_text()) == load_prompts()
     config.reset_config()
     assert config.get_config().http.port == 9090
     assert load_prompts() == {"intro": "Pair now", "code": "Code: {code}"}
@@ -140,11 +143,12 @@ def test_pairing_edit_preserves_other_server_settings(tmp_path):
     ],
 )
 def test_invalid_file_reports_path_and_required_fix(tmp_path, caplog, filename, payload, loader):
-    (tmp_path / filename).write_text(json.dumps(payload))
+    directory = tmp_path / "config" if filename == "config.json" else tmp_path
+    (directory / filename).write_text(json.dumps(payload))
     with pytest.raises(ConfigError, match="Correct this setting and restart") as error:
         loader()
-    assert str(tmp_path / filename) in str(error.value)
-    assert str(tmp_path / filename) in caplog.text
+    assert str(directory / filename) in str(error.value)
+    assert str(directory / filename) in caplog.text
 
 
 @pytest.mark.parametrize(
@@ -152,7 +156,8 @@ def test_invalid_file_reports_path_and_required_fix(tmp_path, caplog, filename, 
     [("config.json", config.get_config), ("agents.json", agents.load), ("speech.json", speech.get_store)],
 )
 def test_invalid_json_never_logs_contents(tmp_path, caplog, filename, loader):
-    (tmp_path / filename).write_text('{"private": "synthetic-private-value",')
+    directory = tmp_path / "config" if filename == "config.json" else tmp_path
+    (directory / filename).write_text('{"private": "synthetic-private-value",')
     caplog.set_level(logging.ERROR)
     with pytest.raises(ConfigError, match="valid JSON"):
         loader()
@@ -203,7 +208,7 @@ def test_realtime_uses_registry_id_model_and_voice(tmp_path):
 def test_direct_selection_never_overwrites_config(tmp_path, monkeypatch):
     monkeypatch.setenv("OPENCLAW_URL", "wss://agent.example")
     config.initialize_config()
-    path = tmp_path / "config.json"
+    path = tmp_path / "config" / "config.json"
     before = path.read_bytes()
     agents.load()
     assert agents.activate("openclaw-direct")

@@ -13,13 +13,13 @@ def main() -> None:
     docker = ["docker", "--context", args.context] if args.context else ["docker"]
     prefix = f"vauxr-storage-test-{uuid4().hex[:12]}"
     volumes = {path: f"{prefix}-{path.rsplit('/', 1)[1]}" for path in (
-        "/data", "/data/recordings", "/data/firmware",
+        "/config", "/data", "/data/recordings", "/data/firmware",
     )}
 
-    def container(*command: str, user: str = "0:0", read_only: bool = False) -> None:
+    def container(*command: str, user: str = "0:0", read_only: str | None = None) -> None:
         mounts = [
             flag for path, volume in volumes.items()
-            for flag in ("-v", f"{volume}:{path}" + (":ro" if read_only else ""))
+            for flag in ("-v", f"{volume}:{path}" + (":ro" if read_only == path else ""))
         ]
         subprocess.run([
             *docker, "run", "--rm", "--network", "none", "--user", user,
@@ -35,7 +35,7 @@ def main() -> None:
         container()
         container("python", "-c", """
 from pathlib import Path
-for root in ('/data', '/data/recordings', '/data/firmware'):
+for root in ('/config', '/data', '/data/recordings', '/data/firmware'):
     path = Path(root) / 'probe'
     path.write_text('persistent')
     assert path.read_text() == 'persistent'
@@ -60,8 +60,23 @@ for name in ('existing', 'piper/model', 'whisper/model'):
 """)
         print("PASS repeated initialization preserves files, ownership, modes and speech caches")
 
+        container("python", "-c", """
+from pathlib import Path
+path = Path('/config/config.json')
+path.write_text('{}')
+path.chmod(0o444)
+""")
+        container(read_only="/config")
+        container("python", "-c", """
+from pathlib import Path
+path = Path('/config/config.json')
+assert path.read_text() == '{}'
+assert path.stat().st_mode & 0o777 == 0o444
+""", user="100:101", read_only="/config")
+        print("PASS provisioned read-only config is not modified")
+
         try:
-            container(read_only=True)
+            container(read_only="/data")
         except subprocess.CalledProcessError as exc:
             assert exc.returncode == 1 and "Read-only file system" in exc.stderr, exc.stderr
         else:

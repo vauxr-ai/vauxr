@@ -13,14 +13,15 @@ from pathlib import Path
 from typing import TypeVar, cast
 from urllib.parse import urlsplit
 
-from vauxr.config_files import invalid, read_json, update_json
+from vauxr.config_files import invalid, read_json
 from vauxr.tls import TLSConfig
 
 
 class EnvVars(StrEnum):
     """Process environment names supported by the server configuration."""
 
-    DATA_DIR = "DATA_DIR"
+    VAUXR_CONFIG_DIR = "VAUXR_CONFIG_DIR"
+    VAUXR_DATA_DIR = "VAUXR_DATA_DIR"
     OPENCLAW_URL = "OPENCLAW_URL"
     OPENCLAW_TOKEN = "OPENCLAW_TOKEN"
     DEVICE_TOKEN = "DEVICE_TOKEN"
@@ -142,6 +143,7 @@ class Config:
     agent: AgentConfig
     device: DeviceConfigSection
     data_dir: str
+    config_dir: str
     stt: WyomingEndpoint
     tts: WyomingTTSConfig
     ws: PortConfig
@@ -214,9 +216,9 @@ class _Settings:
             raise invalid(self.path, env, requirement) from None
 
 
-def _read_settings(data_dir: str) -> _Settings:
-    path = Path(data_dir) / "config.json"
-    data = read_json(path) if path.exists() else {}
+def _read_settings(config_dir: str) -> _Settings:
+    path = Path(config_dir) / "config.json"
+    data = read_json(path) if path.exists() or path.is_symlink() else {}
     if not isinstance(data, dict) or data.keys() - {
         "server", "pairing", "openclaw", "realtime", "owner", "tls", "speech", "telemetry",
     }:
@@ -312,10 +314,12 @@ def _wyoming(path: Path, key: str, raw: str) -> WyomingEndpoint:
     raise invalid(path, "speech." + key, "expected tcp://host:port without credentials")
 
 
-def load_config(data_dir: str | None = None) -> Config:
+def load_config(data_dir: str | None = None, *, config_dir: str | None = None) -> Config:
     if data_dir is None:
-        data_dir = EnvVars.DATA_DIR.fallback("./data")
-    settings = _read_settings(data_dir)
+        data_dir = EnvVars.VAUXR_DATA_DIR.fallback("./data")
+    if config_dir is None:
+        config_dir = EnvVars.VAUXR_CONFIG_DIR.fallback("./config")
+    settings = _read_settings(config_dir)
     path, env, value = settings.path, EnvVars, settings.value
     settings.section("server", "ws_port http_port log_level streaming_tts_idle_pause_ms device_id_length")
     settings.section("openclaw", "url")
@@ -360,6 +364,7 @@ def load_config(data_dir: str | None = None) -> Config:
         agent=AgentConfig(ws_path="/agent"),
         device=DeviceConfigSection(token=env.DEVICE_TOKEN.fallback()),
         data_dir=data_dir,
+        config_dir=config_dir,
         stt=stt,
         tts=WyomingTTSConfig(tts.host, tts.port, voice),
         ws=PortConfig(value("server", "ws_port", env.WS_PORT, 8765, int)),
@@ -411,13 +416,16 @@ def load_config(data_dir: str | None = None) -> Config:
 
 def initialize_config() -> None:
     cfg = get_config()
-    path = Path(cfg.data_dir) / "config.json"
+    Path(cfg.data_dir).mkdir(parents=True, exist_ok=True)
+    path = Path(cfg.config_dir) / "config.json"
+    if path.exists() or path.is_symlink():
+        return  # An existing config may be mounted read-only, including its directory.
+
+    from vauxr.config_files import seed_json
     from vauxr.provisioning.pairing_audio import DEFAULT_PROMPTS
 
-    # Leave unset server settings unset; persisting env fallbacks would mask
-    # later changes to an existing environment-managed deployment.
-    if not path.exists():
-        update_json(path, lambda existing: existing or {"pairing": {"prompts": DEFAULT_PROMPTS.copy()}})
+    # Do not snapshot environment fallbacks: they must still work on restart.
+    seed_json(path, {"pairing": {"prompts": DEFAULT_PROMPTS.copy()}})
 
 
 _config: Config | None = None

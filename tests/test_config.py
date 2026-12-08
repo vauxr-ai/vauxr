@@ -29,7 +29,9 @@ def test_load_config_defaults(monkeypatch: pytest.MonkeyPatch, tmp_path) -> None
     monkeypatch.delenv("WS_PORT", raising=False)
     monkeypatch.delenv("HTTP_PORT", raising=False)
     monkeypatch.delenv("STREAMING_TTS_IDLE_PAUSE_MS", raising=False)
-    monkeypatch.delenv("DATA_DIR", raising=False)
+    monkeypatch.delenv("VAUXR_DATA_DIR", raising=False)
+    monkeypatch.delenv("VAUXR_CONFIG_DIR", raising=False)
+    monkeypatch.setenv("DATA_DIR", "/ignored/legacy/data")
     monkeypatch.delenv("LOG_LEVEL", raising=False)
 
     c = cfg_mod.load_config()
@@ -38,6 +40,7 @@ def test_load_config_defaults(monkeypatch: pytest.MonkeyPatch, tmp_path) -> None
     assert c.agent.ws_path == "/agent"
     assert c.device.token == "test-device-token"
     assert c.data_dir == "./data"
+    assert c.config_dir == "./config"
     assert c.stt.host == "127.0.0.1"
     assert c.stt.port == 10300
     assert c.tts.host == "127.0.0.1"
@@ -60,7 +63,7 @@ def test_load_config_env_overrides(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("WS_PORT", "9999")
     monkeypatch.setenv("HTTP_PORT", "9090")
     monkeypatch.setenv("STREAMING_TTS_IDLE_PAUSE_MS", "777")
-    monkeypatch.setenv("DATA_DIR", "/var/lib/vauxr")
+    monkeypatch.setenv("VAUXR_DATA_DIR", "/var/lib/vauxr")
     monkeypatch.setenv("LOG_LEVEL", "debug")
 
     c = cfg_mod.load_config()
@@ -150,7 +153,7 @@ def test_json_precedence_across_runtime_sections(monkeypatch, tmp_path):
         monkeypatch.setenv(name, value)
     from vauxr.config_files import write_json
 
-    write_json(tmp_path / "config.json", {
+    write_json(tmp_path / "config" / "config.json", {
         "server": {"http_port": 8080},
         "owner": {"origin": "https://voice.example:8443", "trusted_proxies": []},
         "tls": {"enabled": True, "port": 8443, "cert_file": "/tls/cert", "key_file": "/tls/key"},
@@ -177,8 +180,8 @@ def test_initialize_does_not_persist_environment_values_or_secrets(monkeypatch, 
     assert cfg_mod.get_config().http.port == 8070
     assert "synthetic-secret-do-not-persist" not in repr(cfg_mod.get_config())
     assert "test-device-token" not in repr(cfg_mod.get_config())
-    assert '"pairing"' in (tmp_path / "config.json").read_text()
-    assert "synthetic-secret-do-not-persist" not in (tmp_path / "config.json").read_text()
+    assert '"pairing"' in (tmp_path / "config" / "config.json").read_text()
+    assert "synthetic-secret-do-not-persist" not in (tmp_path / "config" / "config.json").read_text()
     monkeypatch.setenv("HTTP_PORT", "8071")
     monkeypatch.setenv("REALTIME_ENABLED", "1")
     cfg_mod.reset_config()
@@ -195,7 +198,7 @@ def test_initialize_does_not_persist_environment_values_or_secrets(monkeypatch, 
 def test_invalid_secrets_rejected_without_value_in_diagnostics(payload, tmp_path, caplog):
     from vauxr.config_files import ConfigError, write_json
 
-    write_json(tmp_path / "config.json", payload)
+    write_json(tmp_path / "config" / "config.json", payload)
     with pytest.raises(ConfigError) as exc:
         cfg_mod.load_config()
     assert "sensitive-placeholder" not in str(exc.value) + caplog.text
@@ -215,7 +218,7 @@ async def test_json_config_starts_server_and_owner_uses_same_origin(
 
     http, ws = unused_tcp_port_factory(), unused_tcp_port_factory()
     origin = f"http://127.0.0.1:{http}"
-    write_json(tmp_path / "config.json", {
+    write_json(tmp_path / "config" / "config.json", {
         "server": {"http_port": http, "ws_port": ws, "log_level": "warning"},
         "owner": {"origin": origin},
         "realtime": {"enabled": False},
@@ -252,3 +255,52 @@ async def test_json_config_starts_server_and_owner_uses_same_origin(
         except TimeoutError:
             proc.kill()
             await proc.communicate()
+
+
+def test_seed_json_never_replaces_existing_file(tmp_path):
+    from vauxr.config_files import seed_json
+
+    path = tmp_path / "config" / "config.json"
+    seed_json(path, {"first": True})
+    original = path.stat()
+    seed_json(path, {"first": False})
+    assert '"first": true' in path.read_text()
+    assert path.stat().st_ino == original.st_ino
+    assert list(path.parent.iterdir()) == [path]
+
+
+def test_initialize_creates_separate_roots_and_preserves_provisioned_file(monkeypatch, tmp_path):
+    from vauxr.provisioning.pairing_audio import DEFAULT_PROMPTS, load_prompts, save_prompts
+
+    config_dir, data_dir = tmp_path / "nested" / "config", tmp_path / "state" / "data"
+    monkeypatch.setenv("VAUXR_CONFIG_DIR", str(config_dir))
+    monkeypatch.setenv("VAUXR_DATA_DIR", str(data_dir))
+    monkeypatch.setenv("DATA_DIR", str(tmp_path / "ignored"))
+    assert not config_dir.exists() and not data_dir.exists()
+
+    cfg_mod.initialize_config()
+    path = config_dir / "config.json"
+    assert path.is_file() and data_dir.is_dir()
+    assert not (tmp_path / "ignored").exists()
+    assert not (data_dir / path.name).exists()
+    assert load_prompts() == DEFAULT_PROMPTS
+
+    path.write_bytes(b'{"server":{"http_port":9080}}\n')
+    path.chmod(0o444)
+    config_dir.chmod(0o555)
+    snapshot = path.stat()
+    try:
+        cfg_mod.reset_config()
+        cfg_mod.initialize_config()
+        assert cfg_mod.get_config().http.port == 9080
+        prompts = {"intro": "Ready to pair", "code": "Code: {code}"}
+        save_prompts(prompts)
+        assert load_prompts() == prompts
+        assert (data_dir / "pairing-overrides.json").is_file()
+        assert path.read_bytes() == b'{"server":{"http_port":9080}}\n'
+        assert (path.stat().st_ino, path.stat().st_mtime_ns, path.stat().st_mode) == (
+            snapshot.st_ino, snapshot.st_mtime_ns, snapshot.st_mode,
+        )
+        assert list(config_dir.iterdir()) == [path]
+    finally:
+        config_dir.chmod(0o755)

@@ -45,8 +45,8 @@ RUN case ",${VAUXR_EXTRAS}," in *,realtime,*) \
       python -m nltk.downloader -d /usr/share/nltk_data punkt punkt_tab ;; \
     esac
 COPY --from=web-build /app/web-client/dist ./web-client/dist
-RUN mkdir -p /data && chown vauxr:vauxr /data
-ENV DATA_DIR=/data
+RUN mkdir -p /config /data && chown vauxr:vauxr /config /data
+ENV VAUXR_CONFIG_DIR=/config VAUXR_DATA_DIR=/data
 USER vauxr
 EXPOSE 8765
 EXPOSE 8080

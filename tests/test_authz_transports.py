@@ -27,7 +27,7 @@ def isolated(monkeypatch, tmp_path):
     config.reset_config()
     monkeypatch.setenv("OWNER_HTTPS_ORIGIN", "https://owner.example")
     monkeypatch.setenv("OWNER_TRUSTED_PROXIES", "127.0.0.1/32")
-    monkeypatch.setenv("DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("VAUXR_DATA_DIR", str(tmp_path))
     monkeypatch.setenv("DEVICE_TOKEN", "legacy-shared-token")
     monkeypatch.setenv("OPENCLAW_URL", "")
     monkeypatch.setenv("REALTIME_ENABLED", "0")

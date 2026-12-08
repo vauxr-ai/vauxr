@@ -24,7 +24,7 @@ from vauxr.server import APP_STATE, make_app
 def _isolated(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
     cfg_mod.reset_config()
     monkeypatch.setenv("DEVICE_TOKEN", "tok-E")
-    monkeypatch.setenv("DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("VAUXR_DATA_DIR", str(tmp_path))
     from tests.auth_helpers import seed
     from vauxr.auth.policy import Role
     monkeypatch.setenv("OPENCLAW_URL", "wss://stub.invalid/")

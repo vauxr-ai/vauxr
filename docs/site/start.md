@@ -19,7 +19,7 @@ Usage reporting is on by default, without an owner login. To turn it off,
 sign in and choose **Disable telemetry** in **Privacy & telemetry**, the last
 section in Settings. Your choice survives restarts and upgrades. To start a
 server with reporting forced off, set `telemetry.enabled` to `false` in
-`data/config.json` or set `VAUXR_TELEMETRY_ENABLED=false` in its environment. When enabled, the server sends reports over HTTPS to
+`config/config.json` or set `VAUXR_TELEMETRY_ENABLED=false` in its environment. When enabled, the server sends reports over HTTPS to
 `https://telemetry.vauxr.ai/v1/reports`. When a report is available, **Exact serialized payload**
 shows its JSON. An IP address is not a report field, but the AWS collector can see
 the source IP address of a network request.
@@ -36,8 +36,7 @@ python3 -m venv .venv
 python3 -m pip install -e '.[dev]'
 npm --prefix web-client ci
 npm --prefix web-client run build
-mkdir -p .tutorial-data
-DATA_DIR="$PWD/.tutorial-data" python3 -m vauxr
+VAUXR_CONFIG_DIR="$PWD/.tutorial-data/config" VAUXR_DATA_DIR="$PWD/.tutorial-data/data" python3 -m vauxr
 ```
 
 Expected: the process stays running and serves the portal at
@@ -50,7 +49,7 @@ and run the owner claim against the same data directory:
 
 ```sh
 . .venv/bin/activate
-DATA_DIR="$PWD/.tutorial-data" vauxr-owner claim
+VAUXR_CONFIG_DIR="$PWD/.tutorial-data/config" VAUXR_DATA_DIR="$PWD/.tutorial-data/data" vauxr-owner claim
 ```
 
 Open the portal, enter the one-time claim code, save the generated operator token
@@ -58,11 +57,11 @@ in a password manager, confirm the save, and log in. Expected: Agents and Settin
 load. Keep the token private; it is a recovery/login credential, not plugin config.
 Use the exact localhost origin above: changing scheme, hostname or port changes
 the owner boundary. To change the trusted origin, set `owner.origin` in the
-data directory’s `config.json` and restart. This local exercise does not configure remote owner access.
+tutorial config directory’s `config.json` and restart. This local exercise does not configure remote owner access.
 
 If startup fails, inspect the terminal error and directory permissions before
 retrying; do not erase existing data. If login fails, check both terminals use the
-same absolute data path and that your browser uses the configured origin.
+same absolute config and data paths and that your browser uses the configured origin.
 
 Stop with Ctrl-C; keep `.tutorial-data` to resume. Do not run this exercise over a
 live server's data. Commands are checked against source entrypoints; this page

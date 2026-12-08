@@ -157,7 +157,7 @@ limits are collected in the [explanation](../ARCHITECTURE.md).
 The default owner origin is exactly `http://localhost:8080`, so it is intended
 for a browser on the Vauxr host. If the browser instead uses a LAN IP,
 hostname, or a different external port, merge this example into
-`data/config.json`, substituting the exact browser URL:
+`config/config.json`, substituting the exact browser URL:
 
 ```json
 {"owner": {"origin": "http://192.168.1.20:8080"}}
@@ -166,7 +166,7 @@ hostname, or a different external port, merge this example into
 For Docker, recreate the container with port mappings bound to the intended
 LAN interface instead of `127.0.0.1` (for example,
 `-p 192.168.1.20:8080:8080 -p 192.168.1.20:8765:8765`). Retain the same
-data mount. If Vauxr terminates TLS inside the container, also publish its HTTPS port.
+config and data mounts. If Vauxr terminates TLS inside the container, also publish its HTTPS port.
 
 Restart Vauxr and run the claim command with the same deployment
 environment after changing the origin. The server never learns a trusted origin
@@ -207,32 +207,34 @@ independent. Client UI and real plugin persistence acceptance are separate work.
 ## Persistent data
 
 Native Vauxr defaults to `./data` in the working directory. The Docker example
-mounts a named volume at `/data`. The data directory
-holds server settings and pairing prompts (`config.json`), the speech registry and
+mounts a named volume at `/data`. It holds portal pairing overrides, the speech registry and
 selections (`speech.json`), agent/integration routing and active selection
 (`agents.json`), private authorization and enrollment proofs (`authz.json`), and
 device records (`devices.json`). Webhooks (`webhooks.json`) and the private Direct
 signing identity (`vauxr-identity.json`) have separate feature-specific stores.
-See [configuration schemas and validation](configuration.md). Legacy
-configuration is not migrated. This directory is ignored by Git and can contain
-credentials and private keys.
+Server settings live separately in `./config/config.json` (Docker:
+`/config/config.json`). See [configuration schemas and validation](configuration.md).
+The data directory is ignored by Git and can contain credentials and private keys.
 Keep a backup of this state before switching between deployment methods.
 
 ## Automatic storage initialization
 
-The named volume in the [Docker example](../README.md#optional-docker-deployment)
+The named volumes in the [Docker example](../README.md#optional-docker-deployment)
 does not need a separate initializer. If you want a host bind mount instead,
 prepare it from the repository root before starting the gateway:
 
 ```bash
-mkdir -p data
+mkdir -p config data
 docker build --target storage-init -t vauxr:storage-init .
 docker run --rm --network none --user 0:0 \
+  --mount "type=bind,src=$PWD/config,dst=/config" \
   --mount "type=bind,src=$PWD/data,dst=/data" vauxr:storage-init
 ```
 
-Only after that command succeeds, replace `-v vauxr-data:/data` in the gateway
-command with `--mount "type=bind,src=$PWD/data,dst=/data"`. If you already
+Use the same bind mounts in the gateway command instead of its named volumes.
+If you provision `config.json` ahead of time, you can mount its directory
+read-only by adding `,readonly` to the config mount; the initializer skips it.
+The data mount must remain writable. If you already
 keep recordings and firmware in separate host directories, add their bind
 mounts at `/data/recordings` and `/data/firmware` to **both** commands.
 
@@ -245,10 +247,21 @@ IDs are mapped; do not assume host `chown 100:101` is correct.
 
 ## Migrating existing installations
 
-There is no data migration if you keep the existing mounts. Use
-`docker inspect <container>` to identify the actual mount sources, stop the
-old gateway, and reuse its volume or bind mount in the new run command.
-Keep any separate firmware, recordings and speech-cache mounts. If you
-change mount types or move to native Python, back up the original state,
-copy it with permissions appropriate for the new runtime, then verify saved
-devices, agents and a voice interaction before retiring the original storage.
+Vauxr does not move an old `config.json` or read the legacy `DATA_DIR` variable.
+
+1. Find the old data directory and stop the gateway. In Docker, use
+   `docker inspect <container>` to identify the actual volume or bind sources.
+   Back up the original directory (including `config.json`) before changing mounts.
+2. Copy the old **nonsecret** `config.json` from that data directory into the
+   new config directory (`./config` natively or the mount at `/config` in Docker).
+   Don't overwrite an already provisioned config; review and merge its settings
+   intentionally. For a native default-layout install, use
+   `mkdir -p config && cp -n data/config.json config/config.json`.
+   If there was no config file, leave the new directory empty for startup to seed.
+3. Keep the existing writable state directory. Replace any old `DATA_DIR`
+   setting with `VAUXR_DATA_DIR` pointing to that same location. For Docker,
+   keep the existing `/data` mount and any firmware, recordings or speech-cache
+   mounts. Set `VAUXR_CONFIG_DIR` only if you need a different config path.
+4. Restart and check the expected owner origin, devices, agents and a voice
+   interaction before retiring the backup. The owner CLI must use the same
+   directories as the gateway.

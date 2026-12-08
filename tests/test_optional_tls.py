@@ -25,7 +25,7 @@ from tests.test_enrollment import signed
 
 @pytest.fixture(autouse=True)
 def isolated(tmp_path, monkeypatch):
-    monkeypatch.setenv("DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("VAUXR_DATA_DIR", str(tmp_path))
     for name in ("OWNER_HTTP_ORIGIN", "OWNER_HTTPS_ORIGIN", "OWNER_TRUSTED_PROXIES", "OPERATOR_TOKEN"):
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setenv("REALTIME_ENABLED", "0")

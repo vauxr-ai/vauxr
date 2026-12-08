@@ -15,9 +15,9 @@
   and explicit console setup in `docs/authz/owner-v1.md`; `DEVICE_TOKEN` grants no access. Run from the repo root —
   static file serving resolves `web-client/dist` relative to the current working directory.
   Example: `python3 -m vauxr` after building the client.
-- `DATA_DIR` must be writable. Server settings persist to `config.json`, routing metadata
-  to `agents.json`, and credential authority to `authz.json`. Its native default is
-  `./data` relative to the working directory; the Docker image uses `/data`.
+- `VAUXR_CONFIG_DIR` holds nonsecret `config.json` (native `./config`, Docker `/config`).
+  Writable state, including `agents.json` and `authz.json`, lives in
+  `VAUXR_DATA_DIR` (native `./data`, Docker `/data`).
 - **Web client** (`web-client/`, React+Vite): `npm run build` emits `web-client/dist`.
   Serve that build through the backend at the exact configured owner origin. The
   cross-origin Vite development server cannot authenticate owner sessions. The browser

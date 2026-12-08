@@ -115,8 +115,8 @@ jobs:
         run: |
           docker volume create vauxr-e2e-data
           docker run --rm -v vauxr-e2e-data:/data alpine sh -c '
-            printf "{}\n" > /data/config.json
-            chown 100:101 /data /data/config.json
+            printf "{}\n" > /data/devices.json
+            chown 100:101 /data /data/devices.json
             chmod 0755 /data
           '
 
