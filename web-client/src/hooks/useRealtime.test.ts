@@ -402,3 +402,32 @@ it("returns to standby when the browser leaves the permission prompt unresolved"
     vi.useRealTimers();
   }
 });
+
+it("pauses a warm sender, resumes the same peer and tapers it closed", async () => {
+  vi.useFakeTimers();
+  try {
+    const t = nativeSetup();
+    await act(async () => { void t.result.current.start("browser", "scoped-token"); });
+    await t.control({ type: "realtime.armed" });
+    await t.control({ type: "realtime.ready" });
+    t.onTrack();
+    await t.playable();
+    await t.control({ type: "audio.start" });
+    expect(t.result.current.state).toBe("speaking");
+    await t.control({ type: "audio.end", follow_up: false });
+    expect(t.result.current.state).toBe("warm-quiet");
+    expect(t.micTrack).toMatchObject({ enabled: false });
+    expect(t.send).toHaveBeenLastCalledWith({ type: "realtime.pause" });
+    act(() => t.result.current.resume());
+    expect(t.micTrack).toMatchObject({ enabled: true });
+    expect(t.send).toHaveBeenLastCalledWith({ type: "realtime.resume" });
+    expect(t.peers).toHaveLength(1);
+    await t.control({ type: "audio.end", follow_up: true });
+    expect(t.result.current.state).toBe("listening");
+    await t.control({ type: "audio.end", follow_up: false });
+    await act(async () => vi.advanceTimersByTimeAsync(20000));
+    expect(t.peers[0].close).toHaveBeenCalledOnce();
+    expect(t.micTrack.stop).toHaveBeenCalledOnce();
+    expect(t.result.current.state).toBe("stopped");
+  } finally { vi.useRealTimers(); }
+});

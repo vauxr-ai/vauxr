@@ -344,7 +344,7 @@ describe("useWebSocket", () => {
       expect(audioLogs).toHaveLength(1);
     });
 
-    it("sendJson sends stringified JSON and logs it", () => {
+    it("sendJson sends stringified JSON and logs only its type", () => {
       const { result } = renderHook(() => useWebSocket(defaultOpts()));
       act(() => result.current.connect("ws://localhost:8765", "dev1", "tok"));
       act(() => lastWs().simulateOpen());
@@ -355,7 +355,8 @@ describe("useWebSocket", () => {
       const ws = lastWs();
       expect(ws.sent).toHaveLength(2);
       expect(ws.sent[1]).toBe(JSON.stringify(msg));
-      expect(findLog(result.current.log, JSON.stringify(msg))).toBeDefined();
+      expect(findLog(result.current.log, msg.type)).toBeDefined();
+      expect(findLog(result.current.log, JSON.stringify(msg))).toBeUndefined();
     });
   });
 });

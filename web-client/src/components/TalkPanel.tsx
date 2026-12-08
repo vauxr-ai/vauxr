@@ -1,3 +1,5 @@
+import { VauxrState, type DeviceGesture } from "@vauxr/client";
+import DeviceEmulator from "./DeviceEmulator";
 import TalkButton from "./TalkButton";
 import MicLevelMeter from "./MicLevelMeter";
 import VolumeSlider from "./VolumeSlider";
@@ -7,6 +9,13 @@ import type { ConnectionState } from "../hooks/useWebSocket";
 export type TalkMode = "hold" | "toggle" | "realtime";
 
 interface Props {
+  emulator?: boolean;
+  deviceState?: VauxrState;
+  micMuted?: boolean;
+  wakeStatus?: string;
+  onMicMute?: () => void;
+  onAction?: () => void;
+  onGesture?: (gesture: DeviceGesture) => void;
   compact?: boolean;
   noVoice?: boolean;
   transcript?: string;
@@ -91,7 +100,20 @@ export default function TalkPanel(props: Props) {
       aria-label="Talk panel"
       className={`talk-panel flex flex-col ${props.compact ? "talk-compact" : ""}`}
     >
-      <div
+      {props.emulator ? <DeviceEmulator
+        state={props.deviceState ?? VauxrState.DISCONNECTED}
+        powered={isConnected}
+        disabled={buttonDisabled || !!props.micMuted}
+        pushToTalk={talkMode === "hold"}
+        cancelable={talking && talkMode !== "hold"}
+        micMuted={!!props.micMuted}
+        wakeStatus={props.wakeStatus}
+        onAction={props.onAction ?? onTalkStart}
+        onStart={onTalkStart}
+        onEnd={onTalkEnd}
+        onMicMute={props.onMicMute ?? (() => {})}
+        onGesture={props.onGesture ?? (() => {})}
+      /> : <div
         hidden={props.compact && !isConnected}
         className="voice-stage flex flex-col items-center justify-center gap-8"
       >
@@ -131,7 +153,7 @@ export default function TalkPanel(props: Props) {
             Interrupt
           </button>
         )}
-      </div>
+      </div>}
 
       <details className="voice-transcript w-full rounded-lg border border-white/5 p-3 text-sm">
         <summary>Transcript (optional)</summary>
@@ -176,7 +198,7 @@ export default function TalkPanel(props: Props) {
                   ? "Standard push-to-talk"
                   : m === "toggle"
                     ? "Standard hands-free"
-                    : "Realtime"}
+                    : props.emulator ? "Live hands-free" : "Realtime"}
               </button>
             ))}
           </div>

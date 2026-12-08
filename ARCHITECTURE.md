@@ -165,7 +165,7 @@ A failed delayed direct reconnect can stop retries. See the [bounded findings](d
 
 Install the package for Python 3.12, then run `python3 -m vauxr`
 or the installed `vauxr` command. `python3 -m server` is a pre-package command and
-is no longer the entrypoint. Build the UI with `npm --prefix web-client run build`;
+is no longer the entrypoint. Build the UI with `npm run build -w web-client`;
 the backend resolves `web-client/dist` relative to its working directory.
 
 `pyproject.toml` packages `src/vauxr`. Realtime is enabled by default for native

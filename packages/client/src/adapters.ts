@@ -1,0 +1,27 @@
+export type AudioCue = "boot" | "wake" | "stop" | "error";
+
+export interface AudioCaptureOptions {
+  /** Signed 16-bit mono PCM at 16 kHz, one chunk at a time. */
+  onPcmChunk?: (pcm: Int16Array) => void;
+  onInputLevel?: (rms: number) => void;
+}
+
+export interface AudioAdapter {
+  configure(options: AudioCaptureOptions): void;
+  startCapture(): Promise<void>;
+  stopCapture(): void;
+  preparePlayback(): void;
+  queuePlayback(pcm: ArrayBuffer): void;
+  resetPlayback(): void;
+  playbackRemainingMs?(): number;
+  stopPlayback(): void;
+  setPlaybackRate(rate: number): void;
+  setOutputVolume(volume: number): void;
+  setMuted(muted: boolean): void;
+  cue(kind: AudioCue): void;
+}
+
+export interface WakeWordAdapter {
+  /** Resolve when armed. Abort must release any microphone opened by the adapter. */
+  start(options: { signal: AbortSignal; onWake: () => void; onError: (error: Error) => void }): Promise<void>;
+}

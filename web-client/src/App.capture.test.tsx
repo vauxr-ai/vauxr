@@ -6,7 +6,7 @@ const mocks = vi.hoisted(() => ({
   ws: { state: "connected", disconnect: vi.fn(), sendVoiceStart: vi.fn(), setState: vi.fn(), addLog: vi.fn(), log: [] },
 }));
 vi.mock("./auth/OwnerGate", () => ({ default: ({ children }: any) => children }));
-vi.mock("./hooks/useAudio", () => ({ useAudio: () => mocks.audio }));
+vi.mock("./hooks/useAudio", () => ({ browserAudio: () => mocks.audio, useAudio: () => mocks.audio }));
 vi.mock("./hooks/useWebSocket", () => ({ useWebSocket: () => mocks.ws }));
 vi.mock("./components/Layout", () => ({ default: ({ talk }: any) => talk }));
 vi.mock("./components/TalkPanel", () => ({ default: (props: any) => <button onClick={props.onTalkStart}>{props.talking ? "Talking" : "Start"}</button> }));

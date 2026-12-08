@@ -37,7 +37,7 @@
 
 ### Tests
 - Backend: `pytest -q` (config in `pyproject.toml`, `pythonpath=["src"]`).
-- Web client: `npm --prefix web-client run test` (Vitest; use `npx vitest run` for one-shot).
+- Web client: `npm test -w web-client` (Vitest; use `npx vitest run` for one-shot).
 - E2E: build the web client, then `npm --prefix e2e test`. The suite starts disposable
   aiohttp servers and clean Chromium contexts; no running backend or shared token is
   required. Install dependencies/browser first as documented in `e2e/README.md`.

@@ -32,7 +32,7 @@ for (const width of [375, 390, 1366]) for (const theme of ["light", "dark"]) {
     let sockets = 0;
     page.on("websocket", () => sockets++);
     await closeAgentDetail(page);
-    await page.getByRole("button", { name: "Connect browser", exact: true }).click();
+    await page.getByRole("button", { name: "Power on", exact: true }).click();
     const companion = page.locator("#voice-companion");
     await expect(companion.getByLabel("Conversation agent")).toBeEnabled();
     await companion.getByLabel("Conversation agent").selectOption(`int_${request.request_id}`);
@@ -74,9 +74,9 @@ for (const width of [375, 390, 1366]) for (const theme of ["light", "dark"]) {
     await closeAgentDetail(page);
     await page.getByRole("button", { name: "Expand voice companion", exact: true }).click();
     await expect(companion.getByLabel("Conversation agent")).toHaveValue(`int_${request.request_id}`);
-    await page.getByRole("button", { name: "Disconnect", exact: true }).click();
+    await page.getByRole("button", { name: "Power off", exact: true }).click();
     await closeAgentDetail(page);
-    await page.getByRole("button", { name: "Connect browser", exact: true }).click();
+    await page.getByRole("button", { name: "Power on", exact: true }).click();
     await expect.poll(() => sockets).toBe(2);
     expect(await page.evaluate(() => (window as any).micCalls)).toBe(0);
   });

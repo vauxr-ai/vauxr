@@ -53,20 +53,21 @@ test("Talk segments real worklet PCM, barges in, persists modes and keeps button
   seedRealtimeAgent(server);
   await server.restart();
   await login(page, server);
-  await page.getByRole("button", { name: "Connect browser", exact: true }).click();
+  await page.getByRole("button", { name: "Power on", exact: true }).click();
   const talk = page.getByRole("complementary", { name: "Talk panel" });
   await expect(talk.getByRole("radio", { name: "Standard push-to-talk" })).toBeEnabled();
+  await talk.getByRole("radio", { name: "Standard push-to-talk" }).click();
   const hold = talk.getByRole("button", { name: "Hold to Talk", exact: true });
   const box = await hold.boundingBox();
   expect(box?.width).toBe(112); expect(box?.height).toBe(112);
   expect(await talk.getByRole("combobox").count()).toBe(0);
   await talk.getByRole("radio", { name: "Standard hands-free" }).click();
-  const start = talk.getByRole("button", { name: "Start listening", exact: true });
+  const start = talk.getByRole("button", { name: "Action: Wake device", exact: true });
   await expect(start).toBeEnabled();
   expect((await start.boundingBox())?.width).toBe(box?.width);
   await start.click();
-  await expect(talk.getByRole("button", { name: "Stop listening" })).toBeEnabled();
-  expect((await talk.getByRole("button", { name: "Stop listening" }).boundingBox())?.width).toBe(box?.width);
+  await expect(talk.getByRole("button", { name: /Action: (Stop listening|Cancel startup|Cancel processing|Stop reply)/ })).toBeEnabled();
+  expect((await talk.getByRole("button", { name: /Action: (Stop listening|Cancel startup|Cancel processing|Stop reply)/ }).boundingBox())?.width).toBe(box?.width);
   const tone = (value: number) => page.evaluate(v => { (window as any).voiceTest.gain.gain.value = v; }, value);
   await page.emulateMedia({ reducedMotion: "reduce" });
   // Keep real capture active while navigating the companion's phone compositions.
@@ -78,7 +79,7 @@ test("Talk segments real worklet PCM, barges in, persists modes and keeps button
     await capture(page, `phone-${theme}-listening`);
     await page.keyboard.press("Escape");
     await expect(page.locator(".companion-header [role=status]")).toHaveText("Listening");
-    await expect(page.getByRole("button", { name: "Stop listening", exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Action: Stop listening", exact: true })).toBeVisible();
     await page.setViewportSize({ width: 1280, height: 720 });
     await page.getByRole("button", { name: "Expand voice companion" }).click();
   }
@@ -109,7 +110,7 @@ test("Talk segments real worklet PCM, barges in, persists modes and keeps button
   expect(await page.evaluate(() => (window as any).voiceTest.tracks[0].readyState)).toBe("live");
   await tone(0);
   await expect.poll(() => messages.filter(x => x === "voice.end").length).toBe(2);
-  await talk.getByRole("radio", { name: "Realtime", exact: true }).click();
+  await talk.getByRole("radio", { name: "Live hands-free", exact: true }).click();
   await expect(start).toBeEnabled();
   expect((await start.boundingBox())?.width).toBe(box?.width);
   await expect.poll(() => page.evaluate(() => (window as any).voiceTest.tracks[0].readyState)).toBe("ended");
@@ -117,8 +118,8 @@ test("Talk segments real worklet PCM, barges in, persists modes and keeps button
   // local control stub deliberately never arms a provider session.
   await start.click();
   await expect.poll(() => messages.includes("realtime.start")).toBe(true);
-  expect((await talk.getByRole("button", { name: "Stop listening" }).boundingBox())?.width).toBe(box?.width);
-  await talk.getByRole("button", { name: "Stop listening" }).click();
+  expect((await talk.getByRole("button", { name: /Action: (Stop listening|Cancel startup|Cancel processing|Stop reply)/ }).boundingBox())?.width).toBe(box?.width);
+  await talk.getByRole("button", { name: /Action: (Stop listening|Cancel startup|Cancel processing|Stop reply)/ }).click();
   await expect.poll(() => messages.includes("realtime.stop")).toBe(true);
   await expect.poll(() => page.evaluate(() => (window as any).voiceTest.tracks[1].readyState)).toBe("ended");
   // Persist distinct per-mode voices through the real owner API.
@@ -133,8 +134,8 @@ test("Talk segments real worklet PCM, barges in, persists modes and keeps button
     return voice;
   }, deviceId);
   await page.reload();
-  await page.getByRole("button", { name: "Connect browser", exact: true }).click();
-  await expect(talk.getByRole("radio", { name: "Realtime", exact: true })).toHaveAttribute("aria-checked", "true");
+  await page.getByRole("button", { name: "Power on", exact: true }).click();
+  await expect(talk.getByRole("radio", { name: "Live hands-free", exact: true })).toHaveAttribute("aria-checked", "true");
   await expect(start).toBeEnabled();
   await talk.getByRole("radio", { name: "Standard hands-free" }).click();
   await expect(start).toBeEnabled();
@@ -150,7 +151,7 @@ test("Talk segments real worklet PCM, barges in, persists modes and keeps button
   const settings = page.getByRole("region", { name: "Assigned agent", exact: true });
   await settings.getByRole("button", { name: "Override agent voice pipeline defaults", exact: true }).click();
   await expect(settings.getByRole("combobox", { name: "Voice", exact: true })).toHaveValue(standardVoice);
-  await talk.getByRole("radio", { name: "Realtime", exact: true }).click();
+  await talk.getByRole("radio", { name: "Live hands-free", exact: true }).click();
   await expect(settings.getByRole("combobox", { name: "Realtime voice", exact: true })).toHaveValue("cedar");
   await settings.getByLabel("Voice mode").selectOption("standard");
   await expect(talk.getByRole("radio", { name: "Standard hands-free" })).toHaveAttribute("aria-checked", "true");
@@ -158,7 +159,7 @@ test("Talk segments real worklet PCM, barges in, persists modes and keeps button
   await start.click();
   await expect.poll(() => page.evaluate(() => (window as any).voiceTest.tracks.length)).toBe(1);
   await page.getByRole("button", { name: "Settings", exact: true }).click();
-  await page.getByRole("button", { name: "Disconnect", exact: true }).click();
+  await page.getByRole("button", { name: "Power off", exact: true }).click();
   await expect.poll(() => page.evaluate(() => (window as any).voiceTest.tracks[0].readyState)).toBe("ended");
 });
 
@@ -176,11 +177,11 @@ test("Standard failures release real capture and stale response messages cannot 
     });
   });
   await login(page, server);
-  await page.getByRole("button", { name: "Connect browser", exact: true }).click();
+  await page.getByRole("button", { name: "Power on", exact: true }).click();
   const talk = page.getByRole("complementary", { name: "Talk panel" });
   await expect(talk.getByRole("radio", { name: "Standard hands-free" })).toBeEnabled();
   await talk.getByRole("radio", { name: "Standard hands-free" }).click();
-  const start = talk.getByRole("button", { name: "Start listening", exact: true });
+  const start = talk.getByRole("button", { name: "Action: Wake device", exact: true });
   const tone = (value: number) => page.evaluate(v => { (window as any).voiceTest.gain.gain.value = v; }, value);
   const response = () => {
     socket.send(JSON.stringify({ type: "audio.start", sample_rate: 16000 }));
@@ -208,4 +209,44 @@ test("Standard failures release real capture and stale response messages cannot 
     expect(await page.evaluate(() => (window as any).voiceTest.all.length)).toBe(contexts);
     await expect(start).toBeEnabled();
   }
+});
+
+test("device Action cancels a turn and microphone mute stops capture without muting output", async ({ page, server }) => {
+  const messages: string[] = [];
+  await page.routeWebSocket(/\/device$/, ws => {
+    ws.onMessage(message => {
+      if (typeof message !== "string") return;
+      const { type } = JSON.parse(message);
+      messages.push(type);
+      if (type === "hello" || type === "voice.start") {
+        ws.send(JSON.stringify({ type: type === "hello" ? "hello" : "ready" }));
+      }
+    });
+  });
+  await login(page, server);
+  await page.getByRole("button", {name: "Power on", exact: true}).click();
+  const panel = page.getByRole("complementary", {name: "Talk panel"});
+  await expect(panel.getByText("On-device wake word is not supported here. Use Action.")).toBeVisible();
+  const wake = panel.getByRole("button", {name: "Action: Wake device"});
+  await wake.click();
+  await expect.poll(() => page.evaluate(() => Boolean((window as any).voiceTest.gain))).toBe(true);
+  await page.evaluate(() => { (window as any).voiceTest.gain.gain.value = 0.2; });
+  await expect.poll(() => messages.includes("voice.start")).toBe(true);
+  await page.evaluate(() => { (window as any).voiceTest.gain.gain.value = 0; });
+  await panel.getByRole("button", {name: "Action: Cancel processing"}).click();
+  await expect.poll(() => messages.at(-1)).toBe("abort");
+  await wake.click();
+  await expect.poll(() => page.evaluate(() => (window as any).voiceTest.tracks.length)).toBe(2);
+  await panel.getByRole("button", {name: "Mute microphone"}).click();
+  await expect(panel.getByRole("button", {name: "Unmute microphone"})).toHaveAttribute("aria-pressed", "true");
+  await expect(wake).toBeDisabled();
+  await expect(panel.getByRole("button", {name: "Mute output"})).toBeEnabled();
+  await expect.poll(() => page.evaluate(() => (window as any).voiceTest.tracks.every((t: MediaStreamTrack) => t.readyState === "ended"))).toBe(true);
+  for (const width of [1280, 390]) {
+    await page.setViewportSize({width, height: 844});
+    await expect(panel.getByRole("button", {name: "Unmute microphone"})).toBeVisible();
+    await capture(page, `mic-muted-${width}`);
+  }
+  await page.getByRole("button", {name: "Power off", exact: true}).click();
+  await expect(page.getByRole("button", {name: "Power on", exact: true})).toBeVisible();
 });

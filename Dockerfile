@@ -4,10 +4,13 @@ COPY docker/init-storage.py /usr/local/bin/init-storage.py
 CMD ["python", "/usr/local/bin/init-storage.py"]
 
 FROM node:22-alpine AS web-build
-WORKDIR /app/web-client
-COPY web-client/package.json web-client/package-lock.json* ./
-RUN npm install
-COPY web-client/ ./
+WORKDIR /app
+COPY package.json package-lock.json LICENSE NOTICE ./
+COPY packages/client/package.json packages/client/
+COPY web-client/package.json web-client/
+RUN npm ci
+COPY packages/client/ packages/client/
+COPY web-client/ web-client/
 RUN npm run build
 
 FROM python:3.12-slim AS build

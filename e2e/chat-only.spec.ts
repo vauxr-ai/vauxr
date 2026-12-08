@@ -48,13 +48,13 @@ for (const width of [375, 390, 1366]) for (const theme of ["light", "dark"]) {
       await savePipelineAndReopen(voice);
       await expect(voice.getByText(/Chat-only · No voice modes enabled/)).toBeVisible();
       await closeAgentDetail(page);
-      await page.getByRole("button", { name: "Connect browser", exact: true }).click();
+      await page.getByRole("button", { name: "Power on", exact: true }).click();
       const companion = page.locator("#voice-companion");
       await expect(companion.getByLabel("Conversation agent")).toBeEnabled();
       await closeAgentDetail(page);
       await companion.getByLabel("Conversation agent").selectOption(`int_${request.request_id}`);
       await expect(companion.getByLabel("Text message", { exact: true })).toBeEnabled();
-      await expect(companion.getByRole("button", { name: /Hold to Talk|Start listening/i })).toHaveCount(0);
+      await expect(companion.getByRole("button", { name: /Hold to Talk|Action:/i })).toHaveCount(0);
       await expect(companion.getByRole("slider", { name: "Output volume" })).toHaveCount(0);
       await expect(companion.getByText("Chat-only · Voice unavailable", { exact: true })).toBeVisible();
       await closeAgentDetail(page);
@@ -84,7 +84,7 @@ for (const width of [375, 390, 1366]) for (const theme of ["light", "dark"]) {
       await expectPipelineEnabled(voice, "Standard", false);
       await expectPipelineEnabled(voice, "Live", false);
       await closeAgentDetail(page);
-      await page.getByRole("button", { name: "Connect browser", exact: true }).click();
+      await page.getByRole("button", { name: "Power on", exact: true }).click();
       await expect(companion.getByLabel("Conversation agent")).toHaveValue(`int_${request.request_id}`);
       await expect(companion.getByText("Chat-only · Voice unavailable", { exact: true })).toBeVisible();
       expect(await page.evaluate(() => (window as any).micCalls)).toBe(0);

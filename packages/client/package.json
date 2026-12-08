@@ -1,0 +1,25 @@
+{
+  "name": "@vauxr/client",
+  "version": "0.1.0",
+  "type": "module",
+  "license": "AGPL-3.0-only",
+  "description": "Vauxr device transport for JavaScript clients",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./pcm-capture.worklet.js": "./dist/pcm-capture.worklet.js"
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc && cp ../../LICENSE ../../NOTICE dist/ && cp src/pcm-capture.worklet.js dist/",
+    "prepack": "npm run build",
+    "test": "npm run build && node --test"
+  },
+  "devDependencies": {
+    "typescript": "^5.7.2"
+  }
+}

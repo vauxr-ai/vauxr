@@ -1,7 +1,7 @@
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { test, expect, login, openAgentAction, seedRealtimeAgent, requestIntegration, client } from './auth-fixture';
 import { auditPage } from '../scripts/design-audit.mjs';
-import { parse } from '../web-client/node_modules/yaml/dist/index.js';
+import { parse } from 'yaml';
 import { resolve } from 'node:path';
 import type { Locator, Page } from '@playwright/test';
 
@@ -153,7 +153,7 @@ for (const width of (designDir ? [390,768,1366] : [390,1366])) for (const theme 
   const trailing=await remove.locator('.modal-actions').evaluate(el=>{const r=el.getBoundingClientRect();const b=el.lastElementChild!.getBoundingClientRect();return Math.abs(r.right-b.right)<1;});
   expect(trailing).toBeTruthy();
   await cancel.click(); await expect(remove).not.toBeVisible();
-  await page.getByRole('button',{name:'Connect browser',exact:true}).click();await expect(page.locator('#voice-companion').getByLabel('Conversation agent')).toBeEnabled();
+  await page.getByRole('button',{name:'Power on',exact:true}).click();await expect(page.locator('#voice-companion').getByLabel('Conversation agent')).toBeEnabled();
   const expand=page.getByRole('button',{name:/Expand (voice|text) companion/});if(await expand.count()) await expand.click();
   if(width===390){const companion=page.getByRole('dialog',{name:/companion/i});await expect(companion).toHaveCount(1);await fits(companion,page);await shot('companion');}
   await page.getByRole('button',{name:/Collapse (voice|text) companion/}).click();

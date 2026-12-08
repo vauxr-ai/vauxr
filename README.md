@@ -44,8 +44,8 @@ cd vauxr
 python3.12 -m venv .venv
 .venv/bin/python -m pip install -e '.[realtime]'
 .venv/bin/python -m nltk.downloader punkt punkt_tab
-npm --prefix web-client ci
-npm --prefix web-client run build
+npm ci
+npm run build -w web-client
 ```
 
 3. Start Vauxr from the repository root:

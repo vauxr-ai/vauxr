@@ -6,8 +6,8 @@ and `import.meta.dirname` support (Node 22+):
 ```sh
 python3 -m pip install '.[dev,realtime]'
 npm ci --prefix web-client
-npm --prefix web-client test -- --run
-npm --prefix web-client run build
+npm test -w web-client -- --run
+npm run build -w web-client
 npm ci --prefix e2e
 cd e2e
 npx playwright install --with-deps chromium

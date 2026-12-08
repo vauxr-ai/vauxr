@@ -26,6 +26,7 @@ interface Props {
   onEnrollmentChange?: (pending: boolean) => void;
   onConnect: (url: string, deviceId: string, token: string) => void;
   onDisconnect: () => void;
+  onPowerOn?: () => void;
 }
 export default function ConfigPanel({
   compact = false,
@@ -35,9 +36,10 @@ export default function ConfigPanel({
   onEnrollmentChange,
   onConnect,
   onDisconnect,
+  onPowerOn,
 }: Props) {
   const [url, setUrl] = useState(
-    `${location.protocol === "https:" ? "wss:" : "ws:"}//${location.host}/device`,
+    `${location.protocol === "https:" ? "wss:" : "ws:"}//${location.host}/device`
   );
   const [message, setMessage] = useState("");
   const [active, setActive] = useState(false);
@@ -65,6 +67,7 @@ export default function ConfigPanel({
   }, []);
   async function connect(recover: boolean) {
     if (active || enrolling) return;
+    onPowerOn?.();
     setEnrolling(true);
     setMessage("");
     onEnrollmentChange?.(true);
@@ -147,29 +150,25 @@ export default function ConfigPanel({
             release.current?.();
           }}
         >
-          {connecting ? "Cancel connection" : "Disconnect"}
+          {connecting ? "Cancel power on" : "Power off"}
         </button>
       ) : (
-        <button disabled={enrolling} onClick={() => void connect(false)}>
-          Connect browser
+        <button className="emulator-power" disabled={enrolling} onClick={() => void connect(false)}>
+          Power on
         </button>
       )}
       <details>
         <summary>{chatOnly ? "Browser connection (text-only)" : "Browser voice connection"}</summary>
         <p>
-          Connect enrolls this browser for text and any agent-enabled voice modes. Its key and
+          Powering on enrolls this browser for text and any agent-enabled voice modes. Its key and
           credential stay in this browser profile; one tab owns this browser connection at a time.
-          Reload requires Connect. Logout revokes browser access and clears its
+          Power is off after reload. Logout revokes browser access and clears its
           credential. Re-enrollment uses the saved key.
         </p>
         <label>
           Voice WebSocket URL
-          <input
-            className="block w-full"
-            value={url}
-            disabled={active}
-            onChange={(e) => setUrl(e.target.value)}
-          />
+          <input className="block w-full" value={url} disabled={active}
+            onChange={event => setUrl(event.target.value)} />
         </label>
         <p>
           {connected

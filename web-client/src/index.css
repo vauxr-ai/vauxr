@@ -1178,3 +1178,88 @@ dialog.modal.agent-diagnostics-modal[open] { height:min(720px,calc(100dvh - 24px
 .telemetry-settings { min-width: 0; }
 .telemetry-actions { display: flex; flex-wrap: wrap; gap: 12px; }
 .telemetry-payload { white-space: pre-wrap; overflow-wrap: anywhere; max-width: 100%; font-size: 13px; }
+
+/* Device emulator: ring is a signal, the accompanying text is the state. */
+.voice-connection > button:first-of-type {
+  justify-self: end;
+}
+.emulator-stage {
+  --device-led: #69748a;
+  display: grid;
+  justify-items: center;
+  gap: 10px;
+  text-align: center;
+}
+.emulator-stage[data-state="connecting"] { --device-led: #caaaff; }
+.emulator-stage[data-state="idle"] { --device-led: #9aabd2; }
+.emulator-stage[data-state="listening"] { --device-led: #58bafa; }
+.emulator-stage[data-state="listening_realtime"] { --device-led: #65dcd5; }
+.emulator-stage[data-state="processing"] { --device-led: #eca65e; }
+.emulator-stage[data-state="speaking"] { --device-led: #bb96f9; }
+.emulator-stage[data-state="follow_up"] { --device-led: #b4df8d; }
+.emulator-stage[data-state="warm_quiet"] { --device-led: #8591c4; }
+.emulator-stage[data-state="announcing"] { --device-led: #ffacd0; }
+.emulator-stage[data-state="error"] { --device-led: #fa8690; }
+.emulator-face {
+  position: relative;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  padding: 12px;
+  background: var(--panel-raised);
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+.emulator-ring {
+  position: absolute;
+  inset: 5px;
+  border: 3px solid var(--device-led);
+  border-radius: inherit;
+  box-shadow: 0 0 10px color-mix(in srgb, var(--device-led), transparent 45%);
+  pointer-events: none;
+}
+.emulator-stage[data-state="connecting"] .emulator-ring {
+  animation: emulator-boot 1.05s ease-in-out infinite alternate;
+}
+@keyframes emulator-boot {
+  from { opacity: .35; transform: scale(.92); }
+  to { opacity: 1; transform: scale(1); }
+}
+.emulator-stage .emulator-action {
+  inline-size: 112px;
+  block-size: 112px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--panel);
+  color: var(--text);
+  font-weight: 700;
+}
+.emulator-stage .emulator-action:hover:not(:disabled) { background: var(--canvas); }
+.emulator-stage .emulator-action:disabled { opacity: .65; }
+.emulator-mute, .emulator-gestures button { padding: 5px 10px; }
+.emulator-gestures > div { display: flex; flex-wrap: wrap; justify-content: center; }
+.emulator-stage .emulator-state, .emulator-stage .emulator-wake { margin: 0; }
+@media (max-width: 600px) {
+  .emulator-stage .emulator-action { inline-size: 84px; block-size: 84px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .emulator-stage[data-state="connecting"] .emulator-ring { animation: none; }
+}
+.companion.is-open .voice-connection > button { order: -1; justify-self: end; }
+.companion.is-collapsed .voice-connection > button { grid-column: 2; justify-self: end; }
+.companion.is-collapsed .emulator-stage { grid-column: 1; justify-self: start; }
+.talk-compact .emulator-gestures,
+.talk-compact .emulator-wake { display: none; }
+@media (max-width: 760px) {
+  .companion.is-open .emulator-stage {
+    grid-template-columns: repeat(2, auto);
+    justify-content: center;
+    align-items: center;
+    gap: 4px 12px;
+    padding-block: 4px;
+  }
+  .companion.is-open .emulator-face,
+  .companion.is-open .emulator-state,
+  .companion.is-open .emulator-wake { grid-column: 1 / -1; }
+  .companion.is-open .emulator-face { padding: 8px; }
+  .companion.is-open .emulator-action { inline-size: 64px; block-size: 64px; }
+}

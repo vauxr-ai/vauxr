@@ -72,6 +72,17 @@ colors:
   accent-300-light: "rgb(95, 44, 171)"
   accent-400-light: "rgb(112, 65, 190)"
   primary: "#bda0ff"
+  device-led-off: "#69748a"
+  device-led-starting: "#caaaff"
+  device-led-idle: "#9aabd2"
+  device-led-listening: "#58bafa"
+  device-led-live: "#65dcd5"
+  device-led-processing: "#eca65e"
+  device-led-speaking: "#bb96f9"
+  device-led-follow-up: "#b4df8d"
+  device-led-warm: "#8591c4"
+  device-led-announcing: "#ffacd0"
+  device-led-error: "#fa8690"
 typography:
   body:
     fontFamily: Inter, ui-sans-serif, system-ui, sans-serif
@@ -104,6 +115,8 @@ spacing:
   control: 16px
   panel: 24px
 components:
+  device-led-ring:
+    borderColor: "{colors.device-led-idle}"
   button-primary:
     textColor: "#ffffff"
     rounded: "{rounded.control}"
@@ -265,14 +278,23 @@ same dialog with the draft intact and an actionable message; success closes it.
 Deletion confirmation names the agent. Block deletion of the current default and
 bundled agents; removed-agent device assignments fall back to the default route.
 
-### Browser Talk panel
+### Browser device emulator
 
-A Live reply that opens a receive-only connection must not prompt for microphone
-permission or label the browser as listening. Show **Live reply · mic off** while
-the reply plays and label its main control **Stop reply**, not **Stop listening**.
-After the reply, show **Click to start listening**. Playback errors should tell
-the listener how to retry from the Talk panel. Keep output controls independent
-of microphone capture.
+The companion is a generic device, not a hardware replica. Put **Power on** /
+**Power off** at the upper right; starting uses the existing browser enrollment.
+Center a real **Action** button inside a circular LED ring. Use a quiet idle ring,
+a gentle startup pulse, and distinct colors for Standard/Live listening,
+processing, reply, follow-up, warm quiet, announcement, and error. Always show
+the same state in text. Disable the boot pulse for reduced-motion preferences.
+
+In Standard or Live hands-free, Action wakes an idle device, cancels processing,
+or stops a reply. The microphone mute stops listening and disables wake, without
+changing output volume. On-device **Hey Nova** is optional: when the browser
+cannot run local recognition, describe the limitation and leave Action usable.
+A receive-only Live announcement must not ask permission or claim to be
+listening; its Action is **Stop reply**. When warm quiet, show that voice input
+is paused. Keep the controls operable on narrow screens and preserve the
+separate legacy Standard push-to-talk mode.
 
 ### Agent identity and overflow menu
 
@@ -394,7 +416,7 @@ those. Do not delay interaction safety until an animation finishes.
 
 ### Review and verification
 
-Before opening/updating a PR, run `npm --prefix web-client run design:lint` (or `npx @google/design.md lint DESIGN.md`); CI runs the same lightweight format check. Keep YAML tokens synchronized with `web-client/src/index.css` and `web-client/tailwind.config.js`. Light ramps inherit unspecified dark entries; semantic aliases `primary`, `bg`, `surface`, and `surface-2` must not introduce a second palette. `npx @google/design.md export --format json-tailwind DESIGN.md` can help compare values; do not replace the existing variable-backed Tailwind config with generated static colors.
+Before opening/updating a PR, run `npm run design:lint -w web-client` (or `npx @google/design.md lint DESIGN.md`); CI runs the same lightweight format check. Keep YAML tokens synchronized with `web-client/src/index.css` and `web-client/tailwind.config.js`. Light ramps inherit unspecified dark entries; semantic aliases `primary`, `bg`, `surface`, and `surface-2` must not introduce a second palette. `npx @google/design.md export --format json-tailwind DESIGN.md` can help compare values; do not replace the existing variable-backed Tailwind config with generated static colors.
 
 For each UI pass: inspect desktop/phone light/dark screenshots and the actual diff,
 then run focused tests for touched components, affected browser flows, and the

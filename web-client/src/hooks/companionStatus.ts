@@ -8,14 +8,16 @@ export function companionStatus({
   realtime,
   error,
   outputMuted,
+  wakeArmed = false,
 }: {
   connected: boolean;
   capturing: boolean;
   enrolling: boolean;
   state: ConnectionState;
-  realtime: "stopped" | "connecting" | "listening" | "playback" | "standby";
+  realtime: "stopped" | "connecting" | "listening" | "playback" | "standby" | "warm-quiet" | "speaking" | "processing";
   error?: string;
   outputMuted: boolean;
+  wakeArmed?: boolean;
 }) {
   let label: string;
   if (!connected && capturing) label = "Stopping voice";
@@ -28,7 +30,10 @@ export function companionStatus({
   else if (state === "speaking") label = "Speaking";
   else if (realtime === "connecting") label = "Starting live voice";
   else if (realtime === "playback") label = "Live reply · Mic off";
+  else if (realtime === "warm-quiet") label = "Warm quiet · Voice input paused";
+  else if (realtime === "speaking") label = "Speaking";
+  else if (realtime === "processing") label = "Thinking";
   else if (capturing) label = "Listening";
-  else label = "Ready · Mic off";
+  else label = wakeArmed ? "Ready · On-device wake active" : "Ready · Mic off";
   return label + (outputMuted ? " · Output muted" : "");
 }
