@@ -277,7 +277,13 @@ accent text in both themes. Keep each binary control one labeled switch with
 one focus stop and a 44 px touch target. Power stays On while starting; switch
 it off to cancel the existing browser enrollment.
 
-Center a tactile **Action** button inside twelve evenly spaced circular LED
+When minimized on desktop or mobile, show only Power, the LED face and its
+small muted **push** label, Mic mute, and a centered icon-only Expand Voice
+Assistant button. Keep the full accessible action name (including Stop or
+Cancel), and put agent selection, session status, and Chat in the expanded view.
+
+Use the same small muted **push** label on the tactile center button in both
+layouts. Center it inside twelve evenly spaced circular LED
 pixels. Use a restrained conic bezel, a small bloom on each lit pixel, and
 unlit lenses in idle or when powered off. Show a red scan while connecting,
 a pond ripple for boot and warm quiet, and distinct Standard, Live, processing,

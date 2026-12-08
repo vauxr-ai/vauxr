@@ -3,16 +3,19 @@ import { ownerFetch, jsonResponse, randomId } from "../auth/api";
 import Icon from "./Icon";
 import { useAgents, type ApiAgent } from "../hooks/useAgents";
 
+export type ChatLine = { id: string; text: string; label?: string };
+
 interface Props {
   browserId: string;
   credential: () => string;
   epoch: number;
   connected: boolean;
-  transcript?: { id: string; text: string }[];
+  transcript?: ChatLine[];
+  onTextTurn?: (role: "user" | "assistant", text: string, typed: boolean) => void;
   onSwitch: () => void;
 }
 
-export default function CompanionControls({ browserId, credential, epoch, connected, transcript = [], onSwitch }: Props) {
+export default function CompanionControls({ browserId, credential, epoch, connected, transcript = [], onTextTurn, onSwitch }: Props) {
   const { listAgents } = useAgents();
   const [agents, setAgents] = useState<ApiAgent[]>([]);
   const [agentId, setAgentId] = useState("");
@@ -84,20 +87,26 @@ export default function CompanionControls({ browserId, credential, epoch, connec
         const list = event.currentTarget;
         if (chatOpen) followChat.current = list.scrollHeight - list.clientHeight - list.scrollTop <= 24;
       }}>
-        {transcript.map(line => <li key={line.id}>{line.text}</li>)}
-        {sentText && <li>You: {sentText}</li>}
-        {reply && <li aria-label="Agent text response">Agent: {reply}</li>}
-        {!transcript.length && !sentText && !reply && <li>Your transcript will appear here.</li>}
+        {transcript.map(line => <li key={line.id} aria-label={line.label}>{line.text}</li>)}
+        {!onTextTurn && sentText && <li>You: {sentText}</li>}
+        {!onTextTurn && reply && <li aria-label="Agent text response">Agent: {reply}</li>}
+        {!transcript.length && (onTextTurn || (!sentText && !reply)) && <li>Your transcript will appear here.</li>}
       </ul>
       <form className="companion-text" onSubmit={event => {
       event.preventDefault();
       if (!canSend || composing.current) return;
       const message = text.trim();
       const attempt = chatGeneration.current;
-      setChatBusy(true); setChatError(""); setSentText(message); setReply("");
+      setChatBusy(true); setChatError("");
+      if (onTextTurn) onTextTurn("user", message, true);
+      else { setSentText(message); setReply(""); }
       void request("chat", { request_id: randomId(), text: message }).then(result => {
         if (attempt !== chatGeneration.current) return;
-        setReply(result.text); setText("");
+        if (typeof result.text === "string") {
+          if (onTextTurn) onTextTurn("assistant", result.text, true);
+          else setReply(result.text);
+        }
+        setText("");
         setRefresh(n => n + 1);
         window.dispatchEvent(new Event("companion-resource-changed"));
         window.dispatchEvent(new Event("agent-route-changed"));

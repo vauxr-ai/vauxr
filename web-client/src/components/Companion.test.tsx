@@ -147,3 +147,16 @@ it("reserves the measured dock height as it grows and restores its owned style o
   shell.remove();
   vi.unstubAllGlobals();
 });
+
+it("removes the heading and status from the minimized dock and labels the icon-only expander", () => {
+  const props = { onOpen: vi.fn(), route: "Agent", state: "Ready", connection: null, children: null };
+  const view = render(<Companion {...props} open={false} />);
+  expect(screen.queryByRole("heading")).not.toBeInTheDocument();
+  expect(screen.queryByRole("status")).not.toBeInTheDocument();
+  const expand = screen.getByRole("button", { name: "Expand Voice Assistant" });
+  expect(expand).toHaveTextContent(/^$/);
+  expect(expand.querySelector("svg")).toHaveAttribute("aria-hidden", "true");
+  view.rerender(<Companion {...props} open />);
+  expect(screen.getByRole("heading", { name: "Agent" })).toBeVisible();
+  expect(screen.getByRole("status")).toHaveTextContent("Ready");
+});

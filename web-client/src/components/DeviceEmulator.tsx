@@ -110,10 +110,10 @@ export default function DeviceEmulator(props: Props) {
       <div className="emulator-face">
         <EmulatorRing state={props.state} powered={props.powered} muted={props.micMuted} />
         {props.pushToTalk && !stopping ? (
-          <TalkButton disabled={props.disabled} active={false}
+          <TalkButton emulatorFace disabled={props.disabled} active={false}
             onTalkStart={props.onStart} onTalkEnd={props.onEnd} />
         ) : props.pushToTalk && props.state === VauxrState.LISTENING ? (
-          <TalkButton disabled={props.disabled} active
+          <TalkButton emulatorFace disabled={props.disabled} active
             onTalkStart={props.onStart} onTalkEnd={props.onEnd} />
         ) : (
           <button type="button" className="emulator-action focus-ring"
@@ -134,7 +134,7 @@ export default function DeviceEmulator(props: Props) {
               }
               ignoreClick.current = false;
             }}>
-            Action
+            push
           </button>
         )}
       </div>

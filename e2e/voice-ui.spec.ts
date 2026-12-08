@@ -78,7 +78,7 @@ test("Talk segments real worklet PCM, barges in, persists modes and keeps button
     await expect(page.locator(".companion-header [role=status]")).toHaveText("Listening");
     await capture(page, `phone-${theme}-listening`);
     await page.keyboard.press("Escape");
-    await expect(page.locator(".companion-header [role=status]")).toHaveText("Listening");
+    await expect(page.locator(".companion-header [role=status]")).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Action: Stop listening", exact: true })).toBeVisible();
     await page.setViewportSize({ width: 1280, height: 720 });
     await page.getByRole("button", { name: "Expand Voice Assistant" }).click();
@@ -233,8 +233,13 @@ test("device Action cancels a turn and microphone mute stops capture without mut
   await page.evaluate(() => { (window as any).voiceTest.gain.gain.value = 0.2; });
   await expect.poll(() => messages.includes("voice.start")).toBe(true);
   await page.evaluate(() => { (window as any).voiceTest.gain.gain.value = 0; });
-  await panel.getByRole("button", {name: "Action: Cancel processing"}).click();
+  const cancel = panel.getByRole("button", {name: "Action: Cancel processing"});
+  await expect(cancel).toHaveText("push");
+  await page.getByRole("button", { name: "Collapse Voice Assistant" }).click();
+  await expect(cancel).toHaveText("push");
+  await cancel.click();
   await expect.poll(() => messages.at(-1)).toBe("abort");
+  await page.getByRole("button", { name: "Expand Voice Assistant" }).click();
   await wake.click();
   await expect.poll(() => page.evaluate(() => (window as any).voiceTest.tracks.length)).toBe(2);
   await panel.getByRole("switch", { name: "Mic mute", checked: false }).click();
@@ -570,7 +575,7 @@ test("Chat opens at the latest message and follows only near the bottom", async 
   await expect.poll(distance).toBeLessThanOrEqual(1);
   sendTranscript!(transcript(40));
   await expect(list).toContainText("Transcript line 40");
-  await expect(list.getByText("Agent: Spoken reply", { exact: true })).toHaveCount(0);
+  await expect(list.getByText("Agent: Spoken reply", { exact: true })).toHaveCount(1);
   await expect.poll(distance).toBeLessThanOrEqual(1);
   await scroll("top");
   sendTranscript!(transcript(50));

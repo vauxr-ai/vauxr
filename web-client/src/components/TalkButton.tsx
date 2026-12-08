@@ -10,6 +10,7 @@ export type TalkButtonMode =
 
 interface Props {
   toggle?: boolean;
+  emulatorFace?: boolean;
   disabled: boolean;
   active: boolean;
   playbackOnly?: boolean;
@@ -173,12 +174,13 @@ export default function TalkButton(props: Props) {
     <div className="relative">
       <style>{KEYFRAMES}</style>
 
-      {mode === "listening" && <Ripples color="bg-red-500/40" />}
+      {!props.emulatorFace && mode === "listening" && <Ripples color="bg-red-500/40" />}
       {mode === "follow-up" && <Ripples color="bg-teal-400/40" />}
       {mode === "speaking" && <Equalizer />}
 
       <button
-        className={`${BASE_CLASSES} ${BUTTON_CLASSES[mode]}`}
+        className={props.emulatorFace ? "emulator-action focus-ring" : `${BASE_CLASSES} ${BUTTON_CLASSES[mode]}`}
+        aria-label={props.emulatorFace ? label : undefined}
         disabled={disabled}
         aria-pressed={props.toggle ? props.active : undefined}
         onClick={props.toggle ? onTalkStart : undefined}
@@ -193,7 +195,7 @@ export default function TalkButton(props: Props) {
         onTouchCancel={end}
       >
         {mode === "processing" && <Spinner />}
-        <span className="relative z-10">{label}</span>
+        <span className="relative z-10">{props.emulatorFace ? "push" : label}</span>
       </button>
     </div>
   );

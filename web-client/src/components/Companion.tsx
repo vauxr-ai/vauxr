@@ -142,26 +142,16 @@ export default function Companion({
       aria-modal={open && mobile ? true : undefined}
     >
       <header className="companion-header">
-        <div>
-          <span className="eyebrow">Voice Assistant</span>
-          <h2>{route}</h2>
-          <p role="status">{state}</p>
-        </div>
+        {open && (
+          <div className="companion-heading">
+            <span className="eyebrow">Voice Assistant</span>
+            <h2>{route}</h2>
+            <p role="status">{state}</p>
+          </div>
+        )}
         <div className="companion-header-actions">
           <div ref={setPowerSlot} />
-          {open ? (
-            <CloseButton ref={close} label="Collapse Voice Assistant" onClick={() => onOpen(false)} />
-          ) : (
-            <button
-              ref={trigger}
-              onClick={() => onOpen(true)}
-              aria-expanded={false}
-              aria-controls="voice-companion"
-              aria-label="Expand Voice Assistant"
-            >
-              ↗
-            </button>
-          )}
+          {open && <CloseButton ref={close} label="Collapse Voice Assistant" onClick={() => onOpen(false)} />}
         </div>
       </header>
       {/* Both owners stay mounted when collapsed or navigating. */}
@@ -169,6 +159,17 @@ export default function Companion({
         {children}
         <div className="companion-connection">{typeof connection === "function" ? connection(powerSlot) : connection}</div>
       </div>
+      {!open && (
+        <button type="button" className="companion-expand focus-ring" ref={trigger}
+          onClick={() => onOpen(true)} aria-expanded={false} aria-controls="voice-companion"
+          aria-label="Expand Voice Assistant">
+          <svg width="16" height="16" viewBox="0 0 16 16" fill="none"
+            stroke="currentColor" strokeWidth="1.5" strokeLinecap="round"
+            strokeLinejoin="round" aria-hidden="true">
+            <path d="M3 7V3h4m2 0h4v4m0 2v4H9m-2 0H3V9" />
+          </svg>
+        </button>
+      )}
       {log}
     </section>
   );

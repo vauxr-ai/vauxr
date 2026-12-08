@@ -12,7 +12,7 @@ import Layout from "./components/Layout";
 import Sidebar, { type SectionId } from "./components/Sidebar";
 import TalkPanel, { type TalkMode } from "./components/TalkPanel";
 import { AppearanceProvider } from "./components/Appearance";
-import CompanionControls from "./components/CompanionControls";
+import CompanionControls, { type ChatLine } from "./components/CompanionControls";
 import Companion from "./components/Companion";
 import { companionStatus } from "./hooks/companionStatus";
 import { useActiveRoute } from "./hooks/useActiveRoute";
@@ -89,7 +89,28 @@ function OwnerApp() {
   const responseExpected = useRef(false);
   const credential = useRef("");
   const [transcript, setTranscript] = useState("");
-  const [standardReply, setStandardReply] = useState("");
+  const [standardChat, setStandardChat] = useState<ChatLine[]>([]);
+  const nextChatId = useRef(0);
+  const appendStandardChat = useCallback((role: "user" | "assistant", text: string, typed = false) => {
+    const content = text.trim();
+    if (!content) return;
+    const prefix = role === "user" ? "You: " : "Agent: ";
+    // Match Live's display budget; trim the oldest conversation first.
+    const limit = 6000;
+    const line = {
+      id: String(++nextChatId.current),
+      text: prefix + content.slice(-(limit - prefix.length)),
+      label: typed && role === "assistant" ? "Agent text response" : undefined,
+    };
+    setStandardChat(previous => {
+      let remaining = limit - line.text.length;
+      let first = previous.length;
+      while (first > 0 && previous[first - 1].text.length <= remaining) {
+        remaining -= previous[--first].text.length;
+      }
+      return [...previous.slice(first), line];
+    });
+  }, []);
   const [talking, setTalking] = useState(false);
   const [followUpListening, setFollowUpListening] = useState(false);
   const talkingRef = useRef(false);
@@ -113,6 +134,7 @@ function OwnerApp() {
   const [wsUrl, setWsUrl] = useState("");
 
   const [deviceId, setDeviceId] = useState("");
+  useEffect(() => { setStandardChat([]); }, [deviceId]);
 
   const [talkMode, setTalkMode] = useState<TalkMode>("toggle");
   const talkModeRef = useRef(talkMode);
@@ -138,7 +160,7 @@ function OwnerApp() {
       onControl: (_message: Parameters<ReturnType<typeof useRealtime>["control"]>[0]) => {},
       onTranscript: (text: string) => {
         setTranscript(text);
-        setStandardReply("");
+        if (talkModeRef.current !== "realtime") appendStandardChat("user", text);
       },
       onAudioStart: (sampleRate: number) => {
         audio.setPlaybackRate(sampleRate);
@@ -247,7 +269,7 @@ function OwnerApp() {
   // Patch the memoized opts to use live refs
   wsOpts.onControl = (message) => {
     if (message.type === "transcript.reply") {
-      if (talkMode !== "realtime" && typeof message.text === "string") setStandardReply(message.text);
+      if (talkMode !== "realtime" && typeof message.text === "string") appendStandardChat("assistant", message.text);
     } else if (message.type === "realtime.followup") {
       realtime.followup(message, deviceId, credential.current, talkMode === "realtime" && !micMutedRef.current &&
         modeLoaded && !modeBusy && !chatOnly && !voiceConflict && availableVoiceModes.includes("realtime"));
@@ -704,10 +726,7 @@ function OwnerApp() {
 
   const transcriptLines = talkMode === "realtime"
     ? realtime.transcriptTurns.map(turn => ({ id: turn.id, text: `${turn.role === "user" ? "You" : "Agent"}: ${turn.text}` }))
-    : [
-        ...(transcript ? [{ id: "standard-user", text: `You: ${transcript}` }] : []),
-        ...(standardReply ? [{ id: "standard-agent", text: `Agent: ${standardReply}` }] : []),
-      ];
+    : standardChat;
   const logPane = logOpen && companionOpen ? <LogPane entries={ws.log} state={ws.state}
     transcript={talkMode === "realtime" ? realtime.transcript : transcript} onClear={ws.clearLog} onClose={closeLog} /> : null;
 
@@ -790,6 +809,7 @@ function OwnerApp() {
         >
           <CompanionControls browserId={deviceId} credential={browserCredential}
             connected={isConnected} transcript={transcriptLines}
+            onTextTurn={talkMode === "realtime" ? undefined : appendStandardChat}
             epoch={connectionEpoch}
             onSwitch={stopVoice} />
           {micUnavailable && !chatOnly && <MicWarning />}

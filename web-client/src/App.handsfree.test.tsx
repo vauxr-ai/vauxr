@@ -211,3 +211,34 @@ it("plays idle announcements separately and applies remote volume and mute", asy
   act(() => mocks.control.onControl({ type: "device.control", command: "unmute" }));
   expect(mocks.audio.setMuted).toHaveBeenLastCalledWith(false);
 });
+
+it("keeps consecutive Standard voice and typed turns in one bounded chronological Chat", async () => {
+  await setup();
+  const typed = ["First typed", "Second typed"];
+  const voiceTurn = (speech: string, reply: string) => act(() => {
+    mocks.control.onTranscript(speech);
+    mocks.control.onControl({ type: "transcript.reply", text: reply });
+  });
+  mocks.request.mockImplementation(async (path: string, init?: RequestInit) => ({
+    ok: true,
+    json: async () => path === "/api/companion/chat"
+      ? { text: `Reply to ${JSON.parse(String(init?.body)).text}` }
+      : path === "/api/agents" ? [] : { voice: { mode: "standard" } },
+  }));
+  const disclosure = screen.getByText("Chat", { exact: true });
+  fireEvent.click(disclosure);
+  const input = screen.getByLabelText("Message");
+  for (const [i, message] of typed.entries()) {
+    voiceTurn(`Speech ${i + 1}`, `Voice reply ${i + 1}`);
+    fireEvent.change(input, { target: { value: message } });
+    fireEvent.submit(input.closest("form")!);
+    await screen.findByText(`Agent: Reply to ${message}`);
+  }
+  const rows = () => Array.from(screen.getByRole("list", { name: "Conversation transcript" }).children, row => row.textContent);
+  expect(rows()).toEqual([
+    "You: Speech 1", "Agent: Voice reply 1", "You: First typed", "Agent: Reply to First typed",
+    "You: Speech 2", "Agent: Voice reply 2", "You: Second typed", "Agent: Reply to Second typed",
+  ]);
+  voiceTurn("More speech", "x".repeat(6000));
+  expect(rows()).toEqual([`Agent: ${"x".repeat(5993)}`]);
+});

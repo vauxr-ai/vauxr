@@ -84,6 +84,13 @@ is future work.
 
 ## Use Chat and the session log
 
+The minimized Voice Assistant keeps Power, the LED-ring push button, and Mic
+mute available. Select **Expand Voice Assistant** to reach Chat, agent
+selection, and session status.
+
+In Standard mode, Chat keeps a bounded rolling history of spoken and typed
+messages and agent replies in the order they arrive.
+
 Expand **Chat** in the Voice Assistant to read voice transcripts or send a
 text message. Chat labels your speech and typed messages **You:** and replies
 **Agent:**. The single-line field sits below the transcript. Select **Send

@@ -431,9 +431,7 @@ test("collapsed voice dock reports pending transport and explicit cancellation",
     page.getByRole("switch", { name: "Power", checked: true }),
   ).toHaveAccessibleDescription("Starting; switch off to cancel");
   connection.send(JSON.stringify({ type: "hello" }));
-  await expect(page.locator(".companion-header [role=status]")).toHaveText(
-    "Ready · Mic off",
-  );
+  await expect(page.locator(".companion-header [role=status]")).toHaveCount(0);
   await expect(
     page.getByRole("button", { name: "Action: Wake device" }),
   ).toBeEnabled();

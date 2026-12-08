@@ -36,7 +36,31 @@ for (const width of [375, 390, 1366]) for (const theme of ["light", "dark"]) {
     const companion = page.locator("#voice-companion");
     await expect(companion.getByLabel("Conversation agent")).toBeEnabled();
     await companion.getByLabel("Conversation agent").selectOption(`int_${request.request_id}`);
+    const push = companion.getByRole("button", { name: /^(Action: Wake device|Hold to Talk)$/ });
+    await expect(push).toHaveText("push");
+    const labelStyle = () => push.evaluate(button => {
+      const { color, fontSize, fontWeight } = getComputedStyle(button);
+      return { color, fontSize, fontWeight };
+    });
+    const expandedLabelStyle = await labelStyle();
     await companion.getByRole("button", { name: "Collapse Voice Assistant", exact: true }).click();
+    await expect(companion.getByRole("heading")).toHaveCount(0);
+    await expect(companion.getByLabel("Conversation agent")).toBeHidden();
+    await expect(companion.getByText("Chat", { exact: true })).toBeHidden();
+    await expect(companion.getByRole("button")).toHaveCount(2);
+    await expect(companion.getByRole("switch")).toHaveCount(2);
+    await expect(push).toHaveText("push");
+    expect(await labelStyle()).toEqual(expandedLabelStyle);
+    const expand = companion.getByRole("button", { name: "Expand Voice Assistant" });
+    await expect(expand.locator('svg[aria-hidden="true"]')).toBeVisible();
+    const bounds = await companion.boundingBox();
+    expect(bounds!.height).toBeLessThanOrEqual(80);
+    expect(bounds!.x + bounds!.width).toBeLessThanOrEqual(width);
+    expect(await companion.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
+    if (artifacts) {
+      mkdirSync(artifacts, { recursive: true });
+      await companion.screenshot({ path: resolve(artifacts, `voice-dock-${width}-${theme}.png`) });
+    }
     const detail = page.locator(`main li[data-agent-id="${request.agent_id}"]`);
     await detail.getByRole("button", { name: "Edit agent name", exact: true }).click();
     await detail.getByLabel("Agent name", { exact: true }).fill("Kitchen helper");
