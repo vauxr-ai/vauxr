@@ -1,3 +1,4 @@
+import { useLayoutEffect, useRef, type PointerEvent } from "react";
 import { VauxrState, type DeviceGesture } from "@vauxr/client";
 import TalkButton from "./TalkButton";
 
@@ -15,6 +16,9 @@ const stateLabel: Record<VauxrState, string> = {
   error: "Voice needs attention",
 };
 
+const clickGapMs = 250;
+const longPressMs = 1000;
+
 interface Props {
   state: VauxrState;
   disabled: boolean;
@@ -24,6 +28,7 @@ interface Props {
   micMuted: boolean;
   wakeStatus?: string;
   onAction: () => void;
+  onActionPress?: () => void;
   onStart: () => void;
   onEnd: () => void;
   onMicMute: () => void;
@@ -35,6 +40,65 @@ export default function DeviceEmulator(props: Props) {
     VauxrState.LISTENING, VauxrState.LISTENING_REALTIME, VauxrState.SPEAKING,
     VauxrState.PROCESSING, VauxrState.ANNOUNCING, VauxrState.FOLLOW_UP,
   ].includes(props.state);
+  const disabled = props.disabled && !(stopping && props.powered);
+  const timed = !disabled && !props.pushToTalk && !stopping;
+  const pending = useRef<{ timer?: ReturnType<typeof setTimeout>; pointer?: number; count: number }>({ count: 0 });
+  const ignoreClick = useRef(false);
+  const callbacks = useRef(props);
+  callbacks.current = props;
+  const reset = () => {
+    clearTimeout(pending.current.timer);
+    pending.current = { count: 0 };
+  };
+  // A pending wake must not fire after power, mode, or voice state changes.
+  useLayoutEffect(() => {
+    window.addEventListener("blur", reset);
+    return () => {
+      window.removeEventListener("blur", reset);
+      reset();
+    };
+  }, [props.state, timed]);
+
+  const startPress = (event: PointerEvent<HTMLButtonElement>) => {
+    if (!event.isPrimary || event.button !== 0) return;
+    ignoreClick.current = timed;
+    if (!timed) return;
+    const press = pending.current;
+    if (press.pointer !== undefined) return;
+    clearTimeout(press.timer);
+    press.pointer = event.pointerId;
+    press.count = Math.min(3, press.count + 1);
+    event.currentTarget.setPointerCapture(event.pointerId);
+    press.timer = setTimeout(() => {
+      press.count = 0; // A long press consumes any preceding taps.
+      callbacks.current.onGesture("long_press");
+    }, longPressMs);
+  };
+
+  const endPress = (event: PointerEvent<HTMLButtonElement>) => {
+    const press = pending.current;
+    if (press.pointer !== event.pointerId) return;
+    clearTimeout(press.timer);
+    press.pointer = undefined;
+    if (!press.count) return;
+    // Resume audio while browser user activation is still available, without
+    // requesting the microphone or playing a wake cue until a single tap wins.
+    callbacks.current.onActionPress?.();
+    press.timer = setTimeout(() => {
+      const count = press.count;
+      reset();
+      if (count === 1) callbacks.current.onAction();
+      else callbacks.current.onGesture(count === 2 ? "double_press" : "triple_press");
+    }, clickGapMs);
+  };
+
+  const cancelPress = (event: PointerEvent<HTMLButtonElement>) => {
+    if (pending.current.pointer === event.pointerId) reset();
+  };
+  const explicitGesture = (gesture: DeviceGesture) => {
+    reset();
+    props.onGesture(gesture);
+  };
   const label = props.state === VauxrState.CONNECTING && stopping ? "Cancel startup"
     : props.state === VauxrState.PROCESSING ? "Cancel processing" :
     [VauxrState.SPEAKING, VauxrState.ANNOUNCING].includes(props.state) ? "Stop reply" :
@@ -51,7 +115,23 @@ export default function DeviceEmulator(props: Props) {
             onTalkStart={props.onStart} onTalkEnd={props.onEnd} />
         ) : (
           <button type="button" className="emulator-action focus-ring"
-            aria-label={`Action: ${label}`} disabled={props.disabled} onClick={props.onAction}>
+            aria-label={`Action: ${label}`} disabled={disabled}
+            onPointerDown={startPress} onPointerUp={endPress}
+            onPointerCancel={cancelPress} onLostPointerCapture={cancelPress}
+            onPointerMove={event => {
+              if (pending.current.pointer !== event.pointerId) return;
+              const bounds = event.currentTarget.getBoundingClientRect();
+              if (event.clientX < bounds.left || event.clientX > bounds.right ||
+                  event.clientY < bounds.top || event.clientY > bounds.bottom) cancelPress(event);
+            }}
+            onContextMenu={event => { if (timed) event.preventDefault(); }}
+            onClick={event => {
+              if (event.detail === 0 || !ignoreClick.current) {
+                reset();
+                props.onAction();
+              }
+              ignoreClick.current = false;
+            }}>
             Action
           </button>
         )}
@@ -67,9 +147,9 @@ export default function DeviceEmulator(props: Props) {
       {props.powered && <details className="emulator-gestures">
         <summary>Action gestures</summary>
         <div>
-          <button type="button" onClick={() => props.onGesture("double_press")}>Double press</button>
-          <button type="button" onClick={() => props.onGesture("triple_press")}>Triple press</button>
-          <button type="button" onClick={() => props.onGesture("long_press")}>Long press</button>
+          <button type="button" onClick={() => explicitGesture("double_press")}>Double press</button>
+          <button type="button" onClick={() => explicitGesture("triple_press")}>Triple press</button>
+          <button type="button" onClick={() => explicitGesture("long_press")}>Long press</button>
         </div>
       </details>}
     </div>

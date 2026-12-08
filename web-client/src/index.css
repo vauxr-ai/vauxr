@@ -536,10 +536,6 @@
     float: left;
     width: calc(100% - 50px);
   }
-  .companion.is-collapsed .companion-header button {
-    position: absolute;
-    right: 16px;
-  }
   .companion.is-collapsed .companion-connection {
     clear: both;
     padding-top: 8px;
@@ -1180,9 +1176,6 @@ dialog.modal.agent-diagnostics-modal[open] { height:min(720px,calc(100dvh - 24px
 .telemetry-payload { white-space: pre-wrap; overflow-wrap: anywhere; max-width: 100%; font-size: 13px; }
 
 /* Device emulator: ring is a signal, the accompanying text is the state. */
-.voice-connection > button:first-of-type {
-  justify-self: end;
-}
 .emulator-stage {
   --device-led: #69748a;
   display: grid;
@@ -1225,6 +1218,8 @@ dialog.modal.agent-diagnostics-modal[open] { height:min(720px,calc(100dvh - 24px
   to { opacity: 1; transform: scale(1); }
 }
 .emulator-stage .emulator-action {
+  touch-action: manipulation;
+  user-select: none;
   inline-size: 112px;
   block-size: 112px;
   border: 0;
@@ -1244,9 +1239,16 @@ dialog.modal.agent-diagnostics-modal[open] { height:min(720px,calc(100dvh - 24px
 @media (prefers-reduced-motion: reduce) {
   .emulator-stage[data-state="connecting"] .emulator-ring { animation: none; }
 }
-.companion.is-open .voice-connection > button { order: -1; justify-self: end; }
-.companion.is-collapsed .voice-connection > button { grid-column: 2; justify-self: end; }
-.companion.is-collapsed .emulator-stage { grid-column: 1; justify-self: start; }
+.companion-header > :first-child { min-width: 0; overflow-wrap: anywhere; }
+.companion-header-actions { display: flex; gap: 8px; align-items: flex-start; flex: none; }
+.companion-header-actions .emulator-power {
+  inline-size: auto;
+  min-block-size: 44px;
+  padding-inline: 10px;
+  font-size: 12px;
+  font-weight: 600;
+}
+.companion.is-collapsed .emulator-stage { grid-column: 1 / -1; justify-self: center; }
 .talk-compact .emulator-gestures,
 .talk-compact .emulator-wake { display: none; }
 @media (max-width: 760px) {

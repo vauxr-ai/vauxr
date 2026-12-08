@@ -250,3 +250,53 @@ test("device Action cancels a turn and microphone mute stops capture without mut
   await page.getByRole("button", {name: "Power off", exact: true}).click();
   await expect(page.getByRole("button", {name: "Power on", exact: true})).toBeVisible();
 });
+
+test("Power stays in the upper-right and Action recognizes physical-style gestures", async ({ page, server }) => {
+  const gestures: string[] = [];
+  await page.routeWebSocket(/\/device$/, socket => {
+    socket.onMessage(message => {
+      if (typeof message !== "string") return;
+      const data = JSON.parse(message);
+      if (data.type === "hello") socket.send(JSON.stringify({type: "hello"}));
+      if (data.type === "device.button") gestures.push(data.gesture);
+    });
+  });
+  await login(page, server);
+  const header = page.locator(".companion-header");
+  await header.getByRole("button", {name: "Power on", exact: true}).click();
+  const action = page.getByRole("button", {name: "Action: Wake device"});
+  await expect(action).toBeEnabled();
+  for (const width of [1280, 390]) {
+    await page.setViewportSize({width, height: 844});
+    const power = await header.getByRole("button", {name: "Power off", exact: true}).boundingBox();
+    const stage = await page.locator(".emulator-stage").boundingBox();
+    const heading = await header.locator("h2").boundingBox();
+    expect(power!.x).toBeGreaterThan(heading!.x + heading!.width / 2);
+    expect(power!.y + power!.height).toBeLessThan(stage!.y);
+    expect(power!.x + power!.width).toBeLessThan(width);
+    await capture(page, `power-${width}`);
+  }
+  await action.dblclick();
+  await expect.poll(() => gestures.slice()).toEqual(["double_press"]);
+  await action.click({clickCount: 3});
+  await expect.poll(() => gestures.slice()).toEqual(["double_press", "triple_press"]);
+  const box = (await action.boundingBox())!;
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  await expect.poll(() => gestures.slice()).toEqual(["double_press", "triple_press", "long_press"]);
+  await page.mouse.up();
+  await expect(action).toBeEnabled();
+  await expect.poll(() => page.evaluate(() => (window as any).voiceTest.tracks.length)).toBe(0);
+
+  const menu = page.getByText("Action gestures", {exact: true});
+  await menu.focus();
+  await page.keyboard.press("Enter");
+  await page.getByRole("button", {name: "Double press", exact: true}).focus();
+  await page.keyboard.press("Enter");
+  await expect.poll(() => gestures.slice()).toEqual(["double_press", "triple_press", "long_press", "double_press"]);
+  await action.focus();
+  await page.keyboard.press("Space");
+  await expect(page.getByRole("button", {name: "Action: Stop listening"})).toBeEnabled();
+  await page.keyboard.press("Space");
+  await expect(action).toBeEnabled();
+});

@@ -83,3 +83,28 @@ test("gesture/status/control messages and synchronous cancellation of wake and c
   t.client.disconnect();
   assert.equal(t.client.state, VauxrState.DISCONNECTED);
 });
+
+test("transport errors reach onError and socket close releases active media", async () => {
+  const errors = [];
+  const t = fixture({ onError: error => errors.push(error.message) });
+  let stops = 0;
+  t.audio.stopCapture = () => { stops++; };
+  await t.client.action();
+  t.transport.onerror();
+  assert.equal(t.client.state, VauxrState.ERROR);
+  assert.equal(errors.length, 1);
+  t.transport.onclose();
+  assert.equal(stops, 1);
+  t.client.button("long_press");
+  assert.equal(t.sent.at(-1).type, "voice.start");
+});
+
+test("Action stops receive-only Standard playback even with microphone muted", async () => {
+  const t = fixture();
+  t.client.setMicrophoneMuted(true);
+  t.transport.pcm(3);
+  assert.equal(t.client.state, VauxrState.ANNOUNCING);
+  await t.client.action();
+  assert.equal(t.client.state, VauxrState.IDLE);
+  assert.equal(t.sent.at(-1).type, "abort");
+});

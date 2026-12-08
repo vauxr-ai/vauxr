@@ -288,7 +288,11 @@ processing, reply, follow-up, warm quiet, announcement, and error. Always show
 the same state in text. Disable the boot pulse for reduced-motion preferences.
 
 In Standard or Live hands-free, Action wakes an idle device, cancels processing,
-or stops a reply. The microphone mute stops listening and disables wake, without
+or stops a reply. In idle or warm quiet, wait 250 ms after the last pointer tap
+to distinguish single, double, and triple presses; send a long press once
+at 1 second while held. An active turn stops without waiting for a gesture.
+Keyboard and assistive activation invoke the primary action directly; the
+expanded gesture menu provides untimed alternatives. The microphone mute stops listening and disables wake, without
 changing output volume. On-device **Hey Nova** is optional: when the browser
 cannot run local recognition, describe the limitation and leave Action usable.
 A receive-only Live announcement must not ask permission or claim to be

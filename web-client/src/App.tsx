@@ -607,7 +607,7 @@ function OwnerApp() {
   const handleAction = () => {
     if (ws.state === "processing" || ws.state === "speaking" ||
         (realtime.state !== "stopped" && realtime.state !== "warm-quiet" && realtime.state !== "standby") ||
-        talkingRef.current) {
+        talkingRef.current || followUpListening || acceptPush.current) {
       stopVoice();
       if (typeof AudioContext === "function") { audio.preparePlayback(); audio.cue("stop"); }
       return;
@@ -725,8 +725,9 @@ function OwnerApp() {
           context={viewContext}
           route={deviceRoute || activeRoute}
           state={chatOnly ? "Chat-only · Voice unavailable" : voiceStatus}
-          connection={
+          connection={powerSlot => (
             <ConfigPanel
+              powerSlot={powerSlot}
               compact={!companionOpen}
               chatOnly={chatOnly}
               connected={isConnected}
@@ -742,7 +743,7 @@ function OwnerApp() {
               }}
               onDisconnect={() => client.disconnect()}
             />
-          }
+          )}
         >
           <CompanionControls browserId={deviceId} credential={browserCredential}
             epoch={connectionEpoch}
@@ -774,6 +775,7 @@ function OwnerApp() {
             wakeStatus={wakeStatus}
             onMicMute={handleMicMute}
             onAction={handleAction}
+            onActionPress={() => { if (typeof AudioContext === "function") audio.preparePlayback(); }}
             onGesture={gesture => client.button(gesture)}
             noVoice={chatOnly}
             compact={!companionOpen}

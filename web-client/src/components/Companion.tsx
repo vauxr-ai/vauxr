@@ -7,7 +7,7 @@ interface Props {
   context: string;
   route: string;
   state: string;
-  connection: ReactNode;
+  connection: ReactNode | ((powerSlot: HTMLDivElement | null) => ReactNode);
   children: ReactNode;
 }
 const MOBILE_QUERY = "(max-width: 760px)";
@@ -25,6 +25,7 @@ export default function Companion({
   children,
 }: Props) {
   const [mobile, setMobile] = useState(false);
+  const [powerSlot, setPowerSlot] = useState<HTMLDivElement | null>(null);
   const panel = useRef<HTMLElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const close = useRef<HTMLButtonElement>(null);
@@ -146,25 +147,28 @@ export default function Companion({
           <h2>{route}</h2>
           <p role="status">{state}</p>
         </div>
-        {open ? (
-          <button
-            ref={close}
-            onClick={() => onOpen(false)}
-            aria-label={chatOnly ? "Collapse text companion" : "Collapse voice companion"}
-          >
-            ×
-          </button>
-        ) : (
-          <button
-            ref={trigger}
-            onClick={() => onOpen(true)}
-            aria-expanded={false}
-            aria-controls="voice-companion"
-            aria-label={chatOnly ? "Expand text companion" : "Expand voice companion"}
-          >
-            ↗
-          </button>
-        )}
+        <div className="companion-header-actions">
+          <div ref={setPowerSlot} />
+          {open ? (
+            <button
+              ref={close}
+              onClick={() => onOpen(false)}
+              aria-label={chatOnly ? "Collapse text companion" : "Collapse voice companion"}
+            >
+              ×
+            </button>
+          ) : (
+            <button
+              ref={trigger}
+              onClick={() => onOpen(true)}
+              aria-expanded={false}
+              aria-controls="voice-companion"
+              aria-label={chatOnly ? "Expand text companion" : "Expand voice companion"}
+            >
+              ↗
+            </button>
+          )}
+        </div>
       </header>
       {open && (
         <>
@@ -178,7 +182,7 @@ export default function Companion({
       {/* Both owners stay mounted when collapsed or navigating. */}
       <div className="companion-body">
         {children}
-        <div className="companion-connection">{connection}</div>
+        <div className="companion-connection">{typeof connection === "function" ? connection(powerSlot) : connection}</div>
       </div>
     </section>
   );

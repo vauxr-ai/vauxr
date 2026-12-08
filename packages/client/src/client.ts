@@ -52,6 +52,8 @@ export class VauxrClient {
   private standardState?: VauxrState;
   private lastState = VauxrState.DISCONNECTED;
   private lastLiveTranscript = "";
+  private lastSocketError = "";
+  private lastRealtimeError = "";
 
   constructor(private readonly options: VauxrClientOptions = {}) {
     this.audio = options.audio ?? createWebAudioAdapter();
@@ -64,13 +66,13 @@ export class VauxrClient {
           this.acceptingStandardPcm = true;
           this.socket.setState("listening");
         }
-        if (!this.authenticated) {
-          this.authenticated = true;
-          this.reportVolume();
-        }
         events?.onReady?.();
       },
       onControl: message => {
+        if (message.type === "hello" && !this.authenticated) {
+          this.authenticated = true;
+          this.reportVolume();
+        }
         options.onControl?.(message);
         if (events?.onControl) { events.onControl(message); return; }
         if (message.type === "device.control") this.applyControl(message);
@@ -127,13 +129,29 @@ export class VauxrClient {
       },
     });
     this.realtime = createRealtime(this.socket.sendJson);
+    let previousSocketState = this.socket.state;
     this.socket.subscribe(() => {
-      if (this.socket.state === "disconnected" && this.lastState !== VauxrState.DISCONNECTED &&
-          this.lastState !== VauxrState.ERROR) this.clearMedia();
+      const disconnected = this.socket.state === "disconnected" && previousSocketState !== "disconnected";
+      previousSocketState = this.socket.state;
+      if (disconnected && this.identity) {
+        this.authenticated = false;
+        this.identity = undefined;
+        this.clearMedia();
+      }
       this.notifyState();
+      const error = this.socket.connectionError;
+      if (error !== this.lastSocketError) {
+        this.lastSocketError = error;
+        if (error) options.onError?.(new Error(error));
+      }
     });
     this.realtime.subscribe(() => {
       this.notifyState();
+      const error = this.realtime.error;
+      if (error !== this.lastRealtimeError) {
+        this.lastRealtimeError = error;
+        if (error) options.onError?.(new Error(error));
+      }
       if (this.realtime.transcript !== this.lastLiveTranscript) {
         this.lastLiveTranscript = this.realtime.transcript;
         options.onTranscript?.(this.lastLiveTranscript);
@@ -208,10 +226,14 @@ export class VauxrClient {
 
   async action() {
     const state = this.state;
-    if (this.micMuted || !this.identity || [VauxrState.DISCONNECTED, VauxrState.CONNECTING, VauxrState.ERROR].includes(state)) return;
-    if (state === VauxrState.WARM_QUIET) { this.realtime.resume(); return; }
-    if (state !== VauxrState.IDLE && state !== VauxrState.FOLLOW_UP) { this.cancel(); return; }
+    if (!this.authenticated || !this.identity || state === VauxrState.ERROR) return;
+    if (![VauxrState.IDLE, VauxrState.FOLLOW_UP, VauxrState.WARM_QUIET].includes(state)) {
+      this.cancel();
+      return;
+    }
+    if (this.micMuted) return;
     this.disarmWake();
+    if (state === VauxrState.WARM_QUIET) { this.realtime.resume(); return; }
     this.audio.preparePlayback();
     this.audio.cue("wake");
     if (this.mode === "live") {
@@ -286,7 +308,7 @@ export class VauxrClient {
   }
 
   button(gesture: DeviceGesture) {
-    if (this.socket.state !== "disconnected" && this.socket.state !== "connecting")
+    if (this.authenticated)
       this.socket.sendJson({ type: "device.button", button: "action", gesture });
   }
 

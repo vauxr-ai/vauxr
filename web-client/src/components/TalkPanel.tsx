@@ -15,6 +15,7 @@ interface Props {
   wakeStatus?: string;
   onMicMute?: () => void;
   onAction?: () => void;
+  onActionPress?: () => void;
   onGesture?: (gesture: DeviceGesture) => void;
   compact?: boolean;
   noVoice?: boolean;
@@ -109,6 +110,7 @@ export default function TalkPanel(props: Props) {
         micMuted={!!props.micMuted}
         wakeStatus={props.wakeStatus}
         onAction={props.onAction ?? onTalkStart}
+        onActionPress={props.onActionPress}
         onStart={onTalkStart}
         onEnd={onTalkEnd}
         onMicMute={props.onMicMute ?? (() => {})}

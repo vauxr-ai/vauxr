@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { browserIdentity, maintainIdentity } from "../auth/browser";
 
 export function validateVoiceUrl(value: string) {
@@ -19,6 +20,7 @@ export function validateVoiceUrl(value: string) {
   return url.href;
 }
 interface Props {
+  powerSlot: HTMLDivElement | null;
   compact?: boolean;
   chatOnly?: boolean;
   connected: boolean;
@@ -29,6 +31,7 @@ interface Props {
   onPowerOn?: () => void;
 }
 export default function ConfigPanel({
+  powerSlot,
   compact = false,
   chatOnly = false,
   connected,
@@ -141,22 +144,23 @@ export default function ConfigPanel({
   return (
     <div className={`auth-panel voice-connection ${compact ? "compact" : ""}`}>
       {message && <p role="alert">{message}</p>}
-      {active ? (
-        <button
-          onClick={() => {
-            stopRequested.current = true;
-            onEnrollmentChange?.(false);
-            onDisconnect();
-            release.current?.();
-          }}
-        >
-          {connecting ? "Cancel power on" : "Power off"}
-        </button>
-      ) : (
-        <button className="emulator-power" disabled={enrolling} onClick={() => void connect(false)}>
-          Power on
-        </button>
-      )}
+      {powerSlot && createPortal(
+        active ? (
+          <button type="button" className="emulator-power focus-ring"
+            onClick={() => {
+              stopRequested.current = true;
+              onEnrollmentChange?.(false);
+              onDisconnect();
+              release.current?.();
+            }}>
+            {connecting ? "Cancel power on" : "Power off"}
+          </button>
+        ) : (
+          <button type="button" className="emulator-power focus-ring" disabled={enrolling}
+            onClick={() => void connect(false)}>
+            Power on
+          </button>
+        ), powerSlot)}
       <details>
         <summary>{chatOnly ? "Browser connection (text-only)" : "Browser voice connection"}</summary>
         <p>
