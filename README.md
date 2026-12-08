@@ -68,7 +68,7 @@ password manager, acknowledge that save, and then log in. No auth token or
 Vauxr enables WebRTC by default for capable clients. With no configuration, the
 trusted origin is `http://localhost:8080`; its local IPv4 address is selected
 for ICE. For a physical device or remote browser, set `owner.origin` in
-[`config/config.json`](docs/configuration.md#server-settings-and-pairing) to the
+[`config.json`](docs/configuration.md#server-settings-and-pairing) to the
 exact reachable HTTP or HTTPS origin. If it resolves to a local IPv4 interface,
 Vauxr uses that address for ICE. Otherwise set `realtime.host` explicitly; a client falls back to WebSocket when no usable ICE host is found.
 
@@ -95,7 +95,7 @@ For a smaller image without WebRTC, add `--build-arg VAUXR_EXTRAS=acme` to the b
 docker build -t vauxr:local .
 docker run -d --name vauxr \
   -p 127.0.0.1:8080:8080 -p 127.0.0.1:8765:8765 \
-  -e REALTIME_ENABLED=0 -v vauxr-config:/config -v vauxr-data:/data vauxr:local
+  -e REALTIME_ENABLED=0 -e VAUXR_CONFIG_DIR=/config -v vauxr-config:/config -v vauxr-data:/data vauxr:local
 docker exec -it vauxr vauxr-owner claim
 ```
 

@@ -4,7 +4,7 @@ Vauxr keeps server configuration and mutable state in separate directories.
 
 | Environment variable | Native default | Docker image | Contents |
 | --- | --- | --- | --- |
-| `VAUXR_CONFIG_DIR` | `./config` | `/config` | Nonsecret `config.json`; can be provisioned read-only |
+| `VAUXR_CONFIG_DIR` | `.` | `.` | Nonsecret `config.json`; can be provisioned read-only |
 | `VAUXR_DATA_DIR` | `./data` | `/data` | Writable runtime state and credentials |
 
 Relative paths are resolved from the process working directory. The old
@@ -29,7 +29,7 @@ Certificates and model caches live separately. Lock files store no settings.
 
 ## Server settings and pairing
 
-Put nonsecret settings in `config/config.json` (or `$VAUXR_CONFIG_DIR/config.json`).
+Put nonsecret settings in `config.json` (or `$VAUXR_CONFIG_DIR/config.json`).
 Startup creates missing directories and seeds a missing file with built-in pairing
 prompts only. It does not write environment overrides or credentials to the file
 and never overwrites an existing file. Provision it before first boot or edit it

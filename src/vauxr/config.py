@@ -318,7 +318,7 @@ def load_config(data_dir: str | None = None, *, config_dir: str | None = None) -
     if data_dir is None:
         data_dir = EnvVars.VAUXR_DATA_DIR.fallback("./data")
     if config_dir is None:
-        config_dir = EnvVars.VAUXR_CONFIG_DIR.fallback("./config")
+        config_dir = EnvVars.VAUXR_CONFIG_DIR.fallback(".")
     settings = _read_settings(config_dir)
     path, env, value = settings.path, EnvVars, settings.value
     settings.section("server", "ws_port http_port log_level streaming_tts_idle_pause_ms device_id_length")

@@ -40,7 +40,7 @@ def test_load_config_defaults(monkeypatch: pytest.MonkeyPatch, tmp_path) -> None
     assert c.agent.ws_path == "/agent"
     assert c.device.token == "test-device-token"
     assert c.data_dir == "./data"
-    assert c.config_dir == "./config"
+    assert c.config_dir == "."
     assert c.stt.host == "127.0.0.1"
     assert c.stt.port == 10300
     assert c.tts.host == "127.0.0.1"
@@ -317,10 +317,11 @@ def test_fresh_startup_uses_independent_sibling_defaults(monkeypatch, tmp_path, 
     if override == "data":
         monkeypatch.setenv("VAUXR_DATA_DIR", str(tmp_path / "custom-data"))
     cfg_mod.initialize_config()
-    config_dir = tmp_path / ("custom-config" if override == "config" else "config")
+    config_dir = tmp_path / "custom-config" if override == "config" else tmp_path
     data_dir = tmp_path / ("custom-data" if override == "data" else "data")
     assert (config_dir / "config.json").is_file()
     assert data_dir.is_dir()
+    assert not (tmp_path / "config").exists()
     assert not (data_dir / "config" / "config.json").exists()
     assert not (tmp_path / "legacy").exists()
     assert not (data_dir / "config.json").exists()

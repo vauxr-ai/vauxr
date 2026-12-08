@@ -15,7 +15,7 @@
   and explicit console setup in `docs/authz/owner-v1.md`; `DEVICE_TOKEN` grants no access. Run from the repo root —
   static file serving resolves `web-client/dist` relative to the current working directory.
   Example: `python3 -m vauxr` after building the client.
-- `VAUXR_CONFIG_DIR` holds nonsecret `config.json` (native `./config`, Docker `/config`).
+- `VAUXR_CONFIG_DIR` holds nonsecret `config.json` (default working directory; Docker examples explicitly use `/config`).
   Writable state, including `agents.json` and `authz.json`, lives in
   `VAUXR_DATA_DIR` (native `./data`, Docker `/data`).
 - **Web client** (`web-client/`, React+Vite): `npm run build` emits `web-client/dist`.

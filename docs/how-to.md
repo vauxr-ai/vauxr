@@ -157,7 +157,7 @@ limits are collected in the [explanation](../ARCHITECTURE.md).
 The default owner origin is exactly `http://localhost:8080`, so it is intended
 for a browser on the Vauxr host. If the browser instead uses a LAN IP,
 hostname, or a different external port, merge this example into
-`config/config.json`, substituting the exact browser URL:
+`config.json`, substituting the exact browser URL:
 
 ```json
 {"owner": {"origin": "http://192.168.1.20:8080"}}
@@ -212,8 +212,7 @@ selections (`speech.json`), agent/integration routing and active selection
 (`agents.json`), private authorization and enrollment proofs (`authz.json`), and
 device records (`devices.json`). Webhooks (`webhooks.json`) and the private Direct
 signing identity (`vauxr-identity.json`) have separate feature-specific stores.
-Server settings live separately in `./config/config.json` (Docker:
-`/config/config.json`). See [configuration schemas and validation](configuration.md).
+Server settings live separately in `./config.json` (Docker example: `/config/config.json` via `VAUXR_CONFIG_DIR`). See [configuration schemas and validation](configuration.md).
 The data directory is ignored by Git and can contain credentials and private keys.
 Keep a backup of this state before switching between deployment methods.
 
@@ -244,24 +243,3 @@ caches. If it fails, check that the mounts are writable directories, correct
 the problem, and rerun initialization before starting the gateway. Do not
 delete existing data to repair permissions. With rootless Docker, container
 IDs are mapped; do not assume host `chown 100:101` is correct.
-
-## Migrating existing installations
-
-Vauxr does not move an old `config.json` or read the legacy `DATA_DIR` variable.
-
-1. Find the old data directory and stop the gateway. In Docker, use
-   `docker inspect <container>` to identify the actual volume or bind sources.
-   Back up the original directory (including `config.json`) before changing mounts.
-2. Copy the old **nonsecret** `config.json` from that data directory into the
-   new config directory (`./config` natively or the mount at `/config` in Docker).
-   Don't overwrite an already provisioned config; review and merge its settings
-   intentionally. For a native default-layout install, use
-   `mkdir -p config && cp -n data/config.json config/config.json`.
-   If there was no config file, leave the new directory empty for startup to seed.
-3. Keep the existing writable state directory. Replace any old `DATA_DIR`
-   setting with `VAUXR_DATA_DIR` pointing to that same location. For Docker,
-   keep the existing `/data` mount and any firmware, recordings or speech-cache
-   mounts. Set `VAUXR_CONFIG_DIR` only if you need a different config path.
-4. Restart and check the expected owner origin, devices, agents and a voice
-   interaction before retiring the backup. The owner CLI must use the same
-   directories as the gateway.

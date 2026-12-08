@@ -46,7 +46,8 @@ RUN case ",${VAUXR_EXTRAS}," in *,realtime,*) \
     esac
 COPY --from=web-build /app/web-client/dist ./web-client/dist
 RUN mkdir -p /config /data && chown vauxr:vauxr /config /data
-ENV VAUXR_CONFIG_DIR=/config VAUXR_DATA_DIR=/data
+ENV VAUXR_DATA_DIR=/data
+RUN chown vauxr:vauxr /app
 USER vauxr
 EXPOSE 8765
 EXPOSE 8080
