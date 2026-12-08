@@ -270,11 +270,12 @@ bundled agents; removed-agent device assignments fall back to the default route.
 ### Browser device emulator
 
 The companion is a generic device, not a hardware replica. Put **Power** at
-the upper right and **Mic mute** below the face. Use the existing 36 × 22 pill
-proportion, neutral/off and violet/on tracks, a sliding white thumb, and a
-44 px control target. Keep the switch name stable; show On, Off, or Starting
-next to the pill. Starting uses the existing browser enrollment and can be
-canceled by switching off.
+the upper right and **Mic mute** below the face. Use a compact **Off | On**
+variant of the follow-up segmented control: a rounded outer border, muted
+unselected text, and a softly tinted, inset-bordered selected segment with
+accent text in both themes. Keep each binary control one labeled switch with
+one focus stop and a 44 px touch target. Power stays On while starting; switch
+it off to cancel the existing browser enrollment.
 
 Center a tactile **Action** button inside twelve evenly spaced circular LED
 pixels. Use a restrained conic bezel, a small bloom on each lit pixel, and

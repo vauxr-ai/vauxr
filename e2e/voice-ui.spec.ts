@@ -313,10 +313,12 @@ test("emulator switches and twelve LED lenses render on desktop and mobile in bo
   const power = page.getByRole("switch", { name: "Power" });
   const mute = page.getByRole("switch", { name: "Mic mute" });
   await expect(power).toHaveAttribute("aria-checked", "false");
+  await expect(power.locator('[data-selected="true"]')).toHaveText("Off");
   await expect(mute).toBeDisabled();
   await power.focus();
   await page.keyboard.press("Space");
   await expect(power).toHaveAttribute("aria-checked", "true");
+  await expect(power.locator('[data-selected="true"]')).toHaveText("On");
   await expect(mute).toBeEnabled();
 
   const pixels = page.locator(".emulator-pixel");
@@ -339,11 +341,13 @@ test("emulator switches and twelve LED lenses render on desktop and mobile in bo
       await page.keyboard.press("Space");
       await expect(mute).toBeFocused();
       await expect(mute).toHaveAttribute("aria-checked", "true");
+      await expect(mute.locator('[data-selected="true"]')).toHaveText("On");
       await expect(pixels.first()).toHaveCSS("--pixel-intensity", "0.240");
       await expect(action).toBeDisabled();
       if (width === 390 && theme === "dark") await capture(page, "emulator-390-dark-muted");
       await page.keyboard.press("Enter");
       await expect(mute).toHaveAttribute("aria-checked", "false");
+      await expect(mute.locator('[data-selected="true"]')).toHaveText("Off");
       await expect(action).toBeEnabled();
     }
   }
