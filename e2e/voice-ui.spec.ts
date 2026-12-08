@@ -551,7 +551,9 @@ test("Chat opens at the latest message and follows only near the bottom", async 
   await page.setViewportSize({ width: 1280, height: 844 });
   await login(page, server);
   await page.getByRole("switch", { name: "Power", checked: false }).click();
-  const chat = page.getByRole("region", { name: "Voice Assistant" }).locator(".chat-card");
+  const assistant = page.getByRole("region", { name: "Voice Assistant" })
+    .or(page.getByRole("dialog", { name: "Voice Assistant" }));
+  const chat = assistant.locator(".chat-card");
   const heading = chat.getByText("Chat", { exact: true });
   const list = chat.locator("ul");
   const composer = chat.getByRole("textbox", { name: "Message", exact: true });
