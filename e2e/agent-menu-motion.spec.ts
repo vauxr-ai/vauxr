@@ -41,8 +41,11 @@ for (const width of [390,768,1366]) for (const theme of ['light','dark']) {
     await page.mouse.move(0,0);
     const panel=(await menu.boundingBox())!;
     const trigger=(await summary.boundingBox())!;
-    expect(panel.y).toBeGreaterThanOrEqual(trigger.y+trigger.height+5);
-    expect(panel.y+panel.height).toBeLessThanOrEqual(page.viewportSize()!.height-16);
+    const lowerBound=page.viewportSize()!.height-16;
+    const fitsBelow=trigger.y+trigger.height+6+panel.height<=lowerBound;
+    if (fitsBelow) expect(panel.y).toBeGreaterThanOrEqual(trigger.y+trigger.height+5);
+    else expect(panel.y+panel.height).toBeLessThanOrEqual(trigger.y-5);
+    expect(panel.y+panel.height).toBeLessThanOrEqual(lowerBound);
     const defaultRow=page.locator('.agent-list > li').filter({has:page.locator('.pill').getByText('Default',{exact:true})});
     await expect(defaultRow).toHaveCount(1);
     await expect(defaultRow.getByRole('button',{name:/^(Default|Set as default)$/})).toHaveCount(0);

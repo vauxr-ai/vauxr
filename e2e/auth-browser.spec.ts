@@ -328,9 +328,9 @@ test("owner setup, signed pairing, scoped browser lifecycle, tabs, reload and lo
     subject: identity.deviceId,
   });
   await page.getByRole("switch", { name: "Power", checked: false }).click();
+  await page.getByRole("button", { name: "Expand Voice Assistant" }).click();
   await expect(page.getByRole("alert")).toContainText("Request failed");
   page.once("dialog", (dialog) => dialog.accept());
-  await page.getByRole("button", { name: "Expand Voice Assistant" }).click();
   await page.getByText("Browser voice connection", { exact: true }).click();
   await page.getByText("Re-enroll this browser", { exact: true }).click();
   await expect(
