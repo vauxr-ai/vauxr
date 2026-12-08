@@ -25,6 +25,9 @@ beforeEach(() => {
   mocks.ws.state = "connected";
   mocks.audio.startCapture.mockResolvedValue(undefined);
   mocks.request.mockImplementation(async (path: string) => ({ ok: true, json: async () => path === "/api/agents" ? [] : ({ voice: { mode: "standard" } }) }));
+  // The hook is mocked, but the shared client still constructs its own socket.
+  // Do not let a real connection failure race this test's simulated transport.
+  vi.stubGlobal("WebSocket", class { close() {} });
   vi.stubGlobal("isSecureContext", true);
   vi.stubGlobal("localStorage", { getItem: () => null, setItem: vi.fn() });
   Object.defineProperty(navigator, "mediaDevices", { configurable: true, value: { getUserMedia: vi.fn() } });
