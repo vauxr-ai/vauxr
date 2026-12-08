@@ -136,17 +136,19 @@ test("B2 themes, reserved desktop companion, phone focus and authenticated scree
             .getByRole("main")
             .evaluate((el) => (el as HTMLElement).inert),
         ).toBe(true);
-        await page
-          .getByRole("button", { name: "Collapse voice companion" })
-          .focus();
+        const power = page.getByRole("button", { name: "Power on", exact: true });
+        const close = page.getByRole("button", { name: "Collapse voice companion" });
+        await close.focus();
+        await page.keyboard.press("Shift+Tab");
+        await expect(power).toBeFocused();
         await page.keyboard.press("Shift+Tab");
         await expect(
           page.getByText("Browser voice connection", { exact: true }),
         ).toBeFocused();
         await page.keyboard.press("Tab");
-        await expect(
-          page.getByRole("button", { name: "Collapse voice companion" }),
-        ).toBeFocused();
+        await expect(power).toBeFocused();
+        await page.keyboard.press("Tab");
+        await expect(close).toBeFocused();
       }
       await screenshot(page, `${size}-${theme}-companion`);
       await page.keyboard.press("Escape");
