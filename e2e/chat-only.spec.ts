@@ -53,13 +53,13 @@ for (const width of [375, 390, 1366]) for (const theme of ["light", "dark"]) {
       await expect(companion.getByLabel("Conversation agent")).toBeEnabled();
       await closeAgentDetail(page);
       await companion.getByLabel("Conversation agent").selectOption(`int_${request.request_id}`);
-      await companion.getByText("Transcript", { exact: true }).click();
-      await expect(companion.getByLabel("Text message", { exact: true })).toBeEnabled();
+      await companion.getByText("Chat", { exact: true }).click();
+      await expect(companion.getByLabel("Message", { exact: true })).toBeEnabled();
       await expect(companion.getByRole("button", { name: /Hold to Talk|Action:/i })).toHaveCount(0);
       await expect(companion.getByRole("slider", { name: "Output volume" })).toHaveCount(0);
       await expect(companion.getByText("Chat-only · Voice unavailable", { exact: true })).toBeVisible();
       await closeAgentDetail(page);
-      await companion.getByLabel("Text message").fill("Explain the selected display name");
+      await companion.getByLabel("Message").fill("Explain the selected display name");
       await closeAgentDetail(page);
       await companion.getByRole("button", { name: "Send text", exact: true }).click();
       await expect.poll(() => agent.messages.some(frame => frame.type === "agent.transcript")).toBe(true);

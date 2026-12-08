@@ -82,11 +82,13 @@ background, but wake only resumes when the Voice Assistant is eligible to listen
 There is no hosted recognition fallback. A cross-browser WASM keyword detector
 is future work.
 
-## Use the transcript and session log
+## Use Chat and the session log
 
-Expand **Transcript** in the Voice Assistant to read voice transcripts or send a
+Expand **Chat** in the Voice Assistant to read voice transcripts or send a
 text message. The single-line field sits below the transcript. Select **Send
-text** or press Enter after finishing any input-method composition.
+text** or press Enter after finishing any input-method composition. Chat opens
+at the latest message and follows updates until you scroll up. Scroll back to
+the bottom to resume following.
 
 **Thinking** is a Standard voice state. Live shows listening, speaking,
 announcement playback, or warm quiet without switching to Thinking when

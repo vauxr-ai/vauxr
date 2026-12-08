@@ -78,8 +78,8 @@ for (const width of [390, 1366]) test(`saved profile drives registered runtime a
     await closeAgentDetail(page);
     await companion.getByLabel("Conversation agent", { exact: true }).selectOption(agent.id);
     await closeAgentDetail(page);
-    await companion.getByText("Transcript", { exact: true }).click();
-    await companion.getByLabel("Text message", { exact: true }).fill("Verify selected runtime");
+    await companion.getByText("Chat", { exact: true }).click();
+    await companion.getByLabel("Message", { exact: true }).fill("Verify selected runtime");
     await closeAgentDetail(page);
     await companion.getByRole("button", { name: "Send text", exact: true }).click();
     await expect(companion.getByLabel("Agent text response", { exact: true })).toContainText("Deterministic transport reply from profile-model");

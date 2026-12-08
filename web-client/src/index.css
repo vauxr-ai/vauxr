@@ -782,18 +782,35 @@
 .companion-controls button { margin: 8px 8px 0 0; }
 .companion.is-collapsed .companion-controls { grid-column: 1 / -1; grid-row: 2; margin: 0; }
 .companion.is-collapsed #companion-selected-agent { display: none; }
-.transcript-card { border: 1px solid var(--line); border-radius: var(--radius-control); }
-.transcript-card summary { cursor: pointer; padding: 8px 10px; }
-.transcript-card ul {
+.chat-card { border: 1px solid var(--line); border-radius: var(--radius-control); }
+.chat-card summary {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  list-style: none;
+  cursor: pointer;
+  padding: 8px 10px;
+  color: var(--text);
+  font-weight: 600;
+  border-radius: var(--radius-control);
+}
+.chat-card summary::-webkit-details-marker { display: none; }
+.chat-card summary svg { flex: none; color: var(--muted); transition: transform 150ms ease; }
+.chat-card[open] summary svg { transform: rotate(90deg); }
+@media (prefers-reduced-motion: reduce) {
+  .chat-card summary svg { transition: none; }
+}
+.chat-card ul {
   display: grid;
   gap: 6px;
   max-block-size: 10rem;
   overflow: auto;
+  overflow-anchor: none;
   padding: 8px 10px;
   border-top: 1px solid var(--line);
   color: var(--muted);
 }
-.transcript-card li { overflow-wrap: anywhere; white-space: pre-wrap; }
+.chat-card li { overflow-wrap: anywhere; white-space: pre-wrap; }
 .companion-text { display: grid; gap: 4px; border-top: 1px solid var(--line); padding: 8px; }
 .companion-text-field { position: relative; }
 .companion-text-field input {
@@ -816,7 +833,7 @@
 }
 .send-text svg { inline-size: 16px; block-size: 16px; }
 .send-text:disabled { color: var(--muted); }
-.companion.is-collapsed .transcript-card { display: none; }
+.companion.is-collapsed .chat-card { display: none; }
 .companion-log-toggle {
   order: 1;
   align-self: end;

@@ -19,10 +19,10 @@ for (const width of [390, 1366]) test(`built-in Support is independent and hones
   const companion = page.locator("#voice-companion");
   await expect(companion.getByLabel("Conversation agent")).toBeEnabled();
   await companion.getByLabel("Conversation agent").selectOption("vauxr-support");
-  const input = companion.getByRole("textbox", { name: "Text message" });
+  const input = companion.getByRole("textbox", { name: "Message" });
   const send = companion.getByRole("button", { name: "Send text", exact: true });
   await expect(input).toBeHidden();
-  await companion.getByText("Transcript", { exact: true }).click();
+  await companion.getByText("Chat", { exact: true }).click();
   await expect(input).toHaveAttribute("type", "text");
   await expect(send).toBeDisabled();
   await input.fill("  ");

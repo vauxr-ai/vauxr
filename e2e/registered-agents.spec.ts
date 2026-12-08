@@ -55,9 +55,9 @@ for (const width of [390, 1366])
       .selectOption({ label: "Household assistant" });
     console.log(`Registered agent ${width}: agent selected`);
     await closeAgentDetail(page);
-    await companion.getByText("Transcript", { exact: true }).click();
+    await companion.getByText("Chat", { exact: true }).click();
     await companion
-      .getByLabel("Text message", { exact: true })
+      .getByLabel("Message", { exact: true })
       .fill("Help with the household");
     await closeAgentDetail(page);
     await companion

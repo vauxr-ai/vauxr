@@ -189,9 +189,9 @@ it("chat-only policy removes microphone and output controls without starting cap
   fireEvent.keyUp(window, { key: " ", code: "Space" });
   expect(mocks.audio.startCapture).toHaveBeenCalledTimes(starts);
   expect(localStorage.setItem).toHaveBeenCalledTimes(modeWrites);
-  expect(screen.getByLabelText("Text message")).not.toBeVisible();
-  fireEvent.click(screen.getByText("Transcript", { exact: true }));
-  expect(screen.getByLabelText("Text message")).toBeEnabled();
+  expect(screen.getByLabelText("Message")).not.toBeVisible();
+  fireEvent.click(screen.getByText("Chat", { exact: true }));
+  expect(screen.getByLabelText("Message")).toBeEnabled();
 });
 
 it("plays idle announcements separately and applies remote volume and mute", async () => {

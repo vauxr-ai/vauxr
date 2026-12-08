@@ -1,5 +1,6 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ownerFetch, jsonResponse, randomId } from "../auth/api";
+import Icon from "./Icon";
 import { useAgents, type ApiAgent } from "../hooks/useAgents";
 
 interface Props {
@@ -23,7 +24,14 @@ export default function CompanionControls({ browserId, credential, epoch, connec
   const [chatError, setChatError] = useState("");
   const chatGeneration = useRef(0);
   const composing = useRef(false);
-  const fieldId = useId();
+  const chatList = useRef<HTMLUListElement>(null);
+  const followChat = useRef(true);
+  const [chatOpen, setChatOpen] = useState(false);
+  useLayoutEffect(() => {
+    const list = chatList.current;
+    // Read follow intent from the last scroll, before new content changed the height.
+    if (list && chatOpen && followChat.current) list.scrollTop = list.scrollHeight;
+  }, [chatOpen, transcript, reply]);
   const canSend = connected && !!browserId && !!text.trim() && !busy && !chatBusy;
   useEffect(() => { chatGeneration.current++; return () => {chatGeneration.current++;}; }, [browserId, epoch]);
   const [refresh, setRefresh] = useState(0);
@@ -64,9 +72,15 @@ export default function CompanionControls({ browserId, credential, epoch, connec
       </select>
     </label>
     <p id="companion-selected-agent" className="text-xs">{agents.find(agent => agent.id === agentId)?.name || "Select a conversation agent for this browser."}</p>
-    <details className="transcript-card">
-      <summary>Transcript</summary>
-      <ul aria-label="Conversation transcript" aria-live="polite">
+    <details className="chat-card" onToggle={event => {
+      if (event.currentTarget.open) followChat.current = true;
+      setChatOpen(event.currentTarget.open);
+    }}>
+      <summary className="focus-ring"><Icon name="chevron-right" size={14} />Chat</summary>
+      <ul ref={chatList} aria-label="Conversation transcript" aria-live="polite" onScroll={event => {
+        const list = event.currentTarget;
+        if (chatOpen) followChat.current = list.scrollHeight - list.clientHeight - list.scrollTop <= 24;
+      }}>
         {transcript.map(line => <li key={line.id}>{line.text}</li>)}
         {reply && <li aria-label="Agent text response">{reply}</li>}
         {!transcript.length && !reply && <li>Your transcript will appear here.</li>}
@@ -86,9 +100,8 @@ export default function CompanionControls({ browserId, credential, epoch, connec
       }).catch(() => setChatError("Text request failed or its outcome is uncertain. Check action status before sending again."))
         .finally(() => setChatBusy(false));
     }}>
-        <label htmlFor={fieldId}>Text message</label>
         <div className="companion-text-field">
-          <input id={fieldId} type="text" maxLength={2000} className="focus-ring"
+          <input aria-label="Message" placeholder="Message…" type="text" maxLength={2000} className="focus-ring"
             value={text} disabled={!connected || !browserId || chatBusy}
             onChange={event => setText(event.target.value)}
             onCompositionStart={() => { composing.current = true; }}

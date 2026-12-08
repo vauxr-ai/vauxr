@@ -54,9 +54,9 @@ test("sends real text operation with browser proof, shows response and never req
   const getUserMedia = vi.fn();
   vi.stubGlobal("navigator", { mediaDevices: { getUserMedia } });
   const { rerender } = render(<CompanionControls {...props} connected={false} />);
-  const input = screen.getByLabelText("Text message");
+  const input = screen.getByLabelText("Message");
   expect(input).not.toBeVisible();
-  await user.click(screen.getByText("Transcript", { exact: true }));
+  await user.click(screen.getByText("Chat", { exact: true }));
   const send = screen.getByRole("button", { name: "Send text" });
   expect(input).toBeDisabled();
   expect(send).toBeDisabled();

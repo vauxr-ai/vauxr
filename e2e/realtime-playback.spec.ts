@@ -61,7 +61,7 @@ test("realtime playback survives transcript overlap and restart with bounded dia
     const send = (message: Record<string, unknown>) => socket.send(JSON.stringify(message));
     const deviceState = talk.locator(".emulator-state");
     const header = page.locator(".companion-header [role=status]");
-    const transcript = page.locator(".transcript-card");
+    const transcript = page.locator(".chat-card");
     await expect(deviceState).toHaveText("Live listening");
     send({ type: "transcript", text: "Stale Standard transcript" });
     send({ type: "realtime.transcript", role: "user", turn_id: "final-user", text: "Final Live user", final: true });

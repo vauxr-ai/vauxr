@@ -302,10 +302,13 @@ listening; its Action is **Stop reply**. When warm quiet, show that voice input
 is paused. Keep the controls operable on narrow screens and preserve the
 separate legacy Standard push-to-talk mode.
 
-Keep Transcript collapsed by default. On expansion, place the transcript list
-above the labeled single-line composer, with a paper-airplane submit control
-inside the field. Enter submits except during text composition. Disable send
-for blank text or a disconnected browser.
+Keep Chat collapsed by default. Use a themed disclosure heading with a small
+rotating chevron in place of the native marker. On expansion, place the
+transcript above the single-line composer. Scroll to the latest message on open
+and follow updates only within 24 px of the bottom. Give the field the accessible
+name **Message** and the placeholder **Message…**, with a paper-airplane submit
+control inside. Enter submits except during text composition. Disable send for
+blank text or a disconnected browser.
 
 Use a compact Show Log toggle rather than inline browser diagnostics. Dock the
 Log at the bottom of the center workspace on desktop, below the voice controls

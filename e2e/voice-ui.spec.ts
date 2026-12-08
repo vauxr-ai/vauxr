@@ -533,3 +533,63 @@ test("Log docks in the center on desktop and below Voice Assistant controls on m
   await expect(log).toHaveCount(0);
   await expect(toggle).toBeFocused();
 });
+
+test("Chat opens at the latest message and follows only near the bottom", async ({ page, server }) => {
+  let sendTranscript: (text: string) => void;
+  await page.routeWebSocket(/\/device$/, socket => {
+    sendTranscript = text => socket.send(JSON.stringify({ type: "transcript", text }));
+    socket.onMessage(message => {
+      if (typeof message === "string" && JSON.parse(message).type === "hello")
+        socket.send(JSON.stringify({ type: "hello" }));
+    });
+  });
+  await page.setViewportSize({ width: 1280, height: 844 });
+  await login(page, server);
+  await page.getByRole("switch", { name: "Power", checked: false }).click();
+  const chat = page.getByRole("region", { name: "Voice Assistant" }).locator(".chat-card");
+  const heading = chat.getByText("Chat", { exact: true });
+  const list = chat.locator("ul");
+  const composer = chat.getByRole("textbox", { name: "Message", exact: true });
+  const transcript = (count: number) => Array.from({ length: count }, (_, i) => `Transcript line ${i + 1}`).join("\n");
+  const distance = () => list.evaluate(el => el.scrollHeight - el.clientHeight - el.scrollTop);
+  const scroll = (position: "top" | "near-bottom") => list.evaluate((el, position) => {
+    el.scrollTop = position === "top" ? 0 : el.scrollHeight - el.clientHeight - 20;
+    el.dispatchEvent(new Event("scroll"));
+  }, position);
+
+  await expect(chat).not.toHaveAttribute("open");
+  await expect(composer).toBeHidden();
+  await expect.poll(() => typeof sendTranscript).toBe("function");
+  sendTranscript!(transcript(30));
+  await expect(list).toContainText("Transcript line 30");
+  await heading.click();
+  await expect(composer).toHaveAttribute("placeholder", "Message…");
+  await expect.poll(distance).toBeLessThanOrEqual(1);
+  sendTranscript!(transcript(40));
+  await expect(list).toContainText("Transcript line 40");
+  await expect.poll(distance).toBeLessThanOrEqual(1);
+  await scroll("top");
+  sendTranscript!(transcript(50));
+  await expect(list).toContainText("Transcript line 50");
+  expect(await list.evaluate(el => el.scrollTop)).toBe(0);
+  await scroll("near-bottom");
+  expect(await distance()).toBeCloseTo(20, 0);
+  sendTranscript!(transcript(60));
+  await expect(list).toContainText("Transcript line 60");
+  await expect.poll(distance).toBeLessThanOrEqual(1);
+  await scroll("top");
+  await heading.click();
+  await heading.click();
+  await expect.poll(distance).toBeLessThanOrEqual(1);
+
+  for (const theme of ["light", "dark"]) {
+    await page.setViewportSize({ width: 1280, height: 844 });
+    await page.getByLabel("Appearance").selectOption(theme);
+    for (const width of [1280, 390]) {
+      await page.setViewportSize({ width, height: 844 });
+      await expect(composer).toBeVisible();
+      await composer.scrollIntoViewIfNeeded();
+      await capture(page, `chat-${width}-${theme}`);
+    }
+  }
+});
