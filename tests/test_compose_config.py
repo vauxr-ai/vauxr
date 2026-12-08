@@ -101,7 +101,7 @@ def test_compose_owner_environment(
     container_environment = {key: value for key, value in rendered.items() if value is not None}
     assert {key: value for key, value in container_environment.items() if key in OWNER_KEYS} == host
     assert_origin(container_environment, expected)
-    assert container_environment["DEVICE_TOKEN"] == ""
+    assert "DEVICE_TOKEN" not in container_environment
     assert "SSL_CERT_FILE" not in container_environment
     assert all("root.crt" not in volume["target"] for volume in service["volumes"])
 

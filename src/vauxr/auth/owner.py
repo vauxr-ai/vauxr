@@ -2,7 +2,6 @@
 
 import hmac
 import ipaddress
-import os
 import re
 import secrets
 import time
@@ -25,7 +24,9 @@ def generate_token() -> str:
 
 
 def environment_token() -> str | None:
-    token = os.environ.get("OPERATOR_TOKEN")
+    from vauxr.config import EnvVars
+
+    token = EnvVars.OPERATOR_TOKEN.read()
     if token is not None and not TOKEN_PATTERN.fullmatch(token):
         raise ValueError("OPERATOR_TOKEN must be generated with vauxr-owner generate-token; empty is invalid")
     return token
@@ -33,8 +34,12 @@ def environment_token() -> str | None:
 
 def trusted_origin(value: str, scheme: str = "https") -> str:
     """Require canonical ASCII DNS/IP authority; never derive trust from a request."""
-    parsed = urlsplit(value)
     error = "Owner origin must be an exact canonical " + scheme.upper() + " origin"
+    try:
+        parsed = urlsplit(value)
+        port = parsed.port
+    except ValueError:
+        raise ValueError(error) from None
     if (parsed.scheme != scheme or not parsed.hostname or parsed.username or parsed.password
             or parsed.path or parsed.query or parsed.fragment or value != f"{scheme}://{parsed.netloc}"):
         raise ValueError(error)
@@ -54,7 +59,6 @@ def trusted_origin(value: str, scheme: str = "https") -> str:
                                       for label in host.split(".")):
             raise ValueError(error) from None
         canonical_host = host
-    port = parsed.port  # Also rejects invalid/out-of-range ports.
     authority = canonical_host + (f":{port}" if port is not None else "")
     # Browsers omit explicit default ports from both Host and Origin.
     if parsed.netloc != authority or port in (0, {"http": 80, "https": 443}[scheme]):
@@ -63,16 +67,9 @@ def trusted_origin(value: str, scheme: str = "https") -> str:
 
 
 def configured_origin() -> str:
-    """Presence of TLS settings selects TLS, even if empty or malformed."""
-    if "OWNER_HTTPS_ORIGIN" in os.environ or "OWNER_TRUSTED_PROXIES" in os.environ:
-        origin = trusted_origin(os.environ.get("OWNER_HTTPS_ORIGIN", ""))
-        raw = os.environ.get("OWNER_TRUSTED_PROXIES")
-        if raw is not None:
-            # Empty lists/entries are configuration mistakes, not LAN selection.
-            for value in raw.split(","):
-                ipaddress.ip_network(value.strip())
-        return origin
-    return trusted_origin(os.environ.get("OWNER_HTTP_ORIGIN", "http://localhost:8080"), "http")
+    from vauxr.config import get_config
+
+    return get_config().owner.origin
 
 
 class OwnerError(Exception):

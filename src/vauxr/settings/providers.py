@@ -11,7 +11,7 @@ import re
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from vauxr.config import get_config
+from vauxr.config import EnvVars, get_config
 from vauxr.config_files import locked, read_json, update_json, write_json
 
 ID = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}\Z")
@@ -150,7 +150,7 @@ class ProviderStore:
                 {
                     **p,
                     "credential_configured": bool(
-                        os.environ.get("OPENAI_API_KEY")
+                        EnvVars.OPENAI_API_KEY.read()
                         if p["auth"] == "environment"
                         else secrets.get("provider:" + p["id"])
                         if p["auth"] == "inline"
@@ -164,7 +164,7 @@ class ProviderStore:
                 "speech_profile_adapters": ["openai"],
                 "realtime_auth": "environment",
                 "discovery": "models only; metadata, no inference",
-                "openai_environment_configured": bool(os.environ.get("OPENAI_API_KEY")),
+                "openai_environment_configured": bool(EnvVars.OPENAI_API_KEY.read()),
             },
         }
 
@@ -234,7 +234,7 @@ def resolve_profile(profile_id: str, directory: Path | None = None) -> dict:
     if profile is None:
         raise ValueError("Provider profile unavailable")
     key = (
-        os.environ.get("OPENAI_API_KEY")
+        EnvVars.OPENAI_API_KEY.read()
         if profile["auth"] == "environment"
         else store.secrets.read().get("provider:" + profile_id)
         if profile["auth"] == "inline"
@@ -253,4 +253,4 @@ def resolve_profile(profile_id: str, directory: Path | None = None) -> dict:
 def speech_credential(backend_id: str) -> str | None:
     store = ProviderStore()
     identity = store.read()["speech_auth"].get(backend_id)
-    return resolve_profile(identity)["api_key"] if identity else os.environ.get("OPENAI_API_KEY")
+    return resolve_profile(identity)["api_key"] if identity else EnvVars.OPENAI_API_KEY.read()

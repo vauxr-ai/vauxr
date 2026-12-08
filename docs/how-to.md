@@ -17,8 +17,9 @@ choose **Disable telemetry**. Disabling stops collection and sends, cancels
 retries and clears queued reports and the monthly identifier. The choice
 survives restarts and upgrades.
 
-For a server-wide override, set `VAUXR_TELEMETRY_ENABLED=false` in the server's
-environment and restart it. This takes precedence over the saved choice.
+For a server-wide override, set `telemetry.enabled` to `false` in `config.json`
+or set `VAUXR_TELEMETRY_ENABLED=false` in the server's environment and restart.
+Either setting takes precedence over the saved choice.
 When enabled, the server sends reports over HTTPS to
 `https://telemetry.vauxr.ai/v1/reports`.
 
@@ -101,7 +102,7 @@ owns the audio envelope and synthesis limits.
 ## Recover an owner-origin mismatch
 
 1. Record the exact URL used by the browser, including external port and scheme.
-2. Compare it with the deployment's `OWNER_HTTP_ORIGIN` or `OWNER_HTTPS_ORIGIN`.
+2. Compare it with `owner.origin` in the deployment's `config.json` (or its legacy environment fallback).
    For TLS termination, also verify the explicit trusted proxy configuration.
 3. Correct the deployment environment and restart using the same persistent data.
    Follow [origin/TLS setup](#browser-on-another-machine-or-address).
@@ -155,14 +156,15 @@ limits are collected in the [explanation](../ARCHITECTURE.md).
 
 The default owner origin is exactly `http://localhost:8080`, so it is intended
 for a browser on the Vauxr host. If the browser instead uses a LAN IP,
-hostname, or a different external port, set `OWNER_HTTP_ORIGIN` to that exact
-browser origin before starting Vauxr. A `.env` file is one optional mechanism;
-an exported environment variable or your deployment configuration works too.
+hostname, or a different external port, merge this example into
+`data/config.json`, substituting the exact browser URL:
 
-```bash
-# Example only: use the exact URL entered in the browser.
-VAUXR_BIND_ADDRESS=0.0.0.0 OWNER_HTTP_ORIGIN=http://192.168.1.20:8080 docker compose up -d
+```json
+{"owner": {"origin": "http://192.168.1.20:8080"}}
 ```
+
+For Compose, also publish the listeners on a reachable address, for example
+with `VAUXR_BIND_ADDRESS=0.0.0.0 docker compose up -d`. No dotenv file is needed.
 
 Restart the stack and run the claim command with the same deployment
 environment after changing the origin. The server never learns a trusted origin
@@ -172,9 +174,9 @@ from a browser request, Host header, or DNS lookup. See
 ## Optional HTTPS and proxy
 
 LAN HTTP/WS is the simplest supported path. For browser-trusted HTTPS/WSS, set
-`OWNER_HTTPS_ORIGIN` to the exact HTTPS browser origin and, if TLS terminates at
-a reverse proxy, set `OWNER_TRUSTED_PROXIES` to the proxy's exact address or
-network. Establish a browser-trusted certificate first; malformed TLS/proxy
+`owner.origin` to the exact HTTPS browser origin. If TLS terminates at a reverse proxy,
+list its exact address or network in `owner.trusted_proxies`; otherwise configure the
+[`tls` section](configuration.md#server-settings-and-pairing) for native HTTPS. Establish a browser-trusted certificate first; malformed TLS/proxy
 configuration fails closed and never downgrades to HTTP. The
 [owner boundary](../src/vauxr/web/owner.py) implements exact Host/Origin and proxy checks.
 

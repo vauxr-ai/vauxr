@@ -18,8 +18,8 @@ configure and select. OpenClaw is an optional external agent, not a prerequisite
 Usage reporting is on by default, without an owner login. To turn it off,
 sign in and choose **Disable telemetry** in **Privacy & telemetry**, the last
 section in Settings. Your choice survives restarts and upgrades. To start a
-server with reporting forced off, set `VAUXR_TELEMETRY_ENABLED=false` in its
-environment before launch. When enabled, the server sends reports over HTTPS to
+server with reporting forced off, set `telemetry.enabled` to `false` in
+`data/config.json` or set `VAUXR_TELEMETRY_ENABLED=false` in its environment. When enabled, the server sends reports over HTTPS to
 `https://telemetry.vauxr.ai/v1/reports`. When a report is available, **Exact serialized payload**
 shows its JSON. An IP address is not a report field, but the AWS collector can see
 the source IP address of a network request.
@@ -57,7 +57,8 @@ Open the portal, enter the one-time claim code, save the generated operator toke
 in a password manager, confirm the save, and log in. Expected: Agents and Settings
 load. Keep the token private; it is a recovery/login credential, not plugin config.
 Use the exact localhost origin above: changing scheme, hostname or port changes
-the owner boundary. This local exercise does not configure remote owner access.
+the owner boundary. To change the trusted origin, set `owner.origin` in the
+data directory’s `config.json` and restart. This local exercise does not configure remote owner access.
 
 If startup fails, inspect the terminal error and directory permissions before
 retrying; do not erase existing data. If login fails, check both terminals use the

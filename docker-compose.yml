@@ -48,33 +48,40 @@ services:
       OWNER_HTTPS_ORIGIN:
       OWNER_TRUSTED_PROXIES:
       # Neutral values win in config.py; empty values use legacy names below.
-      STT_URL: ${STT_URL:-}
-      TTS_URL: ${TTS_URL:-}
-      TTS_VOICE: ${TTS_VOICE:-}
+      STT_URL:
+      TTS_URL:
+      TTS_VOICE:
       WHISPER_URL: ${WHISPER_URL:-tcp://whisper:10300}
       PIPER_URL: ${PIPER_URL:-tcp://piper:10200}
-      OPENCLAW_URL: ${OPENCLAW_URL:-}
-      OPENCLAW_TOKEN: ${OPENCLAW_TOKEN:-}
-      # Legacy value only; it grants no owner access. Empty is valid so a
-      # clean install does not need a .env file.
-      DEVICE_TOKEN: ${DEVICE_TOKEN:-}
-      PIPER_VOICE: ${PIPER_VOICE:-en_US-libritts_r-medium}
+      OPENCLAW_URL:
+      OPENCLAW_TOKEN:
+      OPERATOR_TOKEN:
+      OPENAI_API_KEY:
+      VAUXR_TELEMETRY_ENABLED:
+      # Legacy value only; it grants no owner access.
+      DEVICE_TOKEN:
+      PIPER_VOICE:
       DATA_DIR: /data
+      LOG_LEVEL:
+      DEVICE_ID_LENGTH:
+      STREAMING_TTS_IDLE_PAUSE_MS:
       # Bridge networking cannot publish aiortc's dynamic ICE UDP ports.
       # Native Python enables WebRTC by default; container WebRTC remains an
       # explicit advanced deployment pending the networking spike (#128).
       REALTIME_ENABLED: ${REALTIME_ENABLED:-0}
-      REALTIME_ESP32: ${REALTIME_ESP32:-1}
-      REALTIME_HOST: ${REALTIME_HOST:-}
-      REALTIME_STUN_URL: ${REALTIME_STUN_URL:-}
+      REALTIME_ESP32:
+      REALTIME_HOST:
+      REALTIME_STUN_URL:
+      REALTIME_OFFER_PATH:
+      REALTIME_AUDIO_DIAGNOSTICS:
       # GPT-Live speech is quieter than Standard-mode TTS at the same device
       # volume; this dB boost (soft-clipped) equalises them. 0 disables.
-      REALTIME_OUTPUT_GAIN_DB: ${REALTIME_OUTPUT_GAIN_DB:-6}
+      REALTIME_OUTPUT_GAIN_DB:
       # Diagnostic: when set, the realtime pipeline writes the decoded inbound
       # WebRTC audio (exactly what Silero/Whisper see) to per-session WAVs here.
       # Leave empty to disable. Point at /data/recordings to land files in the
       # host bind-mount below.
-      VAUXR_RECORD_DIR: ${VAUXR_RECORD_DIR:-}
+      VAUXR_RECORD_DIR:
     volumes:
       - ./data:/data
       - ./recordings:/data/recordings

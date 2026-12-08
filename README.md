@@ -28,7 +28,7 @@ Browse the [documentation library](docs/README.md) for all paths.
 
 **Before starting:** install Python 3.12, Node.js 22 and Git. Run commands from
 the repository root. Ports 8080 and 8765 must be free. The native path needs no
-Docker or `.env` file. It starts the gateway and owner portal; a voice turn also
+Docker or environment file. It starts the gateway and owner portal; a voice turn also
 needs your own STT/TTS services and an agent. See the [tutorial](docs/tutorial.md).
 
 1. Clone the repo:
@@ -67,10 +67,10 @@ password manager, acknowledge that save, and then log in. No auth token or
 
 Vauxr enables WebRTC by default for capable clients. With no configuration, the
 trusted origin is `http://localhost:8080`; its local IPv4 address is selected
-for ICE. For a physical device or remote browser, set the exact reachable
-`OWNER_HTTP_ORIGIN` (or HTTPS origin) first. If it resolves to a local IPv4
-interface, Vauxr uses that address for ICE. Otherwise set `REALTIME_HOST`
-explicitly; a client falls back to WebSocket when no usable ICE host is found.
+for ICE. For a physical device or remote browser, set `owner.origin` in
+[`data/config.json`](docs/configuration.md#server-settings-and-pairing) to the
+exact reachable HTTP or HTTPS origin. If it resolves to a local IPv4 interface,
+Vauxr uses that address for ICE. Otherwise set `realtime.host` explicitly; a client falls back to WebSocket when no usable ICE host is found.
 
 ### Speech and agents
 

@@ -429,3 +429,25 @@ async def test_session_preference_generation_fence(tmp_path):
     telemetry.finish(marker, 'standard', 'success')
     assert not telemetry._pending
     await t.close()
+
+
+@pytest.mark.parametrize(("configured_enabled", "environment"), [(False, "true"), (True, "false")])
+async def test_deployment_opt_out_overrides_owner_enable(
+    tmp_path, monkeypatch, configured_enabled, environment,
+):
+    from vauxr.config_files import write_json
+
+    write_json(tmp_path / "config.json", {"telemetry": {"enabled": configured_enabled}})
+    monkeypatch.setenv("VAUXR_TELEMETRY_ENABLED", environment)
+    monkeypatch.setenv("OWNER_HTTPS_ORIGIN", "https://owner.example")
+    monkeypatch.setenv("OWNER_TRUSTED_PROXIES", "127.0.0.1/32")
+
+    async with TestClient(TestServer(make_http_app())) as client:
+        headers = owner_headers(client)
+        response = await client.put("/api/settings/telemetry", headers=headers,
+                                    json={"enabled": True, "acknowledged": True})
+        view = await response.json()
+        assert response.status == 200
+        assert view["environment_disabled"] and not view["enabled"]
+        assert view["queued"] == 0 and view["payload"] is None
+        assert not await client.app[KEY].send_once()

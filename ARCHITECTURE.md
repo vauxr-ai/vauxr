@@ -45,8 +45,8 @@ configuration, credentials, speech and routing before serving traffic.
 ## Authority and persistence
 
 `DATA_DIR` defaults to `./data` for native runs; Compose sets it to `/data`.
-It must be writable. `config.json` owns server settings; environment values
-bootstrap absent settings. `agents.json` owns routing
+It must be writable. `config.json` owns nonsecret server settings, including
+listener and owner trust configuration; environment variables supply absent values. `agents.json` owns routing
 metadata, while `authz.json` owns credential/enrollment authority. `speech.json`
 owns speech providers and inherited selections. Device settings and provider
 secrets have their own stores; do not treat routing metadata as credentials or

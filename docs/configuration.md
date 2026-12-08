@@ -9,7 +9,8 @@ Compose sets it to `/data` inside the container.
 
 | File | Owns |
 | --- | --- |
-| `config.json` | General server settings, Direct connection URL, WebRTC policy and pairing prompts |
+| `config.json` | Server listeners, owner origin, TLS/ACME, Direct URL, WebRTC, speech bootstrap, telemetry override and pairing prompts |
+| `settings-secrets.json` | Private credentials managed by provider profiles; never returned by the management API |
 | `speech.json` | STT, TTS and realtime provider registry, global selections and per-device overrides |
 | `agents.json` | Agent/integration routing metadata and the sole active-agent selection |
 | `authz.json` | Scoped credential verifiers, owner authorization and enrollment/lifecycle proofs |
@@ -23,19 +24,54 @@ configuration.
 
 ## Server settings and pairing
 
-`config.json` contains optional `server`, `openclaw`, `realtime` and `pairing`
-objects. A first server startup writes defaults seeded from deployment environment
-variables. Once present, file settings take precedence. Absent settings use the
-corresponding environment value or built-in default.
+Put nonsecret settings in `data/config.json` (or `$DATA_DIR/config.json`).
+A fresh install does not need this file: Vauxr writes initial pairing prompts
+without saving environment values or credentials. To customize it, create the
+file before starting, or edit it and restart. For example:
 
-- `server`: `ws_port`, `http_port` (1–65535), `log_level` (debug/info/warning/error/critical),
-  `streaming_tts_idle_pause_ms` (nonnegative), optional `device_id_length` (1–64).
-- `openclaw`: `url`. `OPENCLAW_TOKEN` remains a deployment secret and is not written
-  into this file.
-- `realtime`: `enabled`, `esp32_mode` (booleans), `host`, `stun_url`, `offer_path`
-  (strings) and `output_gain_db` (finite number).
-- `pairing.prompts`: `intro` (1–400 characters) and `code` (1–200 characters).
-  `code` must contain `{code}` exactly once; `intro` must not contain it.
+```json
+{
+  "owner": {"origin": "http://192.168.1.20:8080"},
+  "realtime": {"enabled": true},
+  "speech": {"stt_url": "tcp://127.0.0.1:10300", "tts_url": "tcp://127.0.0.1:10200"}
+}
+```
+
+**Precedence:** An explicit JSON key wins, including `false`, `""` (where
+accepted), and `[]`. If a key is absent, Vauxr uses the corresponding process
+environment variable, then its built-in default. Existing JSON settings
+already saved by a prior version continue to win. Legacy environment-only
+installs need no conversion; to migrate, copy only nonsecret settings to JSON,
+remove the corresponding environment values, and restart. Vauxr does not
+source dotenv files. Compose can still use exported variables, a deployment
+override, or its existing interpolation environment for compatibility.
+
+| Section | Keys → legacy environment fallbacks |
+| --- | --- |
+| `server` | `ws_port` → `WS_PORT`; `http_port` → `HTTP_PORT`; `log_level` → `LOG_LEVEL`; `streaming_tts_idle_pause_ms` → `STREAMING_TTS_IDLE_PAUSE_MS`; `device_id_length` → `DEVICE_ID_LENGTH` |
+| `owner` | `origin` → `OWNER_HTTPS_ORIGIN` or `OWNER_HTTP_ORIGIN`; `trusted_proxies` (array of CIDR strings) → comma-separated `OWNER_TRUSTED_PROXIES` |
+| `tls` | `enabled` → `HTTPS_ENABLED`; `port` → `HTTPS_PORT`; `cert_file` → `HTTPS_CERT_FILE`; `key_file` → `HTTPS_KEY_FILE`; `acme_route53_enabled` → `ACME_ROUTE53_ENABLED`; `acme_domain` → `ACME_DOMAIN`; `acme_email` → `ACME_EMAIL`; `acme_staging` → `ACME_STAGING`; `acme_accept_tos` → `ACME_ACCEPT_TOS` |
+| `openclaw` | `url` → `OPENCLAW_URL` |
+| `realtime` | `enabled` → `REALTIME_ENABLED`; `esp32_mode` → `REALTIME_ESP32`; `host` → `REALTIME_HOST`; `stun_url` → `REALTIME_STUN_URL`; `offer_path` → `REALTIME_OFFER_PATH`; `output_gain_db` → `REALTIME_OUTPUT_GAIN_DB`; `audio_diagnostics` → `REALTIME_AUDIO_DIAGNOSTICS`; `record_dir` → `VAUXR_RECORD_DIR` |
+| `speech` | `stt_url` → `STT_URL`, then `WHISPER_URL`; `tts_url` → `TTS_URL`, then `PIPER_URL`; `tts_voice` → `TTS_VOICE`, then `PIPER_VOICE` (first nonempty variable wins) |
+| `telemetry` | `enabled: false` forces reporting off. `VAUXR_TELEMETRY_ENABLED=false` also forces it off regardless of JSON. Neither source can override an owner's saved opt-out to enable reporting. |
+| `pairing` | `prompts.intro` (1–400 characters) and `prompts.code` (1–200 characters). The code prompt must contain `{code}` exactly once; the intro must not contain it. |
+
+An unset JSON owner origin uses the legacy trust rules: presence of
+`OWNER_HTTPS_ORIGIN` or a proxy list requires HTTPS, with no fallback to HTTP
+on invalid configuration. An explicitly empty legacy proxy variable remains
+invalid; use `trusted_proxies: []` to clear it. Proxy trust and native TLS are
+mutually exclusive. Use distinct listener ports (1–65535); set the exact
+browser origin separately, including any nondefault port. If changing a
+container's internal listener ports, update its published port mappings too.
+
+**Do not put secrets in `config.json` or Compose's interpolation file.**
+Inject `OPENCLAW_TOKEN`, `OPERATOR_TOKEN`, `OPENAI_API_KEY` and AWS credentials
+via the deployment environment or an appropriate secret manager. Inline provider
+credentials saved in the owner portal go to `settings-secrets.json` (mode 0600);
+the default GPT-Live adapter uses the environment key. In `tls`, `key_file`
+is a path, not the private key itself. `DATA_DIR` stays an environment setting
+because it locates the file. Secrets and TLS private keys should not be checked in.
 
 The pairing management API updates `pairing.prompts` without replacing other
 sections. Agent activation never writes this file.
@@ -57,8 +93,9 @@ OpenAI Live adapter requires its official `api.openai.com:443` endpoint.
 
 New installs include Whisper, Piper, Parakeet v3, Kokoro, OpenAI TTS and OpenAI
 Live, even if a service or API key is unavailable. Whisper and Piper are the
-initial defaults. Their initial endpoints/voice come from `STT_URL`, `TTS_URL`
-and `TTS_VOICE` (or the corresponding legacy deployment environment variables).
+initial defaults. Their initial endpoints and voice come from the `speech` section above
+(or its environment fallbacks). Once `speech.json` exists, edit the provider
+registry there or in the owner portal; bootstrap values do not overwrite it.
 Configure the registry's model, endpoint and voice labels for the services you
 actually run. Unavailable services never cause an automatic provider fallback.
 The generic Wyoming adapter supports additional configured deployments.

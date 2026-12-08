@@ -21,7 +21,11 @@ def attach_telemetry(app, boundary):
     async def lifecycle(app):
         from vauxr import telemetry
         from vauxr.devices import registry
-        runtime = Telemetry(Path(get_config().data_dir), device_count=lambda: len(registry.get_all()))
+        cfg = get_config()
+        runtime = Telemetry(
+            Path(cfg.data_dir), device_count=lambda: len(registry.get_all()),
+            configured_enabled=cfg.telemetry_enabled,
+        )
         app[KEY] = runtime
         telemetry._current = runtime
         await runtime.start()

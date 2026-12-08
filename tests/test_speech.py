@@ -518,6 +518,7 @@ async def test_speech_owner_transport_and_csrf_before_provider_io(store, monkeyp
     if not tls:
         monkeypatch.delenv("OWNER_TRUSTED_PROXIES", raising=False)
     monkeypatch.setenv("OWNER_HTTPS_ORIGIN" if tls else "OWNER_HTTP_ORIGIN", origin)
+    config.reset_config()  # Load the target origin after the fixture seeded credentials.
     ready = AsyncMock(return_value="ready")
     monkeypatch.setattr(speech_http, "readiness", ready)
     async with TestClient(TestServer(make_http_app())) as client:

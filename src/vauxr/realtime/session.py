@@ -376,7 +376,7 @@ class RealtimeSession:
                 self._peak = 0
                 self._frames = 0
                 self._t0 = time.monotonic()
-                self._rec_dir = os.getenv("VAUXR_RECORD_DIR") or None
+                self._rec_dir = get_config().realtime.record_dir or None
                 self._wav: wave.Wave_write | None = None
                 self._wav_path: str | None = None
 

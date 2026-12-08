@@ -361,6 +361,7 @@ async def test_no_origin_or_untrusted_proxy_fails_closed(monkeypatch):
             monkeypatch.delenv("OWNER_TRUSTED_PROXIES", raising=False)
         else:
             monkeypatch.setenv("OWNER_TRUSTED_PROXIES", proxies)
+        config.reset_config()
         async with TestClient(TestServer(make_http_app())) as client:
             response = await client.get("/api/auth/status", headers=HEADERS)
             assert response.status == 403
@@ -820,6 +821,7 @@ async def test_restart_origin_transitions_require_fresh_login(monkeypatch, origi
             monkeypatch.setenv("OWNER_TRUSTED_PROXIES", "127.0.0.1/32")
             headers["X-Forwarded-Proto"] = "https"
         name = COOKIE if tls else LAN_COOKIE
+        config.reset_config()  # Simulate a process restart.
         async with TestClient(TestServer(make_http_app())) as client:
             owner = client.app[OWNER]
             if token is None:
