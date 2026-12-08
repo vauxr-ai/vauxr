@@ -38,7 +38,7 @@ for (const width of [390,1366]) {
     page.on('dialog',async dialog=>{nativeDialogs++;await dialog.dismiss();});
     const confirmation=page.getByRole('dialog',{name:'Set default agent',exact:true});
     await action.click();
-    await expect(confirmation).toContainText('This changes server routing, not just your companion.');
+    await expect(confirmation).toContainText('This changes server routing, not just your Voice Assistant.');
     await confirmation.getByRole('button',{name:'Cancel',exact:true}).click();
     await expect(confirmation).toHaveCount(0);
     expect(activationRequests).toBe(0);
