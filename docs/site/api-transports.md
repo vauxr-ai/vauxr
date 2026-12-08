@@ -9,6 +9,8 @@ Follow-up and yielded-consult behavior is source-checked at
 **529615505360e447b15bc8cfba9d935b7475eb34**; the rest of the reference retains
 the baseline above.
 
+For the TypeScript integration workflow, see [Build a browser voice client](browser-client.md).
+
 ## Routes and authority
 
 | Method/path | Status | Contract |

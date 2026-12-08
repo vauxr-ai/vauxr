@@ -1,0 +1,76 @@
+# Build a browser voice client
+
+Use `@vauxr/client` to add Vauxr device voice to a browser app. It is the
+TypeScript/ESM counterpart to the `vauxr_client` ESP-IDF component. It does
+not replace the owner console or enroll a device on your behalf. If you only
+want to try voice, use the browser companion in the Vauxr console instead.
+
+## Start with Standard voice
+
+1. Follow the [package quickstart](https://github.com/vauxr-ai/vauxr/blob/develop/packages/client/README.md#quickstart)
+   to build from a checkout and mount the example. For a separate app, the
+   quickstart uses a local package tarball; no registry release is assumed.
+2. Supply a separately enrolled device ID and its device-scoped credential.
+   Enrollment, credential storage and reconnect policy belong to the host.
+   Do not pass an owner or integration credential to `VauxrClient.connect()`.
+3. Use a secure browser context (HTTPS or localhost) and a reachable
+   `/device` WebSocket endpoint. Wait for `VauxrState.IDLE`, then start
+   Action from a click and grant microphone permission.
+4. Speak and call `endUtterance()`. With an agent and speech services
+   configured, expect processing followed by a spoken reply. Call
+   `disconnect()` when removing the device UI.
+
+## Choose a transport
+
+| Mode | What the client does | What your app does |
+| --- | --- | --- |
+| Standard (default) | Sends PCM over the authenticated device WebSocket and plays PCM replies. An `audio.end` follow-up flag can make the next Action available without opening the microphone automatically. | Decide when to end the utterance: a button or your own voice activity detection. |
+| Live | Negotiates WebRTC through `/api/offer`; the device WebSocket still carries device controls. A warm-quiet peer briefly stays available with its microphone paused, and Action can resume it. | Call `setMode("live")` before Action. Enable server realtime support and make the advertised media route reachable. |
+
+Live derives the offer endpoint from the device URL's HTTP(S) authority;
+override it via `VauxrClientOptions.offerUrl` only when your deployment
+requires a different endpoint. The host must handle connection failures;
+select Standard explicitly when testing without WebRTC.
+
+The package exposes standard media and wake adapter interfaces, plus the
+lower-level `createSocket()` and `createRealtime()` helpers. Start with
+`VauxrClient` unless you need to own the turn lifecycle yourself.
+The Vauxr browser companion adds voice activity detection, timed Action
+gestures and the visual emulator. Those are companion features, not behavior
+you get by importing the package alone.
+
+## Wire up device controls
+
+- **Power:** use `connect()` and `disconnect()`. Render `client.state` and update
+  it in `onState`. A typical Standard turn moves from `IDLE` to `LISTENING`,
+  `PROCESSING`, `SPEAKING`, then back to `IDLE` or into `FOLLOW_UP`.
+  A Live turn uses `LISTENING_REALTIME` and can enter `WARM_QUIET`.
+- **Action:** call `action()` to start, resume or interrupt. Use
+  `button("double_press")`, `button("triple_press")` or `button("long_press")`
+  to send a `device.button` event. The host measures the press timing;
+  the server's configuration determines what the gesture does.
+- **Mic and output:** `setMicrophoneMuted(true)` blocks wake and capture
+  and cancels the active turn. `setVolume(volume, muted?)` changes output (0–100) and
+  reports `device.status` when authenticated. The default client applies
+  volume and output mute commands received through `device.control`.
+- **Addressed audio:** ordinary PCM announcements or server-driven Live
+  follow-ups are separate from starting a turn. The client handles
+  `realtime.followup` using a retained peer for a warm path or a playback
+  connection for a cold path, subject to the server's request and client state.
+- **Custom media and wake:** inject an `AudioAdapter` for Standard PCM and
+  cues, or a `WakeWordAdapter` for detection. Call `armWake()` when ready
+  to listen for the wake word, and `disarmWake()` when leaving that state.
+  The wake adapter must release its microphone when aborted.
+
+## Troubleshoot by boundary
+
+| Symptom | Check |
+| --- | --- |
+| Action stays unavailable | Check `/device`, TLS and the enrolled ID/credential pair. Owner login does not authenticate a device. |
+| Action cannot open the microphone | Check secure context, site permission and microphone mute. Start Action directly from a user gesture. |
+| Standard records but never replies | Check that the host calls `endUtterance()` and that STT, agent routing and TTS are configured. |
+| Live fails but Standard works | Check realtime server support, the offer endpoint and ICE/media reachability. |
+| Voice works but wake does not | The package has no built-in detector. The companion needs supported Chrome and an installed on-device English language pack. Use Action if unavailable. |
+
+For wire messages and frame types, see the
+[device transport reference](api-transports.md).

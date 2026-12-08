@@ -1,46 +1,121 @@
 # @vauxr/client
 
-A browser-friendly TypeScript/ESM client for the Vauxr device protocol. It
-provides the browser counterpart to the `vauxr_client` ESP-IDF component:
-authenticated device WebSocket, Standard PCM, Live WebRTC, announcements,
-follow-up, and device control. See the
-[transport reference](https://github.com/vauxr-ai/vauxr/blob/develop/docs/site/api-transports.md)
-for message details.
+Build a browser voice device for Vauxr with TypeScript and ESM. This package is
+the browser counterpart to the `vauxr_client` ESP-IDF component. It handles
+device transport and media; your app handles enrollment, UI and retry.
+
+## Quickstart
+
+From the Vauxr checkout root, run `npm ci` and `npm run build -w @vauxr/client`.
+The built ESM, TypeScript declarations and PCM worklet are in `dist/` inside the
+package. The in-repository web app resolves the package through npm workspaces.
+For a separate app, `npm pack -w @vauxr/client` builds a local tarball you can
+install by file path. This workflow does not require a registry release.
+
+Call this function with an already enrolled device ID and its scoped
+credential. Use HTTPS or localhost for browser media access. Wait for
+`IDLE`, then click Action, speak, and click Finish to send the utterance.
 
 ```ts
-import { VauxrClient } from "@vauxr/client";
+import { VauxrClient, VauxrState, type AudioAdapter, type WakeWordAdapter } from "@vauxr/client";
 
-const client = new VauxrClient({
-  onState: state => console.log(state),
-  onTranscript: text => { transcript.textContent = text; },
-  onError: error => { status.textContent = error.message; },
-});
-client.connect("wss://vauxr.example/device", deviceId, deviceCredential);
+export function mountVoice(
+  root: HTMLElement,
+  deviceUrl: string,
+  deviceId: string,
+  deviceCredential: string,
+  adapters: { audio?: AudioAdapter; wakeWord?: WakeWordAdapter } = {},
+) {
+  const action = document.createElement("button");
+  const finish = document.createElement("button");
+  const powerOff = document.createElement("button");
+  const status = document.createElement("p");
+  const transcript = document.createElement("p");
+  action.textContent = "Action";
+  action.disabled = true;
+  finish.textContent = "Finish";
+  finish.disabled = true;
+  powerOff.textContent = "Disconnect";
+  status.textContent = VauxrState.DISCONNECTED;
+  root.append(action, finish, powerOff, status, transcript);
 
-// Call action() from a user gesture to allow browser audio and microphone use.
-wakeButton.onclick = () => { void client.action(); };
-sendButton.onclick = () => client.endUtterance();
-muteButton.onclick = () => client.setMicrophoneMuted(true);
-powerOffButton.onclick = () => client.disconnect();
+  const showError = (error: Error) => { status.textContent = error.message; };
+  const client = new VauxrClient({
+    ...adapters,
+    onState(state) {
+      status.textContent = state;
+      action.disabled = ![VauxrState.IDLE, VauxrState.FOLLOW_UP].includes(state);
+      finish.disabled = state !== VauxrState.LISTENING;
+    },
+    onTranscript(text) { transcript.textContent = text; },
+    onError: showError,
+  });
+  action.onclick = () => { void client.action().catch(showError); };
+  finish.onclick = () => client.endUtterance();
+  powerOff.onclick = () => client.disconnect();
+  try {
+    client.connect(deviceUrl, deviceId, deviceCredential);
+  } catch (error) {
+    showError(error instanceof Error ? error : new Error(String(error)));
+  }
+  return () => {
+    client.disconnect();
+    for (const element of [action, finish, powerOff, status, transcript]) element.remove();
+  };
+}
 ```
 
-Supply a credential scoped to this device, **not** a console or integration
-credential. Enrollment, credential storage and retry are owned by the host.
-The browser companion uses its existing enrollment flow. Use HTTPS or localhost
-for browser microphone and worklet access.
+Use an absolute `ws://` or `wss://` URL ending in `/device`, without credentials,
+query or fragment. An HTTPS page should use WSS. If the client can't reach
+`IDLE`, check the endpoint and enrollment before diagnosing audio. A Standard
+reply also needs a configured agent and speech services. Don't put device
+credentials in source, query strings or console logs.
 
-In Standard mode, the host decides when an utterance ends. For Live mode, call
-`setMode("live")`; the offer uses the device URL's HTTP(S) origin unless
-`offerUrl` is provided. Warm quiet pauses the sender, keeps the peer briefly
-available for Action, and then releases it. The browser companion adds local
-voice activity detection, mic mute and an optional on-device wake word.
+## Methods
 
-`AudioAdapter` can replace Standard capture, PCM playback and cues;
-`WakeWordAdapter` can replace wake detection. Built-in Live calls use browser
-WebRTC and media APIs. Custom wake adapters must release the microphone when
-their signal is aborted. No detector or speech model is bundled. The web
-companion opts into locally installed English recognition only on supported
-Google Chrome; if unavailable, use Action. It never falls back to hosted
-speech recognition for wake.
+| Method | What it does |
+| --- | --- |
+| `connect(url, deviceId, token)`, `disconnect()` | Open the device session; or close it and release media and wake detection. The host owns retry. |
+| `setMode("standard" \| "live")` | Select transport for the next turn; changing mode cancels the current one. Standard is the default. |
+| `action()` | Start from idle or follow-up, resume from warm quiet, or cancel an active turn. Call directly from a user gesture when browser media needs unlocking. |
+| `endUtterance()`, `cancel()` | Finish Standard capture and request a reply, or abort and stop local media. |
+| `setMicrophoneMuted(boolean)` | Block new Action capture and wake arming; enabling mute cancels the active turn without changing output mute. |
+| `armWake(onWake?, onError?)`, `disarmWake()` | Start or abort an optional detector. The default wake callback calls Action; the host decides when to rearm. Handle rejected startup promises. |
+| `button(gesture)` | Report `double_press`, `triple_press` or `long_press` after authentication; the host interprets press timing. |
+| `setVolume(volume, muted?)` | Set output volume (0–100) and optionally output mute; report volume to the server when authenticated. |
 
-From the repository root, run `npm ci`, then `npm test -w @vauxr/client`.
+## Events and states
+
+Read `client.state` for the current value. Optional constructor callbacks are
+`onState(state)` on state changes, `onTranscript(text)` for transcript text,
+`onControl(message)` for incoming socket controls, and `onError(error)` for
+reported failures. Handle method throws and rejected promises separately.
+
+| States | Meaning |
+| --- | --- |
+| `DISCONNECTED`, `CONNECTING`, `IDLE` | Offline, opening a device or Live connection, or ready for a turn. |
+| `LISTENING`, `LISTENING_REALTIME` | Standard or Live listening. |
+| `PROCESSING`, `SPEAKING` | Waiting for the reply or playing it. |
+| `FOLLOW_UP`, `WARM_QUIET` | Follow-up is available or waiting on mic permission; or a Live peer is briefly retained with capture paused. |
+| `ANNOUNCING`, `ERROR` | Playing addressed audio outside the normal reply, or reporting a connection or realtime error. |
+
+## Adapters
+
+Pass an `audio` or `wakeWord` adapter in the quickstart's optional final argument.
+If your bundler does not serve the PCM worklet beside the package module, serve
+the exported `@vauxr/client/pcm-capture.worklet.js` as a static asset and pass its
+served URL as the second argument to `createWebAudioAdapter({}, workletUrl)`.
+
+- **`AudioAdapter`** replaces Standard capture, PCM playback and cues. The
+  default is `createWebAudioAdapter()`. Capture uses signed 16-bit mono PCM at
+  16 kHz via `AudioCaptureOptions.onPcmChunk`; playback rate is set separately
+  before queuing decoded PCM. Live uses browser WebRTC and media APIs, not the
+  Standard capture adapter.
+- **`WakeWordAdapter`** is optional. Its async `start({ signal, onWake, onError })`
+  resolves once armed and must release its microphone on abort. The package
+  does not bundle a detector or speech model. The Vauxr companion adds local
+  English recognition on supported Chrome with an installed language pack;
+  otherwise use Action. It does not fall back to hosted wake recognition.
+
+See the [browser client guide](https://github.com/vauxr-ai/vauxr/blob/develop/docs/site/browser-client.md)
+for transport selection, enrollment boundaries and debugging.
