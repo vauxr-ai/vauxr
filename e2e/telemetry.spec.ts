@@ -111,7 +111,7 @@ test.describe("server-disabled telemetry", () => {
       const settings = page.locator(".settings-layout");
       await expect(settings.getByText("Usage data & controls", { exact: true })).toHaveCount(1);
       await expect(settings.getByText("Help improve Vauxr with anonymous usage statistics", { exact: true })).toHaveCount(1);
-      await expect(settings.getByText("Disabled by server environment.", { exact: true })).toBeVisible();
+      await expect(settings.getByText("Disabled by server configuration.", { exact: true })).toBeVisible();
     });
   }
 });
