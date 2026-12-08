@@ -1,0 +1,42 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 780 324" width="780" height="324" role="img" aria-labelledby="title desc">
+  <title id="title">How Vauxr picks a device's speech settings</title>
+  <desc id="desc">Start with global defaults, apply policy from the explicitly assigned or active agent, then apply device overrides. Missing fields inherit and voice maps merge by provider ID. A separate check intersects supported integration modes, enabled agent modes, and device capabilities.</desc>
+  <defs>
+    <marker id="arrow" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto">
+      <path d="M0 0L8 4L0 8Z" fill="#486581"/>
+    </marker>
+  </defs>
+  <rect width="780" height="324" rx="16" fill="#f4f8fc"/>
+  <g font-family="system-ui,sans-serif" fill="#102a43">
+    <text x="24" y="43" font-size="22" font-weight="700">How Vauxr picks a device's speech settings</text>
+    <g fill="#fff" stroke="#9fb3c8">
+      <rect x="24" y="67" width="204" height="104" rx="10"/>
+      <rect x="268" y="67" width="244" height="104" rx="10"/>
+      <rect x="552" y="67" width="204" height="104" rx="10"/>
+    </g>
+    <g stroke="#486581" stroke-width="2" marker-end="url(#arrow)">
+      <path d="M234 119h26"/>
+      <path d="M518 119h26"/>
+    </g>
+    <g font-size="16" font-weight="700">
+      <text x="40" y="98">1. Start with defaults</text>
+      <text x="284" y="98">2. Apply agent policy</text>
+      <text x="568" y="98">3. Apply device settings</text>
+    </g>
+    <g font-size="13">
+      <text x="40" y="124">Global speech settings</text>
+      <text x="284" y="124">Assigned agent, or active agent</text>
+      <text x="568" y="124">Only fields set for this device</text>
+    </g>
+    <g font-family="monospace" font-size="13" fill="#334e68">
+      <text x="40" y="149">defaults</text>
+      <text x="284" y="149">agent_id() · agent_defaults()</text>
+      <text x="568" y="149">devices[device_id]</text>
+    </g>
+    <text x="24" y="202" font-size="15">Missing fields inherit. Voice choices merge by provider ID.</text>
+    <rect x="24" y="224" width="732" height="76" rx="10" fill="#e0eef8"/>
+    <text x="40" y="253" font-size="16" font-weight="700">Which voice modes are allowed?</text>
+    <text x="364" y="253" font-family="monospace" font-size="13">SpeechStore.available_modes()</text>
+    <text x="40" y="279" font-size="14">A mode must be supported by the integration, enabled for the agent, and supported by the device.</text>
+  </g>
+</svg>

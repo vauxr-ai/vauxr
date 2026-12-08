@@ -31,7 +31,7 @@ it("respects environment override and retains refresh after uncertain save", asy
   vi.spyOn(globalThis, "fetch").mockResolvedValue(response({ ...initial,
     environment_disabled: true, payload: null }));
   render(<TelemetrySettings />);
-  expect(await screen.findByText(/Disabled by server environment/)).toBeInTheDocument();
+  expect(await screen.findByText(/Disabled by server configuration/)).toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "Disable telemetry" })).not.toBeInTheDocument();
 });
 it("shows save failure without claiming success", async () => {

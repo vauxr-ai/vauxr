@@ -7,7 +7,6 @@ import contextlib
 import ipaddress
 import logging
 import os
-import re
 import ssl
 import sys
 import tempfile
@@ -15,7 +14,6 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import BinaryIO
-from urllib.parse import urlsplit
 
 from cryptography import x509
 from cryptography.exceptions import UnsupportedAlgorithm
@@ -38,49 +36,11 @@ class TLSConfig:
     state_dir: str = ""
 
 
-def _flag(name: str) -> bool:
-    value = os.environ.get(name, "0").lower()
-    if value not in {"0", "1", "false", "true", "no", "yes"}:
-        raise ValueError(f"Invalid {name}; use 0 or 1")
-    return value in {"1", "true", "yes"}
-
-
 def load_tls_config(data_dir: str) -> TLSConfig:
-    enabled = _flag("HTTPS_ENABLED")
-    acme = _flag("ACME_ROUTE53_ENABLED")
-    staging = _flag("ACME_STAGING")
-    tos = _flag("ACME_ACCEPT_TOS")
-    cert, key = os.environ.get("HTTPS_CERT_FILE", ""), os.environ.get("HTTPS_KEY_FILE", "")
-    domain, email = os.environ.get("ACME_DOMAIN", ""), os.environ.get("ACME_EMAIL", "")
-    if not enabled:
-        if acme or cert or key or domain or email or staging or tos or os.environ.get("HTTPS_PORT"):
-            raise ValueError("TLS settings require HTTPS_ENABLED=1")
-        return TLSConfig()
-    from vauxr.auth.owner import configured_origin
+    """Read TLS configuration with the same listener checks as server startup."""
+    from vauxr.config import load_config
 
-    origin = configured_origin()
-    if not origin.startswith("https://") or os.environ.get("OWNER_TRUSTED_PROXIES"):
-        raise ValueError("Native TLS requires OWNER_HTTPS_ORIGIN and no OWNER_TRUSTED_PROXIES")
-    port = int(os.environ.get("HTTPS_PORT", "8443"))
-    if not 1 <= port <= 65535:
-        raise ValueError("HTTPS_PORT must be between 1 and 65535")
-    if port in {int(os.environ.get("HTTP_PORT", "8080")), int(os.environ.get("WS_PORT", "8765"))}:
-        raise ValueError("HTTPS_PORT must differ from HTTP_PORT and WS_PORT")
-    hostname = urlsplit(origin).hostname or ""
-    state = str(Path(data_dir) / "acme" / ("staging" if staging else "production"))
-    if acme:
-        if cert or key:
-            raise ValueError("Choose either certificate files or Route53 automation")
-        if (not re.fullmatch(r"(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+"
-                             r"[a-z]{2,63}", domain) or hostname != domain):
-            raise ValueError("ACME_DOMAIN must be a DNS name matching OWNER_HTTPS_ORIGIN")
-        if not tos or not re.fullmatch(r"[^\s@]+@[^\s@]+\.[^\s@]+", email) or email.startswith("-"):
-            raise ValueError("Route53 automation requires ACME_EMAIL and ACME_ACCEPT_TOS=1")
-        live = Path(state) / "config" / "live" / domain
-        cert, key = str(live / "fullchain.pem"), str(live / "privkey.pem")
-    elif not cert or not key or domain or email or staging or tos:
-        raise ValueError("Manual HTTPS requires both certificate files and no ACME settings")
-    return TLSConfig(True, port, cert, key, hostname, acme, domain, email, staging, state)
+    return load_config(data_dir).tls
 
 
 def _matches(cert: x509.Certificate, hostname: str) -> bool:

@@ -50,7 +50,7 @@ async def until(predicate, timeout=5):
 
 @pytest.fixture
 async def env(monkeypatch, tmp_path):
-    monkeypatch.setenv("DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("VAUXR_DATA_DIR", str(tmp_path))
     monkeypatch.setenv("REALTIME_ENABLED", "1")
     monkeypatch.setenv("REALTIME_HOST", "127.0.0.1")
     monkeypatch.setenv("no_proxy", "127.0.0.1")
@@ -59,7 +59,8 @@ async def env(monkeypatch, tmp_path):
     monkeypatch.setattr(aioice.ice, "get_host_addresses",
                         lambda use_ipv4, use_ipv6: ["127.0.0.1"] if use_ipv4 else [])
     # An empty environment value falls back to public STUN. Disable it in config.
-    (tmp_path / "config.json").write_text(json.dumps({"realtime": {"stun_url": ""}}))
+    (tmp_path / "config").mkdir()
+    (tmp_path / "config" / "config.json").write_text(json.dumps({"realtime": {"stun_url": ""}}))
     monkeypatch.setenv("OPENAI_API_KEY", "local-test-only")
     config.reset_config()
     registry.reset()

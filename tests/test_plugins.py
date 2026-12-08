@@ -31,7 +31,7 @@ def test_pinned_package_manifest_and_bounded_contents():
 
 
 async def test_owner_catalog_and_download_boundary(monkeypatch, tmp_path):
-    monkeypatch.setenv("DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("VAUXR_DATA_DIR", str(tmp_path))
     monkeypatch.setenv("OWNER_HTTPS_ORIGIN", "https://owner.example")
     monkeypatch.setenv("OWNER_TRUSTED_PROXIES", "127.0.0.1/32")
     reset_config()

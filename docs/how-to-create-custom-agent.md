@@ -76,7 +76,7 @@ A text reply does not prove microphone capture, synthesis or physical playback.
 ## 4. Keep or remove the instance
 
 Its identity/routing persists in `agents.json`; per-instance model selection
-persists in `local-agent-models.json` under `DATA_DIR`. Saved profiles remain in
+persists in `local-agent-models.json` under `VAUXR_DATA_DIR`. Saved profiles remain in
 provider settings. Preserve these along with the other [persistent stores](how-to.md#persistent-data).
 To remove an instance, make another agent default first, then use its Delete
 Agent action. Refresh inventory after an uncertain response before retrying.
@@ -146,9 +146,8 @@ python3 -m pytest -q tests/test_langchain.py tests/test_agent_profiles.py
 focused tests pass. Invalid definitions fail validation rather than becoming an
 editable prompt in the portal. These tests do not run a real Ollama model.
 
-Build and run your changed server using your normal deployment process (for a
-Compose source installation, rebuild `vauxr` and recreate that service with its
-existing data/configuration). Do not replace private state with tutorial data.
+Build and run your changed server using your normal deployment process (for
+Docker, rebuild the image and recreate the container with its existing data mount). Do not replace private state with tutorial data.
 Reopen **Add Agent**, choose **Refresh registered agents** if necessary, and
 confirm **Garden assistant** appears. Follow steps 1–4 to create and configure
 `Garden helper`. Keep the module and definition together in future builds;

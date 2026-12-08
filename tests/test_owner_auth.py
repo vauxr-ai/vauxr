@@ -29,7 +29,7 @@ HEADERS = {"Host": "owner.example", "Origin": ORIGIN, "X-Forwarded-Proto": "http
 @pytest.fixture(autouse=True)
 def isolated(monkeypatch, tmp_path):
     config.reset_config()
-    monkeypatch.setenv("DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("VAUXR_DATA_DIR", str(tmp_path))
     monkeypatch.setenv("OWNER_HTTPS_ORIGIN", ORIGIN)
     monkeypatch.setenv("OWNER_TRUSTED_PROXIES", "127.0.0.1/32")
     monkeypatch.delenv("OWNER_HTTP_ORIGIN", raising=False)
@@ -361,6 +361,7 @@ async def test_no_origin_or_untrusted_proxy_fails_closed(monkeypatch):
             monkeypatch.delenv("OWNER_TRUSTED_PROXIES", raising=False)
         else:
             monkeypatch.setenv("OWNER_TRUSTED_PROXIES", proxies)
+        config.reset_config()
         async with TestClient(TestServer(make_http_app())) as client:
             response = await client.get("/api/auth/status", headers=HEADERS)
             assert response.status == 403
@@ -724,6 +725,19 @@ async def test_canonical_origin_accepts_exact_requests_only(
         assert (await response.json())["save_required"] is True
 
 
+def test_explicit_https_origin_wins_over_legacy_http_origin(monkeypatch):
+    monkeypatch.setenv("OWNER_HTTP_ORIGIN", "http://192.168.10.20:8080")
+    assert owner_auth.configured_origin() == ORIGIN
+
+
+def test_empty_legacy_http_origin_does_not_select_default(monkeypatch):
+    monkeypatch.delenv("OWNER_HTTPS_ORIGIN")
+    monkeypatch.delenv("OWNER_TRUSTED_PROXIES")
+    monkeypatch.setenv("OWNER_HTTP_ORIGIN", "")
+    with pytest.raises(ValueError):
+        owner_auth.configured_origin()
+
+
 @pytest.mark.parametrize("https,proxies", [("", None), ("http://lan:8080", None),
     ("https://lan/", None), (None, "127.0.0.1/32"), (ORIGIN, ""),
     (ORIGIN, "bogus"), (ORIGIN, "127.0.0.1/32,"), (None, "")])
@@ -820,6 +834,7 @@ async def test_restart_origin_transitions_require_fresh_login(monkeypatch, origi
             monkeypatch.setenv("OWNER_TRUSTED_PROXIES", "127.0.0.1/32")
             headers["X-Forwarded-Proto"] = "https"
         name = COOKIE if tls else LAN_COOKIE
+        config.reset_config()  # Simulate a process restart.
         async with TestClient(TestServer(make_http_app())) as client:
             owner = client.app[OWNER]
             if token is None:

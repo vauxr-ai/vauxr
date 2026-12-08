@@ -20,7 +20,7 @@ from vauxr.speech.wyoming_protocol import WyomingError, WyomingEvent, encode_eve
 @pytest.fixture
 def neutral_store(tmp_path, monkeypatch):
     monkeypatch.setenv("DEVICE_TOKEN", "neutral-test")
-    monkeypatch.setenv("DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("VAUXR_DATA_DIR", str(tmp_path))
     config.reset_config()
     device_registry.reset()
     seed("neutral-test", Role.DEVICE, "device")

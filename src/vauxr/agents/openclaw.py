@@ -267,8 +267,8 @@ class OpenClawClient:
             return
         try:
             await self.connect()
-        except Exception as e:  # noqa: BLE001
-            log.error("Reconnect failed: %s", e)
+        except Exception:  # noqa: BLE001
+            log.error("OpenClaw reconnect failed")
 
     async def _handle_message(
         self,

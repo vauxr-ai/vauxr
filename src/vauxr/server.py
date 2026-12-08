@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import asyncio
 import logging
-import os
 import signal
 from dataclasses import dataclass, field
 from enum import Enum
@@ -23,7 +22,7 @@ from vauxr.agents.openclaw import OpenClawClient
 from vauxr.agents.server import AgentServer
 from vauxr.auth.policy import WS_OPERATIONS, Operation, Principal, allowed, audit_denial
 from vauxr.auth.service import authenticate, current, get_store
-from vauxr.config import get_config
+from vauxr.config import EnvVars, get_config
 from vauxr.devices.config import pipeline_mode, transport_mode
 from vauxr.devices.settings import realtime_policy_extras
 from vauxr.pipeline import run_voice_turn
@@ -221,20 +220,23 @@ async def _hello(ws: web.WebSocketResponse, ctx: ConnectionCtx, msg: dict[str, A
     # WebRTC needs an absolute offer URL at the device's trusted signaling origin
     # (firmware only arms realtime when offer_url shares that same origin — see
     # applyHelloPolicy's same-origin credential guard) and reliable ICE host
-    # munging (esp32 mode, driven separately by REALTIME_HOST). Without
-    # REALTIME_HOST, ICE is unreliable, so fall back to ws rather than advertise
-    # a broken policy.
+    # munging (esp32 mode, driven by the selected local ICE host). If neither
+    # the owner origin nor an explicit host selects a local interface, fall back
+    # to ws rather than advertise a broken policy.
+    from vauxr.realtime.host import effective_host
+
+    ice_host = effective_host(rt.host) if rt.enabled else ""
     mode = pipeline_mode(registry.get_config_for(ctx.device_id or ""))
     selected_transport = transport_mode(registry.get_config_for(ctx.device_id or ""))
     webrtc_ok = (
         selected_transport == "webrtc"
         and rt.enabled
         and "webrtc" in caps_list
-        and bool(rt.host)
+        and bool(ice_host)
     )
-    if selected_transport == "webrtc" and rt.enabled and "webrtc" in caps_list and not rt.host:
+    if selected_transport == "webrtc" and rt.enabled and "webrtc" in caps_list and not ice_host:
         log.warning(
-            "realtime: %s is webrtc-capable but REALTIME_HOST is unset — falling back to ws",
+            "realtime: %s is webrtc-capable but no local ICE host was found — falling back to ws",
             msg.get("device_id"),
         )
 
@@ -468,8 +470,8 @@ async def _realtime_start(
     """Arm the selected pipeline; buffer physical WS PCM while WebRTC connects."""
     device_id = ctx.device_id
     # Realtime must actually be reachable server-side before we arm pre-roll: the
-    # /api/offer endpoint only exists when REALTIME_ENABLED=1 and REALTIME_HOST is
-    # set (same gate _hello uses to advertise the webrtc policy). Arming otherwise
+    # /api/offer endpoint only exists when REALTIME_ENABLED=1. The hello policy
+    # also requires a selected local ICE host. Arming without that host
     # would strand the device in "listening" with no WebRTC path — the first
     # utterance gets buffered and never processed until it disconnects.
     from vauxr.chat import is_active
@@ -497,7 +499,9 @@ async def _realtime_start(
         explicit_live and selected_transport == "websocket"
         and get_store().lifecycle.get("bindings", {}).get(device_id, {}).get("kind") == "browser"
     )
-    if not (rt.enabled and rt.host and (selected_transport == "webrtc" or browser_live)):
+    from vauxr.realtime.host import effective_host
+
+    if not (rt.enabled and effective_host(rt.host) and (selected_transport == "webrtc" or browser_live)):
         await send_json(
             ws,
             {
@@ -552,10 +556,9 @@ async def _realtime_start(
 
     persisted_live = pipeline_mode(registry.get_config_for(device_id)) == "realtime"
     if explicit_live or persisted_live:
-        import os
-
         from vauxr.speech.store import get_store as speech_store
-        if speech_store().voice_settings(device_id)["mode"] != "realtime" or not os.environ.get("OPENAI_API_KEY"):
+        live_selected = speech_store().voice_settings(device_id)["mode"] == "realtime"
+        if not live_selected or not EnvVars.OPENAI_API_KEY.read():
             log.info("realtime.start rejected reason=live_provider_unavailable")
             ctx.realtime = False
             await send_json(ws, {"type": "error", "code": "REALTIME_UNAVAILABLE",
@@ -788,8 +791,8 @@ async def _startup(app: web.Application) -> None:
             await client.connect()
             state.openclaw_client = client
             log.info("OpenClaw connected (openclaw-direct available)")
-        except Exception as e:  # noqa: BLE001
-            log.error("Failed to connect to OpenClaw: %s", e)
+        except Exception:  # noqa: BLE001
+            log.error("Failed to connect to configured OpenClaw endpoint")
             log.error("Server will start but openclaw-direct will fail until OpenClaw reconnects")
             state.openclaw_client = client
 
@@ -808,9 +811,8 @@ def main() -> None:
     except ImportError:  # pragma: no cover - uvloop not available on win32
         pass
 
-    logging.basicConfig(level=os.environ.get("LOG_LEVEL", "INFO").upper())
     cfg = get_config()
-    logging.getLogger().setLevel(cfg.log_level.upper())
+    logging.basicConfig(level=cfg.log_level.upper())
     log.info("Starting Vauxr WS+HTTP server on ws=%d http=%d", cfg.ws.port, cfg.http.port)
 
     app = make_app()

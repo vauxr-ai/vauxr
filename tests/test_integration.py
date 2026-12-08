@@ -34,7 +34,7 @@ assert setup
 @pytest.fixture
 def env(setup, monkeypatch):
     enrollment, owner, cookie = setup
-    monkeypatch.setenv("DATA_DIR", str(enrollment.store.path.parent))
+    monkeypatch.setenv("VAUXR_DATA_DIR", str(enrollment.store.path.parent))
     config.reset_config()
     agent_registry._reset_for_tests()
     service = Integration(enrollment.store, ORIGIN)
@@ -323,7 +323,7 @@ def test_expired_unissued_requests_prune_without_admission_replay(env, monkeypat
 
 @pytest.mark.parametrize("scheme", ["http", "https"])
 async def test_http_owner_csrf_native_boundary_and_no_cors(tmp_path, monkeypatch, scheme):
-    monkeypatch.setenv("DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("VAUXR_DATA_DIR", str(tmp_path))
     for key in ("OPERATOR_TOKEN", "OWNER_HTTPS_ORIGIN", "OWNER_HTTP_ORIGIN", "OWNER_TRUSTED_PROXIES"):
         monkeypatch.delenv(key, raising=False)
     origin = scheme + "://owner.example"
@@ -424,7 +424,7 @@ async def test_retiring_agent_connected_before_activation_tears_down_dependents(
 
 @pytest.fixture
 def alternate_agent(monkeypatch, tmp_path):
-    monkeypatch.setenv("DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("VAUXR_DATA_DIR", str(tmp_path))
     config.reset_config()
     agent_registry._reset_for_tests()
     agent = agent_registry.Agent("alternate", "Alternate", "openclaw", True, "2026-10-03T00:00:00Z")

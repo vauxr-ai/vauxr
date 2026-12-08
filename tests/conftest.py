@@ -17,7 +17,8 @@ def pytest_configure() -> None:
 
 @pytest.fixture(autouse=True)
 def isolated_data_directory(monkeypatch, tmp_path):
-    monkeypatch.setenv("DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("VAUXR_DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("VAUXR_CONFIG_DIR", str(tmp_path / "config"))
     config.reset_config()
     registry._reset_for_tests()
     auth._store = None

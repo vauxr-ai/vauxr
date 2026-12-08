@@ -17,7 +17,7 @@ from tests.auth_helpers import create_agent
 def _isolated(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
     cfg_mod.reset_config()
     monkeypatch.setenv("DEVICE_TOKEN", "tok")
-    monkeypatch.setenv("DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("VAUXR_DATA_DIR", str(tmp_path))
     monkeypatch.setenv("OPENCLAW_URL", "")
     monkeypatch.setenv("OPENCLAW_TOKEN", "")
     cr._reset_for_tests()

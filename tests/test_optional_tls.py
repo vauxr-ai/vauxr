@@ -25,7 +25,7 @@ from tests.test_enrollment import signed
 
 @pytest.fixture(autouse=True)
 def isolated(tmp_path, monkeypatch):
-    monkeypatch.setenv("DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("VAUXR_DATA_DIR", str(tmp_path))
     for name in ("OWNER_HTTP_ORIGIN", "OWNER_HTTPS_ORIGIN", "OWNER_TRUSTED_PROXIES", "OPERATOR_TOKEN"):
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setenv("REALTIME_ENABLED", "0")
@@ -78,6 +78,7 @@ async def test_lan_owner_enrollment_ws_rotation_revocation_recovery(monkeypatch)
     port = server.port
     await server.close()
     monkeypatch.setenv("OWNER_HTTPS_ORIGIN" if origin.startswith("https:") else "OWNER_HTTP_ORIGIN", origin)
+    config.reset_config()
     async with TestClient(TestServer(make_http_app(), port=port), cookie_jar=CookieJar(unsafe=True)) as http:
         assert http.app[ORIGIN] == origin
         headers = {"Origin": origin}
@@ -297,6 +298,7 @@ async def test_restart_transition_permanently_invalidates_pending_work(monkeypat
         if tls:
             headers["X-Forwarded-Proto"] = "https"
         name = COOKIE if tls else LAN_COOKIE
+        config.reset_config()  # Simulate a process restart.
         async with TestClient(TestServer(make_http_app())) as http:
             owner = http.app[OWNER]
             enroll = http.app[ENROLLMENT]

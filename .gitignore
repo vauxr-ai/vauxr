@@ -4,6 +4,7 @@ dist/
 certs/
 .vscode/settings.json
 data/
+/config/
 recordings/
 
 # Playwright / e2e

@@ -7,8 +7,8 @@
 ![Last Commit](https://img.shields.io/github/last-commit/vauxr-ai/vauxr/develop?style=flat-square&color=8B5CF6)
 
 **An open-source, self-hosted voice assistant platform.** Connect microphones and
-speakers to your agent, with local Whisper speech recognition and Piper speech
-synthesis included in the Docker stack. OpenClaw is supported through the
+speakers to your agent. Connect your own Wyoming speech recognition and speech
+synthesis services for Standard voice. OpenClaw is supported through the
 [vauxr-openclaw plugin](https://github.com/vauxr-ai/vauxr-openclaw).
 
 `Microphone → Vauxr → speech recognition → agent → speech synthesis → speaker`
@@ -26,10 +26,10 @@ Browse the [documentation library](docs/README.md) for all paths.
 
 ## Quick Start
 
-**Before starting:** install Git and Docker with Compose. Run these commands from
-the repository root, with a browser on the Docker host. The default stack uses
-host networking and ports 8080, 8765, 10200 and 10300; model downloads need network
-access and disk space. See the [tutorial prerequisites](docs/tutorial.md#before-you-begin).
+**Before starting:** install Python 3.12, Node.js 22 and Git. Run commands from
+the repository root. Ports 8080 and 8765 must be free. The native path needs no
+Docker or environment file. It starts the gateway and owner portal; a voice turn also
+needs your own STT/TTS services and an agent. See the [tutorial](docs/tutorial.md).
 
 1. Clone the repo:
 
@@ -38,32 +38,76 @@ git clone https://github.com/vauxr-ai/vauxr.git
 cd vauxr
 ```
 
-2. Build and start the stack:
+2. Install the gateway with WebRTC support and build the owner portal:
 
 ```bash
-docker compose up -d --build
+python3.12 -m venv .venv
+.venv/bin/python -m pip install -e '.[realtime]'
+.venv/bin/python -m nltk.downloader punkt punkt_tab
+npm --prefix web-client ci
+npm --prefix web-client run build
 ```
 
-Compose automatically prepares the bind-mounted storage before starting the
-services. Vauxr still runs as non-root UID 100/GID 101. Initialization adjusts
-only the data, recordings, and firmware directory roots, never existing files
-or speech caches. It is safe to repeat and works through the selected Docker
-daemon with rootful or rootless Docker; no host `chown` is needed. If storage
-initialization fails, startup stops: inspect `docker compose logs storage-init`,
-fix the mount permissions, then repeat the command above. See
-[storage initialization and recovery](docs/how-to.md#automatic-storage-initialization).
-
-
-3. On the same machine, open the web client at [http://localhost:8080](http://localhost:8080).
-Then open the local owner claim flow from a private terminal:
+3. Start Vauxr from the repository root:
 
 ```bash
-docker compose exec -it vauxr vauxr-owner claim
+.venv/bin/vauxr
+```
+
+4. Open [http://localhost:8080](http://localhost:8080). In another terminal,
+   run the owner claim command from the repository root:
+
+```bash
+.venv/bin/vauxr-owner claim
 ```
 
 Enter the one-time code in the browser, save the generated operator token in a
 password manager, acknowledge that save, and then log in. No auth token or
 `.env` file is required to start Vauxr. Legacy `DEVICE_TOKEN` grants no access.
+
+Vauxr enables WebRTC by default for capable clients. With no configuration, the
+trusted origin is `http://localhost:8080`; its local IPv4 address is selected
+for ICE. For a physical device or remote browser, set `owner.origin` in
+[`config.json`](docs/configuration.md#server-settings-and-pairing) to the
+exact reachable HTTP or HTTPS origin. If it resolves to a local IPv4 interface,
+Vauxr uses that address for ICE. Otherwise set `realtime.host` explicitly; a client falls back to WebSocket when no usable ICE host is found.
+
+### Speech and agents
+
+No speech model is downloaded or started by the native install. Standard voice
+uses Wyoming endpoints, initially `tcp://127.0.0.1:10300` for STT and
+`tcp://127.0.0.1:10200` for TTS. Start compatible services yourself or configure
+their actual endpoints and voices in the owner portal. A listed provider does
+not mean that service is running. Then connect an agent such as OpenClaw; see
+[speech configuration](docs/configuration.md#speech-providers-and-selections) and
+[agent setup](docs/how-to.md#connecting-to-openclaw). This is a control-plane
+quick start until those external services are connected.
+
+### Optional Docker deployment
+
+Build and run the gateway directly with Docker from the repository root.
+The default image includes WebRTC (Pipecat/aiortc) and ACME. For bridge
+networking, disable WebRTC: publishing the HTTP and WebSocket ports does not
+publish aiortc's dynamic ICE UDP ports ([#128](https://github.com/vauxr-ai/vauxr/issues/128)).
+For a smaller image without WebRTC, add `--build-arg VAUXR_EXTRAS=acme` to the build.
+
+```bash
+docker build -t vauxr:local .
+docker run -d --name vauxr \
+  -p 127.0.0.1:8080:8080 -p 127.0.0.1:8765:8765 \
+  -e REALTIME_ENABLED=0 -e VAUXR_CONFIG_DIR=/config -v vauxr-config:/config -v vauxr-data:/data vauxr:local
+docker exec -it vauxr vauxr-owner claim
+```
+
+The named volumes keep configuration and state across container replacement. If you already have
+`config.json`, set `realtime.enabled` to `false` for bridge networking;
+the saved setting overrides the environment variable. See
+[storage initialization](docs/how-to.md#automatic-storage-initialization) for
+existing bind mounts. The image does not start speech services. Configure
+Wyoming endpoints reachable **from the container**; container loopback is not
+the Docker host. When switching back to native Python, stop the container
+first, reuse or restore its configuration and data with permissions for your native user, and
+update saved speech endpoints and `realtime.enabled` as needed.
 
 For a browser on another machine, configure its [exact owner origin](docs/how-to.md#browser-on-another-machine-or-address)
 first. See [HTTPS/proxy setup](docs/how-to.md#optional-https-and-proxy),

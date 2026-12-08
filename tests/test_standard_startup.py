@@ -303,7 +303,7 @@ async def test_cold_standard_routes_ordered_pcm_and_consumes_reply_before_end(mo
     manager._sessions[session.device_id] = session
     try:
         monkeypatch.setattr(sessions, "get_config", lambda: SimpleNamespace(
-            realtime=SimpleNamespace(esp32_mode=False),
+            realtime=SimpleNamespace(esp32_mode=False, record_dir=""),
         ))
         await session.start(SimpleNamespace(disconnect=AsyncMock()))
         await asyncio.wait_for(ready.wait(), 3)

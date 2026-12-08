@@ -72,7 +72,8 @@ def rehearse() -> None:
     def start(directory: Path, override: str | None = None) -> OwnerAuth:
         # Re-open from disk for each simulated process restart. These are the
         # auth startup services, without binding listeners or starting providers.
-        os.environ["DATA_DIR"] = str(directory)
+        os.environ["VAUXR_DATA_DIR"] = str(directory)
+        os.environ["VAUXR_CONFIG_DIR"] = str(directory.parent / "config")
         reset_config()
         store = CredentialStore(directory / "authz.json")
         owner = OwnerAuth(store, override, origin=origin)
@@ -113,7 +114,6 @@ def rehearse() -> None:
                     "defaults": {"mode": "standard", "stt_backend": "whisper", "tts_backend": "piper",
                                  "voices": {"piper": "en_US-libritts_r-medium"}},
                     "devices": {"legacy-kitchen": {"stt_backend": "whisper"}}},
-                "config.json": {},
                 "webhooks.json": [],
             }
             for name, value in settings.items():
@@ -219,7 +219,7 @@ def rehearse() -> None:
 
 if __name__ == "__main__":
     if len(sys.argv) != 1:
-        sys.exit("No arguments accepted; this rehearsal never accepts an existing DATA_DIR")
+        sys.exit("No arguments accepted; this rehearsal never accepts an existing VAUXR_DATA_DIR")
     if sys.version_info < (3, 12):  # noqa: UP036 - source script can bypass package requires-python.
         sys.exit("Requires Python 3.12 or later with the core project dependencies installed")
     if not sys.flags.isolated:

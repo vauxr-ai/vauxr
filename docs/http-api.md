@@ -117,7 +117,7 @@ See [handlers](../src/vauxr/web/server.py) and [URL validation/storage](../src/v
 The mint handler is guarded by `FIRMWARE_DELIVERY_MINT`, granted to both owner
 and integration by current policy (despite an older owner-only implementation
 comment). Owner calls still require Origin/CSRF. Firmware files are resolved
-under `DATA_DIR/firmware`, with filename validation; see
+under `VAUXR_DATA_DIR/firmware`, with filename validation; see
 [delivery implementation](../src/vauxr/devices/firmware.py).
 
 Mint returns `201` with `{"url": "<configured owner origin>/firmware-delivery/<token>/<filename>",

@@ -12,6 +12,8 @@ from uuid import uuid4
 
 import aiohttp
 
+from vauxr.config import EnvVars
+
 from .contract import LIMIT, context, epoch, metrics, serialize, timestamp
 
 COLLECTOR_URL = 'https://telemetry.vauxr.ai/v1/reports'
@@ -19,13 +21,15 @@ COLLECTOR_URL = 'https://telemetry.vauxr.ai/v1/reports'
 
 class Telemetry:
     def __init__(self, directory: Path, *, endpoint: str = COLLECTOR_URL,
-                 wall=time.time, mono=time.monotonic, sender=None, device_count=lambda: 0):
+                 wall=time.time, mono=time.monotonic, sender=None, device_count=lambda: 0,
+                 configured_enabled: bool = True):
         self.path = directory / 'telemetry.sqlite3'
         self.endpoint = endpoint
         self.wall, self.mono = wall, mono
         self.sender = sender or self._http_send
         self.device_count = device_count
-        self.environment_disabled = os.environ.get('VAUXR_TELEMETRY_ENABLED', '').lower() == 'false'
+        self.environment_disabled = EnvVars.telemetry_disabled()
+        self.configured_enabled = configured_enabled
         self.enabled = False
         self.worker = None
         self.lock = asyncio.Lock()
@@ -37,6 +41,10 @@ class Telemetry:
         self.closed = False
         self.inflight = None
         self.generation = 0
+
+    @property
+    def disabled_by_deployment(self) -> bool:
+        return self.environment_disabled or not self.configured_enabled
 
     def _transaction(self, change):
         self.path.parent.mkdir(parents=True, exist_ok=True)
@@ -140,7 +148,7 @@ class Telemetry:
     async def start(self):
         async with self.lock:
             def boot(db, s):
-                if self.environment_disabled or not s['enabled']:
+                if self.disabled_by_deployment or not s['enabled']:
                     self._clear(db, s)
                     return False
                 # Resume durable counters; monotonic uptime resets per process,
@@ -229,7 +237,9 @@ class Telemetry:
                 row = db.execute('SELECT body FROM queue ORDER BY rowid LIMIT 1').fetchone()
                 payload = bytes(row[0]).decode() if row and self.enabled else None
                 return {'enabled': self.enabled, 'preference_enabled': s['enabled'],
-                        'acknowledged': s['acknowledged'], 'environment_disabled': self.environment_disabled,
+                        'acknowledged': s['acknowledged'],
+                        # Retain the original API field name for either kind of deployment override.
+                        'environment_disabled': self.disabled_by_deployment,
                         'endpoint_ready': bool(self.endpoint), 'payload': payload,
                         'payload_status': 'queued' if payload is not None else None,
                         'queued': db.execute('SELECT COUNT(*) FROM queue').fetchone()[0]}
@@ -247,11 +257,11 @@ class Telemetry:
         async with self.lock:
             def change(db, s):
                 s.update(enabled=enabled, acknowledged=True)
-                if not enabled or self.environment_disabled:
+                if not enabled or self.disabled_by_deployment:
                     self._clear(db, s)
                     return False
                 return True
-            self.enabled = await self._db(change) and not self.environment_disabled and not self.closed
+            self.enabled = await self._db(change) and not self.disabled_by_deployment and not self.closed
         if self.enabled:
             await self.tick()
             self._launch()

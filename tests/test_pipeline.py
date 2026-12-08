@@ -73,7 +73,7 @@ class FakeOpenClawClient:
 def _isolated(monkeypatch: pytest.MonkeyPatch, tmp_path):
     cfg_mod.reset_config()
     monkeypatch.setenv("DEVICE_TOKEN", "tok")
-    monkeypatch.setenv("DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("VAUXR_DATA_DIR", str(tmp_path))
     monkeypatch.setenv("STREAMING_TTS_IDLE_PAUSE_MS", "20")
     # openclaw-direct requires OPENCLAW_URL to materialize as an active agent.
     monkeypatch.setenv("OPENCLAW_URL", "wss://test.invalid/")

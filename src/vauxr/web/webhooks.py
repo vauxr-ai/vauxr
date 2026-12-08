@@ -1,4 +1,4 @@
-"""Global named webhooks, persisted in DATA_DIR/webhooks.json.
+"""Global named webhooks, persisted in VAUXR_DATA_DIR/webhooks.json.
 
 Configured in Settings, then selected per device gesture. The authorization
 header is stored with the webhook so Home Assistant (or any bearer-token

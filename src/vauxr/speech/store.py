@@ -8,13 +8,12 @@ from __future__ import annotations
 
 import asyncio
 import json
-import os
 import sys
 from dataclasses import asdict
 from pathlib import Path
 from typing import TypedDict
 
-from vauxr.config import Config, get_config
+from vauxr.config import Config, EnvVars, get_config
 from vauxr.config_files import invalid, read_json, update_json
 from vauxr.speech.catalog import load_backends, parse_backends, validate_backend
 from vauxr.speech.models import Backend, Selection
@@ -656,7 +655,7 @@ class SpeechStore:
                 )
                 if self.voice_settings(device_id or "", agent_id)["realtime_backend"]
                 else [],
-                "configured": bool(get_config().realtime.enabled and os.environ.get("OPENAI_API_KEY")
+                "configured": bool(get_config().realtime.enabled and EnvVars.OPENAI_API_KEY.read()
                                    and not self.policy_view(device_id, agent_id)["chat_only"]),
             },
             "defaults": self.agent_defaults(agent_id) if agent_id else self.inherited(device_id or ""),
@@ -694,7 +693,7 @@ async def readiness(backend: Backend) -> str:
     if backend.adapter == "openai-live":
         return (
             "configured"
-            if get_config().realtime.enabled and os.environ.get("OPENAI_API_KEY")
+            if get_config().realtime.enabled and EnvVars.OPENAI_API_KEY.read()
             else "unavailable"
         )
     if backend.adapter == "openai":

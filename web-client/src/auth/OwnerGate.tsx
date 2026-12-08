@@ -148,7 +148,7 @@ export default function OwnerGate({ children }: { children: ReactNode }) {
             First setup: run <code>vauxr-owner claim</code> in the private local
             server console. Lost access: run <code>vauxr-owner recover</code>{" "}
             there, then submit its code below. Recovery preserves paired clients
-            and settings. Use the server's DATA_DIR and origin configuration.
+            and settings. Use the server's VAUXR_DATA_DIR and origin configuration.
           </p>
           {pending ? (
             <div className="space-y-3">

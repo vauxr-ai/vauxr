@@ -20,7 +20,7 @@ from vauxr.speech.store import Backend, SpeechStore
 @pytest.fixture
 def store(tmp_path, monkeypatch):
     monkeypatch.setenv("DEVICE_TOKEN", "speech-test")
-    monkeypatch.setenv("DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("VAUXR_DATA_DIR", str(tmp_path))
     monkeypatch.setenv("OWNER_HTTPS_ORIGIN", "https://owner.example")
     monkeypatch.setenv("OWNER_TRUSTED_PROXIES", "127.0.0.1/32")
     config.reset_config()
@@ -364,7 +364,7 @@ async def test_announcement_outage_returns_503_and_error_frame(store, monkeypatc
 
 def test_legacy_environment_and_operator_registry_restart(tmp_path, monkeypatch):
     monkeypatch.setenv("DEVICE_TOKEN", "speech-test")
-    monkeypatch.setenv("DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("VAUXR_DATA_DIR", str(tmp_path))
     monkeypatch.setenv("WHISPER_URL", "tcp://127.0.0.1:12001")
     monkeypatch.setenv("PIPER_URL", "tcp://127.0.0.1:12002")
     monkeypatch.setenv("PIPER_VOICE", "legacy-voice")
@@ -388,7 +388,7 @@ def test_legacy_environment_and_operator_registry_restart(tmp_path, monkeypatch)
 
 def test_neutral_env_migration_preserves_persisted_legacy_selection(tmp_path, monkeypatch):
     monkeypatch.setenv("DEVICE_TOKEN", "speech-test")
-    monkeypatch.setenv("DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("VAUXR_DATA_DIR", str(tmp_path))
     values = {
         "STT_URL": ("WHISPER_URL", "127.0.0.1:13001"),
         "TTS_URL": ("PIPER_URL", "127.0.0.1:13002"),
@@ -518,6 +518,7 @@ async def test_speech_owner_transport_and_csrf_before_provider_io(store, monkeyp
     if not tls:
         monkeypatch.delenv("OWNER_TRUSTED_PROXIES", raising=False)
     monkeypatch.setenv("OWNER_HTTPS_ORIGIN" if tls else "OWNER_HTTP_ORIGIN", origin)
+    config.reset_config()  # Load the target origin after the fixture seeded credentials.
     ready = AsyncMock(return_value="ready")
     monkeypatch.setattr(speech_http, "readiness", ready)
     async with TestClient(TestServer(make_http_app())) as client:

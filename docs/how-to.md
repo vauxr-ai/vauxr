@@ -1,8 +1,8 @@
 # Setup, operate and recover
 
 For a fresh installation, start with the [README Quick Start](../README.md#quick-start)
-or the [learning tutorial](tutorial.md). Run Compose commands from the repository
-root. Origin/TLS configuration comes before owner login; management tasks below
+or the [learning tutorial](tutorial.md). Run the gateway and owner CLI from the repository root.
+Configure the owner origin and TLS before logging in; management tasks below
 assume a running instance and an authenticated owner portal at its configured origin.
 Refresh state before retrying a mutation whose response was lost: a network error
 can occur after a durable write or an external action.
@@ -17,8 +17,9 @@ choose **Disable telemetry**. Disabling stops collection and sends, cancels
 retries and clears queued reports and the monthly identifier. The choice
 survives restarts and upgrades.
 
-For a server-wide override, set `VAUXR_TELEMETRY_ENABLED=false` in the server's
-environment and restart it. This takes precedence over the saved choice.
+For a server-wide override, set `telemetry.enabled` to `false` in `config.json`
+or set `VAUXR_TELEMETRY_ENABLED=false` in the server's environment and restart.
+Either setting takes precedence over the saved choice.
 When enabled, the server sends reports over HTTPS to
 `https://telemetry.vauxr.ai/v1/reports`.
 
@@ -101,7 +102,7 @@ owns the audio envelope and synthesis limits.
 ## Recover an owner-origin mismatch
 
 1. Record the exact URL used by the browser, including external port and scheme.
-2. Compare it with the deployment's `OWNER_HTTP_ORIGIN` or `OWNER_HTTPS_ORIGIN`.
+2. Compare it with `owner.origin` in the deployment's `config.json` (or its legacy environment fallback).
    For TLS termination, also verify the explicit trusted proxy configuration.
 3. Correct the deployment environment and restart using the same persistent data.
    Follow [origin/TLS setup](#browser-on-another-machine-or-address).
@@ -154,17 +155,20 @@ limits are collected in the [explanation](../ARCHITECTURE.md).
 ## Browser on another machine or address
 
 The default owner origin is exactly `http://localhost:8080`, so it is intended
-for a browser on the Docker host. If the browser instead uses a LAN IP,
-hostname, or a different external port, set `OWNER_HTTP_ORIGIN` to that exact
-browser origin before starting Vauxr. A `.env` file is one optional mechanism;
-an exported environment variable or your deployment configuration works too.
+for a browser on the Vauxr host. If the browser instead uses a LAN IP,
+hostname, or a different external port, merge this example into
+`config.json`, substituting the exact browser URL:
 
-```bash
-# Example only: use the exact URL entered in the browser.
-OWNER_HTTP_ORIGIN=http://192.168.1.20:8080 docker compose up -d
+```json
+{"owner": {"origin": "http://192.168.1.20:8080"}}
 ```
 
-Restart the stack and run the claim command with the same deployment
+For Docker, recreate the container with port mappings bound to the intended
+LAN interface instead of `127.0.0.1` (for example,
+`-p 192.168.1.20:8080:8080 -p 192.168.1.20:8765:8765`). Retain the same
+config and data mounts. If Vauxr terminates TLS inside the container, also publish its HTTPS port.
+
+Restart Vauxr and run the claim command with the same deployment
 environment after changing the origin. The server never learns a trusted origin
 from a browser request, Host header, or DNS lookup. See
 [owner boundary implementation](../src/vauxr/web/owner.py) for the exact-origin boundary.
@@ -172,9 +176,9 @@ from a browser request, Host header, or DNS lookup. See
 ## Optional HTTPS and proxy
 
 LAN HTTP/WS is the simplest supported path. For browser-trusted HTTPS/WSS, set
-`OWNER_HTTPS_ORIGIN` to the exact HTTPS browser origin and, if TLS terminates at
-a reverse proxy, set `OWNER_TRUSTED_PROXIES` to the proxy's exact address or
-network. Establish a browser-trusted certificate first; malformed TLS/proxy
+`owner.origin` to the exact HTTPS browser origin. If TLS terminates at a reverse proxy,
+list its exact address or network in `owner.trusted_proxies`; otherwise configure the
+[`tls` section](configuration.md#server-settings-and-pairing) for native HTTPS. Establish a browser-trusted certificate first; malformed TLS/proxy
 configuration fails closed and never downgrades to HTTP. The
 [owner boundary](../src/vauxr/web/owner.py) implements exact Host/Origin and proxy checks.
 
@@ -202,47 +206,40 @@ independent. Client UI and real plugin persistence acceptance are separate work.
 
 ## Persistent data
 
-Vauxr bind-mounts `./data` beside the repository-root Compose file into `/data`. This directory
-holds server settings and pairing prompts (`config.json`), the speech registry and
+Native Vauxr defaults to `./data` in the working directory. The Docker example
+mounts a named volume at `/data`. It holds portal pairing overrides, the speech registry and
 selections (`speech.json`), agent/integration routing and active selection
 (`agents.json`), private authorization and enrollment proofs (`authz.json`), and
 device records (`devices.json`). Webhooks (`webhooks.json`) and the private Direct
 signing identity (`vauxr-identity.json`) have separate feature-specific stores.
-See [configuration schemas and validation](configuration.md). Legacy
-configuration is not migrated. This directory is ignored by Git and can contain
-credentials and private keys.
-Recordings and firmware retain their separate `./recordings` and `./firmware`
-mounts. Whisper and Piper bind-mount `./data/whisper` and `./data/piper`,
-respectively, into their own `/data` directories for model caches.
+Server settings live separately in `./config.json` (Docker example: `/config/config.json` via `VAUXR_CONFIG_DIR`). See [configuration schemas and validation](configuration.md).
+The data directory is ignored by Git and can contain credentials and private keys.
+Keep a backup of this state before switching between deployment methods.
 
 ## Automatic storage initialization
 
-This flow requires [automatic setup PR #123](https://github.com/vauxr-ai/vauxr/pull/123)
-until it is merged. From the repository root, run `docker compose up -d --build`.
-Compose runs the one-shot `storage-init` service before Vauxr, Piper and Whisper.
-It creates missing storage roots and speech cache directories. Only `/data`,
-`/data/recordings` and `/data/firmware` directory roots are assigned to the
-server's UID 100/GID 101 and given owner access; their existing group/other
-permissions remain. The server itself continues running as non-root.
+The named volumes in the [Docker example](../README.md#optional-docker-deployment)
+does not need a separate initializer. If you want a host bind mount instead,
+prepare it from the repository root before starting the gateway:
 
-**Expected outcome:** initialization exits successfully, Vauxr can persist its
-settings and write recordings/firmware, and speech services use their separate
-caches. Repeated startup leaves existing file contents, ownership and modes
-unchanged. This is not a data migration or a recursive permissions repair.
+```bash
+mkdir -p config data
+docker build --target storage-init -t vauxr:storage-init .
+docker run --rm --network none --user 0:0 \
+  --mount "type=bind,src=$PWD/config,dst=/config" \
+  --mount "type=bind,src=$PWD/data,dst=/data" vauxr:storage-init
+```
 
-If initialization fails, dependent services are not started. Inspect
-`docker compose logs storage-init`, check that the three bind mounts are writable
-and point to directories rather than files or symbolic links, fix the mount
-permissions through your selected Docker daemon, then repeat
-`docker compose up -d --build`. Do not delete existing data to repair permissions;
-for inaccessible existing files, inspect their ownership separately. With rootless
-Docker, container IDs are mapped: do not assume host `chown 100:101` is correct.
+Use the same bind mounts in the gateway command instead of its named volumes.
+If you provision `config.json` ahead of time, you can mount its directory
+read-only by adding `,readonly` to the config mount; the initializer skips it.
+The data mount must remain writable. If you already
+keep recordings and firmware in separate host directories, add their bind
+mounts at `/data/recordings` and `/data/firmware` to **both** commands.
 
-## Migrating existing installations
-
-Migration is only needed when changing existing named volumes to the new bind mounts—not when updating the Docker image alone. Copy Vauxr's data into `./data/`, Piper's cache into `./data/piper/`, and Whisper's cache into `./data/whisper/`. Keep the old volumes and a backup until everything works; never use `docker compose down -v` during migration.
-
-1. **Find the old volumes.** Inspect the services' `/data` mounts with `docker inspect vauxr piper whisper`. If containers were already recreated, use `docker volume ls` and your previous configuration to identify the sources; don't guess between `vauxr_*` and `vauxr-local_*`.
-2. **Stop the services.** Run `docker compose stop vauxr piper whisper`, and stop any other containers sharing those volumes or data directories.
-3. **Back up and copy.** Back up any existing `./data/`, then copy the selected sources into a fresh directory with the layout above, preserving ownership and permissions. Leave the separate `./firmware/` and `./recordings/` mounts unchanged. Check that settings and model files copied successfully before replacing `./data/` with the prepared directory.
-4. **Restart and verify.** Run `docker compose up -d --force-recreate vauxr piper whisper`, then check saved devices, agents, and a voice interaction. If anything fails, stop the services and restore the backup or previous volume mounts.
+The initializer sets only the gateway's storage roots to container UID 100/GID
+101 and adds owner access. It does not change existing files or migrate speech
+caches. If it fails, check that the mounts are writable directories, correct
+the problem, and rerun initialization before starting the gateway. Do not
+delete existing data to repair permissions. With rootless Docker, container
+IDs are mapped; do not assume host `chown 100:101` is correct.

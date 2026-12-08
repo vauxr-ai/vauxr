@@ -2,7 +2,7 @@
   <title id="title">How a voice follow-up reaches one device</title>
   <desc id="desc">The agent sends text over its WebSocket. Vauxr checks the active route and device
     connection, then waits if the device is busy. Capable Realtime devices receive WebRTC audio;
-    compatibility devices receive paced WebSocket audio with an estimated drain before follow-up.
+    compatibility devices receive paced WebSocket audio with an estimated drain before completing playback. Listening is opt-in.
     A native failure is not retried over WebSocket.
     A separate yielded consult with no final text updates private context without speaking.</desc>
   <defs>
@@ -24,7 +24,7 @@
     <rect x="98" y="62" width="644" height="88" rx="10" fill="white" stroke="#7787ac"/>
     <text x="420" y="87" font-weight="700">1 · The agent sends text for one device</text>
     <text x="420" y="112" font-family="monospace">/agent WebSocket · agent.followup · deviceId</text>
-    <text x="420" y="134" font-size="15">There is no POST /api/agent/followup route.</text>
+    <text x="420" y="134" font-size="15">Add [[follow_up]] to the text to reopen the mic after playback.</text>
 
     <rect x="98" y="172" width="644" height="104" rx="10" fill="white" stroke="#7787ac"/>
     <text x="420" y="197" font-weight="700">2 · Vauxr checks the active route and device connection</text>
@@ -45,8 +45,8 @@
     <text x="621" y="337" font-weight="700">3b · Standard or older Realtime</text>
     <text x="621" y="362">Pace PCM against the estimated buffer.</text>
     <text x="621" y="383" font-family="monospace" font-size="15">audio.start → 0x02 PCM</text>
-    <text x="621" y="407">Wait for estimated drain, then listen.</text>
-    <text x="621" y="428" font-family="monospace" font-size="15">audio.end · follow_up: true</text>
+    <text x="621" y="407">Wait for estimated audio drain.</text>
+    <text x="621" y="428" font-family="monospace" font-size="15">audio.end · follow_up reflects opt-in</text>
     <text x="621" y="452" font-size="15">A live peer also gets silent context seeding.</text>
     <text x="621" y="474" font-family="monospace" font-size="15">session.thinking.append</text>
 

@@ -12,7 +12,7 @@ teaches a whole first success and links into task/reference/explanation homes.
 
 | First-party subsystem | Existing sufficient material / gap | Substantive reader coverage now | Source/API treatment |
 | --- | --- | --- | --- |
-| Startup, packaging, Compose, TLS | README installation adequate; no learning checkpoints | Tutorial prerequisites/start/claim/stop; how-to origin/storage recovery; architecture process boundaries | Existing entrypoint/TLS module contracts retained; inspected Compose and manifests, no runtime edits |
+| Startup, packaging, Docker, TLS | README installation adequate; no learning checkpoints | Tutorial prerequisites/start/claim/stop; how-to origin/storage recovery; architecture process boundaries | Existing entrypoint/TLS module contracts retained; inspected packaging manifests, no runtime edits |
 | Device WS and protocol | Architecture wire summary adequate; hard to find identity/units | Reference wire table and authority lookup; tutorial device-vs-owner distinction | Existing parser comments retained; registry sequence/ownership contracts added |
 | Owner/auth | Existing exact-origin explanation adequate; failure recovery absent | How-to origin mismatch; reference credential table; explanation separation of selection/authority | Retained teardown comments reviewed against implementation; failure/retention semantics explicit |
 | Enrollment/integration/lifecycle | Source validators authoritative but undiscoverable | Reference validator/HTTP map; pairing how-to and tutorial extension; durable-save/ACK explanation | Integration metadata projection docstring; existing proof/schema comments retained |

@@ -21,8 +21,9 @@ the baseline above.
 `/api/offer` is `cfg.realtime.offer_path`, configurable with
 `REALTIME_OFFER_PATH` or persisted realtime configuration. Only
 `realtime.enabled` registers it; optional realtime dependencies must be installed.
-Advertising/arming the device WebRTC path additionally requires a configured
-`REALTIME_HOST` and compatible device policy. Disabled registration does **not**
+Advertising/arming the device WebRTC path additionally requires a usable
+ICE host (explicit `REALTIME_HOST` or a local IPv4 address matching the trusted
+owner origin) and compatible device policy. Disabled registration does **not**
 produce a promised JSON API error: the static catch-all may handle that path.
 Each GET registration also gets aiohttp's implicit HEAD route; HEAD is not a
 second supported wire protocol. Both HTTP and WS listeners serve the same app
@@ -226,7 +227,10 @@ on the current authenticated `/agent` socket with `voice.respond`. The agent
 must be selected for the exact connected, enrolled device; no previous voice
 turn or run ID is required. Only these fields are accepted. `deviceId` is
 1–256 characters, `idempotencyKey` is 1–128, and `text` is at most 2,000 and
-must not be blank. Requests without string correlation fields are ignored.
+must not be blank after removing any `[[follow_up]]` marker. Add that marker
+to opt in to listening after playback; it is not spoken. Bare text plays
+without reopening the microphone. Requests without string correlation fields
+are ignored.
 Keys are reserved on the current device connection, not across reconnects.
 
 `agent.followup.result` echoes `deviceId` and `idempotencyKey` with `status`
@@ -237,8 +241,8 @@ delivery; a new prompt cancels a hold that was in a listening window.
 There is no alternate speaker or replay across reconnects.
 
 - **Standard and Realtime without the exact capability:** WebSocket
-  `audio.start`, `0x02` PCM, then `audio.end` with `follow_up: true` on
-  success. The server caps the estimated buffered PCM as it streams, replenishes
+  `audio.start`, `0x02` PCM, then `audio.end` with `follow_up` set according
+  to the marker on success. The server caps the estimated buffered PCM as it streams, replenishes
   that buffer after stalls, and waits for an estimated drain before sending
   `audio.end`, which can resume a warm WebRTC mic. Firmware does not acknowledge
   speaker drain and may hold short clips or rebuffered tails until `audio.end`.
@@ -251,8 +255,8 @@ There is no alternate speaker or replay across reconnects.
   `realtime.media_ready`. Warm devices reuse the live peer and signal
   readiness without a new start or offer. The server waits up to 15 seconds
   for the matching device, peer and provider to be ready. Success requires
-  native WebRTC output to drain before `audio.end` with `follow_up: true`
-  and the follow-up listening transition; `played` is still server-side evidence. Native rejection, timeout or
+  native WebRTC output to drain before `audio.end`. Listening resumes only
+  when requested; `played` is still server-side evidence. Native rejection, timeout or
   failure never retries via WebSocket PCM.
 
 ### Realtime backend exchange (internal integration contract)

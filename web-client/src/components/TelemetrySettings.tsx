@@ -40,10 +40,10 @@ export default function TelemetrySettings() {
     {!status && !error && <LoadingIndicator label="Fetching telemetry status" />}
     {error && <p role="alert">{error}</p>}
     {status && <>
-      <p role="status">{status.environment_disabled ? "Disabled by server environment."
+      <p role="status">{status.environment_disabled ? "Disabled by server configuration."
         : status.enabled ? "Telemetry enabled." : "Telemetry disabled."}
         {!status.endpoint_ready && " Collector not configured; no network sends are possible."}</p>
-      {status.environment_disabled ? <p>The server environment override takes precedence over this setting.</p>
+      {status.environment_disabled ? <p>The server configuration takes precedence over this setting.</p>
         : <div className="telemetry-actions">
           <button type="button" disabled={busy} onClick={() => void decide(!status.enabled)}>
             {busy ? "Saving choice…" : status.enabled ? "Disable telemetry" : "Enable telemetry"}

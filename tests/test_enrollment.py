@@ -463,7 +463,7 @@ def test_corrupt_namespace_clears_all_grants(setup, mutation):
 @pytest.fixture
 async def client(monkeypatch, tmp_path):
     config.reset_config()
-    monkeypatch.setenv("DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("VAUXR_DATA_DIR", str(tmp_path))
     monkeypatch.setenv("OWNER_HTTPS_ORIGIN", ORIGIN)
     monkeypatch.setenv("OWNER_TRUSTED_PROXIES", "127.0.0.1/32")
     monkeypatch.delenv("OPERATOR_TOKEN", raising=False)

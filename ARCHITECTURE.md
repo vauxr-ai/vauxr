@@ -44,8 +44,10 @@ configuration, credentials, speech and routing before serving traffic.
 
 ## Authority and persistence
 
-`DATA_DIR` defaults to `/data` and must be writable. `config.json` owns server
-settings; environment values bootstrap absent settings. `agents.json` owns routing
+`VAUXR_DATA_DIR` defaults to `./data` for native runs; the Docker image uses `/data`.
+It must be writable. `VAUXR_CONFIG_DIR` defaults to `./config` (Docker:
+`/config`); its `config.json` may be read-only. The file owns nonsecret server settings, including
+listener and owner trust configuration; environment variables supply absent values. `agents.json` owns routing
 metadata, while `authz.json` owns credential/enrollment authority. `speech.json`
 owns speech providers and inherited selections. Device settings and provider
 secrets have their own stores; do not treat routing metadata as credentials or
@@ -161,15 +163,17 @@ A failed delayed direct reconnect can stop retries. See the [bounded findings](d
 
 ## Run, package and verify
 
-Install the package for Python 3.12, then run `DATA_DIR=<writable-path> python3 -m vauxr`
+Install the package for Python 3.12, then run `python3 -m vauxr`
 or the installed `vauxr` command. `python3 -m server` is a pre-package command and
 is no longer the entrypoint. Build the UI with `npm --prefix web-client run build`;
 the backend resolves `web-client/dist` relative to its working directory.
 
-`pyproject.toml` packages `src/vauxr`. Realtime is an optional extra pinned to
-Pipecat 1.9.0; the Docker image installs realtime and ACME extras, builds the UI,
-and runs as UID/GID 100:101 to preserve older volume ownership. Compose describes
-external speech services. See [README](README.md) for installation and TLS setup.
+`pyproject.toml` packages `src/vauxr`. Realtime is enabled by default for native
+installs using the optional extra pinned to Pipecat 1.9.0. The default Docker
+image installs WebRTC and ACME support, builds the UI, and runs as UID/GID
+100:101 to preserve older volume ownership. The optional Docker setup uses bridge networking
+with WebRTC explicitly disabled and connects to separately managed speech services.
+See [README](README.md) for installation and TLS setup.
 
 CI runs backend tests with realtime dependencies, requires non-skipped media-authority
 coverage, and runs web unit tests, container ownership smoke, design gates and
@@ -202,7 +206,8 @@ or enrollment finishes. Code/audio remain in RAM only; approved credentials
 still follow the existing signed redemption and durable-save flow.
 
 The portal's **Pairing and access → Edit pairing messages** stores `intro` and
-`code` text in `config.json` under `pairing.prompts`. Owner-session/CSRF-protected POSTs
+`code` overrides in the data directory's `pairing-overrides.json`. Without an
+override, Vauxr uses `pairing.prompts` from `config.json`. Owner-session/CSRF-protected POSTs
 to `/api/enrollment/v1/prompts` and `/save-prompts` read/write these settings.
 The welcome is limited to 400 characters and must not contain `{code}`; the
 code announcement is limited to 200 characters and must contain `{code}` once.

@@ -308,7 +308,7 @@ def _env(monkeypatch: pytest.MonkeyPatch, tmp_path):
     monkeypatch.setenv("DEVICE_TOKEN", "ws-test-token")
     monkeypatch.setenv("REALTIME_ENABLED", "1")
     monkeypatch.setenv("REALTIME_HOST", "192.168.1.50")
-    monkeypatch.setenv("DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("VAUXR_DATA_DIR", str(tmp_path))
     from tests.auth_helpers import seed
     from vauxr.auth.policy import Role
     seed("ws-test-token", Role.DEVICE, "dev1")

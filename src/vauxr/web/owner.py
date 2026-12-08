@@ -4,14 +4,14 @@ import asyncio
 import hmac
 import ipaddress
 import json
-import os
 from collections.abc import Awaitable, Callable
 
 from aiohttp import web
 
-from vauxr.auth.service import get_store
+from vauxr.auth.owner import SESSION_SECONDS, OwnerAuth, OwnerError, environment_token
 from vauxr.auth.policy import Principal
-from vauxr.auth.owner import SESSION_SECONDS, OwnerAuth, OwnerError, configured_origin, environment_token
+from vauxr.auth.service import get_store
+from vauxr.config import get_config
 
 OWNER = web.AppKey("owner", OwnerAuth)
 ORIGIN = web.AppKey("owner_origin", str)
@@ -154,9 +154,9 @@ owner_endpoint.authz_boundary = True  # type: ignore[attr-defined]
 def attach_owner(app: web.Application) -> None:
     if owner_middleware not in app.middlewares:
         app.middlewares.insert(0, owner_middleware)
-    app[ORIGIN] = configured_origin()
-    raw_proxies = os.environ.get("OWNER_TRUSTED_PROXIES", "")
-    app[PROXIES] = tuple(ipaddress.ip_network(value.strip()) for value in raw_proxies.split(",") if value)
+    owner = get_config().owner
+    app[ORIGIN] = owner.origin
+    app[PROXIES] = owner.trusted_proxies
     app[OWNER] = OwnerAuth(get_store(), environment_token(), origin=app[ORIGIN])
 
     async def startup(application: web.Application) -> None:

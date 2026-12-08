@@ -25,14 +25,15 @@ async function stop(child: ChildProcess) {
 export const test = base.extend<{ server: Server; mockTelemetry: boolean }>({
   mockTelemetry: [false, { option: true }],
   server: async ({ mockTelemetry }, use) => {
-    const data = mkdtempSync(resolve(tmpdir(), "vauxr-auth53-"));
+    const tempRoot = mkdtempSync(resolve(tmpdir(), "vauxr-auth53-"));
+    const data = resolve(tempRoot, "data");
     // Allowlist environment: never inherit live routing, provider, TLS or auth settings.
     const env = { PATH: process.env.PATH, PYTHONPATH: resolve(root, "src"),
-      DATA_DIR: data, VAUXR_TELEMETRY_ENABLED: "false", REALTIME_ENABLED: "0", STT_URL: "tcp://127.0.0.1:1", TTS_URL: "tcp://127.0.0.1:1" };
+      VAUXR_CONFIG_DIR: resolve(tempRoot, "config"), VAUXR_DATA_DIR: data, VAUXR_TELEMETRY_ENABLED: "false", REALTIME_ENABLED: "0", STT_URL: "tcp://127.0.0.1:1", TTS_URL: "tcp://127.0.0.1:1" };
     let child: ChildProcess | undefined;
     const fixture: Server = { origin: "", data,
       claim: () => execFileSync("python3", ["-c",
-        "import os; from pathlib import Path; from vauxr.auth.store import CredentialStore; from vauxr.auth.owner import OwnerAuth; print(OwnerAuth(CredentialStore(Path(os.environ['DATA_DIR'])/'authz.json')).console_claim())"],
+        "import os; from pathlib import Path; from vauxr.auth.store import CredentialStore; from vauxr.auth.owner import OwnerAuth; print(OwnerAuth(CredentialStore(Path(os.environ['VAUXR_DATA_DIR'])/'authz.json')).console_claim())"],
         { cwd: root, env: { ...env, OWNER_HTTP_ORIGIN: fixture.origin }, encoding: "utf8" }).trim(),
       restart: async () => { if (child) await stop(child); await start(); },
     };
@@ -58,7 +59,7 @@ export const test = base.extend<{ server: Server; mockTelemetry: boolean }>({
       await use(fixture);
     } finally {
       if (child) await stop(child);
-      rmSync(data, { recursive: true, force: true });
+      rmSync(tempRoot, { recursive: true, force: true });
     }
   },
 });

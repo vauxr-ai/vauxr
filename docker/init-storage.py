@@ -5,7 +5,12 @@ import stat
 
 
 def initialize():
-    for path in (Path('/data'), Path('/data/recordings'), Path('/data/firmware')):
+    config = Path('/config')
+    roots = [Path('/data'), Path('/data/recordings'), Path('/data/firmware')]
+    # Provisioned config can be mounted read-only. Only prepare config for seeding.
+    if not (config / 'config.json').is_file():
+        roots.insert(0, config)
+    for path in roots:
         path.mkdir(exist_ok=True)
         if path.is_symlink() or not path.is_dir():
             raise RuntimeError(f'Expected a storage directory: {path}')

@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import os
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -14,21 +13,11 @@ from vauxr.speech.wyoming_protocol import WyomingEvent
 if TYPE_CHECKING:
     from vauxr.config import Config
 
-_LEGACY_ENV = {
-    "STT_URL": ("WHISPER_URL", "tcp://whisper:10300"),
-    "TTS_URL": ("PIPER_URL", "tcp://piper:10200"),
-    "TTS_VOICE": ("PIPER_VOICE", "en_US-libritts_r-medium"),
-}
 _ADAPTERS = {
     "stt": {"wyoming", "whisper", "parakeet-v3"},
     "tts": {"wyoming", "piper", "kokoro", openai_tts.ADAPTER},
     "realtime": {"openai-live"},
 }
-
-
-def speech_env(name: str) -> str:
-    legacy, default = _LEGACY_ENV[name]
-    return os.environ.get(name) or os.environ.get(legacy) or default
 
 
 def validate_backend(backend: Backend) -> None:

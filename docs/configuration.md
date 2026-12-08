@@ -1,82 +1,159 @@
 # Persistent configuration
 
-The following files in `DATA_DIR` are authoritative. Missing files initialize a
-fresh configuration. Existing malformed files fail startup with a logged path,
-field and correction, without including secret values. Manual edits take effect
-on restart; management API edits apply to subsequent turns.
+Vauxr keeps server configuration and mutable state in separate directories.
 
-| File | Owns |
+| Environment variable | Native default | Docker image | Contents |
+| --- | --- | --- | --- |
+| `VAUXR_CONFIG_DIR` | `.` | `.` | Nonsecret `config.json`; can be provisioned read-only |
+| `VAUXR_DATA_DIR` | `./data` | `/data` | Writable runtime state and credentials |
+
+Relative paths are resolved from the process working directory. The old
+`DATA_DIR` variable is ignored. See [manual migration](how-to.md#migrating-existing-installations)
+if upgrading from a single-directory install.
+Malformed settings stop startup with a diagnostic that omits secret
+values. Restart after manual edits; management API changes apply to new turns.
+
+| To configure… | Edit or manage… |
 | --- | --- |
-| `config.json` | General server settings, Direct connection URL, WebRTC policy and pairing prompts |
-| `speech.json` | STT, TTS and realtime provider registry, global selections and per-device overrides |
-| `agents.json` | Agent/integration routing metadata and the sole active-agent selection |
-| `authz.json` | Scoped credential verifiers, owner authorization and enrollment/lifecycle proofs |
-| `devices.json` | Device names, transport, follow-up, barge-in, output rate and button actions |
+| Listeners, owner access, WebRTC, speech bootstrap, telemetry or initial pairing prompts | [`config.json`](#server-settings-and-pairing) |
+| Speech providers, defaults and device overrides | [`speech.json`](#speech-providers-and-selections) |
+| Agent routing and the active agent | [`agents.json`](#agents-and-enrollment) |
+| Names, transport, follow-up, barge-in, output rate or buttons | `devices.json` |
+| Pairing prompts saved in the owner portal | `pairing-overrides.json` (in the data directory; takes precedence over initial prompts) |
+| Provider credentials saved in the owner portal | `settings-secrets.json` (private; not returned by the API) |
+| Owner authorization, credential verifiers or enrollment proofs | `authz.json` (managed by Vauxr) |
 
-Webhooks retain their independent `webhooks.json` store. The private OpenClaw
-Direct signing identity remains in `vauxr-identity.json`; it is not a routing
-selection or a Vauxr client credential. TLS certificate/key and model-cache
-files retain their separate documented deployment locations. Lock files hold no
-configuration.
+Webhooks use `webhooks.json`. OpenClaw Direct's private signing identity lives
+in `vauxr-identity.json`; it is neither a routing choice nor a client credential.
+Certificates and model caches live separately. Lock files store no settings.
 
 ## Server settings and pairing
 
-`config.json` contains optional `server`, `openclaw`, `realtime` and `pairing`
-objects. A first server startup writes defaults seeded from deployment environment
-variables. Once present, file settings take precedence. Absent settings use the
-corresponding environment value or built-in default.
+Put nonsecret settings in `config.json` (or `$VAUXR_CONFIG_DIR/config.json`).
+Startup creates missing directories and seeds a missing file with built-in pairing
+prompts only. It does not write environment overrides or credentials to the file
+and never overwrites an existing file. Provision it before first boot or edit it
+and restart. For example:
 
-- `server`: `ws_port`, `http_port` (1–65535), `log_level` (debug/info/warning/error/critical),
-  `streaming_tts_idle_pause_ms` (nonnegative), optional `device_id_length` (1–64).
-- `openclaw`: `url`. `OPENCLAW_TOKEN` remains a deployment secret and is not written
-  into this file.
-- `realtime`: `enabled`, `esp32_mode` (booleans), `host`, `stun_url`, `offer_path`
-  (strings) and `output_gain_db` (finite number).
-- `pairing.prompts`: `intro` (1–400 characters) and `code` (1–200 characters).
-  `code` must contain `{code}` exactly once; `intro` must not contain it.
+```json
+{
+  "owner": {"origin": "http://192.168.1.20:8080"},
+  "realtime": {"enabled": true},
+  "speech": {"stt_url": "tcp://127.0.0.1:10300", "tts_url": "tcp://127.0.0.1:10200"}
+}
+```
 
-The pairing management API updates `pairing.prompts` without replacing other
-sections. Agent activation never writes this file.
+**Precedence:** explicit JSON key → environment fallback → built-in default.
+An accepted `false`, `""`, or `[]` counts as explicit. Existing environment-only
+installs still work; to migrate, move nonsecret values to JSON, remove the
+corresponding environment variables, and restart. Vauxr does not load dotenv files.
+
+### Listeners and owner access
+
+| JSON key | Environment fallback | Default | What it controls |
+| --- | --- | --- | --- |
+| `server.http_port` | `HTTP_PORT` | `8080` | HTTP API and owner portal |
+| `server.ws_port` | `WS_PORT` | `8765` | Device WebSocket listener |
+| `server.log_level` | `LOG_LEVEL` | `info` | Logging verbosity |
+| `server.streaming_tts_idle_pause_ms` | `STREAMING_TTS_IDLE_PAUSE_MS` | `1000` | Streaming TTS idle pause in milliseconds |
+| `server.device_id_length` | `DEVICE_ID_LENGTH` | `16` | New [device ID](#device-ids) suffix length |
+| `owner.origin` | `OWNER_HTTPS_ORIGIN` or `OWNER_HTTP_ORIGIN` | `http://localhost:8080` for local HTTP | Exact trusted browser origin, with any nondefault port |
+| `owner.trusted_proxies` | `OWNER_TRUSTED_PROXIES` | `[]` | Trusted HTTPS proxy CIDRs; use a JSON array or a comma-separated environment value |
+| `openclaw.url` | `OPENCLAW_URL` | Unset | OpenClaw Direct endpoint; no embedded credentials |
+
+- Use distinct listener ports (1–65535). Update Docker port mappings if you change its internal ports.
+- Without `owner.origin`, a set `OWNER_HTTPS_ORIGIN` or a nonempty proxy list requires a valid HTTPS origin. Invalid HTTPS settings do not fall back to HTTP.
+- To clear proxy trust, use `"trusted_proxies": []` in the `owner` object. An empty legacy proxy variable is invalid.
+
+### Native TLS and ACME
+
+Choose [native TLS or an HTTPS proxy](how-to.md#optional-https-and-proxy), not both.
+Native TLS requires an HTTPS owner origin.
+
+| JSON key | Environment fallback | Default | What it controls |
+| --- | --- | --- | --- |
+| `tls.enabled` | `HTTPS_ENABLED` | `false` | Native HTTPS listener |
+| `tls.port` | `HTTPS_PORT` | `8443` when enabled | HTTPS listener port |
+| `tls.cert_file` | `HTTPS_CERT_FILE` | Unset | Certificate path for manual TLS |
+| `tls.key_file` | `HTTPS_KEY_FILE` | Unset | Private-key path, not the key |
+| `tls.acme_route53_enabled` | `ACME_ROUTE53_ENABLED` | `false` | Route 53 certificate automation instead of manual files |
+| `tls.acme_domain` | `ACME_DOMAIN` | Unset | DNS name matching the HTTPS owner hostname |
+| `tls.acme_email` | `ACME_EMAIL` | Unset | Required ACME contact email |
+| `tls.acme_staging` | `ACME_STAGING` | `false` | Use the staging CA instead of production |
+| `tls.acme_accept_tos` | `ACME_ACCEPT_TOS` | `false` | Required acceptance for automation |
+
+### WebRTC and speech bootstrap
+
+| JSON key | Environment fallback | Default | What it controls |
+| --- | --- | --- | --- |
+| `realtime.enabled` | `REALTIME_ENABLED` | `true` | WebRTC |
+| `realtime.esp32_mode` | `REALTIME_ESP32` | `true` | ESP32 compatibility mode |
+| `realtime.host` | `REALTIME_HOST` | Auto | Override the host used for ICE |
+| `realtime.stun_url` | `REALTIME_STUN_URL` | Unset | Optional STUN server |
+| `realtime.offer_path` | `REALTIME_OFFER_PATH` | `/api/offer` | WebRTC offer endpoint |
+| `realtime.output_gain_db` | `REALTIME_OUTPUT_GAIN_DB` | `6.0` | Server default output gain in dB |
+| `realtime.audio_diagnostics` | `REALTIME_AUDIO_DIAGNOSTICS` | `false` | WebRTC audio diagnostics |
+| `realtime.record_dir` | `VAUXR_RECORD_DIR` | Unset | Optional audio recording directory |
+| `speech.stt_url` | `STT_URL`, then `WHISPER_URL` | `tcp://127.0.0.1:10300` | Initial Whisper endpoint |
+| `speech.tts_url` | `TTS_URL`, then `PIPER_URL` | `tcp://127.0.0.1:10200` | Initial Piper endpoint |
+| `speech.tts_voice` | `TTS_VOICE`, then `PIPER_VOICE` | `en_US-libritts_r-medium` | Initial Piper voice |
+
+For speech bootstrap, the first nonempty environment variable wins if the JSON
+key is absent. Once `speech.json` exists, change providers there or in the owner
+portal; bootstrap settings do not overwrite it.
+
+For ICE, native runs use a local IPv4 address matching the owner origin
+(loopback for the default localhost origin). Set `realtime.host` if the origin
+does not resolve to a local interface, for example behind a proxy. This does not
+change which origin Vauxr trusts.
+
+### Telemetry, pairing and secrets
+
+| JSON key | Environment control | Rule |
+| --- | --- | --- |
+| `telemetry.enabled` | `VAUXR_TELEMETRY_ENABLED=false` | Either source can [force reporting off](how-to.md#turn-off-usage-reporting). Neither can override an owner's opt-out. |
+| `pairing.prompts.intro` | None | 1–400 characters; no `{code}` placeholder |
+| `pairing.prompts.code` | None | 1–200 characters; exactly one `{code}` placeholder |
+
+The pairing API saves edits in the writable data directory, not in
+`config.json`. Activating an agent does not write `config.json`.
+
+**Keep secrets out of `config.json`, examples and Git.** Inject
+`OPENCLAW_TOKEN`, `OPERATOR_TOKEN`, `OPENAI_API_KEY` and AWS credentials through
+the deployment environment or a secret manager. Provider credentials saved in
+the portal go to `settings-secrets.json` (mode 0600); the default GPT-Live
+adapter uses the environment key.
 
 ## Speech providers and selections
 
-`speech.json` accepts schema version 1 or 2 and has four required fields: `version`, `providers`, `defaults` and
-`devices`. Each provider has a unique `id`, `kind` (`stt`, `tts`, `realtime`),
-`adapter`, `model`, `host`, `port`, and `voices` for TTS/realtime. Credentials are
-not provider fields; OpenAI credentials remain deployment secrets. The shipped
-OpenAI Live adapter requires its official `api.openai.com:443` endpoint.
+`speech.json` accepts schema version 1 or 2. Required fields are `version`,
+`providers`, `defaults` and `devices`.
 
-New installs include Whisper, Piper, Parakeet v3, Kokoro, OpenAI TTS and OpenAI
-Live, even if a service or API key is unavailable. Whisper and Piper are the
-initial defaults. Their initial endpoints/voice come from `STT_URL`, `TTS_URL`
-and `TTS_VOICE` (or the corresponding legacy deployment environment variables).
-Configure the registry's model, endpoint and voice labels for the services you
-actually run. Unavailable services never cause an automatic provider fallback.
-The generic Wyoming adapter supports additional configured deployments.
+| Field | What it controls |
+| --- | --- |
+| `providers` | Registry entries with unique `id`, `kind` (`stt`, `tts`, `realtime`), `adapter`, `model`, `host`, `port`, and `voices` for TTS/realtime. No credentials. |
+| `defaults` | `mode` (`standard` or `realtime`), `stt_backend`, `tts_backend`, and `voices` (TTS provider ID → voice). For realtime, `realtime_backend` selects the provider and model; `realtime_voice` must belong to it. |
+| `agents` | Per-agent policy: `enabled_modes`, `default_mode`, and partial `selection`. |
+| `assignments` / `capabilities` | Device-to-agent assignments and device capabilities. |
+| `devices` | Partial overrides by stable device ID. Send `null` through the API to remove an override. |
 
-Defaults contain `mode` (`standard` or `realtime`), `stt_backend`, `tts_backend`
-and `voices` (TTS provider ID → voice). `realtime_backend` selects a realtime
-registry ID, and `realtime_voice` must belong to that provider. The runtime obtains
-the model from the selected registry entry. A realtime selection requires a
-realtime provider; custom registries can omit realtime when all selections use
-Standard mode.
+New installs list Whisper, Piper, Parakeet v3, Kokoro, OpenAI TTS and OpenAI
+Live. Whisper and Piper are initially selected. Use the generic Wyoming adapter
+for other Wyoming services; OpenAI Live requires `api.openai.com:443`. A
+Standard-only registry can omit realtime. Selecting a provider does not start a
+service or install models, and an unavailable service does not trigger fallback.
 
-Agent policies and device assignments also live in `speech.json`: `agents`
-maps agent IDs to `enabled_modes`, `default_mode` and a partial `selection`;
-`assignments` maps device IDs to agent IDs; `capabilities` records device modes.
-An explicit assignment wins over the active global agent. Agent selection layers
-on global defaults, then device overrides layer on that result (voice maps merge
-by provider ID). A local LangChain agent without a policy uses Standard mode.
-An empty enabled-mode list is chat-only; dormant device overrides cannot enable
-voice. Effective modes are intersected with agent and device capabilities.
+### Which settings does a device use?
 
-`devices` maps stable device IDs to partial overrides of those settings. Missing
-fields inherit the assigned/active agent's settings, then global defaults. The speech management API accepts those selection
-fields; a per-device `null` removes an override. The device API's `pipeline_mode`
-and `voice_mode` controls also write the speech `mode` override, rather than
-persisting another pipeline selection in `devices.json`. Transport stays in
-`devices.json`. Provider selection and editing remain separate from readiness
-checks and service/model provisioning.
+![Voice settings flow from global defaults through agent policy to device overrides. Mode availability is checked separately.](diagrams/speech-selection.svg)
+
+- A local LangChain agent without a policy uses Standard mode. An empty
+  `enabled_modes` list makes an agent chat-only; device overrides cannot enable voice.
+- The device API's `pipeline_mode` and `voice_mode` controls write the speech
+  `mode` override. Transport remains in `devices.json`.
+
+See [`SpeechStore`](../src/vauxr/speech/store.py) for selection and mode checks,
+or [how to change speech safely](how-to.md#change-speech-without-losing-the-working-selection).
 
 ## Agents and enrollment
 
@@ -116,7 +193,7 @@ their original full fingerprint IDs; new journal writes use version 2.
 
 ## Obsolete configuration
 
-There is no migration or preservation of legacy configuration. Startup removes
+Obsolete file schemas are not migrated (legacy environment fallbacks still work). Startup removes
 `channels.json`, `speech-providers.json`, `speech-settings.json` and
 `pairing-prompts.json` after validating the current configuration. Legacy
 `agents.json` and `config.json` schemas, including `openclawDirectActive`, must

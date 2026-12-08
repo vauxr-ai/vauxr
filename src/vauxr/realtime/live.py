@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import asyncio
 import json
-import os
 import secrets
 import time
 from typing import Any
@@ -35,7 +34,7 @@ from pipecat.workers.runner import WorkerRunner
 
 import vauxr.agents.registry as agent_registry
 from vauxr.devices import registry as device_registry
-from vauxr.config import get_config
+from vauxr.config import EnvVars, get_config
 from vauxr.realtime.audio_diagnostics import LiveAudioDiagnostics
 from vauxr.realtime.gain import apply_gain, db_to_linear
 from vauxr.realtime.transcript import TranscriptRelay
@@ -117,8 +116,11 @@ class LiveService(OpenAILiveLLMService):
         self.flush_task: asyncio.Task | None = None
         self.transcript_relay = TranscriptRelay(lambda message: session._send_control(message), self._transcript_failed)
         self.audio_diagnostics = (LiveAudioDiagnostics(self.transcript_relay)
-                                  if os.environ.get("REALTIME_AUDIO_DIAGNOSTICS") == "1" else None)
-        super().__init__(api_key=os.environ["OPENAI_API_KEY"],
+                                  if get_config().realtime.audio_diagnostics else None)
+        api_key = EnvVars.OPENAI_API_KEY.read()
+        if not api_key:
+            raise ValueError("OPENAI_API_KEY is required for GPT-Live")
+        super().__init__(api_key=api_key,
                          settings=self.Settings(model=settings["realtime_model"], voice=settings["realtime_voice"]),
                          delegation=ClientDelegation(backend=BackendWorker(self), timeout_secs=300))
         if self.startup is not None:
