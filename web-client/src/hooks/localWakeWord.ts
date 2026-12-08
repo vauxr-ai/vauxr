@@ -8,13 +8,17 @@ interface LocalRecognizer extends EventTarget {
   abort(): void;
 }
 
-interface LocalSpeechApi {
-  new(): LocalRecognizer;
-  available?(options: { langs: string[]; processLocally: true }): Promise<string>;
-  install?(options: { langs: string[] }): Promise<boolean>;
-}
+interface LocalSpeechOptions { langs: string[]; processLocally: true }
 
 const english = "en-US";
+const englishOptions = (): LocalSpeechOptions => ({ langs: [english], processLocally: true });
+
+interface LocalSpeechApi {
+  new(): LocalRecognizer;
+  available?(options: LocalSpeechOptions): Promise<string>;
+  install?(options: LocalSpeechOptions): Promise<boolean>;
+}
+
 export const defaultWakePhrase = "hey vauxr";
 export const wakePhraseLimit = 64;
 const phraseKey = "vauxr.browser.wakePhrase";
@@ -60,8 +64,18 @@ export class WakePackNeeded extends Error {
 }
 
 /** Call directly from the install button to preserve Chrome's user activation. */
-export async function installWakePack(): Promise<boolean> {
-  return await speechApi()?.install?.({ langs: [english] }) ?? false;
+export async function installWakePack() {
+  const api = speechApi();
+  if (!api?.install || !api.available) throw new Error("Installation API unavailable");
+  if (await api.install(englishOptions())) return { installed: true, outcome: "install() returned true" };
+  // Chrome may report false even if the pack is now available.
+  let availability: string;
+  try { availability = await api.available(englishOptions()); }
+  catch (error) { availability = `check rejected: ${String(error)}`; }
+  return {
+    installed: availability === "available",
+    outcome: `install() returned false; availability: ${availability}`,
+  };
 }
 
 export function localWakeWord(phrase: () => string = () => defaultWakePhrase): WakeWordAdapter {
@@ -70,7 +84,7 @@ export function localWakeWord(phrase: () => string = () => defaultWakePhrase): W
       const api = speechApi();
       if (!api?.available) throw new Error("On-device wake word is not supported here. Use Action.");
       let availability: string;
-      try { availability = await api.available({ langs: [english], processLocally: true }); }
+      try { availability = await api.available(englishOptions()); }
       catch { throw new Error("Chrome could not check on-device recognition. Use Action."); }
       if (signal.aborted) return;
       if (availability !== "available") {

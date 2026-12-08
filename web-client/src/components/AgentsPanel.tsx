@@ -58,7 +58,6 @@ export default function AgentsPanel({
   const [avatarOpen, setAvatarOpen] = useState(false);
   const [diagnosticsId, setDiagnosticsId] = useState("");
   const [editingName, setEditingName] = useState(false);
-  const [avatarRevision, setAvatarRevision] = useState(0);
   const [avatarError, setAvatarError] = useState("");
   const [avatarBusy, setAvatarBusy] = useState(false);
   const [agents, setAgents] = useState<ApiAgent[]>([]);
@@ -155,7 +154,10 @@ export default function AgentsPanel({
         method: "POST", headers: {"Content-Type": file.type}, body: file,
       });
       if (!response.ok) throw new Error();
-      setAvatarRevision(value => value + 1); setAvatarOpen(false); setSaved("Agent avatar saved.");
+      const { avatar_url, avatar_revision }: Pick<ApiAgent, "avatar_url" | "avatar_revision"> = await response.json();
+      setAgents(current => current.map(agent => agent.id === selected.id
+        ? { ...agent, avatar_url, avatar_revision } : agent));
+      setAvatarOpen(false); setSaved("Agent avatar saved.");
     } catch {setAvatarError("Avatar upload failed. Try another image or retry.");}
     finally {setAvatarBusy(false);}
   }
@@ -199,7 +201,7 @@ export default function AgentsPanel({
                 <button className="agent-avatar-edit" aria-label={`Edit avatar for ${agent.name}`} title="Edit agent avatar" onClick={event => {
                   (avatarReturnFocus as {current:HTMLButtonElement|null}).current=event.currentTarget;
                   setSelectedId(agent.id); setAvatarError(""); setAvatarOpen(true);
-                }}><AgentAvatar agentId={agent.id} revision={avatarRevision}/><span className="avatar-edit-badge" aria-hidden="true">✎</span></button>
+                }}><AgentAvatar url={agent.avatar_url} revision={agent.avatar_revision}/><span className="avatar-edit-badge" aria-hidden="true">✎</span></button>
                 <div className="agent-name">
                   <div className="agent-inline-title">
                     {editingName && selectedId === agent.id ? <form id="rename-agent" onSubmit={async event => {
@@ -315,7 +317,7 @@ export default function AgentsPanel({
         <label className="avatar-dropzone" onDragOver={event => event.preventDefault()} onDrop={event => {
           event.preventDefault(); if (!avatarBusy) void uploadAvatar(event.dataTransfer.files[0]);
         }}>
-          <AgentAvatar agentId={selected.id} revision={avatarRevision} />
+          <AgentAvatar url={selected.avatar_url} revision={selected.avatar_revision} />
           <strong>{avatarBusy ? "Uploading…" : "Drop an image here or choose a file"}</strong>
           <input type="file" aria-label="Choose agent avatar" accept="image/png,image/jpeg,image/webp" disabled={avatarBusy}
             onChange={event => {const file = event.target.files?.[0]; event.target.value = ""; if (file) void uploadAvatar(file);}} />

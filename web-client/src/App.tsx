@@ -649,7 +649,7 @@ function OwnerApp() {
     (realtime.state === "stopped" || realtime.state === "standby" || realtime.state === "warm-quiet");
   const wake = useBrowserWake(client, canArmWake, wakePhrase, () => {
     if (!micMutedRef.current && !acceptPush.current) handleAction();
-  });
+  }, message => ws.addLog("sys", message));
 
   const micUnavailable =
     typeof window !== "undefined" &&

@@ -68,7 +68,9 @@ you get by importing the package alone.
    Hands-Free** or **Live Hands-Free**.
 2. If Chrome offers its on-device English speech pack, select **Install English
    speech pack** in the emulator. Chrome handles the download; Vauxr never
-   starts it automatically. **Action** remains available during setup.
+   starts it automatically. **Action** remains available during setup. If
+   installation fails, the warning includes Chrome’s result; open **Show Log**
+   to see the installation outcome.
 3. Once ready, say **hey vauxr**. To change the phrase, expand **Wake phrase**,
    enter English words, and select **Save**. The preference stays in this browser.
 

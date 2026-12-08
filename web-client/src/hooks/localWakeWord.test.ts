@@ -42,8 +42,9 @@ it.each(["downloadable", "downloading"])("reports %s without installing or start
   expect(t.install).not.toHaveBeenCalled();
   expect(t.available).toHaveBeenCalledWith({ langs: ["en-US"], processLocally: true });
   expect(t.start).not.toHaveBeenCalled();
-  await expect(installWakePack()).resolves.toBe(true);
-  expect(t.install).toHaveBeenCalledExactlyOnceWith({ langs: ["en-US"] });
+  const result = installWakePack();
+  expect(t.install).toHaveBeenCalledExactlyOnceWith({ langs: ["en-US"], processLocally: true });
+  await expect(result).resolves.toEqual({ installed: true, outcome: "install() returned true" });
 });
 it("sets local-only recognition, matches the final phrase at token boundaries and ignores events after abort", async () => {
   const t = setup();
@@ -92,4 +93,23 @@ it("does not start if eligibility was aborted while Chrome checked availability"
   await arm;
   expect(t.start).not.toHaveBeenCalled();
   expect(t.install).not.toHaveBeenCalled();
+});
+
+
+it.each(["available", "downloadable"])("rechecks availability after false: %s", async availability => {
+  const t = setup(availability);
+  t.install.mockResolvedValueOnce(false);
+  await expect(installWakePack()).resolves.toEqual({
+    installed: availability === "available",
+    outcome: `install() returned false; availability: ${availability}`,
+  });
+  expect(t.available).toHaveBeenCalledExactlyOnceWith({ langs: ["en-US"], processLocally: true });
+});
+
+it("preserves the actual installation rejection", async () => {
+  const t = setup();
+  const error = new DOMException("Installation blocked", "NotAllowedError");
+  t.install.mockRejectedValueOnce(error);
+  await expect(installWakePack()).rejects.toBe(error);
+  expect(t.available).not.toHaveBeenCalled();
 });

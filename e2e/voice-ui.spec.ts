@@ -366,18 +366,32 @@ test("local speech pack requires an explicit install and respects mute while dow
   await page.addInitScript(() => {
     const fixture = {
       installs: 0, starts: 0, remoteStarts: 0, available: false,
-      complete: (_success: boolean) => {},
+      installOptions: {} as { langs?: string[]; processLocally?: boolean },
+      activation: false,
+      installsAtClickEnd: 0,
+      complete: (_result: "false" | "available" | "reject") => {},
     };
     Object.assign(window, { wakeFixture: fixture });
     Object.defineProperty(navigator, "userAgentData", {
       configurable: true, value: { brands: [{ brand: "Google Chrome" }] },
     });
+    window.addEventListener("click", event => {
+      const button = (event.target as Element)?.closest("button");
+      if (/^(Install|Installing) English speech pack/.test(button?.textContent ?? ""))
+        fixture.installsAtClickEnd = fixture.installs;
+    });
     class Speech extends EventTarget {
       static async available() { return fixture.available ? "available" : "downloadable"; }
-      static install() {
+      static install(options: typeof fixture.installOptions) {
         fixture.installs++;
-        return new Promise<boolean>(resolve => {
-          fixture.complete = success => { fixture.available = success; resolve(success); };
+        fixture.installOptions = options;
+        fixture.activation = navigator.userActivation.isActive;
+        return new Promise<boolean>((resolve, reject) => {
+          fixture.complete = result => {
+            fixture.available = result === "available";
+            if (result === "reject") reject(new DOMException("Installation blocked", "NotAllowedError"));
+            else resolve(false);
+          };
         });
       }
       processLocally = false;
@@ -399,9 +413,9 @@ test("local speech pack requires an explicit install and respects mute while dow
   const stats = () => page.evaluate(() => (window as unknown as {
     wakeFixture: { installs: number; starts: number; remoteStarts: number };
   }).wakeFixture);
-  const finish = (success: boolean) => page.evaluate(value => (window as unknown as {
-    wakeFixture: { complete: (result: boolean) => void };
-  }).wakeFixture.complete(value), success);
+  const finish = (result: "false" | "available" | "reject") => page.evaluate(value => (window as unknown as {
+    wakeFixture: { complete: (result: typeof value) => void };
+  }).wakeFixture.complete(value), result);
   await expect(install).toBeVisible();
   await expect(panel.getByRole("button", { name: "Action: Wake device" })).toBeEnabled();
   expect(await stats()).toMatchObject({ installs: 0, starts: 0 });
@@ -421,18 +435,31 @@ test("local speech pack requires an explicit install and respects mute while dow
     .toBe("hello computer");
   await install.click();
   await expect(panel.getByRole("button", { name: "Installing English speech pack…" })).toBeDisabled();
-  expect(await stats()).toMatchObject({ installs: 1, starts: 0 });
+  expect(await stats()).toMatchObject({
+    installs: 1, starts: 0, activation: true, installsAtClickEnd: 1,
+    installOptions: { langs: ["en-US"], processLocally: true },
+  });
+  await expect(panel.getByText(/on-device English speech pack enables wake words/)).toBeVisible();
   await capture(page, "wake-pack-390-dark-installing");
-  await finish(false);
-  await expect(panel.getByText(/Chrome did not install/)).toBeVisible();
+  await finish("reject");
+  await expect(panel.getByText(/Chrome could not install.*NotAllowedError: Installation blocked/)).toBeVisible();
+  await install.click();
+  await finish("false");
+  await expect(panel.getByText(/Chrome did not install.*returned false; availability: downloadable/)).toBeVisible();
   await install.click();
   await mute.click();
-  await finish(true);
+  await finish("available");
   await expect(panel.getByText(/wake word ready/)).toHaveCount(0);
-  expect(await stats()).toMatchObject({ installs: 2, starts: 0 });
+  expect(await stats()).toMatchObject({ installs: 3, starts: 0 });
   await mute.click();
   await expect(panel.getByText(/wake word ready · Say “hello computer”/)).toBeVisible();
-  expect(await stats()).toMatchObject({ installs: 2, starts: 1, remoteStarts: 0 });
+  expect(await stats()).toMatchObject({ installs: 3, starts: 1, remoteStarts: 0 });
+  await page.setViewportSize({ width: 1280, height: 844 });
+  await page.getByRole("button", { name: "Show Log" }).click();
+  const log = page.getByRole("region", { name: "Log", exact: true });
+  await expect(log).toContainText("install() rejected: NotAllowedError: Installation blocked");
+  await expect(log).toContainText("install() returned false; availability: downloadable");
+  await expect(log).toContainText("install() returned false; availability: available");
 });
 
 test("Log docks in the center on desktop and below Voice Assistant controls on mobile", async ({ page, server }) => {

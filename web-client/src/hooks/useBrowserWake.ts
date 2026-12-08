@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import type { VauxrClient } from "@vauxr/client";
 import { installWakePack, supportsLocalWake, WakePackNeeded } from "./localWakeWord";
 
-export function useBrowserWake(client: VauxrClient, eligible: boolean, phrase: string, onWake: () => void) {
+export function useBrowserWake(client: VauxrClient, eligible: boolean, phrase: string, onWake: () => void, onInstallLog: (message: string) => void) {
   const wake = useRef(onWake);
   wake.current = onWake;
   const [state, setState] = useState<{ armed?: boolean; message?: string; pack?: WakePackNeeded }>({});
@@ -16,8 +16,15 @@ export function useBrowserWake(client: VauxrClient, eligible: boolean, phrase: s
     setInstalling(true);
     setInstallError("");
     try {
-      if (await installWakePack().catch(() => false)) return;
-      setInstallError("Chrome did not install the English speech pack. Try again or use Action.");
+      // Keep install() in the click stack; an availability check before it can lose activation.
+      const { installed, outcome } = await installWakePack();
+      onInstallLog(`English speech pack: ${outcome}`);
+      if (!installed)
+        setInstallError(`Chrome did not install the English speech pack (${outcome}). Try again or use Action.`);
+    } catch (error) {
+      const outcome = `install() rejected: ${String(error)}`;
+      onInstallLog(`English speech pack: ${outcome}`);
+      setInstallError(`Chrome could not install the English speech pack (${outcome}). Try again or use Action.`);
     } finally {
       inFlight.current = false;
       setInstalling(false);
@@ -25,8 +32,9 @@ export function useBrowserWake(client: VauxrClient, eligible: boolean, phrase: s
   };
 
   useEffect(() => {
+    if (installing) return;
     setState({});
-    if (!eligible || installing) return;
+    if (!eligible) return;
     let current = true;
     let failed = false;
     const fail = (error: unknown) => {
@@ -47,10 +55,10 @@ export function useBrowserWake(client: VauxrClient, eligible: boolean, phrase: s
   }, [client, eligible, installing, phrase]);
 
   return {
-    armed: eligible && !!state.armed,
+    armed: eligible && !installing && !!state.armed,
     message: eligible ? (!state.armed && installError || state.message) : undefined,
     showSettings: eligible && supportsLocalWake(),
-    pack: eligible && (state.pack || installing) ? {
+    pack: installing || (eligible && state.pack) ? {
       downloading: installing || !!state.pack?.downloading,
       installing,
       error: installError,
