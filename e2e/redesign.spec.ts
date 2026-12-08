@@ -328,9 +328,7 @@ test("agent names persist independently of shared routing and credentials", asyn
   await detail.getByLabel("Agent name").fill("Kitchen guide");
   await detail.getByRole("button", { name: "Save name" }).click();
   await expect(page.getByRole("status").filter({ hasText: "Agent name saved." })).toHaveText("Agent name saved.");
-  await expect(page.locator(".companion-header h2")).toHaveText(
-    "Kitchen guide",
-  );
+  await expect(detail.getByRole("heading", { name: "Kitchen guide", exact: true })).toBeVisible();
   const endpoint = `${server.origin}/api/agents/${request.agent_id}`;
   expect(
     (
@@ -389,10 +387,10 @@ test("agent names persist independently of shared routing and credentials", asyn
       headers: { Origin: server.origin, "X-CSRF-Token": session.csrf_token },
     });
     expect(renamed.status()).toBe(200);
-    await expect(page.locator(".companion-header h2")).toHaveText(
-      "Remote guide",
-      { timeout: 8000 },
-    );
+    await expect(
+      page.getByRole("region", { name: "Voice Assistant", exact: true })
+        .getByRole("heading", { name: "Remote guide", exact: true }),
+    ).toBeVisible({ timeout: 8000 });
     const agents = await (
       await context.request.get(server.origin + "/api/agents")
     ).json();
