@@ -1,4 +1,4 @@
-import { VauxrClient, VauxrState } from "@vauxr/client";
+import { VauxrClient, VauxrState } from "@vauxr/sdk";
 import { loadWakePhrase, localWakeWord, saveWakePhrase } from "./hooks/localWakeWord";
 import { useBrowserWake } from "./hooks/useBrowserWake";
 import "./hooks/realtimeDiagnostics";

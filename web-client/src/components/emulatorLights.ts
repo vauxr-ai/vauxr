@@ -1,4 +1,4 @@
-import { VauxrState } from "@vauxr/client";
+import { VauxrState } from "@vauxr/sdk";
 
 export const pixelCount = 12;
 export const bootSeconds = 1.5;

@@ -9,14 +9,14 @@
     "test": "vitest",
     "preview": "vite preview",
     "design:lint": "designmd lint ../DESIGN.md",
-    "prebuild": "npm run build -w @vauxr/client",
-    "predev": "npm run build -w @vauxr/client",
-    "pretest": "npm run build -w @vauxr/client"
+    "prebuild": "npm run build -w @vauxr/sdk",
+    "predev": "npm run build -w @vauxr/sdk",
+    "pretest": "npm run build -w @vauxr/sdk"
   },
   "dependencies": {
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
-    "@vauxr/client": "0.1.0"
+    "@vauxr/sdk": "0.1.0"
   },
   "devDependencies": {
     "@google/design.md": "0.4.0",

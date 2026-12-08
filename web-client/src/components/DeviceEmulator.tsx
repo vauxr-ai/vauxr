@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, type PointerEvent } from "react";
-import { VauxrState, type DeviceGesture } from "@vauxr/client";
+import { VauxrState, type DeviceGesture } from "@vauxr/sdk";
 import EmulatorSwitch from "./EmulatorSwitch";
 import EmulatorWake, { type EmulatorWakeProps } from "./EmulatorWake";
 import EmulatorRing from "./EmulatorRing";

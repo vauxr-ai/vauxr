@@ -1,9 +1,9 @@
 {
-  "name": "@vauxr/client",
+  "name": "@vauxr/sdk",
   "version": "0.1.0",
   "type": "module",
   "license": "AGPL-3.0-only",
-  "description": "Vauxr device transport for JavaScript clients",
+  "description": "Vauxr platform SDK for JavaScript and TypeScript",
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",

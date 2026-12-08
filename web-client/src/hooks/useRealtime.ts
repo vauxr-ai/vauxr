@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { createRealtime } from "@vauxr/client";
+import { createRealtime } from "@vauxr/sdk";
 import { useClientSubscription } from "./clientSubscription";
 
 export function useRealtime(send: (message: Record<string, unknown>) => void, shared?: ReturnType<typeof createRealtime>) {

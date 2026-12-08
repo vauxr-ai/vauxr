@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { VauxrClient, VauxrState } from "@vauxr/client";
+import { VauxrClient, VauxrState } from "@vauxr/sdk";
 
 function fixture(options) {
   const sent = [];

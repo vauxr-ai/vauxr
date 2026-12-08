@@ -21,4 +21,4 @@ data-migration
 data.backup*
 data-backup*
 
-packages/client/dist
+packages/sdk/dist

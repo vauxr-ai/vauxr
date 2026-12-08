@@ -1,4 +1,4 @@
-import { VauxrState as S } from "@vauxr/client";
+import { VauxrState as S } from "@vauxr/sdk";
 import { pixelCount, samplePixel } from "./emulatorLights";
 
 const options = { boot: false, muted: false, reduced: false };

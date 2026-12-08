@@ -1,4 +1,4 @@
-import type { WakeWordAdapter } from "@vauxr/client";
+import type { WakeWordAdapter } from "@vauxr/sdk";
 
 interface LocalRecognizer extends EventTarget {
   lang: string;

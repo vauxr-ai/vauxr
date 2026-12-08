@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import type { VauxrClient } from "@vauxr/client";
+import type { VauxrClient } from "@vauxr/sdk";
 import { installWakePack, supportsLocalWake, WakePackNeeded } from "./localWakeWord";
 
 export function useBrowserWake(client: VauxrClient, eligible: boolean, phrase: string, onWake: () => void, onInstallLog: (message: string) => void) {

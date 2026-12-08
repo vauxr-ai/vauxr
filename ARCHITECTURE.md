@@ -40,7 +40,7 @@ configuration, credentials, speech and routing before serving traffic.
 | `src/vauxr/speech/` | Server-owned deployments, immutable selections, Wyoming/OpenAI adapters |
 | `src/vauxr/devices/` | Device config, connected registry, metrics, firmware delivery |
 | `src/vauxr/settings/`, `src/vauxr/plugins/` | Provider secrets/settings and bundled integration distribution |
-| `packages/client/` | TypeScript device transport and media adapters; see the [browser client guide](docs/site/browser-client.md) |
+| `packages/sdk/` | JavaScript/TypeScript platform SDK (browser device transport and media adapters); see the [browser client guide](docs/site/browser-client.md) |
 | `web-client/src/` | React management portal and separately enrolled browser voice identity |
 
 ## Authority and persistence

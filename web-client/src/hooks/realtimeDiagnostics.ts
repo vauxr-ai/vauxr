@@ -1,4 +1,4 @@
-import { realtimeDiagnostics } from "@vauxr/client";
-export { observePlayback, realtimeDiagnostics } from "@vauxr/client";
+import { realtimeDiagnostics } from "@vauxr/sdk";
+export { observePlayback, realtimeDiagnostics } from "@vauxr/sdk";
 declare global { interface Window { vauxrRealtimeDiagnostics: typeof realtimeDiagnostics } }
 window.vauxrRealtimeDiagnostics = realtimeDiagnostics;

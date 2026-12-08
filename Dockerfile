@@ -6,10 +6,10 @@ CMD ["python", "/usr/local/bin/init-storage.py"]
 FROM node:22-alpine AS web-build
 WORKDIR /app
 COPY package.json package-lock.json LICENSE NOTICE ./
-COPY packages/client/package.json packages/client/
+COPY packages/sdk/package.json packages/sdk/
 COPY web-client/package.json web-client/
 RUN npm ci
-COPY packages/client/ packages/client/
+COPY packages/sdk/ packages/sdk/
 COPY web-client/ web-client/
 RUN npm run build
 

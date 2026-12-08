@@ -1,15 +1,17 @@
-# @vauxr/client
+# @vauxr/sdk
 
-Build a browser voice device for Vauxr with TypeScript and ESM. This package is
-the browser counterpart to the `vauxr_client` ESP-IDF component. It handles
-device transport and media; your app handles enrollment, UI and retry.
+The Vauxr platform SDK for JavaScript and TypeScript. The current package
+ships browser voice device support: transport and media adapters, with enrollment,
+UI and retry left to your app. This browser API is the counterpart to the
+`vauxr_client` ESP-IDF component. Dedicated HTTP and agent subpaths are not
+included in this version.
 
 ## Quickstart
 
-From the Vauxr checkout root, run `npm ci` and `npm run build -w @vauxr/client`.
+From the Vauxr checkout root, run `npm ci` and `npm run build -w @vauxr/sdk`.
 The built ESM, TypeScript declarations and PCM worklet are in `dist/` inside the
 package. The in-repository web app resolves the package through npm workspaces.
-For a separate app, `npm pack -w @vauxr/client` builds a local tarball you can
+For a separate app, `npm pack -w @vauxr/sdk` builds a local tarball you can
 install by file path. This workflow does not require a registry release.
 
 Pass an existing button, an enrolled device ID and its scoped credential.
@@ -18,7 +20,7 @@ your bundler needs a separate PCM worklet URL. Wait for `IDLE`, click to speak,
 then click the same button to finish. Call `disconnect()` when removing the UI.
 
 ```ts
-import { VauxrClient, VauxrState } from "@vauxr/client";
+import { VauxrClient, VauxrState } from "@vauxr/sdk";
 
 export function connectVoice(button: HTMLButtonElement, url: string, deviceId: string, credential: string) {
   const client = new VauxrClient({
@@ -72,7 +74,7 @@ reported failures. Handle method throws and rejected promises separately.
 
 Pass an `audio` or `wakeWord` adapter in the `VauxrClient` constructor options.
 If your bundler does not serve the PCM worklet beside the package module, serve
-the exported `@vauxr/client/pcm-capture.worklet.js` as a static asset and pass its
+the exported `@vauxr/sdk/pcm-capture.worklet.js` as a static asset and pass its
 served URL as the second argument to `createWebAudioAdapter({}, workletUrl)`.
 
 - **`AudioAdapter`** replaces Standard capture, PCM playback and cues. The

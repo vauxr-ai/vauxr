@@ -2,7 +2,7 @@
   "name": "vauxr",
   "private": true,
   "workspaces": [
-    "packages/client",
+    "packages/sdk",
     "web-client"
   ],
   "scripts": {

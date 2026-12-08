@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef } from "react";
-import { VauxrState } from "@vauxr/client";
+import { VauxrState } from "@vauxr/sdk";
 import { bootSeconds, pixelCount, samplePixel } from "./emulatorLights";
 
 export default function EmulatorRing({ state, powered, muted }: {

@@ -1,13 +1,15 @@
 # Build a browser voice client
 
-Use `@vauxr/client` to add Vauxr device voice to a browser app. It is the
-TypeScript/ESM counterpart to the `vauxr_client` ESP-IDF component. It does
-not replace the owner console or enroll a device on your behalf. If you only
-want to try voice, use the Voice Assistant in the Vauxr console instead.
+Use `@vauxr/sdk`, the Vauxr platform SDK for JavaScript and TypeScript, to add
+Vauxr device voice to a browser app. The current SDK ships the browser voice API,
+the counterpart to the `vauxr_client` ESP-IDF component. Dedicated HTTP and agent
+subpaths are not included. The SDK does not enroll devices or replace the owner
+console. If you only want to try voice, use the Voice Assistant in the Vauxr
+console instead.
 
 ## Start with Standard voice
 
-1. Follow the [package quickstart](https://github.com/vauxr-ai/vauxr/blob/develop/packages/client/README.md#quickstart)
+1. Follow the [package quickstart](https://github.com/vauxr-ai/vauxr/blob/develop/packages/sdk/README.md#quickstart)
    to build from a checkout and wire up an existing button. For a separate app, the
    quickstart uses a local package tarball; no registry release is assumed.
 2. Supply a separately enrolled device ID and its device-scoped credential.

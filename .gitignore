@@ -39,4 +39,4 @@ data-backup*/
 /.auth50-runtime/
 /.browser-test-*/
 
-/packages/client/dist/
+/packages/sdk/dist/

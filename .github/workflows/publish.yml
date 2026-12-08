@@ -152,7 +152,7 @@ jobs:
       - name: Run web-client unit tests once before browser domains
         run: |
           npm ci
-          npm test -w @vauxr/client
+          npm test -w @vauxr/sdk
           npm test -w web-client -- --run
 
   e2e-domains:

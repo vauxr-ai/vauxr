@@ -1,4 +1,4 @@
-import { VauxrState, type DeviceGesture } from "@vauxr/client";
+import { VauxrState, type DeviceGesture } from "@vauxr/sdk";
 import DeviceEmulator from "./DeviceEmulator";
 import type { EmulatorWakeProps } from "./EmulatorWake";
 import TalkButton from "./TalkButton";
