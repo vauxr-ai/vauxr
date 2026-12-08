@@ -27,7 +27,7 @@ function body. Paths are relative to the repository root.
 | Web management/plugins | `src/vauxr/web/*.py`, `plugins/*.py` interfaces | Middleware/routes traced; webhook execution, companion, preview and bundled-agent implementations remain survey-level |
 | Browser | `web-client/src/auth/browser.ts`, `auth/api.ts` references, `hooks/useWebSocket.ts`, `useHttpApi.ts`, `voiceProtocol.ts`; `web-client/src/` inventory | Trace owner/device identity split and storage ACK ordering; React components, hooks/audio workers, CSS/accessibility and visual acceptance not exhaustively reviewed |
 | Tests/CI | `tests/test_protocol.py`, `test_authz_transports.py`, `test_realtime_startup.py`, owner/agent auth and provider-boundary focused tests; `.github/workflows/ci.yml`, CI script checks, E2E inventory | Focused tests executed below; remaining Python/Vitest suites and all browser domains not executed locally |
-| Packaging/docs | `pyproject.toml`, `Dockerfile`, `docker-compose.yml`, `LICENSE`, README, AGENTS, CLAUDE, ARCHITECTURE, docs inventory | Entrypoint/default/license/document links checked; no wheel/image build or dependency supply-chain audit |
+| Packaging/docs | `pyproject.toml`, `Dockerfile`, `LICENSE`, README, AGENTS, CLAUDE, ARCHITECTURE, docs inventory | Entrypoint/default/license/document links checked; no wheel/image build or dependency supply-chain audit |
 
 Exclusions: lockfiles, binary assets, bundled `plugins/openclaw-*.tgz`, generated
 build outputs and dependencies. `firmware/` contains no tracked files at this

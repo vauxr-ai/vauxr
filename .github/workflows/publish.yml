@@ -102,6 +102,11 @@ jobs:
       - name: Build vauxr image
         run: docker build -t vauxr:e2e .
 
+      - name: Verify optional storage initializer
+        run: |
+          docker build --target storage-init -t vauxr:storage-init .
+          python3 tests/check_docker_storage.py vauxr:storage-init
+
       - name: Pre-seed /data with Alpine-era ownership
         # Simulates an existing deployment that ran the previous Node
         # image (which created files in /data as uid 100). The new
@@ -120,7 +125,7 @@ jobs:
           docker run -d --name vauxr-e2e \
             -p 8080:8080 -p 8765:8765 \
             -e VAUXR_TELEMETRY_ENABLED \
-            -e DATA_DIR=/data \
+            -e REALTIME_ENABLED=0 \
             -v vauxr-e2e-data:/data \
             vauxr:e2e
           for i in $(seq 1 30); do

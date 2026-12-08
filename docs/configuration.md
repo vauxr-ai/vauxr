@@ -5,7 +5,7 @@ fresh configuration. Existing malformed files fail startup with a logged path,
 field and correction, without including secret values. Manual edits take effect
 on restart; management API edits apply to subsequent turns.
 Native runs default `DATA_DIR` to `./data` relative to the working directory;
-Compose sets it to `/data` inside the container.
+the Docker image uses `/data`.
 
 | File | Owns |
 | --- | --- |
@@ -43,8 +43,8 @@ environment variable, then its built-in default. Existing JSON settings
 already saved by a prior version continue to win. Legacy environment-only
 installs need no conversion; to migrate, copy only nonsecret settings to JSON,
 remove the corresponding environment values, and restart. Vauxr does not
-source dotenv files. Compose can still use exported variables, a deployment
-override, or its existing interpolation environment for compatibility.
+source dotenv files. Pass legacy environment values explicitly to the process
+or container when needed.
 
 | Section | Keys → legacy environment fallbacks |
 | --- | --- |
@@ -65,7 +65,7 @@ mutually exclusive. Use distinct listener ports (1–65535); set the exact
 browser origin separately, including any nondefault port. If changing a
 container's internal listener ports, update its published port mappings too.
 
-**Do not put secrets in `config.json` or Compose's interpolation file.**
+**Do not put secrets in `config.json` or an environment example file.**
 Inject `OPENCLAW_TOKEN`, `OPERATOR_TOKEN`, `OPENAI_API_KEY` and AWS credentials
 via the deployment environment or an appropriate secret manager. Inline provider
 credentials saved in the owner portal go to `settings-secrets.json` (mode 0600);

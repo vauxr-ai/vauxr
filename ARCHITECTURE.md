@@ -44,7 +44,7 @@ configuration, credentials, speech and routing before serving traffic.
 
 ## Authority and persistence
 
-`DATA_DIR` defaults to `./data` for native runs; Compose sets it to `/data`.
+`DATA_DIR` defaults to `./data` for native runs; the Docker image uses `/data`.
 It must be writable. `config.json` owns nonsecret server settings, including
 listener and owner trust configuration; environment variables supply absent values. `agents.json` owns routing
 metadata, while `authz.json` owns credential/enrollment authority. `speech.json`
@@ -170,8 +170,9 @@ the backend resolves `web-client/dist` relative to its working directory.
 `pyproject.toml` packages `src/vauxr`. Realtime is enabled by default for native
 installs using the optional extra pinned to Pipecat 1.9.0. The default Docker
 image installs WebRTC and ACME support, builds the UI, and runs as UID/GID
-100:101 to preserve older volume ownership. Compose disables WebRTC by default
-on its bridge network and offers optional speech services. See [README](README.md) for installation and TLS setup.
+100:101 to preserve older volume ownership. The optional Docker setup uses bridge networking
+with WebRTC explicitly disabled and connects to separately managed speech services.
+See [README](README.md) for installation and TLS setup.
 
 CI runs backend tests with realtime dependencies, requires non-skipped media-authority
 coverage, and runs web unit tests, container ownership smoke, design gates and

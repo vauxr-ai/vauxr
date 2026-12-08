@@ -725,6 +725,19 @@ async def test_canonical_origin_accepts_exact_requests_only(
         assert (await response.json())["save_required"] is True
 
 
+def test_explicit_https_origin_wins_over_legacy_http_origin(monkeypatch):
+    monkeypatch.setenv("OWNER_HTTP_ORIGIN", "http://192.168.10.20:8080")
+    assert owner_auth.configured_origin() == ORIGIN
+
+
+def test_empty_legacy_http_origin_does_not_select_default(monkeypatch):
+    monkeypatch.delenv("OWNER_HTTPS_ORIGIN")
+    monkeypatch.delenv("OWNER_TRUSTED_PROXIES")
+    monkeypatch.setenv("OWNER_HTTP_ORIGIN", "")
+    with pytest.raises(ValueError):
+        owner_auth.configured_origin()
+
+
 @pytest.mark.parametrize("https,proxies", [("", None), ("http://lan:8080", None),
     ("https://lan/", None), (None, "127.0.0.1/32"), (ORIGIN, ""),
     (ORIGIN, "bogus"), (ORIGIN, "127.0.0.1/32,"), (None, "")])

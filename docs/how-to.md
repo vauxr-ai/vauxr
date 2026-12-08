@@ -1,8 +1,8 @@
 # Setup, operate and recover
 
 For a fresh installation, start with the [README Quick Start](../README.md#quick-start)
-or the [learning tutorial](tutorial.md). Run the gateway, owner CLI and Compose
-commands from the repository root. Origin/TLS configuration comes before owner login; management tasks below
+or the [learning tutorial](tutorial.md). Run the gateway and owner CLI from the repository root.
+Configure the owner origin and TLS before logging in; management tasks below
 assume a running instance and an authenticated owner portal at its configured origin.
 Refresh state before retrying a mutation whose response was lost: a network error
 can occur after a durable write or an external action.
@@ -163,10 +163,12 @@ hostname, or a different external port, merge this example into
 {"owner": {"origin": "http://192.168.1.20:8080"}}
 ```
 
-For Compose, also publish the listeners on a reachable address, for example
-with `VAUXR_BIND_ADDRESS=0.0.0.0 docker compose up -d`. No dotenv file is needed.
+For Docker, recreate the container with port mappings bound to the intended
+LAN interface instead of `127.0.0.1` (for example,
+`-p 192.168.1.20:8080:8080 -p 192.168.1.20:8765:8765`). Retain the same
+data mount. If Vauxr terminates TLS inside the container, also publish its HTTPS port.
 
-Restart the stack and run the claim command with the same deployment
+Restart Vauxr and run the claim command with the same deployment
 environment after changing the origin. The server never learns a trusted origin
 from a browser request, Host header, or DNS lookup. See
 [owner boundary implementation](../src/vauxr/web/owner.py) for the exact-origin boundary.
@@ -204,8 +206,8 @@ independent. Client UI and real plugin persistence acceptance are separate work.
 
 ## Persistent data
 
-Native Vauxr defaults to `./data` in the working directory. Compose bind-mounts
-`./data` beside the Compose file into `/data`. This directory
+Native Vauxr defaults to `./data` in the working directory. The Docker example
+mounts a named volume at `/data`. The data directory
 holds server settings and pairing prompts (`config.json`), the speech registry and
 selections (`speech.json`), agent/integration routing and active selection
 (`agents.json`), private authorization and enrollment proofs (`authz.json`), and
@@ -214,37 +216,39 @@ signing identity (`vauxr-identity.json`) have separate feature-specific stores.
 See [configuration schemas and validation](configuration.md). Legacy
 configuration is not migrated. This directory is ignored by Git and can contain
 credentials and private keys.
-Recordings and firmware retain their separate `./recordings` and `./firmware`
-mounts. Whisper and Piper bind-mount `./data/whisper` and `./data/piper`,
-respectively, into their own `/data` directories for model caches.
+Keep a backup of this state before switching between deployment methods.
 
 ## Automatic storage initialization
 
-From the repository root, follow [Optional Docker deployment](../README.md#optional-docker-deployment).
-Compose runs the one-shot `storage-init` service before Vauxr, Piper and Whisper.
-It creates missing storage roots and speech cache directories. Only `/data`,
-`/data/recordings` and `/data/firmware` directory roots are assigned to the
-server's UID 100/GID 101 and given owner access; their existing group/other
-permissions remain. The server itself continues running as non-root.
+The named volume in the [Docker example](../README.md#optional-docker-deployment)
+does not need a separate initializer. If you want a host bind mount instead,
+prepare it from the repository root before starting the gateway:
 
-**Expected outcome:** initialization exits successfully, Vauxr can persist its
-settings and write recordings/firmware, and speech services use their separate
-caches. Repeated startup leaves existing file contents, ownership and modes
-unchanged. This is not a data migration or a recursive permissions repair.
+```bash
+mkdir -p data
+docker build --target storage-init -t vauxr:storage-init .
+docker run --rm --network none --user 0:0 \
+  --mount "type=bind,src=$PWD/data,dst=/data" vauxr:storage-init
+```
 
-If initialization fails, dependent services are not started. Inspect
-`docker compose logs storage-init`, check that the three bind mounts are writable
-and point to directories rather than files or symbolic links, fix the mount
-permissions through your selected Docker daemon, then repeat your Compose
-command with the same options. Do not delete existing data to repair permissions;
-for inaccessible existing files, inspect their ownership separately. With rootless
-Docker, container IDs are mapped: do not assume host `chown 100:101` is correct.
+Only after that command succeeds, replace `-v vauxr-data:/data` in the gateway
+command with `--mount "type=bind,src=$PWD/data,dst=/data"`. If you already
+keep recordings and firmware in separate host directories, add their bind
+mounts at `/data/recordings` and `/data/firmware` to **both** commands.
+
+The initializer sets only the gateway's storage roots to container UID 100/GID
+101 and adds owner access. It does not change existing files or migrate speech
+caches. If it fails, check that the mounts are writable directories, correct
+the problem, and rerun initialization before starting the gateway. Do not
+delete existing data to repair permissions. With rootless Docker, container
+IDs are mapped; do not assume host `chown 100:101` is correct.
 
 ## Migrating existing installations
 
-Migration is only needed when changing existing named volumes to the new bind mounts—not when updating the Docker image alone. Copy Vauxr's data into `./data/`, Piper's cache into `./data/piper/`, and Whisper's cache into `./data/whisper/`. Keep the old volumes and a backup until everything works; never use `docker compose down -v` during migration.
-
-1. **Find the old volumes.** Inspect the services' `/data` mounts with `docker inspect vauxr piper whisper`. If containers were already recreated, use `docker volume ls` and your previous configuration to identify the sources; don't guess between `vauxr_*` and `vauxr-local_*`.
-2. **Stop the services.** Run `docker compose stop vauxr piper whisper`, and stop any other containers sharing those volumes or data directories.
-3. **Back up and copy.** Back up any existing `./data/`, then copy the selected sources into a fresh directory with the layout above, preserving ownership and permissions. Leave the separate `./firmware/` and `./recordings/` mounts unchanged. Check that settings and model files copied successfully before replacing `./data/` with the prepared directory.
-4. **Restart and verify.** Run `docker compose --profile local-speech up -d --force-recreate vauxr piper whisper`, then check saved devices, agents, and a voice interaction. If anything fails, stop the services and restore the backup or previous volume mounts.
+There is no data migration if you keep the existing mounts. Use
+`docker inspect <container>` to identify the actual mount sources, stop the
+old gateway, and reuse its volume or bind mount in the new run command.
+Keep any separate firmware, recordings and speech-cache mounts. If you
+change mount types or move to native Python, back up the original state,
+copy it with permissions appropriate for the new runtime, then verify saved
+devices, agents and a voice interaction before retiring the original storage.

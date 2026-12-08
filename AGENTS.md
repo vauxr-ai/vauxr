@@ -17,7 +17,7 @@
   Example: `python3 -m vauxr` after building the client.
 - `DATA_DIR` must be writable. Server settings persist to `config.json`, routing metadata
   to `agents.json`, and credential authority to `authz.json`. Its native default is
-  `./data` relative to the working directory; Compose sets `/data` in the container.
+  `./data` relative to the working directory; the Docker image uses `/data`.
 - **Web client** (`web-client/`, React+Vite): `npm run build` emits `web-client/dist`.
   Serve that build through the backend at the exact configured owner origin. The
   cross-origin Vite development server cannot authenticate owner sessions. The browser
@@ -26,8 +26,8 @@
 
 ### STT/TTS and realtime (not needed for control-plane work)
 - Standard voice turns need Wyoming STT/TTS services; the native defaults are
-  `tcp://127.0.0.1:10300` / `:10200`. Compose offers optional Whisper/Piper images via
-  `--profile local-speech` (Docker is **not** preinstalled in the base VM). The WS + HTTP
+  `tcp://127.0.0.1:10300` / `:10200`. Run Wyoming services separately (Docker is **not**
+  preinstalled in the base VM). The WS + HTTP
   control plane runs without speech services; voice turns fail if they're absent.
 - WebRTC is enabled by default for native runs and needs the `[realtime]` extra
   (pipecat/aiortc). The update script does not install that extra; set

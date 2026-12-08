@@ -85,41 +85,29 @@ quick start until those external services are connected.
 
 ### Optional Docker deployment
 
-Docker Compose starts the gateway after a one-shot storage initializer. It uses
-bridge networking and disables
-WebRTC because aiortc uses dynamic ICE UDP ports in the current container path.
-Docker WebRTC without host networking is tracked in [spike #128](https://github.com/vauxr-ai/vauxr/issues/128).
-The default image includes WebRTC (Pipecat/aiortc) and ACME support; Compose
-turns WebRTC off separately for bridge mode. For a smaller bridge-only build,
-run `VAUXR_EXTRAS=acme docker compose up -d --build` or pass
-`--build-arg VAUXR_EXTRAS=acme` to `docker build`.
-If persisted `data/config.json` already enables realtime, set its `realtime.enabled`
-to `false` before starting the bridge deployment; saved settings take precedence
-over Compose defaults.
-For another machine to connect to the container, also set
-`VAUXR_BIND_ADDRESS=0.0.0.0` and the exact owner origin.
+Build and run the gateway directly with Docker from the repository root.
+The default image includes WebRTC (Pipecat/aiortc) and ACME. For bridge
+networking, disable WebRTC: publishing the HTTP and WebSocket ports does not
+publish aiortc's dynamic ICE UDP ports ([#128](https://github.com/vauxr-ai/vauxr/issues/128)).
+For a smaller image without WebRTC, add `--build-arg VAUXR_EXTRAS=acme` to the build.
 
 ```bash
-docker compose up -d --build
-docker compose exec -it vauxr vauxr-owner claim
+docker build -t vauxr:local .
+docker run -d --name vauxr \
+  -p 127.0.0.1:8080:8080 -p 127.0.0.1:8765:8765 \
+  -e REALTIME_ENABLED=0 -v vauxr-data:/data vauxr:local
+docker exec -it vauxr vauxr-owner claim
 ```
 
-To **also** start the optional Whisper/Piper containers, run
-`docker compose --profile local-speech up -d --build`. These images and their
-models are large and may download for several minutes. The gateway does not
-wait for their health checks. On a fresh install with this profile, the gateway
-uses their Compose DNS names; a saved `data/speech.json` retains its existing
-endpoints and must be updated when moving between native and container runs.
-Piper's warnings about optional Japanese and Thai voices do not affect its
-default English voice. Compose prepares bind-mounted storage automatically;
-see [storage recovery](docs/how-to.md#automatic-storage-initialization).
-
-When moving an existing installation from Docker to native Python, stop the
-container before starting the native process against the same `./data` directory.
-Persisted `data/config.json` settings win over new defaults: change
-`realtime.enabled` to `true` if it was previously disabled. Update saved
-`data/speech.json` provider hosts from Compose names (`whisper`/`piper`) to
-endpoints reachable from the native host, or configure new services in the portal.
+The named volume survives container replacement. If you already have
+`config.json`, set `realtime.enabled` to `false` for bridge networking;
+the saved setting overrides the environment variable. See
+[storage initialization](docs/how-to.md#automatic-storage-initialization) for
+existing bind mounts. The image does not start speech services. Configure
+Wyoming endpoints reachable **from the container**; container loopback is not
+the Docker host. When switching back to native Python, stop the container
+first, reuse or restore its data with permissions for your native user, and
+update saved speech endpoints and `realtime.enabled` as needed.
 
 For a browser on another machine, configure its [exact owner origin](docs/how-to.md#browser-on-another-machine-or-address)
 first. See [HTTPS/proxy setup](docs/how-to.md#optional-https-and-proxy),
