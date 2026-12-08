@@ -20,6 +20,7 @@ export default function CompanionControls({ browserId, credential, epoch, connec
   const [busy, setBusy] = useState(false);
   const [chatBusy, setChatBusy] = useState(false);
   const [text, setText] = useState("");
+  const [sentText, setSentText] = useState("");
   const [reply, setReply] = useState("");
   const [chatError, setChatError] = useState("");
   const chatGeneration = useRef(0);
@@ -31,7 +32,7 @@ export default function CompanionControls({ browserId, credential, epoch, connec
     const list = chatList.current;
     // Read follow intent from the last scroll, before new content changed the height.
     if (list && chatOpen && followChat.current) list.scrollTop = list.scrollHeight;
-  }, [chatOpen, transcript, reply]);
+  }, [chatOpen, transcript, sentText, reply]);
   const canSend = connected && !!browserId && !!text.trim() && !busy && !chatBusy;
   useEffect(() => { chatGeneration.current++; return () => {chatGeneration.current++;}; }, [browserId, epoch]);
   const [refresh, setRefresh] = useState(0);
@@ -55,7 +56,7 @@ export default function CompanionControls({ browserId, credential, epoch, connec
           const value = event.target.value;
           chatGeneration.current++;
           setBusy(true); setError("");
-          setReply(""); setChatError("");
+          setSentText(""); setReply(""); setChatError("");
           onSwitch();
           try {
             await request("select", { agent_id: value });
@@ -82,15 +83,16 @@ export default function CompanionControls({ browserId, credential, epoch, connec
         if (chatOpen) followChat.current = list.scrollHeight - list.clientHeight - list.scrollTop <= 24;
       }}>
         {transcript.map(line => <li key={line.id}>{line.text}</li>)}
-        {reply && <li aria-label="Agent text response">{reply}</li>}
-        {!transcript.length && !reply && <li>Your transcript will appear here.</li>}
+        {sentText && <li>You: {sentText}</li>}
+        {reply && <li aria-label="Agent text response">Agent: {reply}</li>}
+        {!transcript.length && !sentText && !reply && <li>Your transcript will appear here.</li>}
       </ul>
       <form className="companion-text" onSubmit={event => {
       event.preventDefault();
       if (!canSend || composing.current) return;
       const message = text.trim();
       const attempt = chatGeneration.current;
-      setChatBusy(true); setChatError(""); setReply("");
+      setChatBusy(true); setChatError(""); setSentText(message); setReply("");
       void request("chat", { request_id: randomId(), text: message }).then(result => {
         if (attempt !== chatGeneration.current) return;
         setReply(result.text); setText("");

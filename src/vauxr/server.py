@@ -364,12 +364,19 @@ class _VoiceTurnOutput:
     ws: web.WebSocketResponse
     abort: asyncio.Event
     device_id: str
+    browser_chat: bool = False
     completed: bool = False
     failed: bool = False
     follow_up: bool = False
 
-    def turn_completed(self) -> None:
+    async def turn_completed(self, reply: str) -> None:
         self.completed = True
+        # Keep the reply on the same cancellation fence as the turn’s audio.
+        if self.browser_chat and reply.strip():
+            try:
+                await self.send_str(encode_text_message({"type": "transcript.reply", "text": reply}))
+            except ConnectionResetError:
+                pass
 
     @property
     def closed(self) -> bool:
@@ -415,7 +422,8 @@ async def _voice_end(state: AppState, ws: web.WebSocketResponse, ctx: Connection
         entry.abort_event = abort
 
     async def _run() -> None:
-        output = _VoiceTurnOutput(ws, abort, device_id)
+        browser_chat = get_store().lifecycle.get("bindings", {}).get(device_id, {}).get("kind") == "browser"
+        output = _VoiceTurnOutput(ws, abort, device_id, browser_chat=browser_chat)
         from vauxr.telemetry import begin, finish
 
         marker = begin()

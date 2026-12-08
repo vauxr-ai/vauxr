@@ -304,7 +304,8 @@ separate legacy Standard push-to-talk mode.
 
 Keep Chat collapsed by default. Use a themed disclosure heading with a small
 rotating chevron in place of the native marker. On expansion, place the
-transcript above the single-line composer. Scroll to the latest message on open
+transcript above the single-line composer. Use **You:** for spoken or typed input
+and **Agent:** for replies. Scroll to the latest message on open
 and follow updates only within 24 px of the bottom. Give the field the accessible
 name **Message** and the placeholder **Message…**, with a paper-airplane submit
 control inside. Enter submits except during text composition. Disable send for

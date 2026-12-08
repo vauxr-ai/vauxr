@@ -85,7 +85,8 @@ is future work.
 ## Use Chat and the session log
 
 Expand **Chat** in the Voice Assistant to read voice transcripts or send a
-text message. The single-line field sits below the transcript. Select **Send
+text message. Chat labels your speech and typed messages **You:** and replies
+**Agent:**. The single-line field sits below the transcript. Select **Send
 text** or press Enter after finishing any input-method composition. Chat opens
 at the latest message and follows updates until you scroll up. Scroll back to
 the bottom to resume following.

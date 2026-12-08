@@ -33,7 +33,8 @@ for (const width of [390, 1366]) test(`built-in Support is independent and hones
   expect(stream!.y + stream!.height).toBeLessThanOrEqual(field!.y);
   if (width === 390) await input.press("Enter");
   else await send.click();
-  await expect(companion.getByLabel("Agent text response")).toContainText("needs setup");
+  await expect(companion.getByText("You: Explain setup", { exact: true })).toBeVisible();
+  await expect(companion.getByLabel("Agent text response")).toContainText(/^Agent: .*needs setup/);
   expect(await page.evaluate(() => (window as any).micCalls)).toBe(0);
   await page.screenshot({path:`/tmp/vauxr-support-${width}.png`, fullPage:true});
   await server.restart();

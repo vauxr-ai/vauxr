@@ -89,6 +89,7 @@ function OwnerApp() {
   const responseExpected = useRef(false);
   const credential = useRef("");
   const [transcript, setTranscript] = useState("");
+  const [standardReply, setStandardReply] = useState("");
   const [talking, setTalking] = useState(false);
   const [followUpListening, setFollowUpListening] = useState(false);
   const talkingRef = useRef(false);
@@ -135,7 +136,10 @@ function OwnerApp() {
       onReady: () => {},
       onPushAudio: (_pcm: ArrayBuffer, _rate: number) => {},
       onControl: (_message: Parameters<ReturnType<typeof useRealtime>["control"]>[0]) => {},
-      onTranscript: (text: string) => setTranscript(text),
+      onTranscript: (text: string) => {
+        setTranscript(text);
+        setStandardReply("");
+      },
       onAudioStart: (sampleRate: number) => {
         audio.setPlaybackRate(sampleRate);
       },
@@ -242,7 +246,9 @@ function OwnerApp() {
 
   // Patch the memoized opts to use live refs
   wsOpts.onControl = (message) => {
-    if (message.type === "realtime.followup") {
+    if (message.type === "transcript.reply") {
+      if (talkMode !== "realtime" && typeof message.text === "string") setStandardReply(message.text);
+    } else if (message.type === "realtime.followup") {
       realtime.followup(message, deviceId, credential.current, talkMode === "realtime" && !micMutedRef.current &&
         modeLoaded && !modeBusy && !chatOnly && !voiceConflict && availableVoiceModes.includes("realtime"));
     } else if (message.type === "device.control") {
@@ -698,7 +704,10 @@ function OwnerApp() {
 
   const transcriptLines = talkMode === "realtime"
     ? realtime.transcriptTurns.map(turn => ({ id: turn.id, text: `${turn.role === "user" ? "You" : "Agent"}: ${turn.text}` }))
-    : transcript ? [{ id: "standard", text: transcript }] : [];
+    : [
+        ...(transcript ? [{ id: "standard-user", text: `You: ${transcript}` }] : []),
+        ...(standardReply ? [{ id: "standard-agent", text: `Agent: ${standardReply}` }] : []),
+      ];
   const logPane = logOpen && companionOpen ? <LogPane entries={ws.log} state={ws.state}
     transcript={talkMode === "realtime" ? realtime.transcript : transcript} onClear={ws.clearLog} onClose={closeLog} /> : null;
 

@@ -71,7 +71,8 @@ test("sends real text operation with browser proof, shows response and never req
   expect(fetcher.mock.calls.some(([path]) => path.endsWith("/chat"))).toBe(false);
   fireEvent.compositionEnd(input);
   await user.keyboard("{Enter}");
-  expect(await screen.findByLabelText("Agent text response")).toHaveTextContent("Text-only response");
+  expect(await screen.findByLabelText("Agent text response")).toHaveTextContent("Agent: Text-only response");
+  expect(screen.getByText("You: Explain the name")).toBeVisible();
   const call = fetcher.mock.calls.find(([path]) => path.endsWith("/chat"))!;
   expect(JSON.parse(String(call[1]?.body))).toEqual({ browser_id: "B1", request_id: expect.stringMatching(/^[a-f0-9]{32}$/), text: "Explain the name" });
   expect(new Headers(call[1]?.headers).get("X-Vauxr-Browser")).toBe("browser-private");

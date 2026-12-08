@@ -215,7 +215,7 @@ async def _route_via_openclaw_direct(
     if not abort.is_set():
         _record_completed_turn(device_id, transcript_text, result.reply_text)
         if hasattr(ws, "turn_completed"):
-            ws.turn_completed()
+            await ws.turn_completed(result.reply_text)
         await send_audio_end(result.follow_up)
 
 
@@ -376,7 +376,7 @@ async def _route_via_agent(
         )
         _record_completed_turn(device_id, transcript_text, result.reply_text)
         if hasattr(ws, "turn_completed"):
-            ws.turn_completed()
+            await ws.turn_completed(result.reply_text)
         await send_audio_end(result.follow_up)
     finally:
         abort_waiter.cancel()

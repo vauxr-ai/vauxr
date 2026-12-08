@@ -355,7 +355,7 @@ async def test_real_voice_session_hook_emits_no_content_or_identifiers(tmp_path,
     sentinel = 'FORBIDDEN_VOICE_AUDIO_TRANSCRIPT_DEVICE'
     async def voice(device_id, chunks, output, *args, **kwargs):
         assert device_id == sentinel and chunks == [sentinel.encode()]
-        output.turn_completed()
+        await output.turn_completed("")
         completed.set()
     monkeypatch.setattr(server, 'run_voice_turn', voice)
     monkeypatch.setattr(server.registry, 'get', lambda _: None)

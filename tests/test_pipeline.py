@@ -5,10 +5,11 @@ from __future__ import annotations
 import asyncio
 import json
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, cast
 from unittest.mock import AsyncMock
 
 import pytest
+from aiohttp import web
 
 import vauxr.agents.registry as agent_registry
 import vauxr.config as cfg_mod
@@ -18,6 +19,7 @@ import vauxr.speech.wyoming_stt as wyoming_stt
 import vauxr.speech.wyoming_tts as wyoming_tts
 from vauxr.agents.server import AgentServer
 from vauxr.pipeline import resolve_follow_up, run_text_turn, run_voice_turn
+from vauxr.server import _VoiceTurnOutput
 
 # --- Test doubles ---
 
@@ -129,7 +131,8 @@ def _patch_tts(monkeypatch: pytest.MonkeyPatch, calls: list[str] | None = None):
 
 
 @pytest.mark.asyncio
-async def test_runs_full_voice_turn_direct_mode(monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize("browser_chat", [True, False])
+async def test_runs_full_voice_turn_direct_mode(monkeypatch: pytest.MonkeyPatch, browser_chat: bool) -> None:
     _set_direct_active()
     _patch_stt(monkeypatch, "what is the weather")
     _patch_tts(monkeypatch)
@@ -140,11 +143,15 @@ async def test_runs_full_voice_turn_direct_mode(monkeypatch: pytest.MonkeyPatch)
 
     # register device so next_seq works
     dev_reg.register("dev1", ws=ws)
+    dev_reg.get("dev1").abort_event = abort
+    output = _VoiceTurnOutput(cast(web.WebSocketResponse, ws), abort, "dev1", browser_chat=browser_chat)
 
-    await run_voice_turn("dev1", [b"\x00" * 100], ws, oc, AgentServer(), abort)
+    await run_voice_turn("dev1", [b"\x00" * 100], output, oc, AgentServer(), abort)
 
     msgs = ws.json_messages()
     assert any(m.get("type") == "transcript" and m.get("text") == "what is the weather" for m in msgs)
+    replies = [m["text"] for m in msgs if m.get("type") == "transcript.reply"]
+    assert replies == (["The weather is nice today. It will be sunny tomorrow."] if browser_chat else [])
     assert any(m.get("type") == "audio.end" for m in msgs)
     # Binary 0x02 frames sent.
     assert ws.binary

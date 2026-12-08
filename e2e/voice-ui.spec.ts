@@ -535,9 +535,9 @@ test("Log docks in the center on desktop and below Voice Assistant controls on m
 });
 
 test("Chat opens at the latest message and follows only near the bottom", async ({ page, server }) => {
-  let sendTranscript: (text: string) => void;
+  let sendTranscript: (text: string, type?: "transcript" | "transcript.reply") => void;
   await page.routeWebSocket(/\/device$/, socket => {
-    sendTranscript = text => socket.send(JSON.stringify({ type: "transcript", text }));
+    sendTranscript = (text, type = "transcript") => socket.send(JSON.stringify({ type, text }));
     socket.onMessage(message => {
       if (typeof message === "string" && JSON.parse(message).type === "hello")
         socket.send(JSON.stringify({ type: "hello" }));
@@ -564,9 +564,13 @@ test("Chat opens at the latest message and follows only near the bottom", async 
   await expect(list).toContainText("Transcript line 30");
   await heading.click();
   await expect(composer).toHaveAttribute("placeholder", "Message…");
+  await expect(list).toContainText("You: Transcript line 1");
+  sendTranscript!("Spoken reply", "transcript.reply");
+  await expect(list.getByText("Agent: Spoken reply", { exact: true })).toBeVisible();
   await expect.poll(distance).toBeLessThanOrEqual(1);
   sendTranscript!(transcript(40));
   await expect(list).toContainText("Transcript line 40");
+  await expect(list.getByText("Agent: Spoken reply", { exact: true })).toHaveCount(0);
   await expect.poll(distance).toBeLessThanOrEqual(1);
   await scroll("top");
   sendTranscript!(transcript(50));
