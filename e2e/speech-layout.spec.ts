@@ -170,7 +170,7 @@ for (const width of [375, 390]) {
       await page.getByLabel("Appearance").selectOption(theme);
       await page.setViewportSize({ width, height: 844 });
       await page
-        .getByRole("button", { name: "Power on", exact: true })
+        .getByRole("switch", { name: "Power", checked: false })
         .click();
       await expect(
         page.getByRole("radio", { name: "Standard push-to-talk" }),
@@ -251,7 +251,7 @@ for (const width of [375, 390]) {
       await controls.getByRole("button", {name:"Close dialog"}).click();
       expect(await page.evaluate(() => (window as any).layoutMicCalls)).toBe(0);
       expect(sockets).toBe(0);
-      await page.getByRole("button", {name:"Power off",exact:true}).click();
+      await page.getByRole("switch", { name: "Power", checked: true }).click();
       // Desktop retains useful columns rather than stretching long options across the page.
       await page.setViewportSize({ width: 1366, height: 900 });
       await device.scrollIntoViewIfNeeded();

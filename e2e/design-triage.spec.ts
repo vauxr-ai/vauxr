@@ -45,7 +45,7 @@ test('collect phone Webhooks and dark expanded companion evidence',async({page,s
  const rows=await auditPage(page,tokens,'390/light/Settings-Webhooks');
  await page.getByRole('button',{name:'Agents',exact:true}).click();
  await page.getByLabel('Appearance').selectOption('dark');
- await page.getByRole('button',{name:'Power on',exact:true}).click();
+ await page.getByRole("switch", { name: "Power", checked: false }).click();
  await expect(page.locator('#voice-companion').getByLabel('Conversation agent')).toBeEnabled();
  const expand=page.getByRole('button',{name:/Expand (voice|text) companion/});
  if(await expand.count()) await expand.click();

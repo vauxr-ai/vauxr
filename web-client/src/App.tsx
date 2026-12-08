@@ -50,6 +50,7 @@ function OwnerApp() {
   const [viewContext, setViewContext] = useState("Agents");
   const activeRoute = useActiveRoute();
   const browserCredential = useCallback(() => credential.current, []);
+  const [powerRequested, setPowerRequested] = useState(false);
   const [enrollingBrowser, setEnrollingBrowser] = useState(false);
   useEffect(() => {
     setViewContext(
@@ -243,7 +244,10 @@ function OwnerApp() {
         setVolume(volume / 100);
       }
     } else {
+      const wasLiveProcessing = client.realtime.state === "processing";
       realtime.control(message);
+      if (wasLiveProcessing && message.type === "audio.end" && message.follow_up === false &&
+          ["warm-quiet"].includes(client.realtime.state) && playbackEnabled.current) audio.cue("goodbye");
     }
   };
   wsOpts.onReady = () => {
@@ -287,14 +291,27 @@ function OwnerApp() {
   };
   wsOpts.onAudioEnd = (followUp: boolean) => {
     const pushed = acceptPush.current;
-    if (!pushed && !acceptPlayback.current) return;
+    if (!pushed && !acceptPlayback.current) {
+      if (responseExpected.current && !awaitingReady.current && !followUp) {
+        responseExpected.current = false;
+        pendingLatencyStart.current = null;
+        if (playbackEnabled.current) audio.cue("goodbye");
+        stopCapture();
+      }
+      return;
+    }
     responseExpected.current = false;
     acceptPlayback.current = false;
+    const emptyReply = !pushed && pendingLatencyStart.current !== null;
     const finish = () => {
       acceptPush.current = false;
       audio.resetPlayback();
       ws.setState("connected");
       if (pushed) return;
+      if (emptyReply && !followUp) {
+        pendingLatencyStart.current = null;
+        if (playbackEnabled.current) audio.cue("goodbye");
+      }
       if (talkMode === "toggle" && !followUp) {
         stopCapture();
         return;
@@ -302,7 +319,10 @@ function OwnerApp() {
       setFollowUpListening(followUp);
       if (followUp && talkMode === "toggle") {
         // Follow-up is an opportunity, not permission to retain the mic forever.
-        followUpTimer.current = setTimeout(stopCapture, 12000);
+        followUpTimer.current = setTimeout(() => {
+          stopCapture();
+          if (playbackEnabled.current) audio.cue("goodbye");
+        }, 12000);
       }
     };
     const queued = audio.playbackRemainingMs?.() ?? 0;
@@ -733,6 +753,7 @@ function OwnerApp() {
               connected={isConnected}
               connecting={enrollingBrowser || ws.state === "connecting"}
               onEnrollmentChange={setEnrollingBrowser}
+              onPowerChange={setPowerRequested}
               onConnect={(url, id, token) => {
                 handleConnect(url, id, token);
                 setCompanionOpen(true);
@@ -762,7 +783,8 @@ function OwnerApp() {
           )}
           <TalkPanel
             emulator
-            deviceState={enrollingBrowser || ws.state === "connecting" || (!booted && isConnected)
+            deviceState={enrollingBrowser || ws.state === "connecting" ||
+              (powerRequested && ws.state === "disconnected") || (!booted && isConnected)
               ? VauxrState.CONNECTING
               : acceptPush.current ? VauxrState.ANNOUNCING
                 : followUpListening && ws.state === "connected" ? VauxrState.FOLLOW_UP
@@ -776,7 +798,10 @@ function OwnerApp() {
             onMicMute={handleMicMute}
             onAction={handleAction}
             onActionPress={() => { if (typeof AudioContext === "function") audio.preparePlayback(); }}
-            onGesture={gesture => client.button(gesture)}
+            onGesture={gesture => {
+              client.button(gesture);
+              if (playbackEnabled.current) audio.cue(gesture);
+            }}
             noVoice={chatOnly}
             compact={!companionOpen}
             availableModes={availableVoiceModes}

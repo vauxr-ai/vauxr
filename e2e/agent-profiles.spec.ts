@@ -73,7 +73,7 @@ for (const width of [390, 1366]) test(`saved profile drives registered runtime a
     await openAgentAction(page, "Runtime settings for Profile household");
     await expect(runtime.getByLabel("Model profile", { exact: true })).toHaveValue("selected-local");
     await closeAgentDetail(page);
-    await page.getByRole("button", { name: "Power on", exact: true }).click();
+    await page.getByRole("switch", { name: "Power", checked: false }).click();
     const companion = page.locator("#voice-companion");
     await closeAgentDetail(page);
     await companion.getByLabel("Conversation agent", { exact: true }).selectOption(agent.id);

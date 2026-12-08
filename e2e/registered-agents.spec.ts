@@ -45,7 +45,7 @@ for (const width of [390, 1366])
     );
     await closeAgentDetail(page);
     await page
-      .getByRole("button", { name: "Power on", exact: true })
+      .getByRole("switch", { name: "Power", checked: false })
       .click();
     console.log(`Registered agent ${width}: browser connected`);
     const companion = page.locator("#voice-companion");

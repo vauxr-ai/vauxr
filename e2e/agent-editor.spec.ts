@@ -166,8 +166,8 @@ for (const width of [390, 1366]) for (const theme of ['light', 'dark']) {
       await openAgentAction(page, `Voice pipeline for ${renamed}`);
       await expectPipelineEnabled(voice, 'Live', false);
       await page.keyboard.press('Escape');
-      await page.getByRole('button',{name:'Power on',exact:true}).click({timeout:5000});
-      await expect(page.getByRole('button',{name:'Power off',exact:true})).toBeVisible();
+      await page.getByRole("switch", { name: "Power", checked: false }).click({timeout:5000});
+      await expect(page.getByRole("switch", { name: "Power", checked: true })).toBeVisible();
       await page.getByRole('button',{name:'Collapse voice companion',exact:true}).click();
       await openAgentAction(page, `Voice pipeline for ${renamed}`);
       await voice.getByRole('button',{name:'Edit Text To Speech',exact:true}).click();
@@ -237,7 +237,7 @@ for (const width of [390, 1366]) for (const theme of ['light', 'dark']) {
       await expect.poll(()=>page.evaluate(()=>(window as any).decodedSamples.filter((s:any)=>s.src.startsWith('blob:') && s.duration>0).length)).toBeGreaterThan(1);
       expect(readFileSync(resolve(server.data,'speech.json'),'utf8')).toBe(persisted);
       await graph.screenshot({path:resolve(artifactDir,`device-tts-${width}-${theme}.png`)});
-      await page.getByRole('button',{name:'Power off',exact:true}).click();
+      await page.getByRole("switch", { name: "Power", checked: true }).click();
       await expect(sample).toBeDisabled();
       const tooltipTrigger = graph.locator('.pipeline-sample-trigger');
       await tooltipTrigger.focus();

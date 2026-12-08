@@ -1,4 +1,4 @@
-export type AudioCue = "boot" | "wake" | "stop" | "error";
+export type AudioCue = "boot" | "wake" | "stop" | "error" | "goodbye" | "double_press" | "triple_press" | "long_press";
 
 export interface AudioCaptureOptions {
   /** Signed 16-bit mono PCM at 16 kHz, one chunk at a time. */

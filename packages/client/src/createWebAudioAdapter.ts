@@ -1,3 +1,4 @@
+import { synthesizeCue } from "./audioCues.js";
 import { ref } from "./observable.js";
 import type { AudioAdapter, AudioCaptureOptions, AudioCue } from "./adapters.js";
 
@@ -175,20 +176,19 @@ export function createWebAudioAdapter(arg: ((pcm: Int16Array) => void) | AudioCa
 
   function cue(kind: AudioCue) {
     const ctx = ensurePlayCtx();
-    if (ctx.state !== "running") return;
-    const frequencies = { boot: [392, 587, 784], wake: [587, 784], stop: [440, 330], error: [294, 220] }[kind];
-    frequencies.forEach((frequency, index) => {
-      const tone = ctx.createOscillator();
-      const envelope = ctx.createGain();
-      const start = ctx.currentTime + index * 0.07;
-      tone.frequency.value = frequency;
-      envelope.gain.setValueAtTime(0.08, start);
-      envelope.gain.exponentialRampToValueAtTime(0.001, start + 0.09);
-      tone.connect(envelope).connect(gainNodeRef.current!);
-      tone.start(start);
-      tone.stop(start + 0.09);
-      tone.onended = () => { tone.disconnect(); envelope.disconnect(); };
-    });
+    const play = () => {
+      if (playCtxRef.current !== ctx || ctx.state !== "running") return;
+      const pcm = synthesizeCue(kind, ctx.sampleRate);
+      const buffer = ctx.createBuffer(1, pcm.length, ctx.sampleRate);
+      buffer.copyToChannel(pcm, 0);
+      const source = ctx.createBufferSource();
+      source.buffer = buffer;
+      source.connect(gainNodeRef.current!);
+      source.onended = () => source.disconnect();
+      source.start();
+    };
+    if (ctx.state === "running") play();
+    else void ctx.resume().then(play).catch(() => {});
   }
 
   return {

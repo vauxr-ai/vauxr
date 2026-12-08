@@ -1,3 +1,4 @@
+import EmulatorSwitch from "./EmulatorSwitch";
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { browserIdentity, maintainIdentity } from "../auth/browser";
@@ -29,6 +30,7 @@ interface Props {
   onConnect: (url: string, deviceId: string, token: string) => void;
   onDisconnect: () => void;
   onPowerOn?: () => void;
+  onPowerChange?: (on: boolean) => void;
 }
 export default function ConfigPanel({
   powerSlot,
@@ -40,6 +42,7 @@ export default function ConfigPanel({
   onConnect,
   onDisconnect,
   onPowerOn,
+  onPowerChange,
 }: Props) {
   const [url, setUrl] = useState(
     `${location.protocol === "https:" ? "wss:" : "ws:"}//${location.host}/device`
@@ -90,6 +93,7 @@ export default function ConfigPanel({
               "Voice is active in another tab. Disconnect it first.",
             );
           setActive(true);
+          onPowerChange?.(true);
           let timer: number | undefined;
           try {
             const identity = await browserIdentity(recover);
@@ -131,6 +135,7 @@ export default function ConfigPanel({
             window.clearInterval(timer);
             release.current = undefined;
             setActive(false);
+            onPowerChange?.(false);
           }
         },
       );
@@ -145,22 +150,19 @@ export default function ConfigPanel({
     <div className={`auth-panel voice-connection ${compact ? "compact" : ""}`}>
       {message && <p role="alert">{message}</p>}
       {powerSlot && createPortal(
-        active ? (
-          <button type="button" className="emulator-power focus-ring"
-            onClick={() => {
-              stopRequested.current = true;
-              onEnrollmentChange?.(false);
-              onDisconnect();
-              release.current?.();
-            }}>
-            {connecting ? "Cancel power on" : "Power off"}
-          </button>
-        ) : (
-          <button type="button" className="emulator-power focus-ring" disabled={enrolling}
-            onClick={() => void connect(false)}>
-            Power on
-          </button>
-        ), powerSlot)}
+        <EmulatorSwitch label="Power" checked={active} pending={active && connecting}
+          disabled={!active && enrolling}
+          onToggle={() => {
+            if (!active) {
+              void connect(false);
+              return;
+            }
+            stopRequested.current = true;
+            onPowerChange?.(false);
+            onEnrollmentChange?.(false);
+            onDisconnect();
+            release.current?.();
+          }} />, powerSlot)}
       <details>
         <summary>{chatOnly ? "Browser connection (text-only)" : "Browser voice connection"}</summary>
         <p>

@@ -7,7 +7,7 @@ for (const width of [375, 1366]) {
     await server.restart();
     await login(page, server);
     async function connectBrowser() {
-      await page.getByRole("button", { name: "Power on", exact: true }).click();
+      await page.getByRole("switch", { name: "Power", checked: false }).click();
       await expect(page.locator("#voice-companion").getByLabel("Conversation agent")).toBeEnabled();
       await page.getByRole("button", { name: "Collapse voice companion" }).click();
     }

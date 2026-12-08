@@ -1,5 +1,7 @@
 import { useLayoutEffect, useRef, type PointerEvent } from "react";
 import { VauxrState, type DeviceGesture } from "@vauxr/client";
+import EmulatorSwitch from "./EmulatorSwitch";
+import EmulatorRing from "./EmulatorRing";
 import TalkButton from "./TalkButton";
 
 const stateLabel: Record<VauxrState, string> = {
@@ -106,7 +108,7 @@ export default function DeviceEmulator(props: Props) {
   return (
     <div className="voice-stage emulator-stage" data-state={props.state}>
       <div className="emulator-face">
-        <span className="emulator-ring" aria-hidden="true" />
+        <EmulatorRing state={props.state} powered={props.powered} muted={props.micMuted} />
         {props.pushToTalk && !stopping ? (
           <TalkButton disabled={props.disabled} active={false}
             onTalkStart={props.onStart} onTalkEnd={props.onEnd} />
@@ -139,10 +141,8 @@ export default function DeviceEmulator(props: Props) {
       <p role="status" className="emulator-state">
         {stateLabel[props.state]}{props.micMuted ? " · Mic muted" : ""}
       </p>
-      <button type="button" className="emulator-mute focus-ring"
-        disabled={!props.powered} aria-pressed={props.micMuted} onClick={props.onMicMute}>
-        {props.micMuted ? "Unmute microphone" : "Mute microphone"}
-      </button>
+      <EmulatorSwitch label="Mic mute" checked={props.micMuted}
+        disabled={!props.powered} onToggle={props.onMicMute} />
       {props.wakeStatus && !props.micMuted && <p role="status" className="emulator-wake">{props.wakeStatus}</p>}
       {props.powered && <details className="emulator-gestures">
         <summary>Action gestures</summary>

@@ -48,7 +48,7 @@ test("realtime playback survives transcript overlap and restart with bounded dia
   seedRealtimeAgent(server);
   await server.restart();
   await login(page, server);
-  await page.getByRole("button", { name: "Power on", exact: true }).click();
+  await page.getByRole("switch", { name: "Power", checked: false }).click();
   const talk = page.getByRole("complementary", { name: "Talk panel" });
   await talk.getByRole("radio", { name: "Live hands-free", exact: true }).click();
   await page.evaluate(() => (window as any).vauxrRealtimeDiagnostics.enable());

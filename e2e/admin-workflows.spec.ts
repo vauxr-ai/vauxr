@@ -78,7 +78,7 @@ for (const width of [375, 390, 1366]) for (const theme of ["light", "dark"]) {
     await expect(hooks.getByText("Edited disposable action", { exact: true })).toBeVisible();
     expect(await page.evaluate(() => (window as any).adminMicCalls)).toBe(0);
     expect(sockets).toBe(0);
-    await expect(page.getByRole("button", { name: "Power on", exact: true })).toBeVisible();
+    await expect(page.getByRole("switch", { name: "Power", checked: false })).toBeVisible();
     await capture("saved");
   });
 }

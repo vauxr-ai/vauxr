@@ -1108,7 +1108,7 @@ dialog.modal.agent-diagnostics-modal[open] { height:min(720px,calc(100dvh - 24px
  .companion.is-open { padding:10px; }
  .companion.is-open > p,.companion.is-open .companion-controls > p { display:none; }
  .companion.is-open .companion-body { gap:4px; }
- .companion.is-open .companion-controls { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:6px; }
+ .companion.is-open .companion-controls { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:6px; margin-block:6px; }
  .companion.is-open .companion-controls > * { margin:0; grid-column:1 / -1; }
  .companion.is-open .companion-controls label { font-size:12px; }
  .companion.is-open .companion-controls p { font-size:11px; line-height:1.3; }
@@ -1175,79 +1175,115 @@ dialog.modal.agent-diagnostics-modal[open] { height:min(720px,calc(100dvh - 24px
 .telemetry-actions { display: flex; flex-wrap: wrap; gap: 12px; }
 .telemetry-payload { white-space: pre-wrap; overflow-wrap: anywhere; max-width: 100%; font-size: 13px; }
 
-/* Device emulator: ring is a signal, the accompanying text is the state. */
+/* A dark LED lens and its bloom are separate from the stationary bezel. */
 .emulator-stage {
-  --device-led: #69748a;
   display: grid;
   justify-items: center;
-  gap: 10px;
+  gap: 8px;
+  padding-block: 24px 16px;
   text-align: center;
 }
-.emulator-stage[data-state="connecting"] { --device-led: #caaaff; }
-.emulator-stage[data-state="idle"] { --device-led: #9aabd2; }
-.emulator-stage[data-state="listening"] { --device-led: #58bafa; }
-.emulator-stage[data-state="listening_realtime"] { --device-led: #65dcd5; }
-.emulator-stage[data-state="processing"] { --device-led: #eca65e; }
-.emulator-stage[data-state="speaking"] { --device-led: #bb96f9; }
-.emulator-stage[data-state="follow_up"] { --device-led: #b4df8d; }
-.emulator-stage[data-state="warm_quiet"] { --device-led: #8591c4; }
-.emulator-stage[data-state="announcing"] { --device-led: #ffacd0; }
-.emulator-stage[data-state="error"] { --device-led: #fa8690; }
 .emulator-face {
   position: relative;
   display: grid;
   place-items: center;
   border-radius: 50%;
-  padding: 12px;
-  background: var(--panel-raised);
-  box-shadow: inset 0 0 0 1px var(--line);
+  padding: 16px;
+  background: conic-gradient(from 35deg, var(--panel), var(--panel-raised), var(--canvas), var(--panel-raised), var(--panel));
+  box-shadow: inset 0 0 0 1px var(--line), var(--surface-shadow);
+  isolation: isolate;
 }
-.emulator-ring {
+.emulator-ring { position: absolute; inset: 0; pointer-events: none; }
+.emulator-pixel {
   position: absolute;
-  inset: 5px;
-  border: 3px solid var(--device-led);
+  width: 6px;
+  height: 6px;
+  translate: -50% -50%;
+  border-radius: 50%;
+  background: var(--line);
+}
+.emulator-pixel::after {
+  content: "";
+  position: absolute;
+  inset: -9px;
   border-radius: inherit;
-  box-shadow: 0 0 10px color-mix(in srgb, var(--device-led), transparent 45%);
-  pointer-events: none;
-}
-.emulator-stage[data-state="connecting"] .emulator-ring {
-  animation: emulator-boot 1.05s ease-in-out infinite alternate;
-}
-@keyframes emulator-boot {
-  from { opacity: .35; transform: scale(.92); }
-  to { opacity: 1; transform: scale(1); }
+  opacity: var(--pixel-intensity, 0);
+  background: radial-gradient(circle,
+    color-mix(in srgb, var(--pixel-ink), white 46%) 0 13%,
+    color-mix(in srgb, var(--pixel-ink), transparent 36%) 24%,
+    transparent 69%);
 }
 .emulator-stage .emulator-action {
   touch-action: manipulation;
   user-select: none;
   inline-size: 112px;
   block-size: 112px;
-  border: 0;
+  border: 1px solid var(--line);
   border-radius: 50%;
-  background: var(--panel);
+  background: linear-gradient(155deg, var(--panel), var(--panel-raised));
   color: var(--text);
-  font-weight: 700;
+  box-shadow: inset 0 1px var(--panel), 0 2px 4px var(--line);
+  font-size: 13px;
+  font-weight: 650;
+  letter-spacing: .025em;
 }
-.emulator-stage .emulator-action:hover:not(:disabled) { background: var(--canvas); }
-.emulator-stage .emulator-action:disabled { opacity: .65; }
-.emulator-mute, .emulator-gestures button { padding: 5px 10px; }
+.emulator-stage .emulator-action:hover:not(:disabled) { border-color: var(--accent); }
+.emulator-stage .emulator-action:active:not(:disabled) { box-shadow: inset 0 2px 5px var(--line); }
+.emulator-stage .emulator-action:disabled { opacity: .78; }
+.companion .emulator-switch {
+  inline-size: auto;
+  block-size: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-block-size: 44px;
+  padding: 0 4px;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  color: var(--text);
+  white-space: nowrap;
+  font-size: 12px;
+  font-weight: 650;
+  line-height: 1;
+}
+.companion .emulator-switch:hover:not(:disabled) { background: transparent; }
+.emulator-switch-track {
+  position: relative;
+  inline-size: 36px;
+  block-size: 22px;
+  flex: none;
+  border-radius: 999px;
+  background: var(--muted);
+  box-shadow: inset 0 0 0 1px var(--line);
+  transition: background-color 150ms ease;
+}
+.emulator-switch-track::after {
+  content: "";
+  position: absolute;
+  inset: 3px auto auto 3px;
+  inline-size: 16px;
+  block-size: 16px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 1px 3px var(--canvas);
+  transition: transform 150ms ease;
+}
+.emulator-switch[aria-checked="true"] .emulator-switch-track { background: rgb(var(--accent-500)); }
+.emulator-switch[aria-checked="true"] .emulator-switch-track::after { transform: translateX(14px); }
+.emulator-switch:active:not(:disabled) .emulator-switch-track::after { filter: brightness(.9); }
+.emulator-switch-state { color: var(--muted); min-inline-size: 2ch; text-align: start; }
 .emulator-gestures > div { display: flex; flex-wrap: wrap; justify-content: center; }
-.emulator-stage .emulator-state, .emulator-stage .emulator-wake { margin: 0; }
+.emulator-gestures summary { font-size: 12px; color: var(--muted); cursor: pointer; }
+.emulator-gestures button { padding: 5px 10px; }
+.emulator-stage .emulator-state { margin: 0; color: var(--text); font-weight: 600; }
+.emulator-stage .emulator-wake { margin: 0; color: var(--muted); max-inline-size: 30ch; font-size: 12px; }
 @media (max-width: 600px) {
   .emulator-stage .emulator-action { inline-size: 84px; block-size: 84px; }
 }
-@media (prefers-reduced-motion: reduce) {
-  .emulator-stage[data-state="connecting"] .emulator-ring { animation: none; }
-}
 .companion-header > :first-child { min-width: 0; overflow-wrap: anywhere; }
 .companion-header-actions { display: flex; gap: 8px; align-items: flex-start; flex: none; }
-.companion-header-actions .emulator-power {
-  inline-size: auto;
-  min-block-size: 44px;
-  padding-inline: 10px;
-  font-size: 12px;
-  font-weight: 600;
-}
+.companion.is-collapsed .emulator-action { inline-size: 64px; block-size: 64px; border-radius: 50%; }
 .companion.is-collapsed .emulator-stage { grid-column: 1 / -1; justify-self: center; }
 .talk-compact .emulator-gestures,
 .talk-compact .emulator-wake { display: none; }
@@ -1256,12 +1292,12 @@ dialog.modal.agent-diagnostics-modal[open] { height:min(720px,calc(100dvh - 24px
     grid-template-columns: repeat(2, auto);
     justify-content: center;
     align-items: center;
-    gap: 4px 12px;
-    padding-block: 4px;
+    gap: 2px 12px;
+    padding-block: 2px;
   }
   .companion.is-open .emulator-face,
   .companion.is-open .emulator-state,
   .companion.is-open .emulator-wake { grid-column: 1 / -1; }
-  .companion.is-open .emulator-face { padding: 8px; }
+  .companion.is-open .emulator-face { padding: 12px; }
   .companion.is-open .emulator-action { inline-size: 64px; block-size: 64px; }
 }

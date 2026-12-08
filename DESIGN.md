@@ -72,17 +72,6 @@ colors:
   accent-300-light: "rgb(95, 44, 171)"
   accent-400-light: "rgb(112, 65, 190)"
   primary: "#bda0ff"
-  device-led-off: "#69748a"
-  device-led-starting: "#caaaff"
-  device-led-idle: "#9aabd2"
-  device-led-listening: "#58bafa"
-  device-led-live: "#65dcd5"
-  device-led-processing: "#eca65e"
-  device-led-speaking: "#bb96f9"
-  device-led-follow-up: "#b4df8d"
-  device-led-warm: "#8591c4"
-  device-led-announcing: "#ffacd0"
-  device-led-error: "#fa8690"
 typography:
   body:
     fontFamily: Inter, ui-sans-serif, system-ui, sans-serif
@@ -115,8 +104,8 @@ spacing:
   control: 16px
   panel: 24px
 components:
-  device-led-ring:
-    borderColor: "{colors.device-led-idle}"
+  device-led-lens:
+    backgroundColor: "{colors.line-dark}"
   button-primary:
     textColor: "#ffffff"
     rounded: "{rounded.control}"
@@ -280,12 +269,21 @@ bundled agents; removed-agent device assignments fall back to the default route.
 
 ### Browser device emulator
 
-The companion is a generic device, not a hardware replica. Put **Power on** /
-**Power off** at the upper right; starting uses the existing browser enrollment.
-Center a real **Action** button inside a circular LED ring. Use a quiet idle ring,
-a gentle startup pulse, and distinct colors for Standard/Live listening,
-processing, reply, follow-up, warm quiet, announcement, and error. Always show
-the same state in text. Disable the boot pulse for reduced-motion preferences.
+The companion is a generic device, not a hardware replica. Put **Power** at
+the upper right and **Mic mute** below the face. Use the existing 36 × 22 pill
+proportion, neutral/off and violet/on tracks, a sliding white thumb, and a
+44 px control target. Keep the switch name stable; show On, Off, or Starting
+next to the pill. Starting uses the existing browser enrollment and can be
+canceled by switching off.
+
+Center a tactile **Action** button inside twelve evenly spaced circular LED
+pixels. Use a restrained conic bezel, a small bloom on each lit pixel, and
+unlit lenses in idle or when powered off. Show a red scan while connecting,
+a pond ripple for boot and warm quiet, and distinct Standard, Live, processing,
+speaking, follow-up, announcement, error, and mic-mute patterns. Keep the state
+readable in text without relying on the LEDs. With reduced motion, use steady
+pixels and instant switch changes. Play local boot and gesture feedback through
+the same volume and output-mute controls as regular playback.
 
 In Standard or Live hands-free, Action wakes an idle device, cancels processing,
 or stops a reply. In idle or warm quiet, wait 250 ms after the last pointer tap
