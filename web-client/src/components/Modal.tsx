@@ -1,4 +1,5 @@
 import { useEffect, useRef, useId, type ReactNode, type RefObject } from "react";
+import CloseButton from "./CloseButton";
 
 /** Native modal supplies inert background, focus containment and Escape handling. */
 export default function Modal({
@@ -58,9 +59,7 @@ export default function Modal({
         <div>
           <div className="modal-title-line"><h2 id={titleId}>{titleContent || title}</h2>{headerAction}</div>
         </div>
-        <button type="button" aria-label="Close dialog" onClick={onClose}>
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>
-        </button>
+        <CloseButton label="Close dialog" onClick={onClose} />
       </header>
       <div className="modal-body">{children}</div>
     </dialog>

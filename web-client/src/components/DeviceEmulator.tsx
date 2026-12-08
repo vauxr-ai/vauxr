@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef, type PointerEvent } from "react";
 import { VauxrState, type DeviceGesture } from "@vauxr/client";
 import EmulatorSwitch from "./EmulatorSwitch";
+import EmulatorWake, { type EmulatorWakeProps } from "./EmulatorWake";
 import EmulatorRing from "./EmulatorRing";
 import TalkButton from "./TalkButton";
 
@@ -21,14 +22,13 @@ const stateLabel: Record<VauxrState, string> = {
 const clickGapMs = 250;
 const longPressMs = 1000;
 
-interface Props {
+interface Props extends EmulatorWakeProps {
   state: VauxrState;
   disabled: boolean;
   powered: boolean;
   pushToTalk: boolean;
   cancelable: boolean;
   micMuted: boolean;
-  wakeStatus?: string;
   onAction: () => void;
   onActionPress?: () => void;
   onStart: () => void;
@@ -143,7 +143,6 @@ export default function DeviceEmulator(props: Props) {
       </p>
       <EmulatorSwitch label="Mic mute" checked={props.micMuted}
         disabled={!props.powered} onToggle={props.onMicMute} />
-      {props.wakeStatus && !props.micMuted && <p role="status" className="emulator-wake">{props.wakeStatus}</p>}
       {props.powered && <details className="emulator-gestures">
         <summary>Action gestures</summary>
         <div>
@@ -152,6 +151,8 @@ export default function DeviceEmulator(props: Props) {
           <button type="button" onClick={() => explicitGesture("long_press")}>Long press</button>
         </div>
       </details>}
+      {!props.micMuted && <EmulatorWake
+        wakeStatus={props.wakeStatus} wakePack={props.wakePack} wakeSettings={props.wakeSettings} />}
     </div>
   );
 }

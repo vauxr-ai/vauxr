@@ -226,7 +226,7 @@ test("owner setup, signed pairing, scoped browser lifecycle, tabs, reload and lo
       if (typeof frame.payload === "string") frames.push(frame.payload);
     }),
   );
-  await page.getByRole("button", { name: "Expand voice companion" }).click();
+  await page.getByRole("button", { name: "Expand Voice Assistant" }).click();
   await page.getByText("Browser voice connection", { exact: true }).click();
   await page.getByLabel("Voice WebSocket URL").fill("ws://localhost:18080/device");
   await page.getByRole("switch", { name: "Power", checked: false }).click();
@@ -280,7 +280,7 @@ test("owner setup, signed pairing, scoped browser lifecycle, tabs, reload and lo
   ).toBe(403);
   const tab = await context.newPage();
   await tab.goto("/");
-  await tab.getByRole("button", { name: "Expand voice companion" }).click();
+  await tab.getByRole("button", { name: "Expand Voice Assistant" }).click();
   await tab.getByText("Browser voice connection", { exact: true }).click();
   await tab.getByLabel("Voice WebSocket URL").fill("ws://localhost:18080/device");
   await tab.getByRole("switch", { name: "Power", checked: false }).click();
@@ -330,7 +330,7 @@ test("owner setup, signed pairing, scoped browser lifecycle, tabs, reload and lo
   await page.getByRole("switch", { name: "Power", checked: false }).click();
   await expect(page.getByRole("alert")).toContainText("Request failed");
   page.once("dialog", (dialog) => dialog.accept());
-  await page.getByRole("button", { name: "Expand voice companion" }).click();
+  await page.getByRole("button", { name: "Expand Voice Assistant" }).click();
   await page.getByText("Browser voice connection", { exact: true }).click();
   await page.getByText("Re-enroll this browser", { exact: true }).click();
   await expect(
@@ -449,7 +449,7 @@ test("non-loopback HTTP administration works while browser microphone remains re
   await page.getByText("Log in with saved operator token").click();
   await expect(page.getByRole("main")).toBeVisible();
   expect(await page.evaluate(() => isSecureContext)).toBe(false);
-  await page.getByRole("button", { name: "Expand voice companion" }).click();
+  await page.getByRole("button", { name: "Expand Voice Assistant" }).click();
   await expect(
     page.getByText("Microphone unavailable.", { exact: true }),
   ).toBeVisible();

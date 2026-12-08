@@ -3,7 +3,7 @@
 Use `@vauxr/client` to add Vauxr device voice to a browser app. It is the
 TypeScript/ESM counterpart to the `vauxr_client` ESP-IDF component. It does
 not replace the owner console or enroll a device on your behalf. If you only
-want to try voice, use the browser companion in the Vauxr console instead.
+want to try voice, use the Voice Assistant in the Vauxr console instead.
 
 ## Start with Standard voice
 
@@ -35,8 +35,8 @@ select Standard explicitly when testing without WebRTC.
 The package exposes standard media and wake adapter interfaces, plus the
 lower-level `createSocket()` and `createRealtime()` helpers. Start with
 `VauxrClient` unless you need to own the turn lifecycle yourself.
-The Vauxr browser companion adds voice activity detection, timed Action
-gestures and the visual emulator. Those are companion features, not behavior
+The Vauxr Voice Assistant adds voice activity detection, timed Action
+gestures and the visual emulator. Those are Voice Assistant features, not behavior
 you get by importing the package alone.
 
 ## Wire up device controls
@@ -62,6 +62,39 @@ you get by importing the package alone.
   to listen for the wake word, and `disarmWake()` when leaving that state.
   The wake adapter must release its microphone when aborted.
 
+## Set up local wake in the Voice Assistant
+
+1. In supported Google Chrome, power on the Voice Assistant and select **Standard
+   Hands-Free** or **Live Hands-Free**.
+2. If Chrome offers its on-device English speech pack, select **Install English
+   speech pack** in the emulator. Chrome handles the download; Vauxr never
+   starts it automatically. **Action** remains available during setup.
+3. Once ready, say **hey vauxr**. To change the phrase, expand **Wake phrase**,
+   enter English words, and select **Save**. The preference stays in this browser.
+
+Wake matching recognizes the phrase at the start of a spoken utterance, even
+when more words follow. It does not forward the wake transcript or replay words
+already spoken before the voice turn starts. Microphone mute, power off, and
+active voice turns pause wake detection. Chrome may finish a download in the
+background, but wake only resumes when the Voice Assistant is eligible to listen.
+There is no hosted recognition fallback. A cross-browser WASM keyword detector
+is future work.
+
+## Use the transcript and session log
+
+Expand **Transcript** in the Voice Assistant to read voice transcripts or send a
+text message. The single-line field sits below the transcript. Select **Send
+text** or press Enter after finishing any input-method composition.
+
+**Thinking** is a Standard voice state. Live shows listening, speaking,
+announcement playback, or warm quiet without switching to Thinking when
+transcripts arrive.
+
+Select **Show Log** to open the browser session log below the center workspace
+on desktop or at the bottom of the Voice Assistant on mobile. Use **Copy**,
+**Clear**, or **Close Log** in the header. Drag the top separator, or focus it
+and use the Up and Down arrow keys to resize.
+
 ## Troubleshoot by boundary
 
 | Symptom | Check |
@@ -70,7 +103,7 @@ you get by importing the package alone.
 | Action cannot open the microphone | Check secure context, site permission and microphone mute. Start Action directly from a user gesture. |
 | Standard records but never replies | Check that the host calls `endUtterance()` and that STT, agent routing and TTS are configured. |
 | Live fails but Standard works | Check realtime server support, the offer endpoint and ICE/media reachability. |
-| Voice works but wake does not | The package has no built-in detector. The companion needs supported Chrome and an installed on-device English language pack. Use Action if unavailable. |
+| Voice works but wake does not | The package has no built-in detector. Use supported Chrome and install the on-device English speech pack from the Voice Assistant if offered. Otherwise use Action. |
 
 For wire messages and frame types, see the
 [device transport reference](api-transports.md).

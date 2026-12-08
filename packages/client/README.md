@@ -113,9 +113,13 @@ served URL as the second argument to `createWebAudioAdapter({}, workletUrl)`.
   Standard capture adapter.
 - **`WakeWordAdapter`** is optional. Its async `start({ signal, onWake, onError })`
   resolves once armed and must release its microphone on abort. The package
-  does not bundle a detector or speech model. The Vauxr companion adds local
-  English recognition on supported Chrome with an installed language pack;
-  otherwise use Action. It does not fall back to hosted wake recognition.
+  does not bundle a detector or speech model. The Vauxr Voice Assistant adds local
+  English recognition on supported Chrome. Power on in a hands-free mode and
+  choose **Install English speech pack** if Chrome offers it. The default is
+  **hey vauxr**; change it under **Wake phrase** (stored only in this browser).
+  The Voice Assistant never installs automatically or falls back to hosted wake
+  recognition. Use Action when wake is unavailable. A cross-browser WASM
+  detector is future work, not bundled with this package.
 
 See the [browser client guide](https://github.com/vauxr-ai/vauxr/blob/develop/docs/site/browser-client.md)
 for transport selection, enrollment boundaries and debugging.

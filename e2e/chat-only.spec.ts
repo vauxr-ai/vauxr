@@ -53,6 +53,7 @@ for (const width of [375, 390, 1366]) for (const theme of ["light", "dark"]) {
       await expect(companion.getByLabel("Conversation agent")).toBeEnabled();
       await closeAgentDetail(page);
       await companion.getByLabel("Conversation agent").selectOption(`int_${request.request_id}`);
+      await companion.getByText("Transcript", { exact: true }).click();
       await expect(companion.getByLabel("Text message", { exact: true })).toBeEnabled();
       await expect(companion.getByRole("button", { name: /Hold to Talk|Action:/i })).toHaveCount(0);
       await expect(companion.getByRole("slider", { name: "Output volume" })).toHaveCount(0);

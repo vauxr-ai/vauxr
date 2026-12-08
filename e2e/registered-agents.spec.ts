@@ -55,6 +55,7 @@ for (const width of [390, 1366])
       .selectOption({ label: "Household assistant" });
     console.log(`Registered agent ${width}: agent selected`);
     await closeAgentDetail(page);
+    await companion.getByText("Transcript", { exact: true }).click();
     await companion
       .getByLabel("Text message", { exact: true })
       .fill("Help with the household");
@@ -68,7 +69,7 @@ for (const width of [390, 1366])
     ).toContainText("needs setup");
     await closeAgentDetail(page);
     await companion
-      .getByRole("button", { name: "Collapse voice companion", exact: true })
+      .getByRole("button", { name: "Collapse Voice Assistant", exact: true })
       .click();
     const menu=page.locator('details.agent-actions').filter({hasText:'Voice pipeline'}).filter({has:page.getByRole('button',{name:'Runtime settings for Household assistant',includeHidden:true})});
     if(!await menu.evaluate(el=>(el as HTMLDetailsElement).open)) await menu.locator('summary').click();

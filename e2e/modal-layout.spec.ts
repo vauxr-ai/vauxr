@@ -154,8 +154,8 @@ for (const width of (designDir ? [390,768,1366] : [390,1366])) for (const theme 
   expect(trailing).toBeTruthy();
   await cancel.click(); await expect(remove).not.toBeVisible();
   await page.getByRole("switch", { name: "Power", checked: false }).click();await expect(page.locator('#voice-companion').getByLabel('Conversation agent')).toBeEnabled();
-  const expand=page.getByRole('button',{name:/Expand (voice|text) companion/});if(await expand.count()) await expand.click();
-  if(width===390){const companion=page.getByRole('dialog',{name:/companion/i});await expect(companion).toHaveCount(1);await fits(companion,page);await shot('companion');}
-  await page.getByRole('button',{name:/Collapse (voice|text) companion/}).click();
+  const expand=page.getByRole('button',{name:"Expand Voice Assistant"});if(await expand.count()) await expand.click();
+  if(width===390){const companion=page.getByRole('dialog',{name:"Voice Assistant"});await expect(companion).toHaveCount(1);await fits(companion,page);await shot('companion');}
+  await page.getByRole('button',{name:"Collapse Voice Assistant"}).click();
   await page.getByRole('button',{name:'Devices',exact:true}).click();const card=page.locator('main li').first();await card.getByRole('button').first().click();await card.getByRole('button',{name:'Device Diagnostics',exact:true}).click();const device=page.getByRole('dialog',{name:'Device Diagnostics',exact:true});await fits(device,page);await shot('device-diagnostics');await close(device);
 });

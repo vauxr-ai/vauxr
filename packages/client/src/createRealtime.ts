@@ -12,7 +12,7 @@ const captureMic = () => navigator.mediaDevices.getUserMedia({
 
 export function createRealtime(send: (message: Record<string, unknown>) => void) {
   const { stateCell, subscribe } = observable();
-  const [state, setState] = stateCell<"stopped" | "connecting" | "listening" | "playback" | "mic-permission" | "standby" | "speaking" | "processing" | "warm-quiet">("stopped");
+  const [state, setState] = stateCell<"stopped" | "connecting" | "listening" | "playback" | "mic-permission" | "standby" | "speaking" | "warm-quiet">("stopped");
   const [receiveOnly, setReceiveOnly] = stateCell(false);
   const [error, setError] = stateCell("");
   const [transcript, setTranscript] = stateCell("");
@@ -31,6 +31,7 @@ export function createRealtime(send: (message: Record<string, unknown>) => void)
   const playbackReady = ref(false);
   const negotiated = ref(false);
   const readyPeer = ref(false);
+  const awaitingReply = ref(false);
   const outputSettings = ref({ value: 1, muted: false });
   const armed = ref<{ resolve: () => void; reject: (e: Error) => void }>();
   const sendRef = ref(send); sendRef.current = send;
@@ -41,7 +42,7 @@ export function createRealtime(send: (message: Record<string, unknown>) => void)
       sendRef.current({ type: "realtime.followup.rejected", request_id: wake.current.id, reason: "cancelled" });
     }
     wake.current = undefined;
-    playbackReady.current = negotiated.current = readyPeer.current = false;
+    playbackReady.current = negotiated.current = readyPeer.current = awaitingReply.current = false;
     armed.current?.reject(new Error("Realtime stopped")); armed.current = undefined;
     clearInterval(timer.current); clearTimeout(readyTimer.current);
     clearTimeout(warmTimer.current);
@@ -62,11 +63,12 @@ export function createRealtime(send: (message: Record<string, unknown>) => void)
     setError(message); stop();
   };
   const maybeReady = () => {
-    if (mic.current && negotiated.current && readyPeer.current) {
+    const pending = wake.current;
+    if (mic.current && negotiated.current && readyPeer.current &&
+        (state() === "connecting" || (state() === "warm-quiet" && pending?.path === "warm" && !pending.ready))) {
       clearTimeout(readyTimer.current);
       setState("listening");
     }
-    const pending = wake.current;
     if (!pending || pending.ready || !negotiated.current || !playbackReady.current || !readyPeer.current) return;
     pending.ready = true;
     clearTimeout(readyTimer.current);
@@ -223,14 +225,20 @@ export function createRealtime(send: (message: Record<string, unknown>) => void)
       maybeReady();
     }
     const pending = wake.current;
-    if (peer.current && mic.current) {
-      if (message.type === "audio.start" && state() !== "warm-quiet") setState("speaking");
-      if (message.type === "audio.end" && state() !== "warm-quiet") {
-        if (message.follow_up === true) setState("listening");
-        else if (message.follow_up === false && !pending) warmQuiet();
+    let noReply = false;
+    if (peer.current && mic.current && (state() === "listening" || state() === "speaking")) {
+      if (message.type === "audio.start") {
+        awaitingReply.current = false;
+        setState("speaking");
       }
-      if (message.type === "realtime.transcript" && message.role === "user" &&
-          message.final === true && state() === "listening") setState("processing");
+      if (message.type === "audio.end") {
+        if (message.follow_up === true) setState("listening");
+        else if (message.follow_up === false && !pending) {
+          noReply = awaitingReply.current;
+          warmQuiet();
+        }
+        awaitingReply.current = false;
+      }
     }
     if (pending?.ready && pending.path === "warm" && mic.current && peer.current &&
         message.type === "audio.end" && pending.id === message.request_id) {
@@ -259,6 +267,9 @@ export function createRealtime(send: (message: Record<string, unknown>) => void)
         turns.current.push({ id: message.turn_id, role: message.role,
           text: message.text.slice(-6000), final: message.final === true });
       }
+      // Retain the no-reply cue without letting a transcript change the Live media state.
+      if (mic.current && message.role === "user" && message.final === true && state() === "listening")
+        awaitingReply.current = true;
       // Bound retained display history as well as the rendered string.
       let length = 0;
       turns.current = turns.current.reverse().filter(turn => {
@@ -272,6 +283,7 @@ export function createRealtime(send: (message: Record<string, unknown>) => void)
     if (message.type === "error" && peer.current) {
       fail(message.message || "Realtime connection failed", "startup_failed");
     }
+    return noReply ? "no-reply" : undefined;
   };
   const followup = (message: Control, deviceId: string, token: string, allowed: boolean, offerUrl?: string) => {
     const id = message.request_id;
@@ -300,5 +312,5 @@ export function createRealtime(send: (message: Record<string, unknown>) => void)
     if (output.current) { output.current.volume = value; output.current.muted = muted; }
   };
   return { get state() { return state(); }, get receiveOnly() { return receiveOnly(); },
-    get error() { return error(); }, get transcript() { return transcript(); }, subscribe, start, stop, control, followup, volume, resume };
+    get error() { return error(); }, get transcript() { return transcript(); }, get transcriptTurns() { return turns.current.slice(); }, subscribe, start, stop, control, followup, volume, resume };
 }

@@ -27,8 +27,8 @@ try {
   failed = result.status !== 0;
   const rows = readdirSync(dir).filter(f => f.endsWith('.json')).flatMap(f => JSON.parse(readFileSync(join(dir,f),'utf8')));
   for(const width of [390,768,1366]) for(const theme of ['light','dark']) {
-    for(const state of ['Agents','Devices','Settings','Add Agent','Edit agent avatar','Voice pipeline','Voice pipeline-loading','Voice pipeline-error','Agent runtime settings','Delete agent','Device Diagnostics',...(width===390?['Voice companion']:[])]) {
-      const matched=rows.some(r=>r.label===`${width}/${theme}/${state}` || (state==='Voice companion' && r.label?.startsWith(`${width}/${theme}/`) && /companion/i.test(r.label)));
+    for(const state of ['Agents','Devices','Settings','Add Agent','Edit agent avatar','Voice pipeline','Voice pipeline-loading','Voice pipeline-error','Agent runtime settings','Delete agent','Device Diagnostics',...(width===390?['Voice Assistant']:[])]) {
+      const matched=rows.some(r=>r.label===`${width}/${theme}/${state}`);
       if(!matched){ console.error(`FAIL coverage: missing ${width}/${theme}/${state}`); failed=true; }
     }
   }

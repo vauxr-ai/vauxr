@@ -122,7 +122,7 @@ export function createSocket(opts: UseWebSocketOpts) {
               opts.onReady();
               break;
             case "transcript":
-              setState("processing");
+              // Standard enters processing when capture ends, not when transcript text arrives.
               opts.onTranscript(msg.text);
               break;
             case "audio.start":

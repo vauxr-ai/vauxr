@@ -9,7 +9,7 @@ for (const width of [375, 1366]) {
     async function connectBrowser() {
       await page.getByRole("switch", { name: "Power", checked: false }).click();
       await expect(page.locator("#voice-companion").getByLabel("Conversation agent")).toBeEnabled();
-      await page.getByRole("button", { name: "Collapse voice companion" }).click();
+      await page.getByRole("button", { name: "Collapse Voice Assistant" }).click();
     }
     await connectBrowser();
 

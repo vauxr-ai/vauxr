@@ -269,7 +269,7 @@ bundled agents; removed-agent device assignments fall back to the default route.
 
 ### Browser device emulator
 
-The companion is a generic device, not a hardware replica. Put **Power** at
+The Voice Assistant is a generic device, not a hardware replica. Put **Power** at
 the upper right and **Mic mute** below the face. Use a compact **Off | On**
 variant of the follow-up segmented control: a rounded outer border, muted
 unselected text, and a softly tinted, inset-bordered selected segment with
@@ -287,17 +287,32 @@ pixels and instant switch changes. Play local boot and gesture feedback through
 the same volume and output-mute controls as regular playback.
 
 In Standard or Live hands-free, Action wakes an idle device, cancels processing,
-or stops a reply. In idle or warm quiet, wait 250 ms after the last pointer tap
+or stops a reply. Thinking is Standard-only; Live shows its current listening,
+speaking, announcement, or warm-quiet state. In idle or warm quiet, wait 250 ms after the last pointer tap
 to distinguish single, double, and triple presses; send a long press once
 at 1 second while held. An active turn stops without waiting for a gesture.
 Keyboard and assistive activation invoke the primary action directly; the
 expanded gesture menu provides untimed alternatives. The microphone mute stops listening and disables wake, without
-changing output volume. On-device **Hey Nova** is optional: when the browser
-cannot run local recognition, describe the limitation and leave Action usable.
+changing output volume. On-device **hey vauxr** is optional. When Chrome offers
+an English speech pack, use the compact amber warning callout with an explicit
+install button, visible progress, and Action as a fallback. Do not download
+automatically. Keep the locally saved phrase editor behind a disclosure.
 A receive-only Live announcement must not ask permission or claim to be
 listening; its Action is **Stop reply**. When warm quiet, show that voice input
 is paused. Keep the controls operable on narrow screens and preserve the
 separate legacy Standard push-to-talk mode.
+
+Keep Transcript collapsed by default. On expansion, place the transcript list
+above the labeled single-line composer, with a paper-airplane submit control
+inside the field. Enter submits except during text composition. Disable send
+for blank text or a disconnected browser.
+
+Use a compact Show Log toggle rather than inline browser diagnostics. Dock the
+Log at the bottom of the center workspace on desktop, below the voice controls
+on mobile. Keep Copy, Clear, and Close in the header and auto-scroll only the
+monospace stream. Support pointer and keyboard resizing at the top separator,
+clamped to 160 px–60% of the viewport (less on very short screens). Return focus
+to the toggle when closing.
 
 ### Agent identity and overflow menu
 
@@ -337,8 +352,8 @@ invisible controls cannot catch clicks or Tab during the animation.
 Keep every section’s short tagline visible when selected and unselected, on both
 desktop and mobile. On mobile, keep two columns, hide the chevrons, and let labels
 and taglines wrap without horizontal overflow. Selection must not change the
-height of a navigation item. Settings navigation is owner-driven; the voice
-companion does not change the selected section or highlight controls.
+height of a navigation item. Settings navigation is owner-driven; the
+Voice Assistant does not change the selected section or highlight controls.
 
 ### Privacy and telemetry
 
@@ -354,6 +369,11 @@ and a refresh path for uncertain outcomes. Label latency buckets as completed-se
 duration, not provider latency. Disabled reporting clears queue and identity.
 
 ### Tabs, switches, and popovers
+
+Use the shared icon-only Close button for modal, popover, Voice Assistant,
+and Log dismissal. Center the symmetric 16 × 16 SVG in a square, zero-padding
+button; hide the decorative SVG and keep the button’s accessible action name
+and the surface’s focus-return behavior.
 
 Use explicit selected/enabled/default states with text/icons as well as color.
 Tabs support arrow-key navigation and Home/End; switches expose checked state and
@@ -404,7 +424,7 @@ first painted theme frame, then restore ordinary hover/focus motion. Primary
 gradient stops use the named `action-*` RGB tokens. Management and avatar
 tints derive from the theme-aware accent ramps rather than extra violet literals.
 The voice orb retains its pale-violet stops as `voice-*` tokens; the volume track
-uses accent/neutral ramps. Companion status labels must retain AA contrast.
+uses accent/neutral ramps. Voice Assistant status labels must retain AA contrast.
 
 ### Motion and interaction
 

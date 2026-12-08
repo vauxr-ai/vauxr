@@ -36,7 +36,7 @@ for (const width of [375, 390, 1366]) for (const theme of ["light", "dark"]) {
     const companion = page.locator("#voice-companion");
     await expect(companion.getByLabel("Conversation agent")).toBeEnabled();
     await companion.getByLabel("Conversation agent").selectOption(`int_${request.request_id}`);
-    await companion.getByRole("button", { name: "Collapse voice companion", exact: true }).click();
+    await companion.getByRole("button", { name: "Collapse Voice Assistant", exact: true }).click();
     const detail = page.locator(`main li[data-agent-id="${request.agent_id}"]`);
     await detail.getByRole("button", { name: "Edit agent name", exact: true }).click();
     await detail.getByLabel("Agent name", { exact: true }).fill("Kitchen helper");
@@ -72,7 +72,7 @@ for (const width of [375, 390, 1366]) for (const theme of ["light", "dark"]) {
     expect(await page.evaluate(() => (window as any).micCalls)).toBe(0);
     if (artifacts) await page.screenshot({ path: resolve(artifacts, `companion-${width}-${theme}-saved.png`) });
     await closeAgentDetail(page);
-    await page.getByRole("button", { name: "Expand voice companion", exact: true }).click();
+    await page.getByRole("button", { name: "Expand Voice Assistant", exact: true }).click();
     await expect(companion.getByLabel("Conversation agent")).toHaveValue(`int_${request.request_id}`);
     await page.getByRole("switch", { name: "Power", checked: true }).click();
     await closeAgentDetail(page);

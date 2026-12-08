@@ -176,7 +176,7 @@ for (const width of [375, 390]) {
         page.getByRole("radio", { name: "Standard push-to-talk" }),
       ).toBeEnabled();
       await page
-        .getByRole("button", { name: "Collapse voice companion" })
+        .getByRole("button", { name: "Collapse Voice Assistant" })
         .click();
       let sockets = 0;
       page.on("websocket", () => sockets++);
@@ -268,7 +268,7 @@ for (const width of [375, 390]) {
       expect(columns[0].width).toBeGreaterThanOrEqual(200);
       await capture(page, `${width}-${theme}-desktop-device`, device);
       await page
-        .getByRole("button", { name: "Expand voice companion" })
+        .getByRole("button", { name: "Expand Voice Assistant" })
         .click();
       await expectInsideSpeechCard(device);
       const expandedColumns = await device

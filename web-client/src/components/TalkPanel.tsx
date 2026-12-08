@@ -1,5 +1,6 @@
 import { VauxrState, type DeviceGesture } from "@vauxr/client";
 import DeviceEmulator from "./DeviceEmulator";
+import type { EmulatorWakeProps } from "./EmulatorWake";
 import TalkButton from "./TalkButton";
 import MicLevelMeter from "./MicLevelMeter";
 import VolumeSlider from "./VolumeSlider";
@@ -8,18 +9,16 @@ import type { ConnectionState } from "../hooks/useWebSocket";
 
 export type TalkMode = "hold" | "toggle" | "realtime";
 
-interface Props {
+interface Props extends EmulatorWakeProps {
   emulator?: boolean;
   deviceState?: VauxrState;
   micMuted?: boolean;
-  wakeStatus?: string;
   onMicMute?: () => void;
   onAction?: () => void;
   onActionPress?: () => void;
   onGesture?: (gesture: DeviceGesture) => void;
   compact?: boolean;
   noVoice?: boolean;
-  transcript?: string;
   status?: string;
   modeBusy?: boolean;
   availableModes?: string[];
@@ -106,9 +105,11 @@ export default function TalkPanel(props: Props) {
         powered={isConnected}
         disabled={buttonDisabled || !!props.micMuted}
         pushToTalk={talkMode === "hold"}
-        cancelable={talking && talkMode !== "hold"}
+        cancelable={talking && talkMode !== "hold" && props.deviceState !== VauxrState.WARM_QUIET}
         micMuted={!!props.micMuted}
         wakeStatus={props.wakeStatus}
+        wakePack={props.wakePack}
+        wakeSettings={props.wakeSettings}
         onAction={props.onAction ?? onTalkStart}
         onActionPress={props.onActionPress}
         onStart={onTalkStart}
@@ -157,15 +158,6 @@ export default function TalkPanel(props: Props) {
         )}
       </div>}
 
-      <details className="voice-transcript w-full rounded-lg border border-white/5 p-3 text-sm">
-        <summary>Transcript (optional)</summary>
-        <p
-          aria-live="polite"
-          className="max-h-40 overflow-y-auto break-words text-zinc-300"
-        >
-          {props.transcript || "Your transcript will appear here."}
-        </p>
-      </details>
       <div className="voice-settings space-y-5 border-t border-white/5 px-5 py-5">
         <div className="space-y-2">
           <span className="text-[10px] font-bold uppercase tracking-[0.2em] text-zinc-500">

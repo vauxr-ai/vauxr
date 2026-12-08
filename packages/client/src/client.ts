@@ -169,7 +169,6 @@ export class VauxrClient {
       case "warm-quiet": return VauxrState.WARM_QUIET;
       case "playback": return VauxrState.ANNOUNCING;
       case "speaking": return VauxrState.SPEAKING;
-      case "processing": return VauxrState.PROCESSING;
       case "standby": return VauxrState.IDLE;
       case "mic-permission": return VauxrState.FOLLOW_UP;
     }

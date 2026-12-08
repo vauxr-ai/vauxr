@@ -22,6 +22,8 @@ export interface AudioAdapter {
 }
 
 export interface WakeWordAdapter {
-  /** Resolve when armed. Abort must release any microphone opened by the adapter. */
+  /** Resolve when armed or aborted. Reject startup failures; report later failures via onError.
+   * Abort must release any microphone opened by the adapter and suppress further wake callbacks.
+   */
   start(options: { signal: AbortSignal; onWake: () => void; onError: (error: Error) => void }): Promise<void>;
 }

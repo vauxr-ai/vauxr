@@ -1,28 +1,27 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import CloseButton from "./CloseButton";
 
 interface Props {
-  chatOnly?: boolean;
   open: boolean;
   onOpen: (open: boolean) => void;
-  context: string;
   route: string;
   state: string;
   connection: ReactNode | ((powerSlot: HTMLDivElement | null) => ReactNode);
   children: ReactNode;
+  log?: ReactNode;
 }
 const MOBILE_QUERY = "(max-width: 760px)";
 const FOCUSABLE =
   'button:not(:disabled), input:not(:disabled), textarea:not(:disabled), select:not(:disabled), summary, [tabindex="0"]';
 
 export default function Companion({
-  chatOnly = false,
   open,
   onOpen,
-  context,
   route,
   state,
   connection,
   children,
+  log,
 }: Props) {
   const [mobile, setMobile] = useState(false);
   const [powerSlot, setPowerSlot] = useState<HTMLDivElement | null>(null);
@@ -81,7 +80,8 @@ export default function Companion({
     window.addEventListener("keydown", keyboard);
     return () => {
       window.removeEventListener("keydown", keyboard);
-      (previous?.isConnected ? previous : trigger.current)?.focus();
+      // The opener is remounted when the close button is replaced.
+      (trigger.current ?? (previous?.isConnected ? previous : null))?.focus();
     };
   }, [open, onOpen]);
 
@@ -136,54 +136,40 @@ export default function Companion({
     <section
       id="voice-companion"
       ref={panel}
-      className={`companion ${open ? "is-open" : "is-collapsed"}`}
-      aria-label={chatOnly ? "Text companion" : "Voice companion"}
+      className={`companion ${open ? "is-open" : "is-collapsed"}${log ? " with-log" : ""}`}
+      aria-label="Voice Assistant"
       role={open && mobile ? "dialog" : "region"}
       aria-modal={open && mobile ? true : undefined}
     >
       <header className="companion-header">
         <div>
-          <span className="eyebrow">{chatOnly ? "Text companion" : "Voice companion"}</span>
+          <span className="eyebrow">Voice Assistant</span>
           <h2>{route}</h2>
           <p role="status">{state}</p>
         </div>
         <div className="companion-header-actions">
           <div ref={setPowerSlot} />
           {open ? (
-            <button
-              ref={close}
-              onClick={() => onOpen(false)}
-              aria-label={chatOnly ? "Collapse text companion" : "Collapse voice companion"}
-            >
-              ×
-            </button>
+            <CloseButton ref={close} label="Collapse Voice Assistant" onClick={() => onOpen(false)} />
           ) : (
             <button
               ref={trigger}
               onClick={() => onOpen(true)}
               aria-expanded={false}
               aria-controls="voice-companion"
-              aria-label={chatOnly ? "Expand text companion" : "Expand voice companion"}
+              aria-label="Expand Voice Assistant"
             >
               ↗
             </button>
           )}
         </div>
       </header>
-      {open && (
-        <>
-          <p className="context-chip">Viewing {context}</p>
-          <p className="text-xs text-zinc-400">
-            Browser conversation route. Manage device assignments in Devices and agent
-            defaults in Agents.
-          </p>
-        </>
-      )}
       {/* Both owners stay mounted when collapsed or navigating. */}
       <div className="companion-body">
         {children}
         <div className="companion-connection">{typeof connection === "function" ? connection(powerSlot) : connection}</div>
       </div>
+      {log}
     </section>
   );
 }

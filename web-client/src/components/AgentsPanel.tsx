@@ -36,12 +36,10 @@ function positionDeleteTooltip(trigger: HTMLElement, pointer?: {x: number; y: nu
 
 export default function AgentsPanel({
   refreshVersion = 0,
-  onContext,
   browserDeviceId, browserConnected = false, browserCredential,
 }: {
   refreshVersion?: number;
   browserDeviceId?: string; browserConnected?: boolean; browserCredential?: () => string | null;
-  onContext?: (context: string) => void;
 }) {
   const api = useAgents();
   const runtimeTabsId = useId();
@@ -75,9 +73,6 @@ export default function AgentsPanel({
   const deletingAgent = agents.find(agent=>agent.id === deleteId);
   const activatingAgent = agents.find(agent => agent.id === activationId);
   const selected = agents.find((agent) => agent.id === selectedId);
-  useEffect(() => {
-    onContext?.(selected?.name || "Agents");
-  }, [selected?.name, onContext]);
   const refresh = async () => {
     try {
       setAgents(await api.listAgents());
@@ -289,7 +284,7 @@ export default function AgentsPanel({
       {saved && <p role="status">{saved}</p>}
       {activatingAgent && <Modal title="Set default agent" returnFocus={activationReturnFocus} onClose={() => { if (!busy) setActivationId(""); }}>
         <p>Make <strong>{activatingAgent.name}</strong> the default fallback route for unassigned devices?</p>
-        <p>This changes server routing, not just your companion. Devices with an explicit agent assignment keep their assigned route.</p>
+        <p>This changes server routing, not just your Voice Assistant. Devices with an explicit agent assignment keep their assigned route.</p>
         {activationError && <p role="alert">{activationError}</p>}
         <div className="modal-actions">
           <button type="button" disabled={busy} onClick={() => setActivationId("")}>Cancel</button>
@@ -373,7 +368,7 @@ export default function AgentsPanel({
         </p>
         <p>
           {diagnostics.active
-            ? "Fallback for unassigned devices only. Explicit device assignments and your independent companion selection are unchanged."
+            ? "Fallback for unassigned devices only. Explicit device assignments and your independent Voice Assistant selection are unchanged."
             : "Not the shared default. Explicit device assignments remain separate."}{" "}
           Setting the default does not prove the integration is online or
           ready; check the agent’s voice pipeline and device diagnostics.

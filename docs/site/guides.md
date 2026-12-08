@@ -43,7 +43,7 @@ model names are rejected. A saved Ollama profile is an alternative: create it in
 and save. OpenAI profiles are not executed by this local runtime.
 
 Expected: the selection persists. Then explicitly select the instance in the
-browser companion and send a short text question. Only an actual reply proves
+Voice Assistant and send a short text question. Only an actual reply proves
 inference; configured status alone is not a model health check.
 
 ## Diagnose one boundary at a time

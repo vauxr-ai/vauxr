@@ -81,7 +81,7 @@ test("Talk segments real worklet PCM, barges in, persists modes and keeps button
     await expect(page.locator(".companion-header [role=status]")).toHaveText("Listening");
     await expect(page.getByRole("button", { name: "Action: Stop listening", exact: true })).toBeVisible();
     await page.setViewportSize({ width: 1280, height: 720 });
-    await page.getByRole("button", { name: "Expand voice companion" }).click();
+    await page.getByRole("button", { name: "Expand Voice Assistant" }).click();
   }
   await talk.getByRole("button", { name: "Mute output" }).click();
   await expect(page.locator(".companion-header [role=status]")).toHaveText("Listening · Output muted");
@@ -354,4 +354,155 @@ test("emulator switches and twelve LED lenses render on desktop and mobile in bo
   await power.click();
   await expect(power).toHaveAttribute("aria-checked", "false");
   await expect(pixels.first()).toHaveCSS("--pixel-intensity", "0.000");
+});
+
+test("local speech pack requires an explicit install and respects mute while downloading", async ({ page, server }) => {
+  await page.routeWebSocket(/\/device$/, socket => {
+    socket.onMessage(message => {
+      if (typeof message === "string" && JSON.parse(message).type === "hello")
+        socket.send(JSON.stringify({ type: "hello" }));
+    });
+  });
+  await page.addInitScript(() => {
+    const fixture = {
+      installs: 0, starts: 0, remoteStarts: 0, available: false,
+      complete: (_success: boolean) => {},
+    };
+    Object.assign(window, { wakeFixture: fixture });
+    Object.defineProperty(navigator, "userAgentData", {
+      configurable: true, value: { brands: [{ brand: "Google Chrome" }] },
+    });
+    class Speech extends EventTarget {
+      static async available() { return fixture.available ? "available" : "downloadable"; }
+      static install() {
+        fixture.installs++;
+        return new Promise<boolean>(resolve => {
+          fixture.complete = success => { fixture.available = success; resolve(success); };
+        });
+      }
+      processLocally = false;
+      start() {
+        fixture.starts++;
+        if (!this.processLocally) fixture.remoteStarts++;
+        this.dispatchEvent(new Event("start"));
+      }
+      abort() {}
+    }
+    Object.defineProperty(window, "SpeechRecognition", { configurable: true, value: Speech });
+  });
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await login(page, server);
+  await page.getByRole("switch", { name: "Power", checked: false }).click();
+  const panel = page.getByRole("complementary", { name: "Talk panel" });
+  const install = panel.getByRole("button", { name: "Install English speech pack", exact: true });
+  const mute = panel.getByRole("switch", { name: "Mic mute" });
+  const stats = () => page.evaluate(() => (window as unknown as {
+    wakeFixture: { installs: number; starts: number; remoteStarts: number };
+  }).wakeFixture);
+  const finish = (success: boolean) => page.evaluate(value => (window as unknown as {
+    wakeFixture: { complete: (result: boolean) => void };
+  }).wakeFixture.complete(value), success);
+  await expect(install).toBeVisible();
+  await expect(panel.getByRole("button", { name: "Action: Wake device" })).toBeEnabled();
+  expect(await stats()).toMatchObject({ installs: 0, starts: 0 });
+  for (const theme of ["light", "dark"]) {
+    await page.setViewportSize({ width: 1280, height: 844 });
+    await page.getByLabel("Appearance").selectOption(theme);
+    for (const width of [1280, 390]) {
+      await page.setViewportSize({ width, height: 844 });
+      await expect(install).toBeInViewport();
+      await capture(page, `wake-pack-${width}-${theme}`);
+    }
+  }
+  await panel.getByText("Wake phrase", { exact: true }).click();
+  await panel.getByLabel("English wake phrase").fill("hello computer");
+  await panel.getByRole("button", { name: "Save", exact: true }).click();
+  await expect.poll(() => page.evaluate(() => localStorage.getItem("vauxr.browser.wakePhrase")))
+    .toBe("hello computer");
+  await install.click();
+  await expect(panel.getByRole("button", { name: "Installing English speech pack…" })).toBeDisabled();
+  expect(await stats()).toMatchObject({ installs: 1, starts: 0 });
+  await capture(page, "wake-pack-390-dark-installing");
+  await finish(false);
+  await expect(panel.getByText(/Chrome did not install/)).toBeVisible();
+  await install.click();
+  await mute.click();
+  await finish(true);
+  await expect(panel.getByText(/wake word ready/)).toHaveCount(0);
+  expect(await stats()).toMatchObject({ installs: 2, starts: 0 });
+  await mute.click();
+  await expect(panel.getByText(/wake word ready · Say “hello computer”/)).toBeVisible();
+  expect(await stats()).toMatchObject({ installs: 2, starts: 1, remoteStarts: 0 });
+});
+
+test("Log docks in the center on desktop and below Voice Assistant controls on mobile", async ({ page, server }) => {
+  await page.setViewportSize({ width: 1280, height: 844 });
+  await login(page, server);
+  const assistant = page.locator("#voice-companion");
+  const toggle = assistant.getByRole("button", { name: "Show Log" });
+  const log = page.getByRole("region", { name: "Log", exact: true });
+  await expect(log).toHaveCount(0);
+  if (!(await toggle.isVisible())) await page.getByRole("button", { name: "Expand Voice Assistant" }).click();
+  await expect(toggle).toHaveAttribute("aria-expanded", "false");
+  await capture(page, "log-1280-closed");
+  await page.getByRole("switch", { name: "Power", checked: false }).click();
+  await expect(assistant.getByLabel("Conversation agent")).toBeEnabled();
+  await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+  await toggle.click();
+  const close = log.getByRole("button", { name: "Close Log" });
+  await expect(close).toBeFocused();
+  for (const button of [close, assistant.getByRole("button", { name: "Collapse Voice Assistant" })]) {
+    const icon = button.locator('svg[viewBox="0 0 16 16"][aria-hidden="true"]');
+    await expect(icon).toHaveCSS("display", "block");
+    const buttonBox = (await button.boundingBox())!;
+    const iconBox = (await icon.boundingBox())!;
+    expect(buttonBox.width).toBe(buttonBox.height);
+    expect(iconBox.x + iconBox.width / 2).toBeCloseTo(buttonBox.x + buttonBox.width / 2, 0);
+    expect(iconBox.y + iconBox.height / 2).toBeCloseTo(buttonBox.y + buttonBox.height / 2, 0);
+  }
+  const center = await page.locator(".workspace").boundingBox();
+  const desk = await log.boundingBox();
+  expect(desk?.x).toBe(center?.x);
+  expect(desk?.width).toBe(center?.width);
+  expect(desk!.y + desk!.height).toBe(center!.y + center!.height);
+  await capture(page, "log-1280-open");
+  const resize = log.getByRole("separator", { name: "Resize Log" });
+  await resize.press("ArrowUp");
+  await expect(resize).toHaveAttribute("aria-valuenow", "256");
+  const grip = (await resize.boundingBox())!;
+  await page.mouse.move(grip.x + grip.width / 2, grip.y + 7);
+  await page.mouse.down();
+  await page.mouse.move(grip.x + grip.width / 2, grip.y - 41);
+  await page.mouse.up();
+  await expect(resize).toHaveAttribute("aria-valuenow", "304");
+  await resize.press("Home");
+  await expect(resize).toHaveAttribute("aria-valuenow", "160");
+  await resize.press("End");
+  await expect(resize).toHaveAttribute("aria-valuenow", "506");
+  await resize.press("ArrowDown");
+  await capture(page, "log-1280-resized");
+  await log.getByRole("button", { name: "Copy", exact: true }).click();
+  await expect(log.getByText("Log copied.")).toBeVisible();
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toMatch(/TX|SYS|RX/);
+  await log.getByRole("button", { name: "Clear", exact: true }).click();
+  await expect(log.getByText("No events recorded in this browser session.")).toBeVisible();
+  await close.click();
+  await expect(toggle).toBeFocused();
+
+  await page.getByLabel("Appearance").selectOption("dark");
+  await page.setViewportSize({ width: 390, height: 844 });
+  await capture(page, "log-390-closed");
+  await toggle.click();
+  await expect(assistant.getByRole("region", { name: "Log", exact: true })).toBeVisible();
+  const phone = (await log.boundingBox())!;
+  expect(phone.y + phone.height).toBeCloseTo(834, 0);
+  expect(phone.x).toBeGreaterThanOrEqual(0);
+  expect(phone.x + phone.width).toBeLessThanOrEqual(390);
+  await capture(page, "log-390-open");
+  await resize.press("End");
+  await expect(resize).toHaveAttribute("aria-valuenow", "506");
+  await capture(page, "log-390-resized");
+  await resize.press("Escape");
+  await expect(log).toHaveCount(0);
+  await expect(toggle).toBeFocused();
 });

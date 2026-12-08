@@ -28,7 +28,6 @@ it("restores prior inert states only on owned management and navigation elements
   document.body.append(shell, unrelated);
   const props = {
     onOpen: vi.fn(),
-    context: "Kitchen",
     route: "Helper",
     state: "Ready",
     connection: <button>Connect</button>,
@@ -38,7 +37,8 @@ it("restores prior inert states only on owned management and navigation elements
   expect(management.inert).toBe(true);
   expect(sidebar.inert).toBe(true);
   expect(unrelated.inert).toBe(true);
-  expect(screen.getByText("Viewing Kitchen")).toBeInTheDocument();
+  expect(screen.queryByText(/^Viewing /)).not.toBeInTheDocument();
+  expect(screen.queryByText(/Browser conversation route/)).not.toBeInTheDocument();
   act(() => {
     matches = false;
     resize();
@@ -73,7 +73,6 @@ it("does not trap focus on controls inside collapsed advanced details", async ()
     <Companion
       open
       onOpen={vi.fn()}
-      context="Devices"
       route="Shared helper"
       state="Ready"
       connection={
@@ -87,7 +86,7 @@ it("does not trap focus on controls inside collapsed advanced details", async ()
     </Companion>,
   );
   const close = screen.getByRole("button", {
-    name: "Collapse voice companion",
+    name: "Collapse Voice Assistant",
   });
   close.focus();
   const { fireEvent } = await import("@testing-library/react");

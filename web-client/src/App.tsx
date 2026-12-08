@@ -1,12 +1,13 @@
 import { VauxrClient, VauxrState } from "@vauxr/client";
-import { localWakeWord } from "./hooks/localWakeWord";
+import { loadWakePhrase, localWakeWord, saveWakePhrase } from "./hooks/localWakeWord";
+import { useBrowserWake } from "./hooks/useBrowserWake";
 import "./hooks/realtimeDiagnostics";
 import { ABORT_MESSAGE } from "./hooks/voiceProtocol";
 import { ownerFetch } from "./auth/api";
 import { SpeechSegmenter } from "./hooks/speechSegmenter";
 import { useRealtime } from "./hooks/useRealtime";
 import OwnerGate from "./auth/OwnerGate";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import Layout from "./components/Layout";
 import Sidebar, { type SectionId } from "./components/Sidebar";
 import TalkPanel, { type TalkMode } from "./components/TalkPanel";
@@ -15,8 +16,7 @@ import CompanionControls from "./components/CompanionControls";
 import Companion from "./components/Companion";
 import { companionStatus } from "./hooks/companionStatus";
 import { useActiveRoute } from "./hooks/useActiveRoute";
-import StatusBar from "./components/StatusBar";
-import EventLog from "./components/EventLog";
+import LogPane from "./components/LogPane";
 import ConfigPanel from "./components/ConfigPanel";
 import AgentsPanel from "./components/AgentsPanel";
 import AddAgent from "./components/AddAgent";
@@ -42,25 +42,34 @@ export default function App() {
   );
 }
 
+const mobileWorkspace = "(max-width: 760px)";
+const isMobileWorkspace = () => window.matchMedia?.(mobileWorkspace).matches ?? false;
+function subscribeMobileWorkspace(notify: () => void) {
+  const media = window.matchMedia?.(mobileWorkspace);
+  media?.addEventListener("change", notify);
+  return () => media?.removeEventListener("change", notify);
+}
+
 function OwnerApp() {
   const [agentsRefreshVersion, setAgentsRefreshVersion] = useState(0);
   const [settingsDirty, setSettingsDirty] = useState(false);
   const [activeSection, setActiveSection] = useState<SectionId>("agents");
   const [companionOpen, setCompanionOpen] = useState(false);
-  const [viewContext, setViewContext] = useState("Agents");
+  const [logOpen, setLogOpen] = useState(false);
+  const logToggle = useRef<HTMLButtonElement>(null);
+  const mobile = useSyncExternalStore(subscribeMobileWorkspace, isMobileWorkspace, () => false);
+  const changeCompanionOpen = useCallback((open: boolean) => {
+    if (!open) setLogOpen(false);
+    setCompanionOpen(open);
+  }, []);
+  const closeLog = () => {
+    setLogOpen(false);
+    logToggle.current?.focus();
+  };
   const activeRoute = useActiveRoute();
   const browserCredential = useCallback(() => credential.current, []);
   const [powerRequested, setPowerRequested] = useState(false);
   const [enrollingBrowser, setEnrollingBrowser] = useState(false);
-  useEffect(() => {
-    setViewContext(
-      activeSection === "devices"
-        ? "Devices"
-        : activeSection === "settings"
-          ? "Settings"
-          : "Agents",
-    );
-  }, [activeSection]);
   const [connectionEpoch, setConnectionEpoch] = useState(0);
   const [modeLoaded, setModeLoaded] = useState(false);
   const [modeBusy, setModeBusy] = useState(false);
@@ -109,8 +118,9 @@ function OwnerApp() {
   talkModeRef.current = talkMode;
   const [micMuted, setMicMuted] = useState(false);
   const micMutedRef = useRef(false);
-  const [wakeStatus, setWakeStatus] = useState("");
-  const [wakeArmed, setWakeArmed] = useState(false);
+  const [wakePhrase, setWakePhrase] = useState(loadWakePhrase);
+  const wakePhraseRef = useRef(wakePhrase);
+  wakePhraseRef.current = wakePhrase;
   const [inputLevel, setInputLevel] = useState(0);
   const [outputVolume, setOutputVolumeState] = useState(0.85);
   const [outputMuted, setOutputMutedState] = useState(false);
@@ -151,7 +161,7 @@ function OwnerApp() {
 
   const [client] = useState(() => new VauxrClient({
     audio: browserAudio(),
-    wakeWord: localWakeWord(),
+    wakeWord: localWakeWord(() => wakePhraseRef.current),
     transportEvents: wsOpts,
   }));
   const ws = useWebSocket(wsOpts, client.socket);
@@ -243,11 +253,8 @@ function OwnerApp() {
           Number.isInteger(volume) && volume >= 0 && volume <= 100) {
         setVolume(volume / 100);
       }
-    } else {
-      const wasLiveProcessing = client.realtime.state === "processing";
-      realtime.control(message);
-      if (wasLiveProcessing && message.type === "audio.end" && message.follow_up === false &&
-          ["warm-quiet"].includes(client.realtime.state) && playbackEnabled.current) audio.cue("goodbye");
+    } else if (realtime.control(message) === "no-reply" && playbackEnabled.current) {
+      audio.cue("goodbye");
     }
   };
   wsOpts.onReady = () => {
@@ -284,6 +291,7 @@ function OwnerApp() {
   wsOpts.onPushAudio = (pcm, rate) => {
     // Push audio is a separate wire frame; it must not open the turn-response gate.
     if (chatOnly || talkingRef.current || responseExpected.current || realtime.state !== "stopped") return;
+    client.disarmWake();
     acceptPush.current = true;
     audio.setPlaybackRate(rate);
     audio.queuePlayback(pcm);
@@ -635,25 +643,13 @@ function OwnerApp() {
     if (typeof AudioContext === "function") { audio.preparePlayback(); audio.cue("wake"); }
     void handleTalkStart();
   };
-  const wakeAction = useRef(handleAction);
-  wakeAction.current = handleAction;
   const canArmWake = isConnected && modeLoaded && !modeBusy && !chatOnly && !voiceConflict &&
-    !micMuted && ws.state === "connected" && !talking && !followUpListening &&
+    !micMuted && ws.state === "connected" && !talking && !followUpListening && !acceptPush.current &&
+    talkMode !== "hold" &&
     (realtime.state === "stopped" || realtime.state === "standby" || realtime.state === "warm-quiet");
-  useEffect(() => {
-    setWakeStatus("");
-    setWakeArmed(false);
-    if (!canArmWake || talkMode === "hold") return;
-    let current = true;
-    void client.armWake(() => wakeAction.current(), error => { if (current) { setWakeArmed(false); setWakeStatus(error.message); } }).then(
-      () => { if (current) {
-        setWakeArmed(true);
-        setWakeStatus("On-device wake word ready · Say Hey Nova");
-      } },
-      error => { if (current) setWakeStatus(error instanceof Error ? error.message : "Wake word unavailable. Use Action."); },
-    );
-    return () => { current = false; client.disarmWake(); };
-  }, [canArmWake, talkMode, client]);
+  const wake = useBrowserWake(client, canArmWake, wakePhrase, () => {
+    if (!micMutedRef.current && !acceptPush.current) handleAction();
+  });
 
   const micUnavailable =
     typeof window !== "undefined" &&
@@ -664,16 +660,28 @@ function OwnerApp() {
     talking ||
     followUpListening ||
     (talkMode === "realtime" && !["stopped", "warm-quiet", "standby"].includes(realtime.state) && !realtime.receiveOnly);
+  const liveState = realtime.state;
+  const standardTurn = talkMode !== "realtime" && liveState === "stopped";
+  const deviceState = enrollingBrowser || ws.state === "connecting" ||
+    (powerRequested && ws.state === "disconnected") || (!booted && isConnected)
+    ? VauxrState.CONNECTING
+    : voiceConflict || modeError ? VauxrState.ERROR
+      : liveState !== "stopped" ? client.state
+        : acceptPush.current ? VauxrState.ANNOUNCING
+          : standardTurn && followUpListening && ws.state === "connected" ? VauxrState.FOLLOW_UP
+            : standardTurn && ws.state === "speaking" ? VauxrState.SPEAKING
+              : standardTurn && ws.state === "processing" ? VauxrState.PROCESSING
+                : standardTurn && talking ? VauxrState.LISTENING
+                  : isConnected ? VauxrState.IDLE : client.state;
   const voiceStatus = companionStatus({
     connected: isConnected,
     capturing,
     enrolling: enrollingBrowser,
-    state: ws.state,
-    realtime: talkMode !== "realtime" ? "stopped" :
-      realtime.state === "mic-permission" ? "connecting" : realtime.state,
+    state: !standardTurn && isConnected ? "connected" : ws.state,
+    realtime: liveState === "mic-permission" ? "connecting" : liveState,
     error: ws.connectionError,
     outputMuted,
-    wakeArmed: wakeArmed && canArmWake,
+    wakeArmed: wake.armed,
   });
   const pageTitle =
     activeSection === "devices"
@@ -688,8 +696,15 @@ function OwnerApp() {
         ? "Voice defaults, actions and owner access."
         : "Manage the routes that connect your devices to an agent.";
 
+  const transcriptLines = talkMode === "realtime"
+    ? realtime.transcriptTurns.map(turn => ({ id: turn.id, text: `${turn.role === "user" ? "You" : "Agent"}: ${turn.text}` }))
+    : transcript ? [{ id: "standard", text: transcript }] : [];
+  const logPane = logOpen && companionOpen ? <LogPane entries={ws.log} state={ws.state}
+    transcript={talkMode === "realtime" ? realtime.transcript : transcript} onClear={ws.clearLog} onClose={closeLog} /> : null;
+
   return (
     <Layout
+      log={!mobile ? logPane : undefined}
       sidebar={
         <Sidebar
           active={activeSection}
@@ -718,7 +733,6 @@ function OwnerApp() {
               token=""
               wsState="connected"
               addLog={ws.addLog}
-              onContext={setViewContext}
               logs={ws.log}
             />
           ) : activeSection === "settings" ? (
@@ -732,17 +746,16 @@ function OwnerApp() {
               />
             </>
           ) : (
-            <AgentsPanel refreshVersion={agentsRefreshVersion} onContext={setViewContext} browserDeviceId={deviceId} browserConnected={isConnected} browserCredential={browserCredential} />
+            <AgentsPanel refreshVersion={agentsRefreshVersion} browserDeviceId={deviceId} browserConnected={isConnected} browserCredential={browserCredential} />
           )}
 
         </div>
       }
       talk={
         <Companion
-          chatOnly={chatOnly}
           open={companionOpen}
-          onOpen={setCompanionOpen}
-          context={viewContext}
+          onOpen={changeCompanionOpen}
+          log={mobile ? logPane : undefined}
           route={deviceRoute || activeRoute}
           state={chatOnly ? "Chat-only · Voice unavailable" : voiceStatus}
           connection={powerSlot => (
@@ -767,6 +780,7 @@ function OwnerApp() {
           )}
         >
           <CompanionControls browserId={deviceId} credential={browserCredential}
+            connected={isConnected} transcript={transcriptLines}
             epoch={connectionEpoch}
             onSwitch={stopVoice} />
           {micUnavailable && !chatOnly && <MicWarning />}
@@ -783,18 +797,19 @@ function OwnerApp() {
           )}
           <TalkPanel
             emulator
-            deviceState={enrollingBrowser || ws.state === "connecting" ||
-              (powerRequested && ws.state === "disconnected") || (!booted && isConnected)
-              ? VauxrState.CONNECTING
-              : acceptPush.current ? VauxrState.ANNOUNCING
-                : followUpListening && ws.state === "connected" ? VauxrState.FOLLOW_UP
-                  : voiceConflict || modeError ? VauxrState.ERROR
-                    : ws.state === "speaking" ? VauxrState.SPEAKING
-                      : ws.state === "processing" ? VauxrState.PROCESSING
-                        : talkMode !== "realtime" && talking ? VauxrState.LISTENING
-                          : isConnected && realtime.state === "stopped" ? VauxrState.IDLE : client.state}
+            deviceState={deviceState}
             micMuted={micMuted}
-            wakeStatus={wakeStatus}
+            wakeStatus={wake.message}
+            wakePack={wake.pack}
+            wakeSettings={wake.showSettings ? {
+              phrase: wakePhrase,
+              save: phrase => {
+                if (phrase === wakePhrase) return;
+                client.disarmWake();
+                saveWakePhrase(phrase);
+                setWakePhrase(phrase);
+              },
+            } : undefined}
             onMicMute={handleMicMute}
             onAction={handleAction}
             onActionPress={() => { if (typeof AudioContext === "function") audio.preparePlayback(); }}
@@ -807,9 +822,6 @@ function OwnerApp() {
             availableModes={availableVoiceModes}
             voiceConflict={!!voiceConflict}
             modeBusy={modeBusy || (!!deviceId && !modeLoaded)}
-            transcript={
-              talkMode === "realtime" ? realtime.transcript : transcript
-            }
             status={
               talkMode === "realtime"
                 ? realtime.state === "listening"
@@ -840,13 +852,11 @@ function OwnerApp() {
             onSetTalkMode={changeMode}
             onInterrupt={handleInterrupt}
           />
-          {companionOpen && <details className="card diagnostics">
-            <summary>Browser session diagnostics</summary>
-            <StatusBar state={ws.state} transcript={transcript} />
-            <div className="h-64">
-              <EventLog entries={ws.log} onClear={ws.clearLog} />
-            </div>
-          </details>}
+          {companionOpen && <button type="button" className="companion-log-toggle focus-ring" ref={logToggle}
+            aria-expanded={logOpen} aria-controls={logOpen ? "browser-session-log" : undefined}
+            onClick={() => setLogOpen(value => !value)}>
+            {logOpen ? "Hide Log" : "Show Log"}
+          </button>}
         </Companion>
       }
     />

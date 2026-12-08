@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { ownerFetch, jsonResponse, randomId } from "../auth/api";
 import { useAgents, type ApiAgent } from "../hooks/useAgents";
 
@@ -6,10 +6,12 @@ interface Props {
   browserId: string;
   credential: () => string;
   epoch: number;
+  connected: boolean;
+  transcript?: { id: string; text: string }[];
   onSwitch: () => void;
 }
 
-export default function CompanionControls({ browserId, credential, epoch, onSwitch }: Props) {
+export default function CompanionControls({ browserId, credential, epoch, connected, transcript = [], onSwitch }: Props) {
   const { listAgents } = useAgents();
   const [agents, setAgents] = useState<ApiAgent[]>([]);
   const [agentId, setAgentId] = useState("");
@@ -20,6 +22,9 @@ export default function CompanionControls({ browserId, credential, epoch, onSwit
   const [reply, setReply] = useState("");
   const [chatError, setChatError] = useState("");
   const chatGeneration = useRef(0);
+  const composing = useRef(false);
+  const fieldId = useId();
+  const canSend = connected && !!browserId && !!text.trim() && !busy && !chatBusy;
   useEffect(() => { chatGeneration.current++; return () => {chatGeneration.current++;}; }, [browserId, epoch]);
   const [refresh, setRefresh] = useState(0);
   const request = async (action: string, body: object) => jsonResponse(await ownerFetch(`/api/companion/${action}`, {
@@ -59,9 +64,16 @@ export default function CompanionControls({ browserId, credential, epoch, onSwit
       </select>
     </label>
     <p id="companion-selected-agent" className="text-xs">{agents.find(agent => agent.id === agentId)?.name || "Select a conversation agent for this browser."}</p>
-    <form className="companion-text" onSubmit={event => {
+    <details className="transcript-card">
+      <summary>Transcript</summary>
+      <ul aria-label="Conversation transcript" aria-live="polite">
+        {transcript.map(line => <li key={line.id}>{line.text}</li>)}
+        {reply && <li aria-label="Agent text response">{reply}</li>}
+        {!transcript.length && !reply && <li>Your transcript will appear here.</li>}
+      </ul>
+      <form className="companion-text" onSubmit={event => {
       event.preventDefault();
-      if (!browserId || !text.trim() || busy || chatBusy) return;
+      if (!canSend || composing.current) return;
       const message = text.trim();
       const attempt = chatGeneration.current;
       setChatBusy(true); setChatError(""); setReply("");
@@ -74,14 +86,29 @@ export default function CompanionControls({ browserId, credential, epoch, onSwit
       }).catch(() => setChatError("Text request failed or its outcome is uncertain. Check action status before sending again."))
         .finally(() => setChatBusy(false));
     }}>
-      <label>Text message
-        <textarea aria-label="Text message" maxLength={2000} rows={2}
-          value={text} disabled={!browserId || chatBusy} onChange={event => setText(event.target.value)} />
-      </label>
-      <button disabled={!browserId || !text.trim() || busy || chatBusy}>{chatBusy ? "Waiting for agent…" : "Send text"}</button>
-      {chatError && <p role="alert">{chatError}</p>}
-      {reply && <p className="companion-reply" role="status" aria-label="Agent text response">{reply}</p>}
-    </form>
+        <label htmlFor={fieldId}>Text message</label>
+        <div className="companion-text-field">
+          <input id={fieldId} type="text" maxLength={2000} className="focus-ring"
+            value={text} disabled={!connected || !browserId || chatBusy}
+            onChange={event => setText(event.target.value)}
+            onCompositionStart={() => { composing.current = true; }}
+            onCompositionEnd={() => { composing.current = false; }}
+            onKeyDown={event => {
+              // An IME confirmation Enter must not implicitly submit this form.
+              if (event.key === "Enter" && (composing.current || event.nativeEvent.isComposing || event.keyCode === 229))
+                event.preventDefault();
+            }} />
+          <button type="submit" className="send-text focus-ring" aria-label="Send text" disabled={!canSend}>
+            <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+              strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+              <path d="m22 2-7 20-4-9-9-4 20-7ZM22 2 11 13" />
+            </svg>
+          </button>
+        </div>
+        {chatBusy && <p role="status">Waiting for agent…</p>}
+        {chatError && <p role="alert">{chatError}</p>}
+      </form>
+    </details>
     {error && <p role="alert">{error}</p>}
   </div>;
 }

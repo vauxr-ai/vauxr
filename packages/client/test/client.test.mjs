@@ -49,6 +49,9 @@ test("scoped hello, authenticated ready gate, Standard PCM, follow-up and announ
   t.input();
   assert.deepEqual(t.sent.at(-1), [1, 0, 0, 0x34, 0x12]);
   t.client.endUtterance();
+  assert.equal(t.client.state, VauxrState.PROCESSING);
+  t.transport.json({ type: "transcript", text: "Standard transcript" });
+  assert.equal(t.client.state, VauxrState.PROCESSING);
   t.transport.pcm(2); // Drop stale PCM until the response starts.
   assert.deepEqual(t.output, []);
   t.transport.json({ type: "audio.start", sample_rate: 22050 });

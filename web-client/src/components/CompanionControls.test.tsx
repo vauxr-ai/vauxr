@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import CompanionControls from "./CompanionControls";
 import { setCsrf } from "../auth/api";
@@ -16,7 +16,7 @@ function setup() {
   vi.stubGlobal("fetch", fetcher); setCsrf("csrf");
   return fetcher;
 }
-const props = { browserId: "B1", credential, epoch: 1, onSwitch: vi.fn() };
+const props = { browserId: "B1", connected: true, credential, epoch: 1, onSwitch: vi.fn() };
 
 afterEach(() => { vi.unstubAllGlobals(); vi.clearAllMocks(); });
 
@@ -53,9 +53,24 @@ test("sends real text operation with browser proof, shows response and never req
   const user = userEvent.setup();
   const getUserMedia = vi.fn();
   vi.stubGlobal("navigator", { mediaDevices: { getUserMedia } });
-  render(<CompanionControls {...props} />);
-  await user.type(screen.getByLabelText("Text message"), "Explain the name");
-  await user.click(screen.getByRole("button", { name: "Send text" }));
+  const { rerender } = render(<CompanionControls {...props} connected={false} />);
+  const input = screen.getByLabelText("Text message");
+  expect(input).not.toBeVisible();
+  await user.click(screen.getByText("Transcript", { exact: true }));
+  const send = screen.getByRole("button", { name: "Send text" });
+  expect(input).toBeDisabled();
+  expect(send).toBeDisabled();
+  rerender(<CompanionControls {...props} transcript={[{ id: "old", text: "Previous transcript" }]} />);
+  expect(screen.getByRole("list", { name: "Conversation transcript" })).toHaveTextContent("Previous transcript");
+  await user.type(input, "  ");
+  expect(send).toBeDisabled();
+  await user.clear(input);
+  await user.type(input, "Explain the name");
+  fireEvent.compositionStart(input);
+  fireEvent.submit(input.closest("form")!);
+  expect(fetcher.mock.calls.some(([path]) => path.endsWith("/chat"))).toBe(false);
+  fireEvent.compositionEnd(input);
+  await user.keyboard("{Enter}");
   expect(await screen.findByLabelText("Agent text response")).toHaveTextContent("Text-only response");
   const call = fetcher.mock.calls.find(([path]) => path.endsWith("/chat"))!;
   expect(JSON.parse(String(call[1]?.body))).toEqual({ browser_id: "B1", request_id: expect.stringMatching(/^[a-f0-9]{32}$/), text: "Explain the name" });
@@ -63,4 +78,7 @@ test("sends real text operation with browser proof, shows response and never req
   expect(getUserMedia).not.toHaveBeenCalled();
   expect(props.onSwitch).not.toHaveBeenCalled();
   expect(screen.queryByText(/confirm/i)).not.toBeInTheDocument();
+  await user.type(input, "One more");
+  await user.click(send);
+  await waitFor(() => expect(fetcher.mock.calls.filter(([path]) => path.endsWith("/chat"))).toHaveLength(2));
 });

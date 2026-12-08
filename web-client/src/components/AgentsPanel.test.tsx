@@ -21,8 +21,7 @@ it("keeps the name draft after a failed save and only claims success after persi
   mocks.renameAgent.mockRejectedValueOnce(
     new Error("Unable to save. Refresh before retrying."),
   );
-  const onContext = vi.fn();
-  render(<AgentsPanel onContext={onContext} />);
+  render(<AgentsPanel />);
   await userEvent.click(
     await screen.findByRole("heading", { name: "Original" }),
   );
@@ -46,7 +45,6 @@ it("keeps the name draft after a failed save and only claims success after persi
     expect(screen.getByRole("status")).toHaveTextContent("Agent name saved."),
   );
   expect(mocks.renameAgent).toHaveBeenLastCalledWith("stable-id", "New name");
-  expect(onContext).toHaveBeenLastCalledWith("New name");
   expect(
     screen.getByRole("heading", { name: "New name" }),
   ).toBeInTheDocument();

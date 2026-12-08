@@ -241,16 +241,17 @@ describe("useWebSocket", () => {
       expect(opts.onReady).toHaveBeenCalledTimes(1);
     });
 
-    it("transcript → state becomes processing, opts.onTranscript called with text", () => {
+    it("transcript delivers text without changing the transport state", () => {
       const opts = defaultOpts();
       const { result } = renderHook(() => useWebSocket(opts));
       act(() => result.current.connect("ws://localhost:8765", "dev1", "tok"));
       act(() => lastWs().simulateOpen());
+      act(() => lastWs().simulateMessage(JSON.stringify({ type: "hello" })));
       act(() =>
         lastWs().simulateMessage(JSON.stringify({ type: "transcript", text: "hello world" })),
       );
 
-      expect(result.current.state).toBe("processing");
+      expect(result.current.state).toBe("connected");
       expect(opts.onTranscript).toHaveBeenCalledWith("hello world");
     });
 

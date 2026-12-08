@@ -86,7 +86,6 @@ interface SaveStatus {
 
 interface Props extends BrowserVoiceProps {
   logs?: LogEntry[];
-  onContext?: (context: string) => void;
   wsUrl: string;
   token: string;
   wsState: ConnectionState;
@@ -111,7 +110,6 @@ export default function DevicesPanel({
   token,
   wsState,
   addLog,
-  onContext,
   logs = [],
   ...browserVoice
 }: Props) {
@@ -242,15 +240,6 @@ export default function DevicesPanel({
   const toggleExpanded = useCallback((id: string) => {
     setExpanded((e) => ({ [id]: !e[id] }));
   }, []);
-
-  useEffect(() => {
-    const selected = devices.find((device) => expanded[device.id]);
-    onContext?.(
-      selected
-        ? selected.config?.name || selected.name || selected.id
-        : "Devices",
-    );
-  }, [devices, expanded, onContext]);
 
   if (wsState === "disconnected") {
     return (

@@ -168,7 +168,7 @@ for (const width of [390, 1366]) for (const theme of ['light', 'dark']) {
       await page.keyboard.press('Escape');
       await page.getByRole("switch", { name: "Power", checked: false }).click({timeout:5000});
       await expect(page.getByRole("switch", { name: "Power", checked: true })).toBeVisible();
-      await page.getByRole('button',{name:'Collapse voice companion',exact:true}).click();
+      await page.getByRole('button',{name:'Collapse Voice Assistant',exact:true}).click();
       await openAgentAction(page, `Voice pipeline for ${renamed}`);
       await voice.getByRole('button',{name:'Edit Text To Speech',exact:true}).click();
       const ttsPopover = page.getByRole('dialog',{name:'Text To Speech settings',exact:true});
