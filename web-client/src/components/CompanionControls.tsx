@@ -49,9 +49,11 @@ export default function CompanionControls({ browserId, credential, epoch, connec
     return () => { alive = false; };
   }, [browserId, epoch, listAgents, refresh]);
 
+  const showAgentHint = !agents.some(agent => agent.id === agentId);
+
   return <div className="companion-controls auth-panel space-y-3">
     <label>Conversation agent
-      <select aria-describedby="companion-selected-agent" aria-label="Conversation agent" value={agentId} disabled={!browserId || busy || chatBusy}
+      <select aria-describedby={showAgentHint ? "companion-agent-hint" : undefined} aria-label="Conversation agent" value={agentId} disabled={!browserId || busy || chatBusy}
         onChange={async event => {
           const value = event.target.value;
           chatGeneration.current++;
@@ -72,7 +74,7 @@ export default function CompanionControls({ browserId, credential, epoch, connec
         {agents.map(agent => <option key={agent.id} value={agent.id}>{agent.name}{agent.chat_only ? " · Chat-only" : ""}</option>)}
       </select>
     </label>
-    <p id="companion-selected-agent" className="text-xs">{agents.find(agent => agent.id === agentId)?.name || "Select a conversation agent for this browser."}</p>
+    {showAgentHint && <p id="companion-agent-hint" className="text-xs">Select a conversation agent for this browser.</p>}
     <details className="chat-card" onToggle={event => {
       if (event.currentTarget.open) followChat.current = true;
       setChatOpen(event.currentTarget.open);

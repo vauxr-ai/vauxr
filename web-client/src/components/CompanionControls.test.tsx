@@ -24,8 +24,13 @@ test("switch affects only proven browser and reconnect refreshes routing without
   const fetcher = setup(); const user = userEvent.setup();
   const getUserMedia = vi.fn(); vi.stubGlobal("navigator", { mediaDevices: { getUserMedia } });
   const mounted = render(<CompanionControls {...props} />);
-  await screen.findByRole("option", { name: "Workshop" });
-  await user.selectOptions(screen.getByLabelText("Conversation agent"), "other");
+  const dropdown = screen.getByRole("combobox", { name: "Conversation agent" });
+  expect(dropdown).toHaveAccessibleDescription("Select a conversation agent for this browser.");
+  await waitFor(() => expect(dropdown).toHaveValue("agent"));
+  const selectedOption = screen.getByRole("option", { name: "Household", selected: true });
+  expect(screen.getAllByText("Household", { exact: true })).toEqual([selectedOption]);
+  expect(dropdown).not.toHaveAccessibleDescription();
+  await user.selectOptions(dropdown, "other");
   await waitFor(() => expect(props.onSwitch).toHaveBeenCalledTimes(1));
   const selection = fetcher.mock.calls.find(([path]) => path.endsWith("/select"));
   expect(JSON.parse(String(selection?.[1]?.body))).toEqual({ browser_id: "B1", agent_id: "other" });

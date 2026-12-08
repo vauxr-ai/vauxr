@@ -781,7 +781,7 @@
 .companion-controls label { display: grid; gap: 6px; }
 .companion-controls button { margin: 8px 8px 0 0; }
 .companion.is-collapsed .companion-controls { grid-column: 1 / -1; grid-row: 2; margin: 0; }
-.companion.is-collapsed #companion-selected-agent { display: none; }
+.companion.is-collapsed #companion-agent-hint { display: none; }
 .chat-card { border: 1px solid var(--line); border-radius: var(--radius-control); }
 .chat-card summary {
   display: flex;
