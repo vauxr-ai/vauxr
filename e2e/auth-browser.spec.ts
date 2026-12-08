@@ -2,7 +2,7 @@ import { openSettings } from "./auth-fixture";
 // Isolated real aiohttp + clean Chromium. Synthetic clients only; no physical hardware.
 import { test, expect } from "@playwright/test";
 import { spawn, execFileSync, type ChildProcess } from "node:child_process";
-import { mkdtempSync, rmSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdtempSync, mkdirSync, rmSync, readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { createServer } from "node:https";
 import { networkInterfaces } from "node:os";
@@ -11,6 +11,7 @@ const root = resolve(import.meta.dirname, "..");
 const origin = "http://localhost:18080";
 let server: ChildProcess;
 let data: string;
+let tempRoot: string;
 let environment: NodeJS.ProcessEnv;
 function consoleCode(recover = false) {
   // Code stays inside test memory; never include in command arguments or output artifacts.
@@ -25,7 +26,9 @@ function consoleCode(recover = false) {
 }
 test.use({ baseURL: origin, trace: "off", screenshot: "off", video: "off" });
 test.beforeEach(async () => {
-  data = mkdtempSync(resolve(root, ".browser-test-"));
+  tempRoot = mkdtempSync(resolve(root, ".browser-test-"));
+  data = resolve(tempRoot, "data");
+  mkdirSync(data);
   // Synthetic unavailable Wyoming providers exercise selection without model inference.
   writeFileSync(resolve(data, "speech.json"), JSON.stringify({
     version: 1,
@@ -45,7 +48,7 @@ test.beforeEach(async () => {
     STT_URL: "tcp://127.0.0.1:1",
     TTS_URL: "tcp://127.0.0.1:1",
     PYTHONPATH: resolve(root, "src"),
-    VAUXR_CONFIG_DIR: resolve(data, "config"),
+    VAUXR_CONFIG_DIR: resolve(tempRoot, "config"),
     VAUXR_DATA_DIR: data,
     OWNER_HTTP_ORIGIN: origin,
     HTTP_PORT: "18080",
@@ -77,7 +80,7 @@ test.afterEach(async () => {
       server.once("exit", () => { clearTimeout(timer); resolve(); });
     });
   }
-  rmSync(data, { recursive: true, force: true });
+  rmSync(tempRoot, { recursive: true, force: true });
 });
 test("owner setup, signed pairing, scoped browser lifecycle, tabs, reload and logout", async ({
   page,

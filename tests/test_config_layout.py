@@ -21,7 +21,8 @@ assert setup
 
 @pytest.fixture(autouse=True)
 def isolated(monkeypatch, tmp_path):
-    monkeypatch.setenv("VAUXR_DATA_DIR", str(tmp_path))
+    (tmp_path / "data").mkdir()
+    monkeypatch.setenv("VAUXR_DATA_DIR", str(tmp_path / "data"))
     (tmp_path / "config").mkdir()
     monkeypatch.setenv("OPENCLAW_URL", "")
     monkeypatch.delenv("DEVICE_ID_LENGTH", raising=False)
@@ -121,7 +122,7 @@ def test_pairing_edit_preserves_other_server_settings(tmp_path):
     assert load_prompts() == settings["pairing"]["prompts"]
     save_prompts({"intro": "Pair now", "code": "Code: {code}"})
     assert json.loads(path.read_text()) == settings
-    assert json.loads((tmp_path / "pairing-overrides.json").read_text()) == load_prompts()
+    assert json.loads((tmp_path / "data" / "pairing-overrides.json").read_text()) == load_prompts()
     config.reset_config()
     assert config.get_config().http.port == 9090
     assert load_prompts() == {"intro": "Pair now", "code": "Code: {code}"}
@@ -143,7 +144,7 @@ def test_pairing_edit_preserves_other_server_settings(tmp_path):
     ],
 )
 def test_invalid_file_reports_path_and_required_fix(tmp_path, caplog, filename, payload, loader):
-    directory = tmp_path / "config" if filename == "config.json" else tmp_path
+    directory = tmp_path / "config" if filename == "config.json" else tmp_path / "data"
     (directory / filename).write_text(json.dumps(payload))
     with pytest.raises(ConfigError, match="Correct this setting and restart") as error:
         loader()
@@ -156,7 +157,7 @@ def test_invalid_file_reports_path_and_required_fix(tmp_path, caplog, filename, 
     [("config.json", config.get_config), ("agents.json", agents.load), ("speech.json", speech.get_store)],
 )
 def test_invalid_json_never_logs_contents(tmp_path, caplog, filename, loader):
-    directory = tmp_path / "config" if filename == "config.json" else tmp_path
+    directory = tmp_path / "config" if filename == "config.json" else tmp_path / "data"
     (directory / filename).write_text('{"private": "synthetic-private-value",')
     caplog.set_level(logging.ERROR)
     with pytest.raises(ConfigError, match="valid JSON"):
@@ -213,14 +214,14 @@ def test_direct_selection_never_overwrites_config(tmp_path, monkeypatch):
     agents.load()
     assert agents.activate("openclaw-direct")
     assert path.read_bytes() == before
-    assert json.loads((tmp_path / "agents.json").read_text())["active_agent"] == "openclaw-direct"
+    assert json.loads((tmp_path / "data" / "agents.json").read_text())["active_agent"] == "openclaw-direct"
     assert "openclawDirectActive" not in path.read_text()
 
 
 def test_legacy_speech_and_prompts_are_not_read(tmp_path):
-    (tmp_path / "speech-settings.json").write_text("malformed legacy content")
-    (tmp_path / "speech-providers.json").write_text("malformed legacy content")
-    (tmp_path / "pairing-prompts.json").write_text("malformed legacy content")
+    (tmp_path / "data" / "speech-settings.json").write_text("malformed legacy content")
+    (tmp_path / "data" / "speech-providers.json").write_text("malformed legacy content")
+    (tmp_path / "data" / "pairing-prompts.json").write_text("malformed legacy content")
     assert speech.get_store().resolve().tts.id == "piper"
     assert load_prompts() == DEFAULT_PROMPTS
 
@@ -231,11 +232,11 @@ def test_cleanup_removes_only_obsolete_configuration(tmp_path, caplog):
     legacy = ("channels.json", "speech-providers.json", "speech-settings.json", "pairing-prompts.json")
     current = ("agents.json", "authz.json", "speech.json", "config.json", "devices.json")
     for name in (*legacy, *current):
-        (tmp_path / name).write_text("synthetic contents")
+        (tmp_path / "data" / name).write_text("synthetic contents")
     caplog.set_level(logging.INFO)
-    remove_obsolete_files(tmp_path)
-    assert all(not (tmp_path / name).exists() for name in legacy)
-    assert all((tmp_path / name).read_text() == "synthetic contents" for name in current)
+    remove_obsolete_files(tmp_path / "data")
+    assert all(not (tmp_path / "data" / name).exists() for name in legacy)
+    assert all((tmp_path / "data" / name).read_text() == "synthetic contents" for name in current)
     assert "Removed obsolete configuration" in caplog.text
     assert "synthetic contents" not in caplog.text
 
@@ -247,10 +248,10 @@ def test_cleanup_removes_only_obsolete_configuration(tmp_path, caplog):
 def test_startup_device_validation_has_actionable_errors(tmp_path, entry, caplog):
     from vauxr.devices.config import load_device_configs
 
-    path = tmp_path / "devices.json"
+    path = tmp_path / "data" / "devices.json"
     path.write_text(json.dumps({"old-device-id": entry}))
     with pytest.raises(ConfigError, match="devices.*"):
-        load_device_configs(str(tmp_path), strict=True)
+        load_device_configs(str(tmp_path / "data"), strict=True)
     assert str(path) in caplog.text
     assert "Correct this setting" in caplog.text
 
@@ -264,9 +265,9 @@ def test_pipeline_mode_has_one_persisted_home_and_inherits_global_default(tmp_pa
     assert devices.get_config_for("new")["pipeline_mode"] == "realtime"
     devices.update_config("fixed", {"pipeline_mode": "standard", "name": "Kitchen"})
     assert devices.get_config_for("fixed").get("pipeline_mode", "standard") == "standard"
-    assert json.loads((tmp_path / "devices.json").read_text())["fixed"] == {"name": "Kitchen"}
+    assert json.loads((tmp_path / "data" / "devices.json").read_text())["fixed"] == {"name": "Kitchen"}
     assert json.loads(store.path.read_text())["devices"]["fixed"]["mode"] == "standard"
-    restarted = speech.SpeechStore(tmp_path, ())
+    restarted = speech.SpeechStore(tmp_path / "data", ())
     assert restarted.voice_settings("new")["mode"] == "realtime"
     assert restarted.voice_settings("fixed")["mode"] == "standard"
     devices.reset()
@@ -293,7 +294,7 @@ def test_selection_write_failure_matches_visible_disk(tmp_path, monkeypatch, aft
     monkeypatch.setattr(files, "write_json", failed_write)
     with pytest.raises(OSError, match="synthetic durability"):
         agents.activate("b")
-    disk = json.loads((tmp_path / "agents.json").read_text())
+    disk = json.loads((tmp_path / "data" / "agents.json").read_text())
     assert disk["active_agent"] == ("b" if after_rename else "a")
     assert agents.get_active().id == disk["active_agent"]
 
@@ -305,7 +306,7 @@ def test_missing_integration_registry_is_reported_without_reconstruction(tmp_pat
     from vauxr.auth.store import CredentialStore
     from vauxr.provisioning.integration import Integration
 
-    store = CredentialStore(tmp_path / "authz.json")
+    store = CredentialStore(tmp_path / "data" / "authz.json")
     owner = OwnerAuth(store)
     owner.initialize()
     result = owner.claim(owner.console_claim())
@@ -315,13 +316,13 @@ def test_missing_integration_registry_is_reported_without_reconstruction(tmp_pat
     monkeypatch.setattr(auth, "get_store", lambda: store)
     body, _, issued = deliver((service, owner_resolver(owner, cookie)))
     service.execute("ack", ack_body(body, issued))
-    data = json.loads((tmp_path / "agents.json").read_text())
+    data = json.loads((tmp_path / "data" / "agents.json").read_text())
     assert any(row["id"] == issued["agent_id"] for row in data["agents"])
-    (tmp_path / "agents.json").write_text(json.dumps({"version": 1, "agents": [], "active_agent": ""}))
+    (tmp_path / "data" / "agents.json").write_text(json.dumps({"version": 1, "agents": [], "active_agent": ""}))
     agents.load()
     with pytest.raises(ConfigError, match="missing enrolled integration metadata"):
         agents.validate_authority()
-    assert json.loads((tmp_path / "agents.json").read_text())["agents"] == []
+    assert json.loads((tmp_path / "data" / "agents.json").read_text())["agents"] == []
 
 
 def test_ack_metadata_failure_keeps_credentials_pending_and_retry_is_safe(tmp_path, monkeypatch):
@@ -332,7 +333,7 @@ def test_ack_metadata_failure_keeps_credentials_pending_and_retry_is_safe(tmp_pa
     from vauxr.auth.store import CredentialStore
     from vauxr.provisioning.integration import Integration
 
-    store = CredentialStore(tmp_path / "authz.json")
+    store = CredentialStore(tmp_path / "data" / "authz.json")
     owner = OwnerAuth(store)
     owner.initialize()
     result = owner.claim(owner.console_claim())
@@ -368,7 +369,7 @@ def test_ack_metadata_failure_keeps_credentials_pending_and_retry_is_safe(tmp_pa
         len(
             [
                 row
-                for row in json.loads((tmp_path / "agents.json").read_text())["agents"]
+                for row in json.loads((tmp_path / "data" / "agents.json").read_text())["agents"]
                 if row["id"] == issued["agent_id"]
             ]
         )

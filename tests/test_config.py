@@ -304,3 +304,22 @@ def test_initialize_creates_separate_roots_and_preserves_provisioned_file(monkey
         assert list(config_dir.iterdir()) == [path]
     finally:
         config_dir.chmod(0o755)
+
+
+@pytest.mark.parametrize("override", ["none", "config", "data"])
+def test_fresh_startup_uses_independent_sibling_defaults(monkeypatch, tmp_path, override):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.delenv("VAUXR_CONFIG_DIR", raising=False)
+    monkeypatch.delenv("VAUXR_DATA_DIR", raising=False)
+    monkeypatch.setenv("DATA_DIR", str(tmp_path / "legacy"))
+    if override == "config":
+        monkeypatch.setenv("VAUXR_CONFIG_DIR", str(tmp_path / "custom-config"))
+    if override == "data":
+        monkeypatch.setenv("VAUXR_DATA_DIR", str(tmp_path / "custom-data"))
+    cfg_mod.initialize_config()
+    config_dir = tmp_path / ("custom-config" if override == "config" else "config")
+    data_dir = tmp_path / ("custom-data" if override == "data" else "data")
+    assert (config_dir / "config.json").is_file()
+    assert data_dir.is_dir()
+    assert not (data_dir / "config" / "config.json").exists()
+    assert not (tmp_path / "legacy").exists()
