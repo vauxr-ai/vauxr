@@ -323,3 +323,4 @@ def test_fresh_startup_uses_independent_sibling_defaults(monkeypatch, tmp_path, 
     assert data_dir.is_dir()
     assert not (data_dir / "config" / "config.json").exists()
     assert not (tmp_path / "legacy").exists()
+    assert not (data_dir / "config.json").exists()
