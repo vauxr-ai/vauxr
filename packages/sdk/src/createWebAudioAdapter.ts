@@ -1,4 +1,5 @@
 import { synthesizeCue } from "./audioCues.js";
+import { STARTUP_CHIME_RATE, startupChimeSamples } from "./startupChime.js";
 import { ref } from "./observable.js";
 import type { AudioAdapter, AudioCaptureOptions, AudioCue } from "./adapters.js";
 
@@ -178,8 +179,9 @@ export function createWebAudioAdapter(arg: ((pcm: Int16Array) => void) | AudioCa
     const ctx = ensurePlayCtx();
     const play = () => {
       if (playCtxRef.current !== ctx || ctx.state !== "running") return;
-      const pcm = synthesizeCue(kind, ctx.sampleRate);
-      const buffer = ctx.createBuffer(1, pcm.length, ctx.sampleRate);
+      const rate = kind === "boot" ? STARTUP_CHIME_RATE : ctx.sampleRate;
+      const pcm = kind === "boot" ? startupChimeSamples() : synthesizeCue(kind, rate);
+      const buffer = ctx.createBuffer(1, pcm.length, rate);
       buffer.copyToChannel(pcm, 0);
       const source = ctx.createBufferSource();
       source.buffer = buffer;

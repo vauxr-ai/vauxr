@@ -5,6 +5,8 @@ Standard voice. Use HTTPS or localhost, and start capture from a user gesture
 so the browser can unlock audio and ask for microphone permission. Live uses
 WebRTC media APIs rather than this worklet.
 
+The Web Audio adapter includes the canonical Vauxr startup chime. It does not need a separate URL or bundler configuration.
+
 ## Vite
 
 Import the exported worklet as an asset URL. `no-inline` keeps it a separate
