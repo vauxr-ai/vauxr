@@ -302,7 +302,12 @@ In Standard or Live hands-free, Action wakes an idle device, cancels processing,
 or stops a reply. Thinking is Standard-only; Live shows its current listening,
 speaking, announcement, or standby state. In idle or standby, wait 250 ms after the last pointer tap
 to distinguish single, double, and triple presses; send a long press once
-at 1 second while held. An active turn stops without waiting for a gesture.
+at 1 second while held. After 600 ms of an eligible hold, an amber arc shows
+progress toward recognition. On recognition, blend Warm Fire (double press)
+or Blue Fire (triple press) for 3.6 seconds, or Ember Nova (long press) for
+5.5 seconds, over the current state using the recessed diffuser. Suppress
+both the hold arc and gesture animation on error or with reduced motion.
+An active turn stops without waiting for a gesture.
 Keyboard and assistive activation invoke the primary action directly; the
 expanded gesture menu provides untimed alternatives. The microphone mute stops listening and disables wake, without
 changing output volume. On-device **hey vauxr** is optional. When Chrome offers

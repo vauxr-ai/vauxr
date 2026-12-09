@@ -2,7 +2,8 @@ import { useLayoutEffect, useRef, type PointerEvent } from "react";
 import { VauxrState, type DeviceGesture, type VauxrMode } from "@vauxr/sdk";
 import EmulatorSwitch from "./EmulatorSwitch";
 import EmulatorWake, { type EmulatorWakeProps } from "./EmulatorWake";
-import EmulatorRing from "./EmulatorRing";
+import EmulatorRing, { type RingControls } from "./EmulatorRing";
+import { longPressMs } from "./emulatorLights";
 import TalkButton from "./TalkButton";
 
 const stateLabel: Record<VauxrState, string> = {
@@ -19,7 +20,6 @@ const stateLabel: Record<VauxrState, string> = {
 };
 
 const clickGapMs = 250;
-const longPressMs = 1000;
 
 interface Props extends EmulatorWakeProps {
   state: VauxrState;
@@ -46,10 +46,16 @@ export default function DeviceEmulator(props: Props) {
   const disabled = props.disabled && !(stopping && props.powered);
   const timed = !disabled && !props.pushToTalk && !stopping;
   const pending = useRef<{ timer?: ReturnType<typeof setTimeout>; pointer?: number; count: number }>({ count: 0 });
+  const ring = useRef<RingControls | null>(null);
+  const emitGesture = (gesture: DeviceGesture) => {
+    ring.current?.play(gesture);
+    callbacks.current.onGesture(gesture);
+  };
   const ignoreClick = useRef(false);
   const callbacks = useRef(props);
   callbacks.current = props;
   const reset = () => {
+    ring.current?.hold(false);
     clearTimeout(pending.current.timer);
     pending.current = { count: 0 };
   };
@@ -72,9 +78,10 @@ export default function DeviceEmulator(props: Props) {
     press.pointer = event.pointerId;
     press.count = Math.min(3, press.count + 1);
     event.currentTarget.setPointerCapture(event.pointerId);
+    ring.current?.hold(true);
     press.timer = setTimeout(() => {
       press.count = 0; // A long press consumes any preceding taps.
-      callbacks.current.onGesture("long_press");
+      emitGesture("long_press");
     }, longPressMs);
   };
 
@@ -83,6 +90,7 @@ export default function DeviceEmulator(props: Props) {
     if (press.pointer !== event.pointerId) return;
     clearTimeout(press.timer);
     press.pointer = undefined;
+    ring.current?.hold(false);
     if (!press.count) return;
     // Resume audio while browser user activation is still available, without
     // requesting the microphone or playing a wake cue until a single tap wins.
@@ -91,7 +99,7 @@ export default function DeviceEmulator(props: Props) {
       const count = press.count;
       reset();
       if (count === 1) callbacks.current.onAction();
-      else callbacks.current.onGesture(count === 2 ? "double_press" : "triple_press");
+      else emitGesture(count === 2 ? "double_press" : "triple_press");
     }, clickGapMs);
   };
 
@@ -100,7 +108,7 @@ export default function DeviceEmulator(props: Props) {
   };
   const explicitGesture = (gesture: DeviceGesture) => {
     reset();
-    props.onGesture(gesture);
+    emitGesture(gesture);
   };
   const label = props.state === VauxrState.CONNECTING && stopping ? "Cancel startup"
     : props.state === VauxrState.PROCESSING ? "Cancel processing" :
@@ -112,7 +120,7 @@ export default function DeviceEmulator(props: Props) {
   return (
     <div className="voice-stage emulator-stage" data-state={props.state}>
       <div className="emulator-face">
-        <EmulatorRing state={props.state} mode={props.mode} powered={props.powered} muted={props.micMuted} bootAt={props.bootAt} />
+        <EmulatorRing controls={ring} state={props.state} mode={props.mode} powered={props.powered} muted={props.micMuted} bootAt={props.bootAt} />
         {props.pushToTalk && !stopping ? (
           <TalkButton emulatorFace disabled={props.disabled} active={false}
             onTalkStart={props.onStart} onTalkEnd={props.onEnd} />

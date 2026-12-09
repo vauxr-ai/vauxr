@@ -1,5 +1,6 @@
 import { VauxrState as S } from "@vauxr/sdk";
-import { bootSeconds, pixelCount, samplePixel, standbySeconds } from "./emulatorLights";
+import { bootSeconds, gestureDuration, gestureLight, gestureLightingAllowed, holdLight, holdProgress,
+  lightBlend, pixelCount, samplePixel, standbySeconds } from "./emulatorLights";
 
 const options = { mode: "standard" as const, boot: false, muted: false, reduced: false };
 const at = (state: S, i: number, t: number, override = {}) =>
@@ -46,4 +47,39 @@ it("uses bounded pulses, three error blinks, and steady reduced motion", () => {
     .toEqual([true, false, true, false, true, false, false]);
   expect(at(S.LISTENING, 0, 0, { reduced: true })).toEqual(at(S.LISTENING, 0, 1, { reduced: true }));
   expect(at(S.IDLE, 3, 0, { boot: true, reduced: true })[1]).toBe(0);
+});
+
+it.each([
+  ["double_press", 3.6, 0],
+  ["triple_press", 3.6, 2],
+  ["long_press", 5.5, 0],
+] as const)("samples spatial, animated %s light with a bounded envelope", (gesture, duration, dominant) => {
+  expect(gestureDuration(gesture)).toBe(duration);
+  const time = gesture === "long_press" ? 3 : .8;
+  const bottom = gestureLight(gesture, time, Math.PI);
+  expect(bottom[3]).toBeGreaterThan(.12);
+  expect(bottom[dominant]).toBeGreaterThan(bottom[dominant === 0 ? 2 : 0]);
+  expect(gestureLight(gesture, time + .15, Math.PI)).not.toEqual(bottom);
+  expect(gestureLight(gesture, time, Math.PI / 2)).not.toEqual(bottom);
+  expect(gestureLight(gesture, 0, Math.PI)[3]).toBe(0);
+  expect(gestureLight(gesture, duration, Math.PI)[3]).toBe(0);
+});
+
+it("shows hold progress only after 600 ms and places the bright arc clockwise from the top", () => {
+  expect(holdProgress(599)).toBe(0);
+  expect(holdProgress(600)).toBe(.6);
+  expect(holdProgress(1200)).toBe(1);
+  expect(holdLight(0, .3)[3]).toBe(0);
+  expect(holdLight(.7, .5)[3]).toBeGreaterThan(holdLight(.7, .8)[3]);
+  expect(holdLight(.7, 0)).toEqual(holdLight(.7, 1));
+});
+
+it("skips gesture and hold lighting on error, off, or reduced motion", () => {
+  expect(gestureLightingAllowed(S.IDLE, false)).toBe(true);
+  expect(gestureLightingAllowed(S.STANDBY, true)).toBe(false);
+  expect(gestureLightingAllowed(S.ERROR, false)).toBe(false);
+  expect(gestureLightingAllowed(S.DISCONNECTED, false)).toBe(false);
+  expect(lightBlend(0)).toBe(0);
+  expect(lightBlend(95)).toBeCloseTo(1 - 1 / Math.E);
+  expect(1 - (1 - lightBlend(30)) * (1 - lightBlend(65))).toBeCloseTo(lightBlend(95));
 });

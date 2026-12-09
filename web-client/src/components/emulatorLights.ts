@@ -1,4 +1,4 @@
-import { VauxrState, type VauxrMode } from "@vauxr/sdk";
+import { VauxrState, type DeviceGesture, type VauxrMode } from "@vauxr/sdk";
 
 export const pixelCount = 12;
 export const bootSeconds = 1.5;
@@ -60,4 +60,99 @@ export function samplePixel(state: VauxrState, i: number, t: number, origin: num
     case VauxrState.ERROR: return [0, t < 1.2 && Math.floor(t / .2) % 2 === 0 ? .85 : 0];
     default: return [0, 0];
   }
+}
+
+export const longPressMs = 1000;
+export const gestureSamples = 72;
+const clamp = (n: number) => Math.max(0, Math.min(1, n));
+const fract = (n: number) => n - Math.floor(n);
+const wave = (n: number) => .5 + .5 * Math.sin(n);
+const gaussian = (n: number, width: number) => Math.exp(-((n / width) ** 2));
+const seed = (n: number) => fract(Math.sin(n * 127.1 + 311.7) * 43758.5453);
+
+export function gestureDuration(gesture: DeviceGesture) {
+  return gesture === "long_press" ? 5.5 : 3.6;
+}
+
+export function gestureLightingAllowed(state: VauxrState, reduced: boolean) {
+  return !reduced && state !== VauxrState.ERROR && state !== VauxrState.DISCONNECTED;
+}
+
+export function holdProgress(elapsedMs: number) {
+  return elapsedMs < 600 ? 0 : clamp(elapsedMs / longPressMs);
+}
+
+export function lightBlend(deltaMs: number) {
+  return 1 - Math.exp(-Math.max(0, deltaMs) / 95);
+}
+
+type Light = readonly [r: number, g: number, b: number, alpha: number];
+const dark: Light = [0, 0, 0, 0];
+
+function hsv(hue: number, saturation: number, value: number): Light {
+  const channel = (offset: number) =>
+    1 - saturation + saturation * clamp(Math.abs(fract(hue + offset) * 6 - 3) - 1);
+  return [channel(0), channel(2 / 3), channel(1 / 3), clamp(value)];
+}
+
+const embers = Array.from({ length: 9 }, (_, i) => {
+  const angle = seed(i + 60) * turn;
+  const speed = 2 + seed(i + 80) * 2.5;
+  return [Math.cos(angle) * speed, Math.sin(angle) * speed] as const;
+});
+const sparks = Array.from({ length: 5 }, (_, i) =>
+  [.45 + seed(i) * .3, seed(i + 7), (seed(i + 13) - .5) * 10] as const);
+
+function fireField(gesture: DeviceGesture, t: number, x: number, y: number): Light {
+  if (gesture === "long_press") {
+    const r = Math.hypot(x, y);
+    // Light gathers at the center, then the expanding crest and falling embers reach the lens.
+    const age = Math.max(0, t - 2);
+    const charge = gaussian(r, 3.5) * clamp(t / 2) * (.55 + .22 * wave(t * 14));
+    let value = charge * Math.exp(-age * 3);
+    if (age > 0) {
+      value += gaussian(r - age * 5, 1.1) * Math.exp(-age * .52);
+      for (const [vx, vy] of embers) {
+        value += gaussian(x - vx * age, .65) * gaussian(y - vy * age + age * age * 1.1, .75)
+          * Math.exp(-age * .6) * .8;
+      }
+    }
+    return hsv(.035 + .095 * clamp(value), .95 - .6 * clamp(value), value);
+  }
+  const height = (y + 7.5) / 15;
+  const bend = Math.sin(height * 5 - t * 3) * 1.1 + Math.sin(height * 9 - t * 5) * .45;
+  const turbulence = wave(x * 1.4 + t * 5 + Math.sin(y * 1.2 - t * 6));
+  const body = gaussian(x - bend, 4.9 - height * 3) * clamp(1 - height * 1.1);
+  const heat = clamp(body * (.55 + .62 * turbulence));
+  let spark = 0;
+  for (const [i, [speed, offset, position]] of sparks.entries()) {
+    const life = fract(t * speed + offset);
+    const sx = position + Math.sin(t * 2 + i) * .6;
+    spark += gaussian(x - sx, .56) * gaussian(y - (-6 + life * 15), .72) * (1 - life) * .75;
+  }
+  const blue = gesture === "triple_press";
+  return hsv(blue ? .66 - heat * .15 : .005 + heat * .13, 1 - heat ** 3 * .65, heat + spark);
+}
+
+export function gestureLight(gesture: DeviceGesture, t: number, angle: number): Light {
+  const envelope = clamp(t * 6) * clamp((gestureDuration(gesture) - t) * 2);
+  if (!envelope) return dark;
+  // Integrate across the lens instead of snapping to a single radius or a virtual diode.
+  const x = Math.sin(angle), y = Math.cos(angle);
+  const inner = fireField(gesture, t, x * 4.6, y * 4.6);
+  const center = fireField(gesture, t, x * 5.6, y * 5.6);
+  const outer = fireField(gesture, t, x * 6.6, y * 6.6);
+  const a = (inner[3] + center[3] * 2 + outer[3]) / 4;
+  if (!a) return dark;
+  const channel = (i: 0 | 1 | 2) =>
+    (inner[i] * inner[3] + center[i] * center[3] * 2 + outer[i] * outer[3]) / (4 * a);
+  return [channel(0), channel(1), channel(2), a * envelope];
+}
+
+export function holdLight(progress: number, fraction: number): Light {
+  if (!progress) return dark;
+  const edge = clamp((progress - fraction) * gestureSamples + .5);
+  // Keep the seam continuous at twelve o'clock.
+  const seam = clamp((1 - fraction) * gestureSamples);
+  return hsv(progress >= 1 ? .36 : .10, .85, .08 + .76 * Math.max(edge, 1 - seam));
 }
