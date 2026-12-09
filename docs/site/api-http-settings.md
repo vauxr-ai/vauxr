@@ -1,6 +1,6 @@
 # Speech, settings and browser features
 
-[HTTP conventions](api.md). Revision `25469df63362853a2a4daf18cc0a115c6626b6bf`.
+Follow the [HTTP conventions](api.md).
 All routes on this page require an owner session. All mutation examples also
 require same-origin CSRF headers. Unless specified, success is JSON 200.
 

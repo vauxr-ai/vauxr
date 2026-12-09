@@ -178,10 +178,7 @@ See [README](README.md) for installation and TLS setup.
 
 CI runs backend tests with realtime dependencies, requires non-skipped media-authority
 coverage, and runs web unit tests, container ownership smoke, design gates and
-Playwright domain jobs. Full browser suites belong in CI, not this review's local
-validation. [Review evidence](docs/maintainer-review-2026-11-09.md) records the pinned
-source, sampled coverage, findings and remaining gaps; this page is not a full
-audit or a replacement for the exact auth contracts.
+Playwright domain jobs. Run the full browser suite in CI.
 
 Standard text queues are unbounded; ordered synthesis is not producer backpressure.
 STT upload drain is outside its connection/transcript timeouts, and resampling uses

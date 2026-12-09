@@ -1,12 +1,8 @@
 # Reader-needs and source coverage
 
-Expansion based on documentation head `ef317cff4a78378b02da2f3ca73cddc97aa446e3`.
-The earlier [implementation review](maintainer-review-2026-11-09.md) retains its
-own pins and findings. This pass preserves its accurate explanations, adds
-learning/task paths, and reconciles narrow public/source contracts. “Sufficient”
-below means sufficient for the named reader question, not exhaustive API or
-security certification. No subsystem needs a tutorial per module: the tutorial
-teaches a whole first success and links into task/reference/explanation homes.
+This guide maps reader questions to the documentation that answers them.
+“Sufficient” means the linked material answers the named question; it does not
+imply exhaustive API coverage or security certification.
 
 ## Topic ownership and gap closure
 
@@ -35,7 +31,7 @@ Inventory: `src/vauxr/`, `web-client/src/`, worklet, `scripts/`, build/deploymen
 manifests and CI ownership follow the previous review's complete source-reading
 reconciliation. This expansion reread the edited boundaries and selected callers/
 tests, not every body again. It does not claim a fresh exhaustive security audit.
-No tracked implementation exists in `firmware/` at this pin. Excluded: dependencies,
+No tracked implementation was found in `firmware/` during the inventory. Excluded: dependencies,
 generated dist/build, lockfile internals, binary assets, bundled plugin archive,
 external plugin/firmware implementations and private/live deployment state.
 

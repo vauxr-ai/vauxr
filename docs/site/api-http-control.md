@@ -1,9 +1,8 @@
 # Devices, agents, webhooks and firmware
 
-[HTTP conventions and authentication](api.md). Source revision:
-`25469df63362853a2a4daf18cc0a115c6626b6bf`. All paths below are registered on the
-portal. Unless stated otherwise success is 200 and authentication is owner-only.
-Policy failures 401/403 apply throughout.
+Follow the [HTTP conventions and authentication rules](api.md). The portal
+serves all paths on this page. Unless noted otherwise, success returns
+200 and access requires an owner session. Policy failures return 401 or 403.
 
 ## Devices
 

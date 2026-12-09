@@ -1,7 +1,6 @@
 # Vauxr documentation
 
-Choose the path that matches what you need now. Learning and task completion
-are first-class paths; neither requires reading the implementation review.
+Choose the path that matches what you need now.
 
 | I want to… | Start here |
 | --- | --- |
@@ -14,6 +13,3 @@ For browser integrations, see [Build a browser voice client](site/browser-client
 
 The [project README](../README.md) owns Docker installation and owner bootstrap.
 The tutorial uses those instructions rather than maintaining a second installer.
-The [review evidence](maintainer-review-2026-11-09.md) records bounded findings,
-not an additional setup prerequisite. [Coverage](reader-coverage.md) records
-which topics and source boundaries were reconciled in this expansion.

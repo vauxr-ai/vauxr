@@ -416,8 +416,8 @@ teardown authority until media cleanup completes.
 
 ## Streaming classification and limits
 
-There is **no registered SSE endpoint or HTTP streaming-audio endpoint** in this
-source revision. `StreamResponse` type annotations alone do not imply SSE.
+There is **no registered SSE endpoint or HTTP streaming-audio endpoint**.
+`StreamResponse` type annotations alone do not imply SSE.
 Firmware artifact download is a binary file stream, not an audio protocol (REST
 reference owns it). Wyoming TCP audio is a server/provider dependency, not a
 registered client-facing API route.
