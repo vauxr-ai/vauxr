@@ -352,8 +352,8 @@ function OwnerApp() {
         stopCapture();
         return;
       }
-      setFollowUpListening(followUp);
-      if (followUp && talkMode === "toggle") {
+      setFollowUpListening(followUp && talkMode === "toggle" && talkingRef.current);
+      if (followUp && talkMode === "toggle" && talkingRef.current) {
         // Follow-up is an opportunity, not permission to retain the mic forever.
         followUpTimer.current = setTimeout(() => {
           stopCapture();
@@ -582,7 +582,7 @@ function OwnerApp() {
       || voiceConflict || modeBusy || (deviceId && !modeLoaded)) return;
     client.disarmWake();
     if (talkMode === "realtime") {
-      if (realtime.state === "warm-quiet") realtime.resume();
+      if (realtime.state === "standby" && !realtime.receiveOnly) realtime.resume();
       else if (realtime.state === "stopped" || realtime.state === "standby")
         await realtime.start(deviceId, credential.current);
       else stopVoice();
@@ -661,8 +661,8 @@ function OwnerApp() {
     if (muted) stopVoice();
   };
   const handleAction = () => {
-    if (ws.state === "processing" || ws.state === "speaking" ||
-        (realtime.state !== "stopped" && realtime.state !== "warm-quiet" && realtime.state !== "standby") ||
+    if ((talkMode !== "realtime" && (ws.state === "processing" || ws.state === "speaking")) ||
+        (realtime.state !== "stopped" && realtime.state !== "standby") ||
         talkingRef.current || followUpListening || acceptPush.current) {
       stopVoice();
       if (typeof AudioContext === "function") { audio.preparePlayback(); audio.cue("stop"); }
@@ -674,7 +674,7 @@ function OwnerApp() {
   const canArmWake = isConnected && modeLoaded && !modeBusy && !chatOnly && !voiceConflict &&
     !micMuted && ws.state === "connected" && !talking && !followUpListening && !acceptPush.current &&
     talkMode !== "hold" &&
-    (realtime.state === "stopped" || realtime.state === "standby" || realtime.state === "warm-quiet");
+    (realtime.state === "stopped" || realtime.state === "standby");
   const wake = useBrowserWake(client, canArmWake, wakePhrase, () => {
     if (!micMutedRef.current && !acceptPush.current) handleAction();
   }, message => ws.addLog("sys", message));
@@ -687,7 +687,7 @@ function OwnerApp() {
   const capturing =
     talking ||
     followUpListening ||
-    (talkMode === "realtime" && !["stopped", "warm-quiet", "standby"].includes(realtime.state) && !realtime.receiveOnly);
+    (talkMode === "realtime" && !["stopped", "standby"].includes(realtime.state) && !realtime.receiveOnly);
   const liveState = realtime.state;
   const standardTurn = talkMode !== "realtime" && liveState === "stopped";
   const deviceState = enrollingBrowser || ws.state === "connecting" ||
@@ -853,11 +853,11 @@ function OwnerApp() {
             modeBusy={modeBusy || (!!deviceId && !modeLoaded)}
             status={
               talkMode === "realtime"
-                ? realtime.state === "listening"
+                ? (realtime.state === "listening" || realtime.state === "follow-up")
                   ? "Listening — speak naturally to interrupt."
                   : realtime.state === "playback" ? "Live reply · mic off"
                     : realtime.state === "mic-permission" ? "Waiting for microphone permission…"
-                      : realtime.state === "standby" ? "Click to start listening." : realtime.state
+                      : realtime.state === "standby" ? "Standby · Voice input paused" : realtime.state
                 : undefined
             }
             connectionState={ws.state}

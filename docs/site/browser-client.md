@@ -22,12 +22,15 @@ console instead.
    speech services configured, expect processing followed by a spoken reply.
    Call `disconnect()` when removing the device UI.
 
-## Choose a transport
+## Choose a mode
 
 | Mode | What the client does | What your app does |
 | --- | --- | --- |
 | Standard (default) | Sends PCM over the authenticated device WebSocket and plays PCM replies. An `audio.end` follow-up flag can make the next Action available without opening the microphone automatically. | Decide when to end the utterance: a button or your own voice activity detection. |
-| Live | Negotiates WebRTC through `/api/offer`; the device WebSocket still carries device controls. A warm-quiet peer briefly stays available with its microphone paused, and Action can resume it. | Call `setMode("live")` before Action. Enable server realtime support and make the advertised media route reachable. |
+| Live | Negotiates WebRTC through `/api/offer`; the device WebSocket still carries device controls. Action can resume a paused peer in Standby. | Call `setMode("live")` before Action. Enable server realtime support and make the advertised media route reachable. Server voice activity detection ends turns; `endUtterance()` is a no-op in Live. |
+
+Both modes report `LISTENING`; read `client.mode` for the selected mode.
+WebRTC Standard in the Voice Assistant still uses Standard turn behavior.
 
 Live derives the offer endpoint from the device URL's HTTP(S) authority;
 override it via `VauxrClientOptions.offerUrl` only when your deployment
@@ -45,8 +48,10 @@ you get by importing the package alone.
 
 - **Power:** use `connect()` and `disconnect()`. Render `client.state` and update
   it in `onState`. A typical Standard turn moves from `IDLE` to `LISTENING`,
-  `PROCESSING`, `SPEAKING`, then back to `IDLE` or into `FOLLOW_UP`.
-  A Live turn uses `LISTENING_REALTIME` and can enter `WARM_QUIET`.
+  `PROCESSING`, `SPEAKING`, then back to `IDLE` in the standalone SDK.
+  `IDLE` has no retained peer. `FOLLOW_UP` keeps the conversation microphone
+  open for the next utterance; `STANDBY` pauses the microphone and retains the
+  Live peer for up to `taper.t_idle2_ms` (180,000 ms by default).
 - **Action:** call `action()` to start, resume or interrupt. Use
   `button("double_press")`, `button("triple_press")` or `button("long_press")`
   to send a `device.button` event. The host measures the press timing;
@@ -64,25 +69,11 @@ you get by importing the package alone.
   to listen for the wake word, and `disarmWake()` when leaving that state.
   The wake adapter must release its microphone when aborted.
 
-## Set up local wake in the Voice Assistant
+## Add browser audio or hands-free wake
 
-1. In supported Google Chrome, power on the Voice Assistant and select **Standard
-   Hands-Free** or **Live Hands-Free**.
-2. If Chrome offers its on-device English speech pack, select **Install English
-   speech pack** in the emulator. Chrome handles the download; Vauxr never
-   starts it automatically. **Action** remains available during setup. If
-   installation fails, the warning includes Chrome’s result; open **Show Log**
-   to see the installation outcome.
-3. Once ready, say **hey vauxr**. To change the phrase, expand **Wake phrase**,
-   enter English words, and select **Save**. The preference stays in this browser.
-
-Wake matching recognizes the phrase at the start of a spoken utterance, even
-when more words follow. It does not forward the wake transcript or replay words
-already spoken before the voice turn starts. Microphone mute, power off, and
-active voice turns pause wake detection. Chrome may finish a download in the
-background, but wake only resumes when the Voice Assistant is eligible to listen.
-There is no hosted recognition fallback. A cross-browser WASM keyword detector
-is future work.
+- [Serve the browser PCM worklet](browser-audio.md), including Vite and plain static hosting.
+- [Set up optional hands-free wake](browser-wake.md), including the Voice Assistant's
+  Chrome speech-pack flow and the SDK's adapter lifecycle.
 
 ## Use Chat and the session log
 
@@ -101,7 +92,7 @@ at the latest message and follows updates until you scroll up. Scroll back to
 the bottom to resume following.
 
 **Thinking** is a Standard voice state. Live shows listening, speaking,
-announcement playback, or warm quiet without switching to Thinking when
+announcement playback, or Standby without switching to Thinking when
 transcripts arrive.
 
 Select **Show Log** to open the browser session log below the center workspace

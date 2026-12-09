@@ -47,28 +47,50 @@ credentials in source, query strings or console logs.
 | Method | What it does |
 | --- | --- |
 | `connect(url, deviceId, token)`, `disconnect()` | Open the device session; or close it and release media and wake detection. The host owns retry. |
-| `setMode("standard" \| "live")` | Select transport for the next turn; changing mode cancels the current one. Standard is the default. |
-| `action()` | Start from idle or follow-up, resume from warm quiet, or cancel an active turn. Call directly from a user gesture when browser media needs unlocking. |
-| `endUtterance()`, `cancel()` | Finish Standard capture and request a reply, or abort and stop local media. |
+| `setMode("standard" \| "live")` | Select turn behavior; changing mode cancels the current turn. Read the selected `client.mode` (`VauxrMode`); Standard is the default. |
+| `action()` | Start from idle or follow-up, resume from Standby, or cancel an active turn. Call directly from a user gesture when browser media needs unlocking. |
+| `endUtterance()`, `cancel()` | Finish Standard capture and request a reply; in Live this method does nothing (server VAD ends the turn). Use `cancel()` to abort in either mode. |
 | `setMicrophoneMuted(boolean)` | Block new Action capture and wake arming; enabling mute cancels the active turn without changing output mute. |
 | `armWake(onWake?, onError?)`, `disarmWake()` | Start or abort an optional detector. The default wake callback calls Action; the host decides when to rearm. Handle rejected startup promises. |
 | `button(gesture)` | Report `double_press`, `triple_press` or `long_press` after authentication; the host interprets press timing. |
 | `setVolume(volume, muted?)` | Set output volume (0–100) and optionally output mute; report volume to the server when authenticated. |
 
-## Events and states
+## Events
 
-Read `client.state` for the current value. Optional constructor callbacks are
-`onState(state)` on state changes, `onTranscript(text)` for transcript text,
-`onControl(message)` for incoming socket controls, and `onError(error)` for
-reported failures. Handle method throws and rejected promises separately.
+Set optional callbacks in the constructor. Handle method throws and rejected
+promises separately.
 
-| States | Meaning |
+| Callback | When it runs |
 | --- | --- |
-| `DISCONNECTED`, `CONNECTING`, `IDLE` | Offline, opening a device or Live connection, or ready for a turn. |
-| `LISTENING`, `LISTENING_REALTIME` | Standard or Live listening. |
-| `PROCESSING`, `SPEAKING` | Waiting for the reply or playing it. |
-| `FOLLOW_UP`, `WARM_QUIET` | Follow-up is available or waiting on mic permission; or a Live peer is briefly retained with capture paused. |
-| `ANNOUNCING`, `ERROR` | Playing addressed audio outside the normal reply, or reporting a connection or realtime error. |
+| `onState(state)` | The device state changes. Read `client.state` at any time. |
+| `onTranscript(text)` | Transcript text arrives: Standard user transcription or the updated Live transcript. |
+| `onControl(message)` | The device WebSocket delivers a control message, including `audio.end` and its follow-up flag. |
+| `onError(error)` | The client reports a connection, media or server failure. |
+
+## States
+
+Mode and state are independent: `LISTENING` is the same state in Standard and
+Live. In the Voice Assistant, a WebRTC Standard configuration is still
+Standard, not Live. The standalone SDK starts Standard turns over the device
+WebSocket and Live turns over WebRTC.
+
+| State | Meaning |
+| --- | --- |
+| `DISCONNECTED` | No device connection. |
+| `CONNECTING` | Opening the device connection or preparing Live media, including microphone permission. |
+| `IDLE` | Connected and ready for Action, with no conversation microphone or retained peer. |
+| `LISTENING` | Capturing speech in the selected mode. |
+| `PROCESSING` | A Standard utterance has ended and the reply has not started. |
+| `SPEAKING` | Playing the current turn's reply. |
+| `FOLLOW_UP` | The microphone is open for the next utterance. Live keeps it open when the server allows follow-up. |
+| `STANDBY` | The conversation microphone is off and a Live peer is retained. It expires after the server's `taper.t_idle2_ms` window (default 180,000 ms). Action resumes a paused sending peer or opens a sending peer if the retained peer was receive-only. |
+| `ANNOUNCING` | Playing or preparing addressed audio outside the current turn. |
+| `ERROR` | A connection or Live media failure needs attention. |
+
+The quickstart is Standard push-to-talk. The standalone SDK does not reopen
+the Standard microphone from an `audio.end` follow-up flag: it returns to
+`IDLE`, where the next Action starts capture. The Voice Assistant's Standard
+Hands-Free mode can instead keep capture open for a bounded follow-up.
 
 ## Adapters
 
@@ -82,15 +104,13 @@ served URL as the second argument to `createWebAudioAdapter({}, workletUrl)`.
   16 kHz via `AudioCaptureOptions.onPcmChunk`; playback rate is set separately
   before queuing decoded PCM. Live uses browser WebRTC and media APIs, not the
   Standard capture adapter.
-- **`WakeWordAdapter`** is optional. Its async `start({ signal, onWake, onError })`
-  resolves once armed and must release its microphone on abort. The package
-  does not bundle a detector or speech model. The Vauxr Voice Assistant adds local
-  English recognition on supported Chrome. Power on in a hands-free mode and
-  choose **Install English speech pack** if Chrome offers it. The default is
-  **hey vauxr**; change it under **Wake phrase** (stored only in this browser).
-  The Voice Assistant never installs automatically or falls back to hosted wake
-  recognition. Use Action when wake is unavailable. A cross-browser WASM
-  detector is future work, not bundled with this package.
+- **`WakeWordAdapter`** is optional; the SDK does not ship a detector or speech
+  model. Its async `start({ signal, onWake, onError })` resolves once armed and
+  must release its microphone on abort.
 
 See the [browser client guide](https://github.com/vauxr-ai/vauxr/blob/develop/docs/site/browser-client.md)
-for transport selection, enrollment boundaries and debugging.
+for mode selection, enrollment boundaries and debugging. Use the
+[browser audio guide](https://github.com/vauxr-ai/vauxr/blob/develop/docs/site/browser-audio.md)
+to serve the PCM worklet, and the
+[hands-free wake guide](https://github.com/vauxr-ai/vauxr/blob/develop/docs/site/browser-wake.md)
+for optional local detection.

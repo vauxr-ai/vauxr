@@ -1,9 +1,9 @@
 import { useLayoutEffect, useRef } from "react";
-import { VauxrState } from "@vauxr/sdk";
+import { VauxrState, type VauxrMode } from "@vauxr/sdk";
 import { bootSeconds, pixelCount, samplePixel } from "./emulatorLights";
 
-export default function EmulatorRing({ state, powered, muted }: {
-  state: VauxrState; powered: boolean; muted: boolean;
+export default function EmulatorRing({ state, mode, powered, muted }: {
+  state: VauxrState; mode: VauxrMode; powered: boolean; muted: boolean;
 }) {
   const ring = useRef<HTMLSpanElement>(null);
   const powerOn = useRef<number | null>(null);
@@ -29,13 +29,13 @@ export default function EmulatorRing({ state, powered, muted }: {
         const boot = state === VauxrState.IDLE && sinceOn < bootSeconds;
         const visibleState = !powered && state !== VauxrState.CONNECTING
           ? VauxrState.DISCONNECTED : state;
-        if (visibleState === VauxrState.WARM_QUIET && Math.floor(elapsed / 1.86) !== cycle) {
+        if (visibleState === VauxrState.STANDBY && Math.floor(elapsed / 1.86) !== cycle) {
           cycle = Math.floor(elapsed / 1.86);
           origin = Math.floor(Math.random() * pixelCount);
         }
         pixels.forEach((pixel, index) => {
           const [hue, intensity] = samplePixel(visibleState, index, boot ? sinceOn : elapsed,
-            boot ? bootOrigin.current : origin, { boot, muted: powered && muted, reduced: Boolean(motion?.matches) });
+            boot ? bootOrigin.current : origin, { mode, boot, muted: powered && muted, reduced: Boolean(motion?.matches) });
           pixel.style.setProperty("--pixel-ink", visibleState === VauxrState.FOLLOW_UP && !muted ? "rgb(255 120 0)" : `hsl(${hue} 100% 50%)`);
           pixel.style.setProperty("--pixel-intensity", intensity.toFixed(3));
         });
@@ -56,7 +56,7 @@ export default function EmulatorRing({ state, powered, muted }: {
       motion?.removeEventListener("change", refresh);
       cancelAnimationFrame(frame);
     };
-  }, [state, powered, muted]);
+  }, [state, mode, powered, muted]);
   return <span className="emulator-ring" aria-hidden="true" ref={ring}>
     {Array.from({ length: pixelCount }, (_, i) => {
       const angle = (i / pixelCount - .25) * 2 * Math.PI;

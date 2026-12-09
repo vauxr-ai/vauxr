@@ -1,4 +1,4 @@
-import { VauxrState } from "@vauxr/sdk";
+import { VauxrState, type VauxrMode } from "@vauxr/sdk";
 
 export const pixelCount = 12;
 export const bootSeconds = 1.5;
@@ -19,28 +19,27 @@ function ripple(i: number, t: number, origin: number): Pixel {
 
 // Pure frame sampler: time and the ripple origin are supplied by the renderer.
 export function samplePixel(state: VauxrState, i: number, t: number, origin: number,
-  { muted, boot, reduced }: { muted: boolean; boot: boolean; reduced: boolean }): Pixel {
+  { mode, muted, boot, reduced }: { mode: VauxrMode; muted: boolean; boot: boolean; reduced: boolean }): Pixel {
   if (state === VauxrState.DISCONNECTED) return [0, 0];
   if (muted) return [0, .24];
   if (boot && !reduced) return ripple(i, t, origin);
   if (reduced) {
     const hues: Partial<Record<VauxrState, number>> = {
-      connecting: 0, listening: 199, listening_realtime: 165, processing: 280,
-      speaking: 211, follow_up: 28.235, warm_quiet: 224, announcing: 319, error: 0,
+      connecting: 0, listening: mode === "live" ? 165 : 199, processing: 280,
+      speaking: 211, follow_up: 28.235, standby: 224, announcing: 319, error: 0,
     };
     return [hues[state] ?? 0, state === VauxrState.IDLE ? 0 : .42];
   }
   switch (state) {
     case VauxrState.CONNECTING:
       return [0, .76 * Math.exp(-wrap(t / 2.2 * 12 - i, 12) / 1.6)];
-    case VauxrState.LISTENING:
-      return [wrap(i * 30 - t * 90, 360), .7];
-    case VauxrState.LISTENING_REALTIME: {
+    case VauxrState.LISTENING: {
+      if (mode === "standard") return [wrap(i * 30 - t * 90, 360), .7];
       const angle = i * turn / 12;
       const wave = (Math.sin(angle - t * 4) + Math.sin(2 * angle + t * 5.6) + Math.sin(3 * angle - t * 7.3)) / 3;
       return [i * 30, (.6 + .4 * wave) * .7];
     }
-    case VauxrState.WARM_QUIET:
+    case VauxrState.STANDBY:
       return ripple(i, t % 1.86, origin);
     case VauxrState.PROCESSING: {
       const d = Math.min(...[0, 4, 8].map(offset => distance(i, offset + t * 24)));

@@ -1,7 +1,7 @@
 import { VauxrState as S } from "@vauxr/sdk";
 import { pixelCount, samplePixel } from "./emulatorLights";
 
-const options = { boot: false, muted: false, reduced: false };
+const options = { mode: "standard" as const, boot: false, muted: false, reduced: false };
 const at = (state: S, i: number, t: number, override = {}) =>
   samplePixel(state, i, t, 3, { ...options, ...override });
 
@@ -12,19 +12,20 @@ it("has twelve lenses, dark idle and off, with mute overriding active patterns",
   expect(at(S.SPEAKING, 3, 0, { muted: true })).toEqual([0, .24]);
 });
 
-it("starts a boot ripple at one lens and keeps warm quiet dark between ripples", () => {
+it("starts a boot ripple at one lens and keeps standby dark between ripples", () => {
   expect(at(S.IDLE, 3, 0, { boot: true })[1]).toBeCloseTo(.95);
   expect(at(S.IDLE, 4, 0, { boot: true })[1]).toBe(0);
   expect(at(S.IDLE, 4, .21, { boot: true })[1]).toBeCloseTo(.22);
-  expect(at(S.WARM_QUIET, 3, 1.7)[1]).toBe(0);
+  expect(at(S.STANDBY, 3, 1.7)[1]).toBe(0);
 });
 
 it("moves listening hue and processing peaks while keeping Live hues fixed", () => {
   expect(at(S.LISTENING, 0, 0)).toEqual([0, .7]);
   expect(at(S.LISTENING, 0, 1)).toEqual([270, .7]);
   expect(at(S.LISTENING, 0, 4)).toEqual([0, .7]);
-  expect(at(S.LISTENING_REALTIME, 2, 0)[0]).toBe(at(S.LISTENING_REALTIME, 2, 1)[0]);
-  expect(at(S.LISTENING_REALTIME, 2, 0)[1]).not.toBe(at(S.LISTENING_REALTIME, 2, 1)[1]);
+  const live = { mode: "live" };
+  expect(at(S.LISTENING, 2, 0, live)[0]).toBe(at(S.LISTENING, 2, 1, live)[0]);
+  expect(at(S.LISTENING, 2, 0, live)[1]).not.toBe(at(S.LISTENING, 2, 1, live)[1]);
   expect(at(S.PROCESSING, 1, 1 / 24)).toEqual([280, .7]);
 });
 

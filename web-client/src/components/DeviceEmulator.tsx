@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, type PointerEvent } from "react";
-import { VauxrState, type DeviceGesture } from "@vauxr/sdk";
+import { VauxrState, type DeviceGesture, type VauxrMode } from "@vauxr/sdk";
 import EmulatorSwitch from "./EmulatorSwitch";
 import EmulatorWake, { type EmulatorWakeProps } from "./EmulatorWake";
 import EmulatorRing from "./EmulatorRing";
@@ -10,11 +10,10 @@ const stateLabel: Record<VauxrState, string> = {
   connecting: "Starting",
   idle: "Ready",
   listening: "Listening",
-  listening_realtime: "Live listening",
   processing: "Thinking",
   speaking: "Speaking",
   follow_up: "Listening for follow-up",
-  warm_quiet: "Warm quiet · voice input paused",
+  standby: "Standby · voice input paused",
   announcing: "Playing announcement",
   error: "Voice needs attention",
 };
@@ -24,6 +23,7 @@ const longPressMs = 1000;
 
 interface Props extends EmulatorWakeProps {
   state: VauxrState;
+  mode: VauxrMode;
   disabled: boolean;
   powered: boolean;
   pushToTalk: boolean;
@@ -39,7 +39,7 @@ interface Props extends EmulatorWakeProps {
 
 export default function DeviceEmulator(props: Props) {
   const stopping = props.cancelable || [
-    VauxrState.LISTENING, VauxrState.LISTENING_REALTIME, VauxrState.SPEAKING,
+    VauxrState.LISTENING, VauxrState.SPEAKING,
     VauxrState.PROCESSING, VauxrState.ANNOUNCING, VauxrState.FOLLOW_UP,
   ].includes(props.state);
   const disabled = props.disabled && !(stopping && props.powered);
@@ -59,7 +59,7 @@ export default function DeviceEmulator(props: Props) {
       window.removeEventListener("blur", reset);
       reset();
     };
-  }, [props.state, timed]);
+  }, [props.mode, props.state, timed]);
 
   const startPress = (event: PointerEvent<HTMLButtonElement>) => {
     if (!event.isPrimary || event.button !== 0) return;
@@ -108,7 +108,7 @@ export default function DeviceEmulator(props: Props) {
   return (
     <div className="voice-stage emulator-stage" data-state={props.state}>
       <div className="emulator-face">
-        <EmulatorRing state={props.state} powered={props.powered} muted={props.micMuted} />
+        <EmulatorRing state={props.state} mode={props.mode} powered={props.powered} muted={props.micMuted} />
         {props.pushToTalk && !stopping ? (
           <TalkButton emulatorFace disabled={props.disabled} active={false}
             onTalkStart={props.onStart} onTalkEnd={props.onEnd} />
@@ -139,7 +139,7 @@ export default function DeviceEmulator(props: Props) {
         )}
       </div>
       <p role="status" className="emulator-state">
-        {stateLabel[props.state]}{props.micMuted ? " · Mic muted" : ""}
+        {props.state === VauxrState.LISTENING && props.mode === "live" ? "Live listening" : stateLabel[props.state]}{props.micMuted ? " · Mic muted" : ""}
       </p>
       <EmulatorSwitch label="Mic mute" checked={props.micMuted}
         disabled={!props.powered} onToggle={props.onMicMute} />

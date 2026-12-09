@@ -1,3 +1,4 @@
+import type { Control } from "./createRealtime.js";
 import { ref, observable } from "./observable.js";
 
 export type ConnectionState =
@@ -16,12 +17,7 @@ export interface LogEntry {
 }
 
 export interface UseWebSocketOpts {
-  onControl?: (message: {
-    type: string;
-    message?: string;
-    role?: string;
-    text?: string;
-  }) => void;
+  onControl?: (message: Control) => void;
   onPushAudio?: (pcm: ArrayBuffer, sampleRate: number) => void;
   onReady: () => void;
   onTranscript: (text: string) => void;

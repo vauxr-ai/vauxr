@@ -41,6 +41,7 @@ test("scoped hello, authenticated ready gate, Standard PCM, follow-up and announ
   assert.deepEqual(t.sent[0], { type: "hello", device_id: "test-device", token: "scoped-token",
     caps: ["ws", "webrtc", "realtime.followup"] });
   assert.equal(t.client.state, VauxrState.IDLE);
+  assert.equal(t.client.mode, "standard");
   await t.client.action();
   assert.equal(t.client.state, VauxrState.LISTENING);
   t.input();
@@ -58,7 +59,7 @@ test("scoped hello, authenticated ready gate, Standard PCM, follow-up and announ
   t.transport.pcm(2);
   assert.equal(t.client.state, VauxrState.SPEAKING);
   t.transport.json({ type: "audio.end", follow_up: true });
-  assert.equal(t.client.state, VauxrState.FOLLOW_UP);
+  assert.equal(t.client.state, VauxrState.IDLE);
   t.client.cancel();
   t.transport.pcm(3);
   assert.equal(t.client.state, VauxrState.ANNOUNCING);
@@ -110,4 +111,31 @@ test("Action stops receive-only Standard playback even with microphone muted", a
   await t.client.action();
   assert.equal(t.client.state, VauxrState.IDLE);
   assert.equal(t.sent.at(-1).type, "abort");
+});
+
+test("Live uses LISTENING with a separate mode and does not send Standard voice.end", async () => {
+  const t = fixture();
+  let mediaState = "stopped";
+  Object.defineProperty(t.client.realtime, "state", { get: () => mediaState });
+  t.client.realtime.start = async () => { mediaState = "listening"; };
+  t.client.realtime.resume = () => { mediaState = "listening"; };
+  t.client.realtime.stop = () => { mediaState = "stopped"; };
+
+  t.client.setMode("live");
+  assert.equal(t.client.mode, "live");
+  await t.client.action();
+  assert.equal(t.client.state, VauxrState.LISTENING);
+  const frames = t.sent.length;
+  t.client.endUtterance();
+  assert.equal(t.sent.length, frames);
+  t.client.socket.setState("processing");
+  assert.equal(t.client.state, VauxrState.LISTENING);
+  mediaState = "follow-up";
+  assert.equal(t.client.state, VauxrState.FOLLOW_UP);
+  mediaState = "standby";
+  assert.equal(t.client.state, VauxrState.STANDBY);
+  await t.client.action();
+  assert.equal(t.client.state, VauxrState.LISTENING);
+  t.client.setMode("standard");
+  assert.equal(t.client.state, VauxrState.IDLE);
 });

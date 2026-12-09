@@ -286,7 +286,7 @@ Use the same small muted **push** label on the tactile center button in both
 layouts. Center it inside twelve evenly spaced circular LED
 pixels. Use a restrained conic bezel, a small bloom on each lit pixel, and
 unlit lenses in idle or when powered off. Show a red scan while connecting,
-a pond ripple for boot and warm quiet, and distinct Standard, Live, processing,
+a pond ripple for boot and standby, and distinct Standard, Live, processing,
 speaking, follow-up, announcement, error, and mic-mute patterns. Keep the state
 readable in text without relying on the LEDs. With reduced motion, use steady
 pixels and instant switch changes. Play local boot and gesture feedback through
@@ -294,7 +294,7 @@ the same volume and output-mute controls as regular playback.
 
 In Standard or Live hands-free, Action wakes an idle device, cancels processing,
 or stops a reply. Thinking is Standard-only; Live shows its current listening,
-speaking, announcement, or warm-quiet state. In idle or warm quiet, wait 250 ms after the last pointer tap
+speaking, announcement, or standby state. In idle or standby, wait 250 ms after the last pointer tap
 to distinguish single, double, and triple presses; send a long press once
 at 1 second while held. An active turn stops without waiting for a gesture.
 Keyboard and assistive activation invoke the primary action directly; the
@@ -304,7 +304,7 @@ an English speech pack, use the compact amber warning callout with an explicit
 install button, visible progress, and Action as a fallback. Do not download
 automatically. Keep the locally saved phrase editor behind a disclosure.
 A receive-only Live announcement must not ask permission or claim to be
-listening; its Action is **Stop reply**. When warm quiet, show that voice input
+listening; its Action is **Stop reply**. In Standby, show that voice input
 is paused. Keep the controls operable on narrow screens and preserve the
 separate legacy Standard push-to-talk mode.
 

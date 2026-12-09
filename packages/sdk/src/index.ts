@@ -1,5 +1,5 @@
 export { VauxrClient, VauxrState } from "./client.js";
-export type { VauxrClientOptions, DeviceGesture } from "./client.js";
+export type { VauxrClientOptions, VauxrMode, DeviceGesture } from "./client.js";
 export type { AudioAdapter, AudioCaptureOptions, AudioCue, WakeWordAdapter } from "./adapters.js";
 export { createWebAudioAdapter } from "./createWebAudioAdapter.js";
 export { createSocket } from "./createSocket.js";

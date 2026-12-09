@@ -8,14 +8,15 @@ export enum VauxrState {
   CONNECTING = "connecting",
   IDLE = "idle",
   LISTENING = "listening",
-  LISTENING_REALTIME = "listening_realtime",
   PROCESSING = "processing",
   SPEAKING = "speaking",
   FOLLOW_UP = "follow_up",
-  WARM_QUIET = "warm_quiet",
+  STANDBY = "standby",
   ANNOUNCING = "announcing",
   ERROR = "error",
 }
+
+export type VauxrMode = "standard" | "live";
 
 export type DeviceGesture = "double_press" | "triple_press" | "long_press";
 
@@ -46,7 +47,7 @@ export class VauxrClient {
   private playbackTimer?: ReturnType<typeof setTimeout>;
   private offerUrl = "/api/offer";
   private micMuted = false;
-  private mode: "standard" | "live" = "standard";
+  private currentMode: VauxrMode = "standard";
   private volume = 85;
   private outputMuted = false;
   private standardState?: VauxrState;
@@ -70,6 +71,7 @@ export class VauxrClient {
       },
       onControl: message => {
         if (message.type === "hello" && !this.authenticated) {
+          this.realtime.setStandbyDuration(message.realtime?.taper?.t_idle2_ms);
           this.authenticated = true;
           this.reportVolume();
         }
@@ -113,8 +115,8 @@ export class VauxrClient {
         this.acceptingReply = this.awaitingReply = false;
         const finish = () => {
           this.audio.resetPlayback();
-          this.standardState = followUp && !announced && this.mode === "standard" && !this.micMuted ?
-            VauxrState.FOLLOW_UP : undefined;
+          // Standalone Standard capture has ended; only an open mic is FOLLOW_UP.
+          this.standardState = undefined;
           this.notifyState();
         };
         const wait = this.audio.playbackRemainingMs?.() ?? 0;
@@ -159,19 +161,22 @@ export class VauxrClient {
     });
   }
 
+  get mode(): VauxrMode { return this.currentMode; }
+
   get state(): VauxrState {
     const socket = this.socket.state;
     if (socket === "disconnected") return this.socket.connectionError ? VauxrState.ERROR : VauxrState.DISCONNECTED;
     if (this.socket.connectionError || this.realtime.error) return VauxrState.ERROR;
     if (socket === "connecting" || this.realtime.state === "connecting") return VauxrState.CONNECTING;
     switch (this.realtime.state) {
-      case "listening": return VauxrState.LISTENING_REALTIME;
-      case "warm-quiet": return VauxrState.WARM_QUIET;
+      case "listening": return VauxrState.LISTENING;
+      case "follow-up": return VauxrState.FOLLOW_UP;
       case "playback": return VauxrState.ANNOUNCING;
       case "speaking": return VauxrState.SPEAKING;
-      case "standby": return VauxrState.IDLE;
-      case "mic-permission": return VauxrState.FOLLOW_UP;
+      case "standby": return VauxrState.STANDBY;
+      case "mic-permission": return VauxrState.CONNECTING;
     }
+    if (this.mode === "live") return this.standardState ?? VauxrState.IDLE;
     return this.standardState ?? ({
       connected: VauxrState.IDLE, listening: VauxrState.LISTENING,
       processing: VauxrState.PROCESSING, speaking: VauxrState.SPEAKING,
@@ -217,22 +222,22 @@ export class VauxrClient {
     this.realtime.stop();
   }
 
-  setMode(mode: "standard" | "live") {
+  setMode(mode: VauxrMode) {
     if (mode === this.mode) return;
+    this.currentMode = mode;
     this.cancel();
-    this.mode = mode;
   }
 
   async action() {
     const state = this.state;
     if (!this.authenticated || !this.identity || state === VauxrState.ERROR) return;
-    if (![VauxrState.IDLE, VauxrState.FOLLOW_UP, VauxrState.WARM_QUIET].includes(state)) {
+    if (![VauxrState.IDLE, VauxrState.STANDBY].includes(state)) {
       this.cancel();
       return;
     }
     if (this.micMuted) return;
     this.disarmWake();
-    if (state === VauxrState.WARM_QUIET) { this.realtime.resume(); return; }
+    if (state === VauxrState.STANDBY && !this.realtime.receiveOnly) { this.realtime.resume(); return; }
     this.audio.preparePlayback();
     this.audio.cue("wake");
     if (this.mode === "live") {
@@ -258,7 +263,7 @@ export class VauxrClient {
   }
 
   endUtterance() {
-    if (this.state !== VauxrState.LISTENING) return;
+    if (this.mode !== "standard" || this.state !== VauxrState.LISTENING) return;
     if (!this.awaitingStandardReady && !this.acceptingStandardPcm) { this.cancel(); return; }
     this.captureAttempt++;
     this.awaitingStandardReady = this.acceptingStandardPcm = false;

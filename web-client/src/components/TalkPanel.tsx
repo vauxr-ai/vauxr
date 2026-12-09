@@ -102,10 +102,11 @@ export default function TalkPanel(props: Props) {
     >
       {props.emulator ? <DeviceEmulator
         state={props.deviceState ?? VauxrState.DISCONNECTED}
+        mode={talkMode === "realtime" ? "live" : "standard"}
         powered={isConnected}
         disabled={buttonDisabled || !!props.micMuted}
         pushToTalk={talkMode === "hold"}
-        cancelable={talking && talkMode !== "hold" && props.deviceState !== VauxrState.WARM_QUIET}
+        cancelable={talking && talkMode !== "hold" && props.deviceState !== VauxrState.STANDBY}
         micMuted={!!props.micMuted}
         wakeStatus={props.wakeStatus}
         wakePack={props.wakePack}

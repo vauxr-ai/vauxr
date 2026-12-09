@@ -40,6 +40,6 @@ it("distinguishes pending connection, failures and output mute without claiming 
 it("lets active Live media state take precedence over Standard WS state", () => {
   expect(companionStatus({ ...ready, realtime: "listening", state: "processing" })).toBe("Listening");
   expect(companionStatus({ ...ready, realtime: "speaking", state: "processing" })).toBe("Speaking");
-  expect(companionStatus({ ...ready, realtime: "warm-quiet", state: "speaking" })).toMatch(/^Warm quiet/);
+  expect(companionStatus({ ...ready, realtime: "standby", state: "speaking" })).toMatch(/^Standby/);
   expect(companionStatus({ ...ready, realtime: "playback", state: "processing" })).toBe("Live reply · Mic off");
 });

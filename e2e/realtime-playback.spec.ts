@@ -78,9 +78,9 @@ test("realtime playback survives transcript overlap and restart with bounded dia
     await expect(deviceState).toHaveText("Speaking");
     await expect(header).toHaveText("Speaking");
     send({ type: "audio.end", follow_up: true });
-    await expect(deviceState).toHaveText("Live listening");
+    await expect(deviceState).toHaveText("Listening for follow-up");
     send({ type: "audio.end", follow_up: false });
-    await expect(deviceState).toHaveText("Warm quiet · voice input paused");
+    await expect(deviceState).toHaveText("Standby · voice input paused");
     await talk.getByRole("button", { name: "Action: Wake device", exact: true }).click();
     await expect(deviceState).toHaveText("Live listening");
     for (let i = 0; i < 20; i++) socket.send(JSON.stringify({ type: "realtime.transcript", role: i % 2 ? "user" : "assistant", turn_id: `synthetic-${i % 2}`, text: `synthetic overlap ${i}` }));

@@ -3,16 +3,17 @@ import { ref, observable } from "./observable.js";
 import { observePlayback } from "./realtimeDiagnostics.js";
 
 export type Control = { type: string; code?: string; message?: string; role?: string; text?: string; turn_id?: string; final?: boolean;
-  request_id?: unknown; path?: unknown; expect_user?: unknown; follow_up?: unknown; command?: string; params?: { volume?: number } };
+  request_id?: unknown; path?: unknown; expect_user?: unknown; follow_up?: unknown; command?: string; params?: { volume?: number }; realtime?: { taper?: { t_idle2_ms?: unknown } } };
 export type Wake = { id: string; path: "cold" | "warm"; ready: boolean; ended?: boolean; deviceId: string; token: string; offerUrl?: string };
 type TranscriptTurn = { id: string; role: string; text: string; final: boolean };
+const DEFAULT_STANDBY_MS = 180_000;
 const captureMic = () => navigator.mediaDevices.getUserMedia({
   audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
 });
 
 export function createRealtime(send: (message: Record<string, unknown>) => void) {
   const { stateCell, subscribe } = observable();
-  const [state, setState] = stateCell<"stopped" | "connecting" | "listening" | "playback" | "mic-permission" | "standby" | "speaking" | "warm-quiet">("stopped");
+  const [state, setState] = stateCell<"stopped" | "connecting" | "listening" | "playback" | "mic-permission" | "standby" | "speaking" | "follow-up">("stopped");
   const [receiveOnly, setReceiveOnly] = stateCell(false);
   const [error, setError] = stateCell("");
   const [transcript, setTranscript] = stateCell("");
@@ -23,7 +24,8 @@ export function createRealtime(send: (message: Record<string, unknown>) => void)
   const diagnostics = ref<ReturnType<typeof observePlayback>>();
   const generation = ref(0);
   const timer = ref<ReturnType<typeof setInterval>>();
-  const warmTimer = ref<ReturnType<typeof setTimeout>>();
+  let standbyMs = DEFAULT_STANDBY_MS;
+  const standbyTimer = ref<ReturnType<typeof setTimeout>>();
   const readyTimer = ref<ReturnType<typeof setTimeout>>();
   const request = ref<AbortController>();
   const capturePending = ref(false);
@@ -45,7 +47,7 @@ export function createRealtime(send: (message: Record<string, unknown>) => void)
     playbackReady.current = negotiated.current = readyPeer.current = awaitingReply.current = false;
     armed.current?.reject(new Error("Realtime stopped")); armed.current = undefined;
     clearInterval(timer.current); clearTimeout(readyTimer.current);
-    clearTimeout(warmTimer.current);
+    clearTimeout(standbyTimer.current);
     request.current?.abort();
     diagnostics.current?.stop(); diagnostics.current = undefined;
     peer.current?.close(); peer.current = undefined;
@@ -65,14 +67,14 @@ export function createRealtime(send: (message: Record<string, unknown>) => void)
   const maybeReady = () => {
     const pending = wake.current;
     if (mic.current && negotiated.current && readyPeer.current &&
-        (state() === "connecting" || (state() === "warm-quiet" && pending?.path === "warm" && !pending.ready))) {
+        state() === "connecting") {
       clearTimeout(readyTimer.current);
       setState("listening");
     }
     if (!pending || pending.ready || !negotiated.current || !playbackReady.current || !readyPeer.current) return;
     pending.ready = true;
     clearTimeout(readyTimer.current);
-    if (!mic.current) setState("standby");
+    if (!mic.current && state() === "connecting") setState("playback");
     sendRef.current({ type: "realtime.followup.ready", request_id: pending.id });
   };
   const start = async (deviceId: string, token: string, cold?: Wake, captured?: MediaStream, offerUrl = "/api/offer") => {
@@ -175,7 +177,7 @@ export function createRealtime(send: (message: Record<string, unknown>) => void)
     capturePending.current = true;
     setState("mic-permission");
     const timeout = setTimeout(() => {
-      if (ownsCapture()) setState("standby");
+      if (ownsCapture()) enterStandby();
       // Browsers may leave the permission promise unresolved; discard a late grant.
       expired = true;
     }, 15000);
@@ -183,35 +185,39 @@ export function createRealtime(send: (message: Record<string, unknown>) => void)
       const stream = await captureMic();
       if (!ownsCapture() || !stream.getAudioTracks().some(track => track.readyState === "live")) {
         stream.getTracks().forEach(track => track.stop());
-        if (ownsCapture()) setState("standby");
+        if (ownsCapture()) enterStandby();
         return;
       }
       // A recvonly peer cannot send microphone RTP. The normal authenticated
       // Live start creates a sending peer; don't request the microphone twice.
       await start(finished.deviceId, finished.token, undefined, stream, finished.offerUrl);
     } catch {
-      if (ownsCapture()) setState("standby");
+      if (ownsCapture()) enterStandby();
     } finally {
       clearTimeout(timeout);
       capturePending.current = false;
     }
   };
   const resume = () => {
-    if (state() !== "warm-quiet" || !mic.current) return;
-    clearTimeout(warmTimer.current);
+    if (state() !== "standby" || !mic.current) return;
+    clearTimeout(standbyTimer.current);
     sendRef.current({ type: "realtime.resume" });
     mic.current.getAudioTracks().forEach(track => { track.enabled = true; });
     setState("listening");
   };
 
-  function warmQuiet() {
+  function enterStandby() {
+    setState("standby");
+    clearTimeout(standbyTimer.current);
+    standbyTimer.current = setTimeout(stop, standbyMs);
+  }
+
+  function pauseCapture() {
     if (!mic.current) return;
     // Silence the local sender too, rather than relying on server-side gating.
     mic.current.getAudioTracks().forEach(track => { track.enabled = false; });
     sendRef.current({ type: "realtime.pause" });
-    setState("warm-quiet");
-    clearTimeout(warmTimer.current);
-    warmTimer.current = setTimeout(stop, 20000);
+    enterStandby();
   }
 
   const control = (message: Control) => {
@@ -226,33 +232,42 @@ export function createRealtime(send: (message: Record<string, unknown>) => void)
     }
     const pending = wake.current;
     let noReply = false;
-    if (peer.current && mic.current && (state() === "listening" || state() === "speaking")) {
+    if (peer.current && mic.current && (state() === "listening" || state() === "follow-up" || state() === "speaking")) {
       if (message.type === "audio.start") {
         awaitingReply.current = false;
         setState("speaking");
       }
       if (message.type === "audio.end") {
-        if (message.follow_up === true) setState("listening");
+        if (message.follow_up === true) setState("follow-up");
         else if (message.follow_up === false && !pending) {
           noReply = awaitingReply.current;
-          warmQuiet();
+          pauseCapture();
         }
         awaitingReply.current = false;
       }
     }
     if (pending?.ready && pending.path === "warm" && mic.current && peer.current &&
-        message.type === "audio.end" && pending.id === message.request_id) {
-      // Retire only this wake; the live microphone remains active.
-      wake.current = undefined;
+        pending.id === message.request_id) {
+      if (message.type === "audio.start" && state() === "standby") {
+        clearTimeout(standbyTimer.current);
+        setState("playback");
+      }
+      if (message.type === "audio.end") {
+        if (state() === "playback") enterStandby();
+        wake.current = undefined;
+      }
     }
     if (pending?.ready && !pending.ended && peer.current && !mic.current &&
         pending.id === message.request_id) {
-      if (message.type === "audio.start") setState("playback");
+      if (message.type === "audio.start") {
+        clearTimeout(standbyTimer.current);
+        setState("playback");
+      }
       if (message.type === "audio.end") {
         pending.ended = true;
         if (message.follow_up === true && !capturePending.current) {
           void listenAfterReply(pending);
-        } else setState("standby");
+        } else enterStandby();
       }
     }
     if (message.type === "realtime.transcript" && peer.current &&
@@ -268,7 +283,7 @@ export function createRealtime(send: (message: Record<string, unknown>) => void)
           text: message.text.slice(-6000), final: message.final === true });
       }
       // Retain the no-reply cue without letting a transcript change the Live media state.
-      if (mic.current && message.role === "user" && message.final === true && state() === "listening")
+      if (mic.current && message.role === "user" && message.final === true && (state() === "listening" || state() === "follow-up"))
         awaitingReply.current = true;
       // Bound retained display history as well as the rendered string.
       let length = 0;
@@ -312,5 +327,10 @@ export function createRealtime(send: (message: Record<string, unknown>) => void)
     if (output.current) { output.current.volume = value; output.current.muted = muted; }
   };
   return { get state() { return state(); }, get receiveOnly() { return receiveOnly(); },
-    get error() { return error(); }, get transcript() { return transcript(); }, get transcriptTurns() { return turns.current.slice(); }, subscribe, start, stop, control, followup, volume, resume };
+    get error() { return error(); }, get transcript() { return transcript(); }, get transcriptTurns() { return turns.current.slice(); }, subscribe, start, stop, control, followup, volume, resume,
+    setStandbyDuration(value: unknown) {
+      standbyMs = typeof value === "number" && Number.isInteger(value) && value > 0 && value <= 2_147_483_647
+        ? value : DEFAULT_STANDBY_MS;
+    },
+  };
 }
