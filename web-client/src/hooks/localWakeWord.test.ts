@@ -8,6 +8,7 @@ function setup(availability = "available", brand = "Google Chrome", phrase = def
   class Recognition extends EventTarget {
     static available = available;
     processLocally = false;
+    maxAlternatives = 1;
     start = () => {
       start(this.processLocally);
       this.dispatchEvent(new Event("start"));
@@ -21,8 +22,8 @@ function setup(availability = "available", brand = "Google Chrome", phrase = def
   const onWake = vi.fn();
   const onError = vi.fn();
   const arm = () => localWakeWord(() => phrase).start({ signal: controller.signal, onWake, onError });
-  const result = (transcript: string, isFinal = true) => instance.dispatchEvent(
-    Object.assign(new Event("result"), { resultIndex: 0, results: [{ isFinal, 0: { transcript } }] }),
+  const result = (transcript: string | string[], isFinal = true) => instance.dispatchEvent(
+    Object.assign(new Event("result"), { resultIndex: 0, results: [Object.assign([transcript].flat().map(text => ({ transcript: text })), { isFinal })] }),
   );
   return { arm, controller, onWake, onError, available, install, start, abort, instance, result };
 }
@@ -112,4 +113,61 @@ it("preserves the actual installation rejection", async () => {
   t.install.mockRejectedValueOnce(error);
   await expect(installWakePack()).rejects.toBe(error);
   expect(t.available).not.toHaveBeenCalled();
+});
+
+
+it.each([1, 2])("accepts a final wake match at alternative index %i", async rank => {
+  const t = setup();
+  await t.arm();
+  expect(t.instance.maxAlternatives).toBe(3);
+  const alternatives = [...Array<string>(rank).fill("hey computer"), "hey voxer turn on the lights"];
+  t.result(alternatives, false);
+  t.result(["hey computer", "hello there", "good morning", "hey vauxr"]);
+  expect(t.onWake).not.toHaveBeenCalled();
+  t.result(alternatives);
+  expect(t.onWake).toHaveBeenCalledOnce();
+});
+
+it("accepts a two-token Vauxr alias with continuation and respects surrounding configured words", async () => {
+  const t = setup("available", "Google Chrome", "hello Vauxr assistant");
+  await t.arm();
+  t.result("hello vox herish assistant");
+  t.result("I said hello vox her assistant");
+  t.result("hello vox her");
+  t.result("hello voxerish assistant");
+  expect(t.onWake).not.toHaveBeenCalled();
+  t.result("Hello, vox her assistant. What time is it?");
+  expect(t.onWake).toHaveBeenCalledOnce();
+});
+
+it("does not expand non-Vauxr words into aliases", async () => {
+  const t = setup("available", "Google Chrome", "hello voxer");
+  await t.arm();
+  t.result(["hello vauxr", "hello vox her", "hello computer"]);
+  expect(t.onWake).not.toHaveBeenCalled();
+  t.result("hello voxer time please");
+  expect(t.onWake).toHaveBeenCalledOnce();
+});
+
+it("biases the configured phrase only when both Chrome extensions exist", async () => {
+  const t = setup("available", "Google Chrome", "Hello Computer");
+  const Phrase = vi.fn(function (phrase: string, boost: number) { return { phrase, boost }; });
+  vi.stubGlobal("SpeechRecognitionPhrase", Phrase);
+  await t.arm();
+  expect(Phrase).not.toHaveBeenCalled();
+  t.controller.abort();
+
+  const supported = setup("available", "Google Chrome", "Hello Computer");
+  const instance = Object.assign(supported.instance, { phrases: [] });
+  await supported.arm();
+  expect(Phrase).toHaveBeenCalledExactlyOnceWith("Hello Computer", 5.0);
+  expect(instance.phrases).toEqual([{ phrase: "Hello Computer", boost: 5 }]);
+});
+
+it("starts recognition even when the browser rejects phrase biasing", async () => {
+  const t = setup();
+  vi.stubGlobal("SpeechRecognitionPhrase", function () { throw new Error("NotSupportedError"); });
+  Object.assign(t.instance, { phrases: [] });
+  await t.arm();
+  expect(t.start).toHaveBeenCalledExactlyOnceWith(true);
 });

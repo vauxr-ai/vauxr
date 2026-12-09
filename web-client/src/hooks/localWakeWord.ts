@@ -4,6 +4,8 @@ interface LocalRecognizer extends EventTarget {
   lang: string;
   processLocally: boolean;
   continuous: boolean;
+  maxAlternatives: number;
+  phrases?: object[];
   start(): void;
   abort(): void;
 }
@@ -41,6 +43,34 @@ export function saveWakePhrase(phrase: string) {
 
 function tokens(text: string) {
   return text.toLowerCase().replace(/’/g, "'").match(/[\p{L}\p{M}\p{N}]+(?:'[\p{L}\p{M}\p{N}]+)*/gu) ?? [];
+}
+
+const wakeAlternatives = 3;
+
+function matchesWakePhrase(expected: string[], transcript: string): boolean {
+  const heard = tokens(transcript);
+  let offset = 0;
+  // Only a configured Vauxr token accepts Chrome's common phonetic spellings.
+  return expected.length > 0 && expected.every((word) => {
+    if (word === heard[offset] || (word === "vauxr" && heard[offset] === "voxer")) {
+      offset++;
+      return true;
+    }
+    if (word === "vauxr" && heard[offset] === "vox" && heard[offset + 1] === "her") {
+      offset += 2;
+      return true;
+    }
+    return false;
+  });
+}
+
+function biasWakePhrase(recognizer: LocalRecognizer, phrase: string) {
+  const Phrase = (window as Window & {
+    SpeechRecognitionPhrase?: new (phrase: string, boost: number) => object;
+  }).SpeechRecognitionPhrase;
+  if (!Phrase || !("phrases" in recognizer)) return;
+  try { recognizer.phrases = [new Phrase(phrase, 5.0)]; }
+  catch { /* Recognition still works on builds without contextual biasing. */ }
 }
 
 function speechApi() {
@@ -93,13 +123,16 @@ export function localWakeWord(phrase: () => string = () => defaultWakePhrase): W
           throw new WakePackNeeded(availability === "downloading");
         throw new Error("On-device English recognition is not installed. Use Action.");
       }
-      const expected = tokens(phrase());
+      const configuredPhrase = phrase();
+      const expected = tokens(configuredPhrase);
       const recognizer = new api();
       // Do not fall back to a prefixed or remote speech service.
       if (!("processLocally" in recognizer)) throw new Error("On-device wake word is unavailable. Use Action.");
       recognizer.lang = english;
       recognizer.processLocally = true;
       recognizer.continuous = true;
+      recognizer.maxAlternatives = wakeAlternatives;
+      if (expected.length) biasWakePhrase(recognizer, configuredPhrase);
       await new Promise<void>((resolve, reject) => {
         let ended = false;
         let started = false;
@@ -118,16 +151,17 @@ export function localWakeWord(phrase: () => string = () => defaultWakePhrase): W
           if (signal.aborted || ended) return;
           const speech = event as Event & {
             resultIndex: number;
-            results: ArrayLike<{ isFinal: boolean; 0: { transcript: string } }>;
+            results: ArrayLike<ArrayLike<{ transcript: string }> & { isFinal: boolean }>;
           };
           for (let index = speech.resultIndex; index < speech.results.length; index++) {
             const result = speech.results[index];
             if (!result.isFinal) continue;
             // Require a phrase at the start of the utterance, not inside a word or sentence.
-            const heard = tokens(result[0].transcript);
-            if (expected.length && expected.every((word, offset) => word === heard[offset])) {
-              onWake();
-              return;
+            for (let rank = 0; rank < Math.min(result.length, wakeAlternatives); rank++) {
+              if (matchesWakePhrase(expected, result[rank].transcript)) {
+                onWake();
+                return;
+              }
             }
           }
         });
