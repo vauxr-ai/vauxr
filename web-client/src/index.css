@@ -1204,6 +1204,33 @@ dialog.modal.agent-diagnostics-modal[open] { height:min(720px,calc(100dvh - 24px
     black calc(100% - var(--channel-width) / 2),
     #000a calc(100% - 1px), transparent 100%);
 }
+.talk-panel:not(.talk-compact) .emulator-face {
+  inline-size: 204px;
+  block-size: 204px;
+  padding: 0;
+}
+.talk-panel:not(.talk-compact) .emulator-ring {
+  --channel-width: 46px;
+  inset: 0;
+  box-shadow: none;
+  background: radial-gradient(circle closest-side,
+    transparent 55px,
+    color-mix(in srgb, var(--text), var(--canvas) 64%) 56px,
+    var(--line) 58px,
+    color-mix(in srgb, var(--text), var(--canvas) 77%) 65px,
+    color-mix(in srgb, var(--text), var(--canvas) 82%) 86px,
+    color-mix(in srgb, var(--text), var(--canvas) 89%) 96px,
+    var(--panel-raised) 101px, var(--line) 102px);
+}
+.talk-panel:not(.talk-compact) .emulator-ring canvas {
+  /* Let the inner lip and outer rim remain visible above the light. */
+  mask-image: radial-gradient(circle closest-side,
+    transparent calc(100% - var(--channel-width)),
+    #000b calc(100% - var(--channel-width) + 3px),
+    black calc(100% - var(--channel-width) + 8px),
+    black calc(100% - 8px),
+    #0009 calc(100% - 3px), transparent 100%);
+}
 .emulator-ring .emulator-gesture-texture { position: absolute; inset: 0; }
 .emulator-stage .emulator-action {
   touch-action: manipulation;
@@ -1291,9 +1318,6 @@ dialog.modal.agent-diagnostics-modal[open] { height:min(720px,calc(100dvh - 24px
   background: var(--canvas);
   color: var(--text);
 }
-@media (max-width: 600px) {
-  .emulator-stage .emulator-action { inline-size: 84px; block-size: 84px; }
-}
 .companion-heading { min-width: 0; overflow-wrap: anywhere; }
 .companion-header-actions { display: flex; gap: 8px; align-items: flex-start; flex: none; }
 .companion.is-collapsed .companion-body { display: contents; }
@@ -1343,9 +1367,6 @@ dialog.modal.agent-diagnostics-modal[open] { height:min(720px,calc(100dvh - 24px
   .companion.is-open .emulator-face,
   .companion.is-open .emulator-state,
   .companion.is-open .emulator-wake { grid-column: 1 / -1; }
-  .companion.is-open .emulator-face { padding: 12px; }
-  .companion.is-open .emulator-ring { inset: 3px; --channel-width: 6px; }
-  .companion.is-open .emulator-action { inline-size: 64px; block-size: 64px; }
 }
 
 

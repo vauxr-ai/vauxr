@@ -74,7 +74,12 @@ for (const width of [390, 1280]) {
     const mute = panel.getByRole("switch", { name: "Mic mute" });
     const log = page.getByRole("button", { name: "Show Log" });
     const top = (locator: typeof push) => locator.evaluate(el => el.getBoundingClientRect().top);
-    const geometry = async () => Promise.all([top(push), top(mute), top(log)]);
+    const face = panel.locator(".emulator-face");
+    const ring = panel.locator(".emulator-ring");
+    const geometry = async () => Promise.all([top(face), top(push), top(mute), top(log)]);
+    expect(await face.boundingBox()).toMatchObject({ width: 204, height: 204 });
+    expect(await push.boundingBox()).toMatchObject({ width: 112, height: 112 });
+    await expect(ring).toHaveCSS("--channel-width", "46px");
     await expect(header).toHaveText(/Disconnected/);
     const off = await geometry();
     const power = page.getByRole("switch", { name: "Power" });

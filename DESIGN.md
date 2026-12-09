@@ -283,7 +283,10 @@ Assistant button. Keep the full accessible action name (including Stop or
 Cancel), and put agent selection, session status, and Chat in the expanded view.
 
 Use the same small muted **push** label on the tactile center button in both
-layouts. Set twelve virtual LEDs behind one recessed smoked diffuser, with no
+layouts. On desktop and mobile, the expanded face is 204 px across: a 112 px
+cap inside a 46 px radial diffuser with a subtle inner lip and soft smoked
+outer falloff. Keep the compact dock dimensions unchanged. Set twelve
+virtual LEDs behind one recessed smoked diffuser, with no
 individual dots or spill over the bezel. Keep the unlit channel visible in both
 themes and layouts. A red scan indicates connecting; the 1.5-second boot ripple
 starts with the local chime trigger. Standby sends a pair of spreading waves
