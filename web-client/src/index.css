@@ -322,6 +322,13 @@
   font-size: 12px;
   color: var(--muted);
 }
+.voice-status-line {
+  block-size: 1.5em;
+  line-height: 1.5;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .companion-header button {
   border: 1px solid var(--line);
   border-radius: 8px;
@@ -1255,13 +1262,15 @@ dialog.modal.agent-diagnostics-modal[open] { height:min(720px,calc(100dvh - 24px
 }
 .segmented-control--compact > .segmented-option[data-selected="false"] { color: var(--muted); }
 .emulator-switch:hover:not(:disabled) .segmented-control { border-color: var(--accent); }
+.emulator-gestures[aria-hidden="true"],
+.emulator-wake-settings[aria-hidden="true"] { visibility: hidden; }
 .emulator-gestures > div { display: flex; flex-wrap: wrap; justify-content: center; }
 .emulator-gestures summary { font-size: 12px; color: var(--muted); cursor: pointer; }
 .emulator-gestures button { padding: 5px 10px; }
-.emulator-stage .emulator-state { margin: 0; color: var(--text); font-weight: 600; }
-.emulator-stage .emulator-wake { margin: 0; color: var(--muted); max-inline-size: min(32ch, 100%); overflow-wrap: anywhere; font-size: 12px; }
+.emulator-stage .emulator-state { inline-size: 100%; contain: inline-size; margin: 0; color: var(--text); font-weight: 600; }
+.emulator-stage .emulator-wake { margin: 0; color: var(--muted); inline-size: min(32ch, 100%); contain: inline-size; overflow-wrap: anywhere; font-size: 12px; }
 .emulator-wake p { margin: 0; }
-.emulator-wake-callout { display: grid; justify-items: start; gap: 6px; padding: 8px; text-align: start; }
+.emulator-wake-callout { margin-block-start: 4px; display: grid; justify-items: start; gap: 6px; padding: 8px; text-align: start; }
 .emulator-wake-callout button, .emulator-wake-settings button { padding: 6px 8px; min-block-size: 32px; }
 .emulator-wake-settings { margin-block-start: 4px; }
 .emulator-wake-settings summary { cursor: pointer; }

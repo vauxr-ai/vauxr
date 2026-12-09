@@ -146,7 +146,7 @@ export default function Companion({
           <div className="companion-heading">
             <span className="eyebrow">Voice Assistant</span>
             <h2>{route}</h2>
-            <p role="status">{state}</p>
+            <p role="status" className="voice-status-line" title={state}>{state}</p>
           </div>
         )}
         <div className="companion-header-actions">

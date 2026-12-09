@@ -831,7 +831,8 @@ function OwnerApp() {
             micMuted={micMuted}
             wakeStatus={wake.message}
             wakePack={wake.pack}
-            wakeSettings={wake.showSettings ? {
+            wakeSettings={wake.settingsSupported ? {
+              available: wake.settingsAvailable,
               phrase: wakePhrase,
               save: phrase => {
                 if (phrase === wakePhrase) return;

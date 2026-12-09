@@ -288,9 +288,12 @@ pixels. Use a restrained conic bezel, a small bloom on each lit pixel, and
 unlit lenses in idle or when powered off. Show a red scan while connecting,
 a pond ripple for boot and standby, and distinct Standard, Live, processing,
 speaking, follow-up, announcement, error, and mic-mute patterns. Keep the state
-readable in text without relying on the LEDs. With reduced motion, use steady
-pixels and instant switch changes. Play local boot and gesture feedback through
-the same volume and output-mute controls as regular playback.
+readable in text without relying on the LEDs. Reserve a single line for the
+header status and wheel state, and keep the wake status slot below the gestures
+when detection is disarmed. Truncate only visually; keep the full live status
+text. With reduced motion, use steady pixels and instant switch changes. Play
+local boot and gesture feedback through the same volume and output-mute
+controls as regular playback.
 
 In Standard or Live hands-free, Action wakes an idle device, cancels processing,
 or stops a reply. Thinking is Standard-only; Live shows its current listening,

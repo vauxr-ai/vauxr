@@ -59,7 +59,8 @@ export function useBrowserWake(client: VauxrClient, eligible: boolean, phrase: s
   return {
     armed: eligible && !installing && !!state.armed,
     message: eligible ? (!state.armed && installError || state.message) : undefined,
-    showSettings: eligible && supportsLocalWake(),
+    settingsSupported: supportsLocalWake(),
+    settingsAvailable: eligible,
     pack: installing || (eligible && state.pack) ? {
       downloading: installing || !!state.pack?.downloading,
       installing,

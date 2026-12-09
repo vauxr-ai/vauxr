@@ -34,6 +34,70 @@ test.beforeEach(async ({ page }) => {
   });
 });
 
+for (const width of [390, 1280]) {
+  test(`Voice Assistant keeps push geometry across voice states at ${width}px`, async ({ page, server }) => {
+    await page.setViewportSize({ width, height: 844 });
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.addInitScript(() => {
+      Object.defineProperty(navigator, "userAgentData", {
+        configurable: true, value: { brands: [{ brand: "Google Chrome" }] },
+      });
+      class LocalSpeech extends EventTarget {
+        static async available() { return "available"; }
+        processLocally = false;
+        start() { this.dispatchEvent(new Event("start")); }
+        abort() {}
+      }
+      Object.defineProperty(window, "SpeechRecognition", { configurable: true, value: LocalSpeech });
+    });
+    let speak!: () => void;
+    let voiceStarted = false;
+    await page.routeWebSocket(/\/device$/, ws => {
+      ws.onMessage(message => {
+        if (typeof message !== "string") return;
+        const { type } = JSON.parse(message);
+        if (type === "hello") ws.send(JSON.stringify({ type: "hello" }));
+        if (type === "voice.start") { voiceStarted = true; ws.send(JSON.stringify({ type: "ready" })); }
+      });
+      speak = () => {
+        ws.send(JSON.stringify({ type: "audio.start", sample_rate: 16000 }));
+        const playback = Buffer.alloc(32003); playback[0] = 2;
+        ws.send(playback);
+      };
+    });
+    await login(page, server);
+    const expand = page.getByRole("button", { name: "Expand Voice Assistant" });
+    if (await expand.isVisible()) await expand.click();
+    const panel = page.getByRole("complementary", { name: "Talk panel" });
+    const push = panel.locator("button.emulator-action", { hasText: /^push$/ });
+    const header = page.locator(".companion-header [role=status]");
+    const mute = panel.getByRole("switch", { name: "Mic mute" });
+    const log = page.getByRole("button", { name: "Show Log" });
+    const top = (locator: typeof push) => locator.evaluate(el => el.getBoundingClientRect().top);
+    const geometry = async () => Promise.all([top(push), top(mute), top(log)]);
+    await expect(header).toHaveText(/Disconnected/);
+    const off = await geometry();
+    const power = page.getByRole("switch", { name: "Power" });
+    await power.click();
+    await expect(header).toHaveText("Ready · On-device wake active");
+    await expect(panel.getByText(/On-device wake word ready/)).toBeVisible();
+    expect(await geometry()).toEqual(off);
+    const settingsTop = await top(panel.getByText("Wake phrase", { exact: true }));
+    await push.click();
+    await expect(header).toHaveText("Listening");
+    await expect(panel.getByText(/On-device wake word ready/)).toHaveCount(0);
+    expect(await geometry()).toEqual(off);
+    expect(await top(panel.locator(".emulator-wake-settings summary"))).toBe(settingsTop);
+    await page.evaluate(() => { (window as any).voiceTest.gain.gain.value = 0.2; });
+    await expect.poll(() => voiceStarted).toBe(true);
+    await page.evaluate(() => { (window as any).voiceTest.gain.gain.value = 0; });
+    await expect(header).toHaveText("Thinking");
+    speak();
+    await expect(header).toHaveText("Speaking");
+    expect(await geometry()).toEqual(off);
+  });
+}
+
 test("Talk segments real worklet PCM, barges in, persists modes and keeps button geometry", async ({ page, server }) => {
   test.setTimeout(60000);
   const messages: string[] = [];

@@ -105,6 +105,9 @@ export default function DeviceEmulator(props: Props) {
     : props.state === VauxrState.PROCESSING ? "Cancel processing" :
     [VauxrState.SPEAKING, VauxrState.ANNOUNCING].includes(props.state) ? "Stop reply" :
     stopping ? "Stop listening" : "Wake device";
+  const stateText = (props.state === VauxrState.LISTENING && props.mode === "live"
+    ? "Live listening" : stateLabel[props.state]) + (props.micMuted ? " · Mic muted" : "");
+
   return (
     <div className="voice-stage emulator-stage" data-state={props.state}>
       <div className="emulator-face">
@@ -138,21 +141,19 @@ export default function DeviceEmulator(props: Props) {
           </button>
         )}
       </div>
-      <p role="status" className="emulator-state">
-        {props.state === VauxrState.LISTENING && props.mode === "live" ? "Live listening" : stateLabel[props.state]}{props.micMuted ? " · Mic muted" : ""}
-      </p>
+      <p role="status" className="emulator-state voice-status-line" title={stateText}>{stateText}</p>
       <EmulatorSwitch label="Mic mute" checked={props.micMuted}
         disabled={!props.powered} onToggle={props.onMicMute} />
-      {props.powered && <details className="emulator-gestures">
+      <details className="emulator-gestures" key={String(props.powered)} aria-hidden={!props.powered || undefined}>
         <summary>Action gestures</summary>
         <div>
           <button type="button" onClick={() => explicitGesture("double_press")}>Double press</button>
           <button type="button" onClick={() => explicitGesture("triple_press")}>Triple press</button>
           <button type="button" onClick={() => explicitGesture("long_press")}>Long press</button>
         </div>
-      </details>}
-      {!props.micMuted && <EmulatorWake
-        wakeStatus={props.wakeStatus} wakePack={props.wakePack} wakeSettings={props.wakeSettings} />}
+      </details>
+      <EmulatorWake wakeStatus={props.micMuted ? undefined : props.wakeStatus}
+        wakePack={props.micMuted ? undefined : props.wakePack} wakeSettings={props.wakeSettings} />
     </div>
   );
 }
