@@ -44,8 +44,8 @@
 
 ## Shared contributor guidance
 
-Read [ARCHITECTURE.md](ARCHITECTURE.md) for system boundaries and protocols and
-[ROADMAP.md](ROADMAP.md) for planned work before coding. Vauxr is a self-hosted
+Read [ARCHITECTURE.md](ARCHITECTURE.md) for system boundaries and protocols before
+coding. Vauxr is a self-hosted
 asyncio/aiohttp voice gateway connecting devices to STT, LLM and TTS backends.
 
 ### Package layout

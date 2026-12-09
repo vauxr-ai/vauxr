@@ -31,7 +31,7 @@ function body. Paths are relative to the repository root.
 
 Exclusions: lockfiles, binary assets, bundled `plugins/openclaw-*.tgz`, generated
 build outputs and dependencies. `firmware/` contains no tracked files at this
-revision. ROADMAP, DESIGN, config examples and legacy Postman coverage are not
+revision. DESIGN, config examples and legacy Postman coverage are not
 certified by this review. The inventory traversed first-party subsystem ownership;
 it does **not** imply every first-party file was deeply reviewed.
 

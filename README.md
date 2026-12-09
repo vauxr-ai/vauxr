@@ -120,7 +120,6 @@ migrated automatically. Verify compatible server, plugin and firmware revisions
 before upgrading.
 
 Other backends can implement the [agent protocol](ARCHITECTURE.md).
-Planned work is tracked in the [roadmap](ROADMAP.md).
 
 ## License
 
