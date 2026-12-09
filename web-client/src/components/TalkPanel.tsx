@@ -12,6 +12,7 @@ export type TalkMode = "hold" | "toggle" | "realtime";
 interface Props extends EmulatorWakeProps {
   emulator?: boolean;
   deviceState?: VauxrState;
+  bootAt?: number | null;
   micMuted?: boolean;
   onMicMute?: () => void;
   onAction?: () => void;
@@ -102,6 +103,7 @@ export default function TalkPanel(props: Props) {
     >
       {props.emulator ? <DeviceEmulator
         state={props.deviceState ?? VauxrState.DISCONNECTED}
+        bootAt={props.bootAt ?? null}
         mode={talkMode === "realtime" ? "live" : "standard"}
         powered={isConnected}
         disabled={buttonDisabled || !!props.micMuted}

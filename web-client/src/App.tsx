@@ -647,12 +647,14 @@ function OwnerApp() {
   const isConnected = (CONNECTED_STATES as readonly string[]).includes(
     ws.state,
   );
-  const [booted, setBooted] = useState(false);
+  const [bootAt, setBootAt] = useState<number | null>(null);
   const playbackEnabled = useRef(false);
   useEffect(() => {
-    if (!isConnected) { setBooted(false); return; }
+    if (!isConnected) { setBootAt(null); return; }
+    // Anchor the ring to the chime trigger, not to a render or an expand/collapse.
+    const started = performance.now();
     if (playbackEnabled.current) audio.cue("boot");
-    setBooted(true);
+    setBootAt(started);
   }, [isConnected, audio]);
   const handleMicMute = () => {
     const muted = !micMutedRef.current;
@@ -692,7 +694,7 @@ function OwnerApp() {
   // Talk mode selects turn policy; a configured WebRTC Standard route is not Live.
   const standardTurn = talkMode !== "realtime" && liveState === "stopped";
   const deviceState = enrollingBrowser || ws.state === "connecting" ||
-    (powerRequested && ws.state === "disconnected") || (!booted && isConnected)
+    (powerRequested && ws.state === "disconnected") || (bootAt === null && isConnected)
     ? VauxrState.CONNECTING
     : voiceConflict || modeError ? VauxrState.ERROR
       : liveState !== "stopped" ? client.state
@@ -828,6 +830,7 @@ function OwnerApp() {
           <TalkPanel
             emulator
             deviceState={deviceState}
+            bootAt={bootAt}
             micMuted={micMuted}
             wakeStatus={wake.message}
             wakePack={wake.pack}

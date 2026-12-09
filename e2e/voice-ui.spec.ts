@@ -370,7 +370,7 @@ test("Power stays in the upper-right and Action recognizes physical-style gestur
   await expect(action).toBeEnabled();
 });
 
-test("emulator switches and twelve LED lenses render on desktop and mobile in both themes", async ({ page, server }) => {
+test("emulator switches and diffused LED channel render on desktop and mobile in both themes", async ({ page, server }) => {
   await page.routeWebSocket(/\/device$/, socket => {
     socket.onMessage(message => {
       if (typeof message === "string" && JSON.parse(message).type === "hello") {
@@ -390,10 +390,12 @@ test("emulator switches and twelve LED lenses render on desktop and mobile in bo
   await expect(power.locator('[data-selected="true"]')).toHaveText("On");
   await expect(mute).toBeEnabled();
 
-  const pixels = page.locator(".emulator-pixel");
-  await expect(pixels).toHaveCount(12);
+  const diffuser = page.locator(".emulator-ring canvas");
+  await expect(diffuser).toBeVisible();
+  const diffuserAlpha = () => diffuser.evaluate((canvas: HTMLCanvasElement) =>
+    canvas.getContext("2d")!.getImageData(canvas.width / 2, 1, 1, 1).data[3]);
   await page.emulateMedia({ reducedMotion: "reduce" });
-  await expect(pixels.first()).toHaveCSS("--pixel-intensity", "0.000");
+  await expect.poll(diffuserAlpha).toBe(0);
 
   for (const theme of ["light", "dark"]) {
     await page.setViewportSize({ width: 1280, height: 844 });
@@ -403,7 +405,7 @@ test("emulator switches and twelve LED lenses render on desktop and mobile in bo
       const action = page.getByRole("button", { name: "Action: Wake device" });
       await action.focus();
       await page.keyboard.press("Space");
-      await expect(pixels.first()).toHaveCSS("--pixel-intensity", "0.420");
+      await expect.poll(diffuserAlpha).toBe(107);
       await capture(page, `emulator-${width}-${theme}`);
 
       await mute.focus();
@@ -411,7 +413,7 @@ test("emulator switches and twelve LED lenses render on desktop and mobile in bo
       await expect(mute).toBeFocused();
       await expect(mute).toHaveAttribute("aria-checked", "true");
       await expect(mute.locator('[data-selected="true"]')).toHaveText("On");
-      await expect(pixels.first()).toHaveCSS("--pixel-intensity", "0.240");
+      await expect.poll(diffuserAlpha).toBe(61);
       await expect(action).toBeDisabled();
       if (width === 390 && theme === "dark") await capture(page, "emulator-390-dark-muted");
       await page.keyboard.press("Enter");
@@ -422,7 +424,7 @@ test("emulator switches and twelve LED lenses render on desktop and mobile in bo
   }
   await power.click();
   await expect(power).toHaveAttribute("aria-checked", "false");
-  await expect(pixels.first()).toHaveCSS("--pixel-intensity", "0.000");
+  await expect.poll(diffuserAlpha).toBe(0);
 });
 
 test("local speech pack requires an explicit install and respects mute while downloading", async ({ page, server }) => {

@@ -2,19 +2,28 @@ import { VauxrState, type VauxrMode } from "@vauxr/sdk";
 
 export const pixelCount = 12;
 export const bootSeconds = 1.5;
+export const standbySeconds = 2.1;
 const turn = Math.PI * 2;
 const wrap = (n: number, period: number) => ((n % period) + period) % period;
-const distance = (a: number, b: number) => Math.abs(wrap(a - b + 6, 12) - 6);
+const distance = (a: number, b: number) => {
+  const half = pixelCount / 2;
+  return Math.abs(wrap(a - b + half, pixelCount) - half);
+};
 const pulse = (t: number, period: number) => (1 + Math.cos(turn * t / period)) / 2;
 export type Pixel = readonly [hue: number, intensity: number];
 
 function ripple(i: number, t: number, origin: number): Pixel {
   const d = distance(i, origin);
-  const elapsed = t - d * .115;
-  if (t < .16 && d === 0) return [190, .95 * pulse(t, .32)];
-  if (elapsed < 0 || elapsed >= .76) return [0, 0];
-  const crest = Math.min(3, Math.floor(elapsed / .19));
-  return [[192, 224, 268, 315][crest], .22 * Math.sin(Math.PI * (elapsed % .19) / .19) ** 2 * (1 - crest * .16)];
+  const age = t - d * .105;
+  if (age < 0 || age >= .83) return [0, 0];
+  // Each point blooms as the crest arrives, then carries its fading colored wake.
+  // Distance on the circle sends the two fronts in opposite directions.
+  const rise = Math.min(1, (age + (d === 0 ? .085 : 0)) / .085);
+  const fade = 1 - Math.max(0, (age - .38) / .45);
+  const hue = age < .25 ? 190 + 32 * (age / .25)
+    : age < .53 ? 222 + 47 * ((age - .25) / .28)
+    : 269 + 48 * ((age - .53) / .30);
+  return [hue, (d === 0 ? .90 : .82) * Math.sin(rise * Math.PI / 2) * fade ** .8];
 }
 
 // Pure frame sampler: time and the ripple origin are supplied by the renderer.
@@ -40,9 +49,9 @@ export function samplePixel(state: VauxrState, i: number, t: number, origin: num
       return [i * 30, (.6 + .4 * wave) * .7];
     }
     case VauxrState.STANDBY:
-      return ripple(i, t % 1.86, origin);
+      return ripple(i, t % standbySeconds, origin);
     case VauxrState.PROCESSING: {
-      const d = Math.min(...[0, 4, 8].map(offset => distance(i, offset + t * 24)));
+      const d = distance(i * 3, t * 72) / 3;
       return [280, .7 * Math.exp(-d * d / 1.4)];
     }
     case VauxrState.SPEAKING: return [211, .25 + .75 * pulse(t, 1)];

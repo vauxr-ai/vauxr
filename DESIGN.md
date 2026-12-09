@@ -104,7 +104,7 @@ spacing:
   control: 16px
   panel: 24px
 components:
-  device-led-lens:
+  device-led-channel:
     backgroundColor: "{colors.line-dark}"
   button-primary:
     textColor: "#ffffff"
@@ -283,15 +283,18 @@ Assistant button. Keep the full accessible action name (including Stop or
 Cancel), and put agent selection, session status, and Chat in the expanded view.
 
 Use the same small muted **push** label on the tactile center button in both
-layouts. Center it inside twelve evenly spaced circular LED
-pixels. Use a restrained conic bezel, a small bloom on each lit pixel, and
-unlit lenses in idle or when powered off. Show a red scan while connecting,
-a pond ripple for boot and standby, and distinct Standard, Live, processing,
-speaking, follow-up, announcement, error, and mic-mute patterns. Keep the state
+layouts. Set twelve virtual LEDs behind one recessed smoked diffuser, with no
+individual dots or spill over the bezel. Keep the unlit channel visible in both
+themes and layouts. A red scan indicates connecting; the 1.5-second boot ripple
+starts with the local chime trigger. Standby sends a pair of spreading waves
+from one point, fading cyan → blue → violet → magenta into a quiet pause.
+Retain the Standard rainbow sweep, organic Live wave, three purple processing
+lobes, blue speaking, orange follow-up, magenta announcement, steady red mute,
+and three red error blinks. Keep the state
 readable in text without relying on the LEDs. Reserve a single line for the
 header status and wheel state, and keep the wake status slot below the gestures
 when detection is disarmed. Truncate only visually; keep the full live status
-text. With reduced motion, use steady pixels and instant switch changes. Play
+text. With reduced motion, use steady channel colors and instant switch changes. Play
 local boot and gesture feedback through the same volume and output-mute
 controls as regular playback.
 
