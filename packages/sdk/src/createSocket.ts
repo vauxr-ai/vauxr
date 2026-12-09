@@ -17,6 +17,8 @@ export interface LogEntry {
 }
 
 export interface UseWebSocketOpts {
+  reconnect?: boolean | { initialDelayMs?: number; maxDelayMs?: number };
+  onTransportLost?: () => void;
   onControl?: (message: Control) => void;
   onPushAudio?: (pcm: ArrayBuffer, sampleRate: number) => void;
   onReady: () => void;
@@ -50,128 +52,189 @@ export function createSocket(opts: UseWebSocketOpts) {
     setLog([]);
   };
 
+  let retry: ReturnType<typeof setTimeout> | undefined;
+  let attempts = 0;
+  let stopped = true;
+  let terminal = false;
+  let generation = 0;
+  let authenticated = false;
   const connect = (url: string, deviceId: string, token: string) => {
-      if (wsRef.current) return;
-      seqRef.current = rxAudioFrames.current = 0;
-      setConnectionError("");
-      addLog("sys", `Connecting to ${url}`);
-      let ws: WebSocket;
-      try { ws = new WebSocket(url); } catch {
-        setConnectionError("Invalid or unavailable device WebSocket.");
-        return;
-      }
-      setState("connecting");
-      ws.binaryType = "arraybuffer";
-      wsRef.current = ws;
-
-      deviceIdRef.current = deviceId;
-      tokenRef.current = token;
-
-      ws.onopen = () => {
-        if (wsRef.current !== ws) {
-          ws.close();
-          return;
-        }
-        ws.send(
-          JSON.stringify({
-            type: "hello",
-            device_id: deviceId,
-            token,
-            caps: ["ws", "webrtc", "realtime.followup"],
-          }),
-        );
-        addLog("sys", "WebSocket open; authenticating scoped browser device");
-      };
-
-      let audioRate = 22050;
-      ws.onmessage = (ev) => {
-        if (wsRef.current !== ws) return;
-        if (ev.data instanceof ArrayBuffer) {
-          // Three header bytes must be followed by at least one whole 16-bit PCM sample.
-          if (ev.data.byteLength < 5 || ev.data.byteLength % 2 === 0) return;
-          const view = new DataView(ev.data);
-          const frameType = view.getUint8(0);
-          if (frameType === 0x02 || frameType === 0x03) {
-            const payload = ev.data.slice(3);
-            rxAudioFrames.current++;
-            const label = frameType === 0x03 ? "push" : "tts";
-            if (rxAudioFrames.current === 1) {
-              addLog(
-                "rx",
-                `First ${label} audio frame, ${payload.byteLength} bytes`,
-              );
-            }
-            // Addressed audio is not a response to the current microphone turn.
-            if (frameType === 0x03) opts.onPushAudio?.(payload, audioRate);
-            else opts.onAudioFrame(payload);
-          }
-          return;
-        }
-        try {
-          const msg = JSON.parse(ev.data as string);
-          addLog(
-            "rx",
-            `Server message: ${typeof msg.type === "string" ? msg.type.replace(/[^a-zA-Z._-]/g, "").slice(0, 40) : "unknown"}`,
-          );
-          opts.onControl?.(msg);
-          switch (msg.type) {
-            case "hello":
-            case "ready":
-              setState("connected");
-              opts.onReady();
-              break;
-            case "transcript":
-              // Standard enters processing when capture ends, not when transcript text arrives.
-              opts.onTranscript(msg.text);
-              break;
-            case "audio.start":
-              if (typeof msg.sample_rate === "number") {
-                audioRate = msg.sample_rate;
-                opts.onAudioStart(msg.sample_rate);
-              }
-              break;
-            case "audio.end": {
-              const followUp = msg.follow_up === true;
-              addLog(
-                "sys",
-                `Playback done, ${rxAudioFrames.current} audio frames received${followUp ? " (follow-up)" : ""}`,
-              );
-              rxAudioFrames.current = 0;
-              setState("connected");
-              opts.onAudioEnd(followUp);
-              break;
-            }
-            case "error":
-              opts.onError(msg.code, msg.message);
-              break;
-          }
-        } catch {
-          addLog("rx", "Unparseable server message");
-        }
-      };
-
-      ws.onclose = () => {
-        if (wsRef.current !== ws) return;
-        setState("disconnected");
-        addLog("sys", "WebSocket closed");
-        if (wsRef.current === ws) {
-          wsRef.current = null;
+      if (wsRef.current || retry) return;
+      stopped = false;
+      terminal = false;
+      const currentGeneration = ++generation;
+      const schedule = () => {
+        if (stopped || terminal || !opts.reconnect) {
           tokenRef.current = "";
+          setState("disconnected");
+          return;
         }
+        setConnectionError("");
+        setState("connecting");
+        const config = typeof opts.reconnect === "object" ? opts.reconnect : {};
+        const initial = config.initialDelayMs ?? 1000;
+        const maximum = config.maxDelayMs ?? 15000;
+        const cap = Math.min(maximum, initial * 2 ** Math.min(attempts++, 30));
+        // Fence callbacks even if a cancelled timer was already queued.
+        retry = setTimeout(() => {
+          if (stopped || generation !== currentGeneration) return;
+          retry = undefined;
+          open();
+        }, Math.random() * cap);
       };
-
-      ws.onerror = () => {
+      const open = () => {
+        if (wsRef.current) return;
+        seqRef.current = rxAudioFrames.current = 0;
+        setConnectionError("");
+        addLog("sys", `Connecting to ${url}`);
+        let ws: WebSocket;
+        try { ws = new WebSocket(url); } catch {
+          setConnectionError("Invalid or unavailable device WebSocket.");
+          stopped = true;
+          setState("disconnected");
+          return;
+        }
+        ws.binaryType = "arraybuffer";
+        wsRef.current = ws;
+        setState("connecting");
         if (wsRef.current !== ws) return;
-        setConnectionError(
-          "Browser voice connection failed. Disconnect before retrying.",
-        );
-        addLog("sys", "WebSocket error");
+
+        deviceIdRef.current = deviceId;
+        tokenRef.current = token;
+
+        ws.onopen = () => {
+          if (wsRef.current !== ws) {
+            ws.close();
+            return;
+          }
+          ws.send(
+            JSON.stringify({
+              type: "hello",
+              device_id: deviceId,
+              token,
+              caps: ["ws", "webrtc", "realtime.followup"],
+            }),
+          );
+          addLog("sys", "WebSocket open; authenticating scoped browser device");
+        };
+
+        let audioRate = 22050;
+        authenticated = false;
+        ws.onmessage = (ev) => {
+          if (wsRef.current !== ws) return;
+          if (ev.data instanceof ArrayBuffer) {
+            if (!authenticated) return;
+            // Three header bytes must be followed by at least one whole 16-bit PCM sample.
+            if (ev.data.byteLength < 5 || ev.data.byteLength % 2 === 0) return;
+            const view = new DataView(ev.data);
+            const frameType = view.getUint8(0);
+            if (frameType === 0x02 || frameType === 0x03) {
+              const payload = ev.data.slice(3);
+              rxAudioFrames.current++;
+              const label = frameType === 0x03 ? "push" : "tts";
+              if (rxAudioFrames.current === 1) {
+                addLog(
+                  "rx",
+                  `First ${label} audio frame, ${payload.byteLength} bytes`,
+                );
+              }
+              // Addressed audio is not a response to the current microphone turn.
+              if (frameType === 0x03) opts.onPushAudio?.(payload, audioRate);
+              else opts.onAudioFrame(payload);
+            }
+            return;
+          }
+          try {
+            const msg = JSON.parse(ev.data as string);
+            addLog(
+              "rx",
+              `Server message: ${typeof msg.type === "string" ? msg.type.replace(/[^a-zA-Z._-]/g, "").slice(0, 40) : "unknown"}`,
+            );
+            // A WebSocket open is not proof of device authentication.
+            if (!authenticated && msg.type !== "hello" && msg.type !== "error") return;
+            if (msg.type === "hello") authenticated = true;
+            opts.onControl?.(msg);
+            if (wsRef.current !== ws) return;
+            switch (msg.type) {
+              case "hello":
+                attempts = 0;
+                setConnectionError("");
+                setState("connected");
+                opts.onReady();
+                break;
+              case "ready":
+                if (state() === "connecting") break;
+                setState("connected");
+                opts.onReady();
+                break;
+              case "transcript":
+                // Standard enters processing when capture ends, not when transcript text arrives.
+                opts.onTranscript(msg.text);
+                break;
+              case "audio.start":
+                if (typeof msg.sample_rate === "number") {
+                  audioRate = msg.sample_rate;
+                  opts.onAudioStart(msg.sample_rate);
+                }
+                break;
+              case "audio.end": {
+                const followUp = msg.follow_up === true;
+                addLog(
+                  "sys",
+                  `Playback done, ${rxAudioFrames.current} audio frames received${followUp ? " (follow-up)" : ""}`,
+                );
+                rxAudioFrames.current = 0;
+                setState("connected");
+                opts.onAudioEnd(followUp);
+                break;
+              }
+              case "error":
+                if (msg.code === "UNAUTHORIZED" || msg.code === "FORBIDDEN") {
+                  terminal = true;
+                  setConnectionError("Device authorization failed.");
+                  ws.close();
+                }
+                opts.onError(msg.code, msg.message);
+                break;
+            }
+          } catch {
+            addLog("rx", "Unparseable server message");
+          }
+        };
+
+        ws.onclose = (event) => {
+          if (wsRef.current !== ws) return;
+          wsRef.current = null;
+          authenticated = false;
+          if (event?.code === 4003) {
+            terminal = true;
+            setConnectionError("Device authorization revoked.");
+          }
+          if (!terminal && opts.reconnect) setState("connecting");
+          addLog("sys", "WebSocket closed");
+          opts.onTransportLost?.();
+          schedule();
+        };
+
+        ws.onerror = () => {
+          if (wsRef.current !== ws) return;
+          if (!opts.reconnect) setConnectionError("Browser voice connection failed. Disconnect before retrying.");
+          addLog("sys", "WebSocket error");
+        };
       };
+      open();
     };
 
   const disconnect = () => {
-    wsRef.current?.close();
+    stopped = true;
+    generation++;
+    clearTimeout(retry);
+    retry = undefined;
+    attempts = 0;
+    const ws = wsRef.current;
     wsRef.current = null;
+    authenticated = false;
+    ws?.close();
     tokenRef.current = "";
     setState("disconnected");
     setConnectionError("");
@@ -179,7 +242,7 @@ export function createSocket(opts: UseWebSocketOpts) {
 
   const sendVoiceStart = () => {
     const ws = wsRef.current;
-    if (!ws || ws.readyState !== WebSocket.OPEN) return;
+    if (!ws || !authenticated || ws.readyState !== WebSocket.OPEN) return;
     seqRef.current = 0;
     const msg = {
       type: "voice.start",
@@ -192,7 +255,7 @@ export function createSocket(opts: UseWebSocketOpts) {
 
   const sendAudioFrame = (pcm: Int16Array) => {
     const ws = wsRef.current;
-    if (!ws || ws.readyState !== WebSocket.OPEN) return;
+    if (!ws || !authenticated || ws.readyState !== WebSocket.OPEN) return;
     const seq = seqRef.current++;
     if (seq === 0) addLog("tx", `First audio frame, ${pcm.length} samples`);
     const buf = new ArrayBuffer(3 + pcm.byteLength);
@@ -207,7 +270,7 @@ export function createSocket(opts: UseWebSocketOpts) {
 
   const sendJson = (msg: Record<string, unknown>) => {
       const ws = wsRef.current;
-      if (!ws || ws.readyState !== WebSocket.OPEN) return;
+      if (!ws || !authenticated || ws.readyState !== WebSocket.OPEN) return;
       ws.send(JSON.stringify(msg));
       addLog("tx", typeof msg.type === "string" ? msg.type : "Control message");
     };

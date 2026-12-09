@@ -2,7 +2,7 @@
 
 The Vauxr platform SDK for JavaScript and TypeScript. The current package
 ships browser voice device support: transport and media adapters, with enrollment,
-UI and retry left to your app. This browser API is the counterpart to the
+UI left to your app. This browser API is the counterpart to the
 `vauxr_client` ESP-IDF component. Dedicated HTTP and agent subpaths are not
 included in this version.
 
@@ -37,7 +37,7 @@ export function connectVoice(button: HTMLButtonElement, url: string, deviceId: s
 
 Use an absolute `ws://` or `wss://` URL ending in `/device`, without credentials,
 query or fragment. Use HTTPS (with WSS) or localhost for browser media access.
-Handle synchronous connection errors at the call site. If the client can't reach
+Unexpected connection loss releases media and retries with jittered exponential backoff (starting with a 1-second ceiling, doubling to a 15-second ceiling by default). The client remains `CONNECTING` until an authenticated hello returns it to `IDLE`. Authorization failures and revocation stop retries. Configure `reconnect: false` to opt out, or `reconnect: { initialDelayMs: 1000, maxDelayMs: 15000 }` to set bounds. Explicit `disconnect()` cancels any pending retry. A wake detector armed at transport loss is rearmed after authentication unless the host disarms it. Handle synchronous connection errors at the call site. If the client can't reach
 `IDLE`, check the endpoint and enrollment before diagnosing audio. A Standard
 reply also needs a configured agent and speech services. Don't put device
 credentials in source, query strings or console logs.
@@ -46,7 +46,7 @@ credentials in source, query strings or console logs.
 
 | Method | What it does |
 | --- | --- |
-| `connect(url, deviceId, token)`, `disconnect()` | Open the device session; or close it and release media and wake detection. The host owns retry. |
+| `connect(url, deviceId, token)`, `disconnect()` | Open the device session; or close it and release media and wake detection. Unexpected disconnects retry by default; explicit disconnect cancels retries. |
 | `setMode("standard" \| "live")` | Select turn behavior; changing mode cancels the current turn. Read the selected `client.mode` (`VauxrMode`); Standard is the default. |
 | `action()` | Start from idle or follow-up, resume from Standby, or cancel an active turn. Call directly from a user gesture when browser media needs unlocking. |
 | `endUtterance()`, `cancel()` | Finish Standard capture and request a reply; in Live this method does nothing (server VAD ends the turn). Use `cancel()` to abort in either mode. |
@@ -77,9 +77,9 @@ WebSocket and Live turns over WebRTC.
 | State | Meaning |
 | --- | --- |
 | `DISCONNECTED` | No device connection. |
-| `CONNECTING` | Opening the device connection or preparing Live media, including microphone permission. |
+| `CONNECTING` | Opening or retrying the device connection, or awaiting microphone permission. |
 | `IDLE` | Connected and ready for Action, with no conversation microphone or retained peer. |
-| `LISTENING` | Capturing speech in the selected mode. |
+| `LISTENING` | Capturing speech in the selected mode, or negotiating a Live connection. |
 | `PROCESSING` | A Standard utterance has ended and the reply has not started. |
 | `SPEAKING` | Playing the current turn's reply. |
 | `FOLLOW_UP` | The microphone is open for the next utterance. Live keeps it open when the server allows follow-up. |

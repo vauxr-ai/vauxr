@@ -552,7 +552,10 @@ async def test_lifecycle_revoke_closes_idle_socket_before_owner_response(role):
         )
         assert response.status == 200
         assert (await response.json())["state"] == "revoked"
-        assert (await ws.receive(timeout=2)).type == WSMsgType.CLOSE
+        closed = await ws.receive(timeout=2)
+        assert closed.type == WSMsgType.CLOSE
+        if role == "device":
+            assert closed.data == 4003
         assert not app[LIFECYCLE].store.authenticate(token)
 
 

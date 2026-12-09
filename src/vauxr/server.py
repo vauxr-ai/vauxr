@@ -187,7 +187,9 @@ async def _authorize_message(ws: web.WebSocketResponse, ctx: ConnectionCtx, msg:
 
         async def close_revoked() -> None:
             if not teardown:
-                teardown.append(auth_connections.Teardown(ws.close))
+                teardown.append(auth_connections.Teardown(
+                    lambda: ws.close(code=4003, message=b"authorization revoked")
+                ))
                 live = registry.get(ctx.device_id)
                 if live is None or live.ws is ws:
                     registry.abort_active_turn(ctx.device_id)
