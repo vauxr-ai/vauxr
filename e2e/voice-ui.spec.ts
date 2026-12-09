@@ -390,7 +390,7 @@ test("emulator switches and diffused LED channel render on desktop and mobile in
   await expect(power.locator('[data-selected="true"]')).toHaveText("On");
   await expect(mute).toBeEnabled();
 
-  const diffuser = page.locator(".emulator-ring canvas");
+  const diffuser = page.locator(".emulator-ring canvas:not(.emulator-gesture-texture)");
   await expect(diffuser).toBeVisible();
   const diffuserAlpha = () => diffuser.evaluate((canvas: HTMLCanvasElement) =>
     canvas.getContext("2d")!.getImageData(canvas.width / 2, 1, 1, 1).data[3]);

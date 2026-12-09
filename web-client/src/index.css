@@ -1204,6 +1204,7 @@ dialog.modal.agent-diagnostics-modal[open] { height:min(720px,calc(100dvh - 24px
     black calc(100% - var(--channel-width) / 2),
     #000a calc(100% - 1px), transparent 100%);
 }
+.emulator-ring .emulator-gesture-texture { position: absolute; inset: 0; }
 .emulator-stage .emulator-action {
   touch-action: manipulation;
   user-select: none;

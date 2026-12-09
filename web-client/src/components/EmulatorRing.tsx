@@ -1,7 +1,9 @@
 import { useLayoutEffect, useRef, type MutableRefObject } from "react";
 import { VauxrState, type DeviceGesture, type VauxrMode } from "@vauxr/sdk";
-import { bootSeconds, gestureDuration, gestureLight, gestureLightingAllowed, gestureSamples, holdLight,
+import { bootSeconds, gestureDuration, gestureLight, gestureLightingAllowed, holdLight,
   holdProgress, lightBlend, pixelCount, samplePixel, standbySeconds } from "./emulatorLights";
+
+import { createGestureTexture } from "./emulatorGestureTexture";
 
 const textureSize = 256;
 
@@ -17,7 +19,24 @@ export default function EmulatorRing({ state, mode, powered, muted, bootAt, cont
   const canvas = useRef<HTMLCanvasElement>(null);
   const effect = useRef<{ gesture: DeviceGesture; start: number } | null>(null);
   const heldSince = useRef<number | null>(null);
-  const blend = useRef(new Float32Array(gestureSamples * 4));
+  const overlay = useRef<HTMLCanvasElement>(null);
+  const texture = useRef<ReturnType<typeof createGestureTexture> | null>(null);
+  useLayoutEffect(() => {
+    const surface = overlay.current;
+    const ctx = surface?.getContext("2d");
+    if (!surface || !ctx) return;
+    const layers = createGestureTexture(surface, ctx);
+    texture.current = layers;
+    layers.resize();
+    const observer = new ResizeObserver(layers.resize);
+    observer.observe(surface);
+    window.addEventListener("resize", layers.resize);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener("resize", layers.resize);
+      texture.current = null;
+    };
+  }, []);
   const bootOrigin = useRef(0);
   useLayoutEffect(() => {
     bootOrigin.current = Math.floor(Math.random() * pixelCount);
@@ -42,7 +61,7 @@ export default function EmulatorRing({ state, mode, powered, muted, bootAt, cont
         if (!allowed) {
           effect.current = null;
           heldSince.current = null;
-          blend.current.fill(0);
+          texture.current?.clear();
         }
         const active = effect.current;
         const gestureAge = active ? (now - active.start) / 1000 : 0;
@@ -64,34 +83,10 @@ export default function EmulatorRing({ state, mode, powered, muted, bootAt, cont
         ctx.clearRect(0, 0, textureSize, textureSize);
         ctx.fillStyle = gradient;
         ctx.fillRect(0, 0, textureSize, textureSize);
-        let hasLight = false;
-        if (allowed && (active || progress || blend.current.some((value) => value > .002))) {
-          const layer = ctx.createConicGradient(-Math.PI / 2, textureSize / 2, textureSize / 2);
-          const values = blend.current;
-          for (let i = 0; i < gestureSamples; i++) {
-            const fraction = i / gestureSamples;
-            const [r, g, b, a] = progress ? holdLight(progress, fraction)
-              : active ? gestureLight(active.gesture, gestureAge, fraction * Math.PI * 2)
-              : [0, 0, 0, 0];
-            const index = i * 4;
-            // Smooth premultiplied light so a dark sample doesn't muddy a fading ember.
-            values[index] += (r * a - values[index]) * alpha;
-            values[index + 1] += (g * a - values[index + 1]) * alpha;
-            values[index + 2] += (b * a - values[index + 2]) * alpha;
-            values[index + 3] += (a - values[index + 3]) * alpha;
-            hasLight ||= values[index + 3] > .002;
-            const opacity = values[index + 3];
-            const color = opacity > .002
-              ? `rgb(${values[index] / opacity * 255} ${values[index + 1] / opacity * 255} ${values[index + 2] / opacity * 255} / ${opacity})`
-              : "transparent";
-            layer.addColorStop(fraction, color);
-            if (i === 0) layer.addColorStop(1, color);
-          }
-          if (hasLight) {
-            ctx.fillStyle = layer;
-            ctx.fillRect(0, 0, textureSize, textureSize);
-          }
-        }
+        const hasLight = allowed && texture.current?.paint(
+          progress ? angle => holdLight(progress, angle / (Math.PI * 2))
+            : active ? (angle, depth) => gestureLight(active.gesture, gestureAge, angle, depth)
+              : null, alpha);
         if (effect.current || heldSince.current !== null || hasLight) {
           frame = requestAnimationFrame(paint);
           return;
@@ -135,5 +130,6 @@ export default function EmulatorRing({ state, mode, powered, muted, bootAt, cont
   }, [state, mode, powered, muted, bootAt, controls]);
   return <span className="emulator-ring" aria-hidden="true">
     <canvas ref={canvas} width={textureSize} height={textureSize} />
+    <canvas ref={overlay} className="emulator-gesture-texture" />
   </span>;
 }

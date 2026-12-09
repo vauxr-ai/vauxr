@@ -63,7 +63,8 @@ export function samplePixel(state: VauxrState, i: number, t: number, origin: num
 }
 
 export const longPressMs = 1000;
-export const gestureSamples = 72;
+export const gestureSamples = 48;
+export const gestureDepths = 7;
 const clamp = (n: number) => Math.max(0, Math.min(1, n));
 const fract = (n: number) => n - Math.floor(n);
 const wave = (n: number) => .5 + .5 * Math.sin(n);
@@ -86,7 +87,7 @@ export function lightBlend(deltaMs: number) {
   return 1 - Math.exp(-Math.max(0, deltaMs) / 95);
 }
 
-type Light = readonly [r: number, g: number, b: number, alpha: number];
+export type Light = readonly [r: number, g: number, b: number, alpha: number];
 const dark: Light = [0, 0, 0, 0];
 
 function hsv(hue: number, saturation: number, value: number): Light {
@@ -100,53 +101,59 @@ const embers = Array.from({ length: 9 }, (_, i) => {
   const speed = 2 + seed(i + 80) * 2.5;
   return [Math.cos(angle) * speed, Math.sin(angle) * speed] as const;
 });
-const sparks = Array.from({ length: 5 }, (_, i) =>
-  [.45 + seed(i) * .3, seed(i + 7), (seed(i + 13) - .5) * 10] as const);
+const sparks = Array.from({ length: 8 }, (_, i) =>
+  [.65 + seed(i) * .35, seed(i + 7), seed(i + 13) * turn] as const);
 
-function fireField(gesture: DeviceGesture, t: number, x: number, y: number): Light {
-  if (gesture === "long_press") {
-    const r = Math.hypot(x, y);
-    // Light gathers at the center, then the expanding crest and falling embers reach the lens.
-    const age = Math.max(0, t - 2);
-    const charge = gaussian(r, 3.5) * clamp(t / 2) * (.55 + .22 * wave(t * 14));
-    let value = charge * Math.exp(-age * 3);
-    if (age > 0) {
-      value += gaussian(r - age * 5, 1.1) * Math.exp(-age * .52);
-      for (const [vx, vy] of embers) {
-        value += gaussian(x - vx * age, .65) * gaussian(y - vy * age + age * age * 1.1, .75)
-          * Math.exp(-age * .6) * .8;
-      }
-    }
-    return hsv(.035 + .095 * clamp(value), .95 - .6 * clamp(value), value);
-  }
-  const height = (y + 7.5) / 15;
-  const bend = Math.sin(height * 5 - t * 3) * 1.1 + Math.sin(height * 9 - t * 5) * .45;
-  const turbulence = wave(x * 1.4 + t * 5 + Math.sin(y * 1.2 - t * 6));
-  const body = gaussian(x - bend, 4.9 - height * 3) * clamp(1 - height * 1.1);
-  const heat = clamp(body * (.55 + .62 * turbulence));
-  let spark = 0;
-  for (const [i, [speed, offset, position]] of sparks.entries()) {
-    const life = fract(t * speed + offset);
-    const sx = position + Math.sin(t * 2 + i) * .6;
-    spark += gaussian(x - sx, .56) * gaussian(y - (-6 + life * 15), .72) * (1 - life) * .75;
-  }
-  const blue = gesture === "triple_press";
-  return hsv(blue ? .66 - heat * .15 : .005 + heat * .13, 1 - heat ** 3 * .65, heat + spark);
+export function sparkDepth(life: number) {
+  return .32 + .74 * life;
 }
 
-export function gestureLight(gesture: DeviceGesture, t: number, angle: number): Light {
+export function flameTongue(t: number, angle: number, depth: number) {
+  // The phase at each deeper row arrives later; all angular frequencies are integers.
+  const drift = .24 * Math.sin(angle * 3 + t * 3 - depth * 3);
+  return wave(angle * 9 - 12 * t + 8 * depth + drift) ** 5;
+}
+
+function radialFire(blue: boolean, t: number, angle: number, depth: number): Light {
+  const base = (.89 + .09 * wave(angle * 7 + t * 11)) * gaussian(depth, .36);
+  const reach = .59 + .14 * wave(angle * 4 - t * 6);
+  const tongue = flameTongue(t, angle, depth) * clamp((reach - depth) * 4) * .86;
+  let spark = 0;
+  for (const [speed, offset, position] of sparks) {
+    const life = fract(t * speed + offset);
+    const age = clamp(life * 6) * (1 - life);
+    const drift = .10 * Math.sin(life * 5 + position);
+    const angularDistance = 2 * Math.sin((angle - position - drift) / 2);
+    spark += gaussian(angularDistance, .095) * gaussian(depth - sparkDepth(life), .11) * age * .89;
+  }
+  const heat = clamp(base + tongue);
+  return hsv(blue ? .63 - .11 * heat : .015 + .105 * heat, .95 - .42 * heat, heat + spark);
+}
+
+function emberNova(t: number, x: number, y: number): Light {
+  const r = Math.hypot(x, y);
+  // Light gathers at the center, then the expanding crest and falling embers reach the lens.
+  const age = Math.max(0, t - 2);
+  const charge = gaussian(r, 3.5) * clamp(t / 2) * (.55 + .22 * wave(t * 14));
+  let value = charge * Math.exp(-age * 3);
+  if (age > 0) {
+    value += gaussian(r - age * 5, 1.1) * Math.exp(-age * .52);
+    for (const [vx, vy] of embers) {
+      value += gaussian(x - vx * age, .65) * gaussian(y - vy * age + age * age * 1.1, .75)
+        * Math.exp(-age * .6) * .8;
+    }
+  }
+  return hsv(.035 + .095 * clamp(value), .95 - .6 * clamp(value), value);
+}
+
+export function gestureLight(gesture: DeviceGesture, t: number, angle: number, depth: number): Light {
   const envelope = clamp(t * 6) * clamp((gestureDuration(gesture) - t) * 2);
   if (!envelope) return dark;
-  // Integrate across the lens instead of snapping to a single radius or a virtual diode.
-  const x = Math.sin(angle), y = Math.cos(angle);
-  const inner = fireField(gesture, t, x * 4.6, y * 4.6);
-  const center = fireField(gesture, t, x * 5.6, y * 5.6);
-  const outer = fireField(gesture, t, x * 6.6, y * 6.6);
-  const a = (inner[3] + center[3] * 2 + outer[3]) / 4;
-  if (!a) return dark;
-  const channel = (i: 0 | 1 | 2) =>
-    (inner[i] * inner[3] + center[i] * center[3] * 2 + outer[i] * outer[3]) / (4 * a);
-  return [channel(0), channel(1), channel(2), a * envelope];
+  const radius = 6.6 - 2 * depth;
+  const [r, g, b, a] = gesture === "long_press"
+    ? emberNova(t, radius * Math.sin(angle), radius * Math.cos(angle))
+    : radialFire(gesture === "triple_press", t, angle, depth);
+  return [r, g, b, a * envelope];
 }
 
 export function holdLight(progress: number, fraction: number): Light {
