@@ -71,12 +71,14 @@ for (const width of [390, 1280]) {
     const panel = page.getByRole("complementary", { name: "Talk panel" });
     const push = panel.locator("button.emulator-action", { hasText: /^push$/ });
     const header = page.locator(".companion-header [role=status]");
-    const mute = panel.getByRole("switch", { name: "Mic mute" });
+    const mute = panel.getByRole("button", { name: /^(Mute|Unmute) microphone$/ });
+    const sfx = panel.getByRole("button", { name: "Disable sound effects" });
+    await expect(sfx).toHaveAttribute("aria-pressed", "true");
     const log = page.getByRole("button", { name: "Show Log" });
     const top = (locator: typeof push) => locator.evaluate(el => el.getBoundingClientRect().top);
     const face = panel.locator(".emulator-face");
     const ring = panel.locator(".emulator-ring");
-    const geometry = async () => Promise.all([top(face), top(push), top(mute), top(log)]);
+    const geometry = async () => Promise.all([top(face), top(push), top(mute), top(sfx), top(log)]);
     expect(await face.boundingBox()).toMatchObject({ width: 204, height: 204 });
     expect(await push.boundingBox()).toMatchObject({ width: 112, height: 112 });
     await expect(ring).toHaveCSS("--channel-width", "46px");
@@ -311,14 +313,14 @@ test("device Action cancels a turn and microphone mute stops capture without mut
   await page.getByRole("button", { name: "Expand Voice Assistant" }).click();
   await wake.click();
   await expect.poll(() => page.evaluate(() => (window as any).voiceTest.tracks.length)).toBe(2);
-  await panel.getByRole("switch", { name: "Mic mute", checked: false }).click();
-  await expect(panel.getByRole("switch", { name: "Mic mute", checked: true })).toHaveAttribute("aria-checked", "true");
+  await panel.getByRole("button", { name: "Mute microphone", pressed: false }).click();
+  await expect(panel.getByRole("button", { name: "Unmute microphone", pressed: true })).toHaveAttribute("aria-pressed", "true");
   await expect(wake).toBeDisabled();
   await expect(panel.getByRole("button", {name: "Mute output"})).toBeEnabled();
   await expect.poll(() => page.evaluate(() => (window as any).voiceTest.tracks.every((t: MediaStreamTrack) => t.readyState === "ended"))).toBe(true);
   for (const width of [1280, 390]) {
     await page.setViewportSize({width, height: 844});
-    await expect(panel.getByRole("switch", { name: "Mic mute", checked: true })).toBeVisible();
+    await expect(panel.getByRole("button", { name: "Unmute microphone", pressed: true })).toBeVisible();
     await capture(page, `mic-muted-${width}`);
   }
   await page.getByRole("switch", { name: "Power", checked: true }).click();
@@ -385,7 +387,7 @@ test("emulator switches and diffused LED channel render on desktop and mobile in
   });
   await login(page, server);
   const power = page.getByRole("switch", { name: "Power" });
-  const mute = page.getByRole("switch", { name: "Mic mute" });
+  const mute = page.getByRole("button", { name: /^(Mute|Unmute) microphone$/ });
   await expect(power).toHaveAttribute("aria-checked", "false");
   await expect(power.locator('[data-selected="true"]')).toHaveText("Off");
   await expect(mute).toBeDisabled();
@@ -416,14 +418,14 @@ test("emulator switches and diffused LED channel render on desktop and mobile in
       await mute.focus();
       await page.keyboard.press("Space");
       await expect(mute).toBeFocused();
-      await expect(mute).toHaveAttribute("aria-checked", "true");
-      await expect(mute.locator('[data-selected="true"]')).toHaveText("On");
+      await expect(mute).toHaveAttribute("aria-pressed", "true");
+      await expect(mute).toHaveAccessibleName("Unmute microphone");
       await expect.poll(diffuserAlpha).toBe(61);
       await expect(action).toBeDisabled();
       if (width === 390 && theme === "dark") await capture(page, "emulator-390-dark-muted");
       await page.keyboard.press("Enter");
-      await expect(mute).toHaveAttribute("aria-checked", "false");
-      await expect(mute.locator('[data-selected="true"]')).toHaveText("Off");
+      await expect(mute).toHaveAttribute("aria-pressed", "false");
+      await expect(mute).toHaveAccessibleName("Mute microphone");
       await expect(action).toBeEnabled();
     }
   }
@@ -485,7 +487,7 @@ test("local speech pack requires an explicit install and respects mute while dow
   await page.getByRole("switch", { name: "Power", checked: false }).click();
   const panel = page.getByRole("complementary", { name: "Talk panel" });
   const install = panel.getByRole("button", { name: "Install English speech pack", exact: true });
-  const mute = panel.getByRole("switch", { name: "Mic mute" });
+  const mute = panel.getByRole("button", { name: /^(Mute|Unmute) microphone$/ });
   const stats = () => page.evaluate(() => (window as unknown as {
     wakeFixture: { installs: number; starts: number; remoteStarts: number };
   }).wakeFixture);
@@ -674,4 +676,93 @@ test("Chat opens at the latest message and follows only near the bottom", async 
       await capture(page, `chat-${width}-${theme}`);
     }
   }
+});
+
+test("local sound effects stay off across reload without muting Standard voice", async ({ page, server }) => {
+  await page.addInitScript(() => {
+    const buffers: number[] = [];
+    Object.assign(window, { sfxTestBuffers: buffers });
+    const create = BaseAudioContext.prototype.createBuffer;
+    BaseAudioContext.prototype.createBuffer = function(channels, length, rate) {
+      buffers.push(length);
+      return create.call(this, channels, length, rate);
+    };
+  });
+  let reply!: (hasPcm: boolean) => void;
+  let ended = 0;
+  await page.routeWebSocket(/\/device$/, ws => {
+    ws.onMessage(raw => {
+      if (typeof raw !== "string") return;
+      const {type} = JSON.parse(raw);
+      if (type === "hello") ws.send(JSON.stringify({type:"hello"}));
+      if (type === "voice.start") ws.send(JSON.stringify({type:"ready"}));
+      if (type === "voice.end") ended++;
+    });
+    reply = hasPcm => {
+      ws.send(JSON.stringify({type:"audio.start", sample_rate:16000}));
+      if (hasPcm) {
+        const frame = Buffer.alloc(3203);
+        frame[0] = 2;
+        for (let i = 3; i < frame.length; i += 2) frame.writeInt16LE(Math.round(800 * Math.sin(i / 9)), i);
+        ws.send(frame);
+      }
+      ws.send(JSON.stringify({type:"audio.end", follow_up:false}));
+    };
+  });
+  await login(page, server);
+  const disable = page.getByRole("button", {name:"Disable sound effects"});
+  const enable = page.getByRole("button", {name:"Enable sound effects"});
+  const buffers = () => page.evaluate(() => (window as unknown as {sfxTestBuffers: number[]}).sfxTestBuffers);
+  await expect(disable).toHaveAttribute("aria-pressed","true");
+  await disable.focus();
+  await page.keyboard.press("Space");
+  await expect(enable).toBeFocused();
+  await expect(enable).toHaveAttribute("aria-pressed","false");
+  await expect(enable).toHaveAttribute("title","Enable sound effects");
+  await page.reload();
+  await expect(enable).toHaveAttribute("aria-pressed","false");
+  const power = page.getByRole("switch",{name:"Power"});
+  await power.click();
+  const ready = page.getByRole("button",{name:"Action: Wake device"});
+  await expect(ready).toBeEnabled();
+  const mute = page.getByRole("button",{name:"Mute microphone"});
+  const wheel = page.locator(".emulator-face");
+  for (const compact of [false,true]) {
+    const expand = page.getByRole("button",{name:"Expand Voice Assistant"});
+    const collapse = page.getByRole("button",{name:"Collapse Voice Assistant"});
+    if (compact && await collapse.isVisible()) await collapse.click();
+    if (!compact && await expand.isVisible()) await expand.click();
+    const [face, mic, note] = await Promise.all([wheel.boundingBox(),mute.boundingBox(),enable.boundingBox()]);
+    expect(mic).toMatchObject({width:44,height:44});
+    expect(note).toMatchObject({width:44,height:44,y:mic!.y});
+    expect(mic!.y).toBeGreaterThanOrEqual(face!.y+face!.height);
+    expect(note!.x).toBeGreaterThan(mic!.x);
+  }
+  await page.getByRole("button",{name:"Expand Voice Assistant"}).click();
+  await ready.dblclick();
+  await page.waitForTimeout(400);
+  await ready.focus();
+  await page.keyboard.press("Space");
+  const stop = page.getByRole("button",{name:"Action: Stop listening"});
+  await expect(stop).toBeEnabled();
+  await stop.focus();
+  await page.keyboard.press("Space");
+  await expect(ready).toBeEnabled();
+  const sendUtterance = async (n: number) => {
+    await ready.focus();
+    await page.keyboard.press("Space");
+    await expect(stop).toBeEnabled();
+    await page.evaluate(() => { (window as any).voiceTest.gain.gain.value = .2; });
+    await page.waitForTimeout(250);
+    await page.evaluate(() => { (window as any).voiceTest.gain.gain.value = 0; });
+    await expect.poll(() => ended).toBe(n);
+  };
+  await sendUtterance(1);
+  reply(false);
+  await expect(ready).toBeEnabled();
+  expect(await buffers()).toEqual([]);
+  await sendUtterance(2);
+  reply(true);
+  await expect.poll(buffers).toEqual([1600]);
+  await expect(page.getByRole("button",{name:"Mute output"})).toBeEnabled();
 });

@@ -270,15 +270,16 @@ bundled agents; removed-agent device assignments fall back to the default route.
 ### Browser device emulator
 
 The Voice Assistant is a generic device, not a hardware replica. Put **Power** at
-the upper right and **Mic mute** below the face. Use a compact **Off | On**
-variant of the follow-up segmented control: a rounded outer border, muted
-unselected text, and a softly tinted, inset-bordered selected segment with
-accent text in both themes. Keep each binary control one labeled switch with
-one focus stop and a 44 px touch target. Power stays On while starting; switch
+the upper right as a compact **Off | On** segmented switch. Center a microphone
+and music-note button side by side below the face in both layouts. Both icons
+use a 44 px touch target, a slash for their muted state, and an accessible
+action label and pressed state. Sound Effects default on and persist in the
+browser; they affect local cues only, not Standard or Live voice playback.
+Power stays On while starting; switch
 it off to cancel the existing browser enrollment.
 
 When minimized on desktop or mobile, show only Power, the LED face and its
-small muted **push** label, Mic mute, and a centered icon-only Expand Voice
+small muted **push** label, the microphone and sound effects controls, and a centered icon-only Expand Voice
 Assistant button. Keep the full accessible action name (including Stop or
 Cancel), and put agent selection, session status, and Chat in the expanded view.
 
@@ -289,8 +290,10 @@ outer falloff. Keep the compact dock dimensions unchanged. Set twelve
 virtual LEDs behind one recessed smoked diffuser, with no
 individual dots or spill over the bezel. Keep the unlit channel visible in both
 themes and layouts. A red scan indicates connecting; the 1.5-second boot ripple
-starts with the local chime trigger. Standby sends a pair of spreading waves
-from one point, fading cyan → blue → violet → magenta into a quiet pause.
+starts with the local chime trigger even when Sound Effects are disabled.
+Startup and standby launch damped, concentric lake crests from seeded points
+midway across the diffuser, shifting aqua → cerulean → violet → magenta.
+Standby leaves a quiet pause between impacts, about 3.55 seconds apart.
 Retain the Standard rainbow sweep, organic Live wave, three purple processing
 lobes, blue speaking, orange follow-up, magenta announcement, steady red mute,
 and three red error blinks. Keep the state

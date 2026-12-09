@@ -24,6 +24,7 @@ import DevicesPanel from "./components/DevicesPanel";
 import SettingsPanel from "./components/SettingsPanel";
 import { useWebSocket } from "./hooks/useWebSocket";
 import { browserAudio, useAudio } from "./hooks/useAudio";
+import { loadSoundEffects, saveSoundEffects, withSoundEffects } from "./hooks/soundEffects";
 
 const CONNECTED_STATES = [
   "connected",
@@ -141,6 +142,14 @@ function OwnerApp() {
   talkModeRef.current = talkMode;
   const [micMuted, setMicMuted] = useState(false);
   const micMutedRef = useRef(false);
+  const [soundEffects, setSoundEffects] = useState(loadSoundEffects);
+  const soundEffectsRef = useRef(soundEffects);
+  const toggleSoundEffects = () => {
+    const enabled = !soundEffectsRef.current;
+    soundEffectsRef.current = enabled;
+    setSoundEffects(enabled);
+    saveSoundEffects(enabled);
+  };
   const [wakePhrase, setWakePhrase] = useState(loadWakePhrase);
   const wakePhraseRef = useRef(wakePhrase);
   wakePhraseRef.current = wakePhrase;
@@ -186,7 +195,7 @@ function OwnerApp() {
   );
 
   const [client] = useState(() => new VauxrClient({
-    audio: browserAudio(),
+    audio: withSoundEffects(browserAudio(), () => soundEffectsRef.current),
     wakeWord: localWakeWord(() => wakePhraseRef.current),
     transportEvents: wsOpts,
   }));
@@ -832,6 +841,8 @@ function OwnerApp() {
             deviceState={deviceState}
             bootAt={bootAt}
             micMuted={micMuted}
+            soundEffects={soundEffects}
+            onSoundEffects={toggleSoundEffects}
             wakeStatus={wake.message}
             wakePack={wake.pack}
             wakeSettings={wake.settingsSupported ? {

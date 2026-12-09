@@ -1,13 +1,13 @@
 import { useLayoutEffect, useRef, type MutableRefObject } from "react";
 import { VauxrState, type DeviceGesture, type VauxrMode } from "@vauxr/sdk";
 import { bootSeconds, gestureDuration, gestureEnvelope, gestureLightingAllowed, holdLight,
-  holdProgress, lightBlend, novaLight, pixelCount, samplePixel, standbySeconds } from "./emulatorLights";
+  holdProgress, lightBlend, novaLight, pixelCount, samplePixel } from "./emulatorLights";
 
 import { createGestureTexture } from "./emulatorGestureTexture";
 
 import { createFire, fireLight, gestureDepths, gestureSamples } from "./emulatorFire";
 
-const textureSize = 256;
+import { lakeDistance, lakeDistances, lakeLight, standbySeconds } from "./emulatorLake";
 
 export interface RingControls {
   play: (gesture: DeviceGesture) => void;
@@ -23,25 +23,38 @@ export default function EmulatorRing({ state, mode, powered, muted, bootAt, cont
   const heldSince = useRef<number | null>(null);
   const overlay = useRef<HTMLCanvasElement>(null);
   const texture = useRef<ReturnType<typeof createGestureTexture> | null>(null);
+  const lake = useRef<{ surface: ReturnType<typeof createGestureTexture>; distances: Float32Array } | null>(null);
   useLayoutEffect(() => {
     const surface = overlay.current;
     const ctx = surface?.getContext("2d");
-    if (!surface || !ctx) return;
+    const base = canvas.current;
+    const baseCtx = base?.getContext("2d");
+    if (!surface || !ctx || !base || !baseCtx) return;
     const layers = createGestureTexture(surface, ctx);
+    const lakeSurface = createGestureTexture(base, baseCtx);
     texture.current = layers;
-    layers.resize();
-    const observer = new ResizeObserver(layers.resize);
+    const resize = () => {
+      layers.resize();
+      const previous = lakeSurface.channelFraction;
+      lakeSurface.resize();
+      if (!lake.current || previous !== lakeSurface.channelFraction) {
+        lake.current = { surface: lakeSurface, distances: lakeDistances(lakeSurface.channelFraction) };
+      }
+    };
+    resize();
+    const observer = new ResizeObserver(resize);
     observer.observe(surface);
-    window.addEventListener("resize", layers.resize);
+    window.addEventListener("resize", resize);
     return () => {
       observer.disconnect();
-      window.removeEventListener("resize", layers.resize);
+      window.removeEventListener("resize", resize);
+      lake.current = null;
       texture.current = null;
     };
   }, []);
   const bootOrigin = useRef(0);
   useLayoutEffect(() => {
-    bootOrigin.current = Math.floor(Math.random() * pixelCount);
+    bootOrigin.current = Math.floor(Math.random() * gestureSamples);
   }, [bootAt]);
   useLayoutEffect(() => {
     const ctx = canvas.current?.getContext("2d");
@@ -53,6 +66,7 @@ export default function EmulatorRing({ state, mode, powered, muted, bootAt, cont
     let lastPaint = -Infinity;
     let cycle = -1;
     let origin = 0;
+    let wasRipple = false;
     // The conic texture interpolates neighboring LEDs behind one diffuser.
     // Only the decorative canvas paints per frame; controls and geometry stay put.
     const paint = (now: number) => {
@@ -74,17 +88,32 @@ export default function EmulatorRing({ state, mode, powered, muted, bootAt, cont
         const boot = visibleState === VauxrState.IDLE && sinceBoot < bootSeconds;
         if (visibleState === VauxrState.STANDBY && Math.floor(elapsed / standbySeconds) !== cycle) {
           cycle = Math.floor(elapsed / standbySeconds);
-          origin = Math.floor(Math.random() * pixelCount);
+          origin = Math.floor(Math.random() * gestureSamples);
         }
-        const gradient = ctx.createConicGradient(-Math.PI / 2, textureSize / 2, textureSize / 2);
-        for (let i = 0; i <= pixelCount; i++) {
-          const [hue, intensity] = samplePixel(visibleState, i % pixelCount, boot ? sinceBoot : elapsed,
-            boot ? bootOrigin.current : origin, { mode, boot, muted: powered && muted, reduced: motion.matches });
-          gradient.addColorStop(i / pixelCount, `hsl(${hue} 97% 62% / ${intensity})`);
+        const ripple = !motion.matches && !(powered && muted) &&
+          (boot || visibleState === VauxrState.STANDBY);
+        const size = ctx.canvas.width;
+        if (ripple && lake.current) {
+          if (!wasRipple) ctx.clearRect(0, 0, size, size);
+          const { surface, distances } = lake.current;
+          const drop = boot ? bootOrigin.current : origin;
+          const age = boot ? sinceBoot : elapsed % standbySeconds;
+          surface.paint(age < bootSeconds
+            ? (column, row) => lakeLight(lakeDistance(distances, column, row, drop), age, !boot)
+            : null, 1);
+        } else {
+          if (wasRipple) lake.current?.surface.clear();
+          const gradient = ctx.createConicGradient(-Math.PI / 2, size / 2, size / 2);
+          for (let i = 0; i <= pixelCount; i++) {
+            const [hue, intensity] = samplePixel(visibleState, i % pixelCount, elapsed,
+              { mode, muted: powered && muted, reduced: motion.matches });
+            gradient.addColorStop(i / pixelCount, `hsl(${hue} 97% 62% / ${intensity})`);
+          }
+          ctx.clearRect(0, 0, size, size);
+          ctx.fillStyle = gradient;
+          ctx.fillRect(0, 0, size, size);
         }
-        ctx.clearRect(0, 0, textureSize, textureSize);
-        ctx.fillStyle = gradient;
-        ctx.fillRect(0, 0, textureSize, textureSize);
+        wasRipple = ripple;
         const fire = effect.current?.fire;
         if (fire && !progress) fire.advance(gestureAge);
         const envelope = active ? gestureEnvelope(active.gesture, gestureAge) : 0;
@@ -137,7 +166,7 @@ export default function EmulatorRing({ state, mode, powered, muted, bootAt, cont
     };
   }, [state, mode, powered, muted, bootAt, controls]);
   return <span className="emulator-ring" aria-hidden="true">
-    <canvas ref={canvas} width={textureSize} height={textureSize} />
+    <canvas ref={canvas} />
     <canvas ref={overlay} className="emulator-gesture-texture" />
   </span>;
 }

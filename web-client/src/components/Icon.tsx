@@ -11,6 +11,8 @@ export type IconName =
   | "logo"
   | "mic"
   | "mic-off"
+  | "music-note"
+  | "music-note-off"
   | "volume"
   | "volume-off"
   | "stop"
@@ -137,6 +139,20 @@ export default function Icon({ name, size = 18, className, ...rest }: Props) {
           <path d="M5 11a7 7 0 0 0 11.91 4.91" />
           <line x1="12" y1="18" x2="12" y2="22" />
           <line x1="8" y1="22" x2="16" y2="22" />
+        </svg>
+      );
+    case "music-note":
+      return (
+        <svg {...common}>
+          <path d="M11 17V4l8 2v4l-8-2" />
+          <ellipse cx="8" cy="17.5" rx="3" ry="2.5" />
+        </svg>
+      );
+    case "music-note-off":
+      return (
+        <svg {...common}>
+          <path d="m3 3 18 18M11 6V4l8 2v4l-5-1.25M11 11v6" />
+          <ellipse cx="8" cy="17.5" rx="3" ry="2.5" />
         </svg>
       );
     case "volume":

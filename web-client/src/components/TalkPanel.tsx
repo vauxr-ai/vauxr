@@ -14,6 +14,8 @@ interface Props extends EmulatorWakeProps {
   deviceState?: VauxrState;
   bootAt?: number | null;
   micMuted?: boolean;
+  soundEffects?: boolean;
+  onSoundEffects?: () => void;
   onMicMute?: () => void;
   onAction?: () => void;
   onActionPress?: () => void;
@@ -110,6 +112,8 @@ export default function TalkPanel(props: Props) {
         pushToTalk={talkMode === "hold"}
         cancelable={talking && talkMode !== "hold" && props.deviceState !== VauxrState.STANDBY}
         micMuted={!!props.micMuted}
+        soundEffects={props.soundEffects ?? true}
+        onSoundEffects={props.onSoundEffects ?? (() => {})}
         wakeStatus={props.wakeStatus}
         wakePack={props.wakePack}
         wakeSettings={props.wakeSettings}

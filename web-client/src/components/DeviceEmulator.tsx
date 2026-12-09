@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, type PointerEvent } from "react";
 import { VauxrState, type DeviceGesture, type VauxrMode } from "@vauxr/sdk";
-import EmulatorSwitch from "./EmulatorSwitch";
+import Icon from "./Icon";
 import EmulatorWake, { type EmulatorWakeProps } from "./EmulatorWake";
 import EmulatorRing, { type RingControls } from "./EmulatorRing";
 import { longPressMs } from "./emulatorLights";
@@ -30,6 +30,8 @@ interface Props extends EmulatorWakeProps {
   pushToTalk: boolean;
   cancelable: boolean;
   micMuted: boolean;
+  soundEffects: boolean;
+  onSoundEffects: () => void;
   onAction: () => void;
   onActionPress?: () => void;
   onStart: () => void;
@@ -114,6 +116,8 @@ export default function DeviceEmulator(props: Props) {
     : props.state === VauxrState.PROCESSING ? "Cancel processing" :
     [VauxrState.SPEAKING, VauxrState.ANNOUNCING].includes(props.state) ? "Stop reply" :
     stopping ? "Stop listening" : "Wake device";
+  const micLabel = props.micMuted ? "Unmute microphone" : "Mute microphone";
+  const soundLabel = props.soundEffects ? "Disable sound effects" : "Enable sound effects";
   const stateText = (props.state === VauxrState.LISTENING && props.mode === "live"
     ? "Live listening" : stateLabel[props.state]) + (props.micMuted ? " · Mic muted" : "");
 
@@ -151,8 +155,18 @@ export default function DeviceEmulator(props: Props) {
         )}
       </div>
       <p role="status" className="emulator-state voice-status-line" title={stateText}>{stateText}</p>
-      <EmulatorSwitch label="Mic mute" checked={props.micMuted}
-        disabled={!props.powered} onToggle={props.onMicMute} />
+      <div className="emulator-audio-controls" role="group" aria-label="Voice Assistant controls">
+        <button type="button" className="emulator-audio-toggle focus-ring"
+          aria-label={micLabel} title={micLabel} aria-pressed={props.micMuted}
+          disabled={!props.powered} onClick={props.onMicMute}>
+          <Icon name={props.micMuted ? "mic-off" : "mic"} />
+        </button>
+        <button type="button" className="emulator-audio-toggle focus-ring"
+          aria-label={soundLabel} title={soundLabel} aria-pressed={props.soundEffects}
+          onClick={props.onSoundEffects}>
+          <Icon name={props.soundEffects ? "music-note" : "music-note-off"} />
+        </button>
+      </div>
       <details className="emulator-gestures" key={String(props.powered)} aria-hidden={!props.powered || undefined}>
         <summary>Action gestures</summary>
         <div>

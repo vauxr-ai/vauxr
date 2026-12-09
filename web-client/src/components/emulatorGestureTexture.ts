@@ -14,6 +14,7 @@ export function createGestureTexture(canvas: HTMLCanvasElement, ctx: CanvasRende
   let pixels: { offset: number; left: number; right: number; angular: number; radial: number }[] = [];
   let visible = false;
   let lastChannel = 0;
+  let channelFraction = 0;
 
   const resize = () => {
     const cssSize = canvas.getBoundingClientRect().width;
@@ -27,6 +28,7 @@ export function createGestureTexture(canvas: HTMLCanvasElement, ctx: CanvasRende
     image = ctx.createImageData(size, size);
     pixels = [];
     const outer = size / 2;
+    channelFraction = channel / outer;
     // Precompute the annulus lookup on layout changes, not in the animation loop.
     // Extra edge pixels avoid resampling artifacts under the soft CSS mask.
     for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
@@ -91,5 +93,5 @@ export function createGestureTexture(canvas: HTMLCanvasElement, ctx: CanvasRende
     }
   };
 
-  return { resize, clear, paint };
+  return { resize, clear, paint, get channelFraction() { return channelFraction; } };
 }
