@@ -1,9 +1,11 @@
 import { useLayoutEffect, useRef, type MutableRefObject } from "react";
 import { VauxrState, type DeviceGesture, type VauxrMode } from "@vauxr/sdk";
-import { bootSeconds, gestureDuration, gestureLight, gestureLightingAllowed, holdLight,
-  holdProgress, lightBlend, pixelCount, samplePixel, standbySeconds } from "./emulatorLights";
+import { bootSeconds, gestureDuration, gestureEnvelope, gestureLightingAllowed, holdLight,
+  holdProgress, lightBlend, novaLight, pixelCount, samplePixel, standbySeconds } from "./emulatorLights";
 
 import { createGestureTexture } from "./emulatorGestureTexture";
+
+import { createFire, fireLight, gestureDepths, gestureSamples } from "./emulatorFire";
 
 const textureSize = 256;
 
@@ -17,7 +19,7 @@ export default function EmulatorRing({ state, mode, powered, muted, bootAt, cont
   controls: MutableRefObject<RingControls | null>;
 }) {
   const canvas = useRef<HTMLCanvasElement>(null);
-  const effect = useRef<{ gesture: DeviceGesture; start: number } | null>(null);
+  const effect = useRef<{ gesture: DeviceGesture; start: number; fire: ReturnType<typeof createFire> | null } | null>(null);
   const heldSince = useRef<number | null>(null);
   const overlay = useRef<HTMLCanvasElement>(null);
   const texture = useRef<ReturnType<typeof createGestureTexture> | null>(null);
@@ -83,9 +85,14 @@ export default function EmulatorRing({ state, mode, powered, muted, bootAt, cont
         ctx.clearRect(0, 0, textureSize, textureSize);
         ctx.fillStyle = gradient;
         ctx.fillRect(0, 0, textureSize, textureSize);
+        const fire = effect.current?.fire;
+        if (fire && !progress) fire.advance(gestureAge);
+        const envelope = active ? gestureEnvelope(active.gesture, gestureAge) : 0;
         const hasLight = allowed && texture.current?.paint(
-          progress ? angle => holdLight(progress, angle / (Math.PI * 2))
-            : active ? (angle, depth) => gestureLight(active.gesture, gestureAge, angle, depth)
+          progress ? column => holdLight(progress, column / gestureSamples)
+            : active && envelope ? (column, row) => fire
+              ? fireLight(fire, active.gesture === "triple_press", envelope, column, row)
+              : novaLight(gestureAge, column / gestureSamples * Math.PI * 2, row / (gestureDepths - 1))
               : null, alpha);
         if (effect.current || heldSince.current !== null || hasLight) {
           frame = requestAnimationFrame(paint);
@@ -110,7 +117,8 @@ export default function EmulatorRing({ state, mode, powered, muted, bootAt, cont
       play: (gesture) => {
         if (!gestureLightingAllowed(visibleState, motion.matches)) return;
         heldSince.current = null;
-        effect.current = { gesture, start: performance.now() };
+        effect.current = { gesture, start: performance.now(),
+          fire: gesture === "long_press" ? null : createFire(Math.random() * 2 ** 32) };
         wakePainter();
       },
       hold: (down) => {

@@ -310,7 +310,8 @@ progress toward recognition. On recognition, blend Warm Fire (double press)
 or Blue Fire (triple press) for 3.6 seconds, or Ember Nova (long press) for
 5.5 seconds, over the current state using the recessed diffuser. Fire starts
 at the full outer rim and carries tongues and sparks inward toward **push**.
-Sample 48 angles across the diffuser depth without a visible seam. Suppress
+Advect, churn, and cool the seeded heat field across 64 wrapped angles and
+24 depth samples; blend it smoothly through the diffuser without a visible seam. Suppress
 both the hold arc and gesture animation on error or with reduced motion.
 An active turn stops without waiting for a gesture.
 Keyboard and assistive activation invoke the primary action directly; the

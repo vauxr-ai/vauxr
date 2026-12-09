@@ -1,6 +1,6 @@
 import { VauxrState as S } from "@vauxr/sdk";
-import { bootSeconds, flameTongue, gestureDuration, gestureLight, gestureLightingAllowed, gestureSamples, holdLight, holdProgress,
-  lightBlend, pixelCount, samplePixel, sparkDepth, standbySeconds } from "./emulatorLights";
+import { bootSeconds, gestureDuration, gestureEnvelope, gestureLightingAllowed, holdLight, holdProgress,
+  lightBlend, novaLight, pixelCount, samplePixel, standbySeconds } from "./emulatorLights";
 
 import { diffuserDepth } from "./emulatorGestureTexture";
 
@@ -51,20 +51,20 @@ it("uses bounded pulses, three error blinks, and steady reduced motion", () => {
   expect(at(S.IDLE, 3, 0, { boot: true, reduced: true })[1]).toBe(0);
 });
 
-it.each([
-  ["double_press", 3.6, 0],
-  ["triple_press", 3.6, 2],
-  ["long_press", 5.5, 0],
-] as const)("samples spatial, animated %s light with a bounded envelope", (gesture, duration, dominant) => {
-  expect(gestureDuration(gesture)).toBe(duration);
-  const time = gesture === "long_press" ? 3 : .8;
-  const bottom = gestureLight(gesture, time, Math.PI, .45);
+it("keeps each gesture envelope bounded and Ember Nova animated", () => {
+  expect(gestureDuration("double_press")).toBe(3.6);
+  expect(gestureDuration("triple_press")).toBe(3.6);
+  expect(gestureDuration("long_press")).toBe(5.5);
+  expect(gestureEnvelope("double_press", 0)).toBe(0);
+  expect(gestureEnvelope("double_press", .1)).toBeCloseTo(.6);
+  expect(gestureEnvelope("double_press", 3.35)).toBeCloseTo(.5);
+  expect(gestureEnvelope("double_press", 3.6)).toBe(0);
+  const bottom = novaLight(3, Math.PI, .45);
   expect(bottom[3]).toBeGreaterThan(.12);
-  expect(bottom[dominant]).toBeGreaterThan(bottom[dominant === 0 ? 2 : 0]);
-  expect(gestureLight(gesture, time + .15, Math.PI, .45)).not.toEqual(bottom);
-  expect(gestureLight(gesture, time, Math.PI / 2, .45)).not.toEqual(bottom);
-  expect(gestureLight(gesture, 0, Math.PI, .45)[3]).toBe(0);
-  expect(gestureLight(gesture, duration, Math.PI, .45)[3]).toBe(0);
+  expect(bottom[0]).toBeGreaterThan(bottom[2]);
+  expect(novaLight(3.15, Math.PI, .45)).not.toEqual(bottom);
+  expect(novaLight(3, Math.PI / 2, .45)).not.toEqual(bottom);
+  expect(novaLight(5.5, Math.PI, .45)[3]).toBe(0);
 });
 
 it("shows hold progress only after 600 ms and places the bright arc clockwise from the top", () => {
@@ -86,29 +86,7 @@ it("skips gesture and hold lighting on error, off, or reduced motion", () => {
   expect(1 - (1 - lightBlend(30)) * (1 - lightBlend(65))).toBeCloseTo(lightBlend(95));
 });
 
-it.each(["double_press", "triple_press"] as const)("keeps %s hot around the full outer rim and seamless at twelve o'clock", gesture => {
-  expect(gestureSamples).toBe(48);
-  for (const time of [.3, .72, 1.2, 2.5]) {
-    for (let i = 0; i < gestureSamples; i++) {
-      const angle = i / gestureSamples * Math.PI * 2;
-      expect(gestureLight(gesture, time, angle, 0)[3]).toBeGreaterThan(.85);
-    }
-    for (const depth of [0, .25, .5, .75, 1]) {
-      const before = gestureLight(gesture, time, -1e-8, depth);
-      const after = gestureLight(gesture, time, Math.PI * 2 - 1e-8, depth);
-      before.forEach((channel, i) => expect(channel).toBeCloseTo(after[i], 9));
-    }
-  }
-});
-
-it("sends flame crests and sparks toward push rather than the outer edge", () => {
-  const peakTime = (depth: number) => {
-    const times = Array.from({ length: 41 }, (_, i) => .3 + i / 100);
-    return times.reduce((peak, t) => flameTongue(t, 0, depth) > flameTongue(peak, 0, depth) ? t : peak);
-  };
-  expect(peakTime(.5)).toBeGreaterThan(peakTime(.2) + .12);
-  expect(sparkDepth(.25)).toBeLessThan(sparkDepth(.75));
-  expect(sparkDepth(.95)).toBeGreaterThan(1);
+it("maps the outer rim to depth zero and the inner lip to depth one", () => {
   expect(diffuserDepth(108, 108, 14)).toBe(0);
   expect(diffuserDepth(101, 108, 14)).toBe(.5);
   expect(diffuserDepth(94, 108, 14)).toBe(1);

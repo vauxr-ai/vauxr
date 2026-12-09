@@ -1,4 +1,5 @@
-import { gestureDepths, gestureSamples, type Light } from "./emulatorLights";
+import { gestureDepths, gestureSamples } from "./emulatorFire";
+import type { Light } from "./emulatorLights";
 
 const turn = Math.PI * 2;
 const threshold = .002;
@@ -51,12 +52,12 @@ export function createGestureTexture(canvas: HTMLCanvasElement, ctx: CanvasRende
     light.fill(0);
   };
 
-  const paint = (sample: ((angle: number, depth: number) => Light) | null, blend: number) => {
+  const paint = (sample: ((column: number, row: number) => Light) | null, blend: number) => {
     if (!image || (!sample && !visible)) return false;
     let hasLight = false;
     for (let row = 0; row < gestureDepths; row++) for (let column = 0; column < gestureSamples; column++) {
       const i = (row * gestureSamples + column) * 4;
-      const [r, g, b, a] = sample?.(column / gestureSamples * turn, row / (gestureDepths - 1)) ?? [0, 0, 0, 0];
+      const [r, g, b, a] = sample?.(column, row) ?? [0, 0, 0, 0];
       // Interpolate premultiplied light so fading sparks don't pick up black fringes.
       light[i] += (r * a - light[i]) * blend;
       light[i + 1] += (g * a - light[i + 1]) * blend;

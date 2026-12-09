@@ -1,3 +1,4 @@
+import { gestureSamples } from "./emulatorFire";
 import { VauxrState, type DeviceGesture, type VauxrMode } from "@vauxr/sdk";
 
 export const pixelCount = 12;
@@ -63,8 +64,6 @@ export function samplePixel(state: VauxrState, i: number, t: number, origin: num
 }
 
 export const longPressMs = 1000;
-export const gestureSamples = 48;
-export const gestureDepths = 7;
 const clamp = (n: number) => Math.max(0, Math.min(1, n));
 const fract = (n: number) => n - Math.floor(n);
 const wave = (n: number) => .5 + .5 * Math.sin(n);
@@ -101,35 +100,6 @@ const embers = Array.from({ length: 9 }, (_, i) => {
   const speed = 2 + seed(i + 80) * 2.5;
   return [Math.cos(angle) * speed, Math.sin(angle) * speed] as const;
 });
-const sparks = Array.from({ length: 8 }, (_, i) =>
-  [.65 + seed(i) * .35, seed(i + 7), seed(i + 13) * turn] as const);
-
-export function sparkDepth(life: number) {
-  return .32 + .74 * life;
-}
-
-export function flameTongue(t: number, angle: number, depth: number) {
-  // The phase at each deeper row arrives later; all angular frequencies are integers.
-  const drift = .24 * Math.sin(angle * 3 + t * 3 - depth * 3);
-  return wave(angle * 9 - 12 * t + 8 * depth + drift) ** 5;
-}
-
-function radialFire(blue: boolean, t: number, angle: number, depth: number): Light {
-  const base = (.89 + .09 * wave(angle * 7 + t * 11)) * gaussian(depth, .36);
-  const reach = .59 + .14 * wave(angle * 4 - t * 6);
-  const tongue = flameTongue(t, angle, depth) * clamp((reach - depth) * 4) * .86;
-  let spark = 0;
-  for (const [speed, offset, position] of sparks) {
-    const life = fract(t * speed + offset);
-    const age = clamp(life * 6) * (1 - life);
-    const drift = .10 * Math.sin(life * 5 + position);
-    const angularDistance = 2 * Math.sin((angle - position - drift) / 2);
-    spark += gaussian(angularDistance, .095) * gaussian(depth - sparkDepth(life), .11) * age * .89;
-  }
-  const heat = clamp(base + tongue);
-  return hsv(blue ? .63 - .11 * heat : .015 + .105 * heat, .95 - .42 * heat, heat + spark);
-}
-
 function emberNova(t: number, x: number, y: number): Light {
   const r = Math.hypot(x, y);
   // Light gathers at the center, then the expanding crest and falling embers reach the lens.
@@ -146,13 +116,15 @@ function emberNova(t: number, x: number, y: number): Light {
   return hsv(.035 + .095 * clamp(value), .95 - .6 * clamp(value), value);
 }
 
-export function gestureLight(gesture: DeviceGesture, t: number, angle: number, depth: number): Light {
-  const envelope = clamp(t * 6) * clamp((gestureDuration(gesture) - t) * 2);
+export function gestureEnvelope(gesture: DeviceGesture, age: number) {
+  return clamp(age * 6) * clamp((gestureDuration(gesture) - age) * 2);
+}
+
+export function novaLight(t: number, angle: number, depth: number): Light {
+  const envelope = gestureEnvelope("long_press", t);
   if (!envelope) return dark;
   const radius = 6.6 - 2 * depth;
-  const [r, g, b, a] = gesture === "long_press"
-    ? emberNova(t, radius * Math.sin(angle), radius * Math.cos(angle))
-    : radialFire(gesture === "triple_press", t, angle, depth);
+  const [r, g, b, a] = emberNova(t, radius * Math.sin(angle), radius * Math.cos(angle));
   return [r, g, b, a * envelope];
 }
 
