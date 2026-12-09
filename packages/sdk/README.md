@@ -96,17 +96,18 @@ Hands-Free mode can instead keep capture open for a bounded follow-up.
 
 A new Live Action (including the default wake-word callback) captures as soon as
 the browser grants the microphone and starts Web Audio. It keeps up to the
-newest 2.75 seconds in memory while the peer connects. Earlier audio is lost if
+newest 10 seconds in memory while the peer connects. Earlier audio is lost if
 startup exceeds that window. After the gateway confirms this peer is ready, the
 SDK sends the retained audio and new speech in order at normal speed, preserving
 pauses. That startup delay persists until Standby; resuming the same peer starts
 fresh without replay. Cancel, disconnect, and mic mute discard pending audio.
 A cold unsolicited reply stays receive-only.
 
-Live requires AudioWorklet support and a gateway that echoes the browser offer's
-`browser_attempt_id` on `realtime.ready`. Configure your bundler to resolve the
-Live worklet asset relative to the SDK module, as with other `new URL(..., import.meta.url)`
-assets. Audio before permission or AudioContext startup cannot be recovered.
+Live requires AudioWorklet support. Release waits for a negotiated, connected
+current peer and the gateway's existing `realtime.ready` control. Configure your
+bundler to resolve the Live worklet asset relative to the SDK module, as with other
+`new URL(..., import.meta.url)` assets. Audio before permission or AudioContext
+startup cannot be recovered.
 
 ## Adapters
 

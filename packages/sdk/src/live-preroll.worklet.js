@@ -2,7 +2,7 @@
 class LivePrerollProcessor extends AudioWorkletProcessor {
   constructor() {
     super();
-    this.ring = new Float32Array(Math.round(sampleRate * 2.75));
+    this.ring = new Float32Array(sampleRate * 10);
     this.head = this.size = 0;
     this.mode = "hold";
     this.port.onmessage = ({ data }) => {

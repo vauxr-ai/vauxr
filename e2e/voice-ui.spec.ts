@@ -86,7 +86,7 @@ for (const width of [390, 1280]) {
     const off = await geometry();
     const power = page.getByRole("switch", { name: "Power" });
     await power.click();
-    await expect(header).toHaveText("Ready · On-device wake active");
+    await expect(header).toHaveText("Idle");
     await expect(panel.getByText(/On-device wake word ready/)).toBeVisible();
     expect(await geometry()).toEqual(off);
     const settingsTop = await top(panel.getByText("Wake phrase", { exact: true }));

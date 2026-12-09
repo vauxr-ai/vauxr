@@ -21,14 +21,15 @@ function processor() {
   };
 }
 
-test("holds exactly 2.75 seconds, evicts oldest samples, preserves silence and crosses into live in order", () => {
+test("holds exactly 10 seconds, evicts oldest samples, and preserves silence and order into live", () => {
   const pcm = processor();
-  assert.deepEqual(pcm.render([1, 2, 3, 4, 0, 6, 7]), Array(7).fill(0));
+  const input = Array.from({ length: 40 }, (_, i) => i + 1);
+  assert.deepEqual(pcm.render(input), Array(40).fill(0));
   assert.deepEqual(pcm.render(null, 2), [0, 0]); // Missing input still advances audio time.
-  assert.deepEqual(pcm.render([10, 11, 12, 13]), [0, 0, 0, 0]);
+  assert.deepEqual(pcm.render([43]), [0]);
   pcm.message("release");
-  assert.deepEqual(pcm.render([14, 15, 16, 17]), [3, 4, 0, 6]);
-  assert.deepEqual(pcm.render([18, 19, 20, 21, 22, 23, 24, 25, 26]), [7, 0, 0, 10, 11, 12, 13, 14, 15]);
+  assert.deepEqual(pcm.render([44, 45]), [4, 5]);
+  assert.deepEqual(pcm.render(Array(40).fill(46)), [...input.slice(5), 0, 0, 43, 44, 45]);
 });
 
 test("standby discards queued audio and resume passes only fresh samples", () => {

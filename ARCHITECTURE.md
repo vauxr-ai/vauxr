@@ -107,9 +107,9 @@ end-to-end latency promises.
 
 Browser Live uses a separate path: `createRealtime()` attaches the mic to the
 `live-preroll` AudioWorklet and sends its Web Audio destination track over WebRTC.
-The worklet holds the latest 2.75 seconds of PCM while the peer connects. Release
-requires an applied SDP answer, a connected peer and a matching browser attempt
-ID in the provider-ready control. Samples, including silence, follow in capture
+The worklet holds the latest 10 seconds of PCM while the peer connects. Release
+requires an applied SDP answer, a connected current peer, and the existing
+`realtime.ready` control after that peer has sent its offer. Samples, including silence, follow in capture
 order at normal speed; Standby discards the backlog and resumes the same sender
 without the delay. Cold unsolicited replies do not open the mic. The browser
 does not use the physical device's WS PCM startup protocol.

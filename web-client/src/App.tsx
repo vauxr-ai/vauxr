@@ -721,7 +721,6 @@ function OwnerApp() {
     realtime: liveState === "mic-permission" ? "connecting" : liveState,
     error: ws.connectionError,
     outputMuted,
-    wakeArmed: wake.armed,
   });
   const pageTitle =
     activeSection === "devices"

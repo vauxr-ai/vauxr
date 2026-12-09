@@ -3,7 +3,7 @@ import { createLivePreroll } from "./livePreroll.js";
 import { observePlayback } from "./realtimeDiagnostics.js";
 
 export type Control = { type: string; code?: string; message?: string; role?: string; text?: string; turn_id?: string; final?: boolean;
-  request_id?: unknown; browser_attempt_id?: unknown; path?: unknown; expect_user?: unknown; follow_up?: unknown; command?: string; params?: { volume?: number }; realtime?: { taper?: { t_idle2_ms?: unknown } } };
+  request_id?: unknown; path?: unknown; expect_user?: unknown; follow_up?: unknown; command?: string; params?: { volume?: number }; realtime?: { taper?: { t_idle2_ms?: unknown } } };
 export type Wake = { id: string; path: "cold" | "warm"; ready: boolean; ended?: boolean; deviceId: string; token: string; offerUrl?: string };
 type TranscriptTurn = { id: string; role: string; text: string; final: boolean };
 const DEFAULT_STANDBY_MS = 180_000;
@@ -23,7 +23,7 @@ export function createRealtime(send: (message: Record<string, unknown>) => void)
   const peer = ref<RTCPeerConnection>();
   const mic = ref<MediaStream>();
   const preroll = ref<ReturnType<typeof createLivePreroll>>();
-  const browserAttempt = ref<string>();
+  const offeredPeer = ref<RTCPeerConnection>();
   const output = ref<HTMLAudioElement>();
   const diagnostics = ref<ReturnType<typeof observePlayback>>();
 
@@ -56,7 +56,7 @@ export function createRealtime(send: (message: Record<string, unknown>) => void)
     clearInterval(timer.current); clearTimeout(readyTimer.current);
     clearTimeout(standbyTimer.current);
     request.current?.abort();
-    browserAttempt.current = undefined;
+    offeredPeer.current = undefined;
     preroll.current?.dispose(); preroll.current = undefined;
     diagnostics.current?.stop(); diagnostics.current = undefined;
     peer.current?.close(); peer.current = undefined;
@@ -99,8 +99,6 @@ export function createRealtime(send: (message: Record<string, unknown>) => void)
     const attempt = generation.current;
     try {
       const startupId = cold ? crypto.getRandomValues(new Uint32Array(1))[0] || 1 : undefined;
-      const attemptId = cold ? undefined : crypto.randomUUID();
-      browserAttempt.current = attemptId;
       const pc = new RTCPeerConnection(); peer.current = pc;
       const audio = new Audio(); audio.autoplay = true; output.current = audio;
       audio.volume = outputSettings.current.value;
@@ -180,12 +178,14 @@ export function createRealtime(send: (message: Record<string, unknown>) => void)
       });
       // The offer is authenticated by the scoped device bearer, never the owner
       // browser session. Omitting cookies keeps the owner CSRF boundary intact.
+      if (attempt !== generation.current) return;
+      offeredPeer.current = pc;
       const response = await fetch(offerUrl, { method: "POST", signal: controller.signal,
         credentials: "omit", cache: "no-store", redirect: "error", referrerPolicy: "no-referrer",
         headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
         body: JSON.stringify({
           sdp: pc.localDescription?.sdp, type: "offer", device_id: deviceId,
-          ...(cold ? { startup_id: startupId } : { browser_attempt_id: attemptId }),
+          ...(cold ? { startup_id: startupId } : {}),
         }) });
       if (!response.ok) throw new Error(`Vauxr realtime offer failed (${response.status}). Check Realtime setup and the selected Agent.`);
       const answer = await response.json();
@@ -260,9 +260,9 @@ export function createRealtime(send: (message: Record<string, unknown>) => void)
       wake.current = undefined; stop();
     }
     if (message.type === "realtime.armed" || (message.type === "ready" && wake.current?.path === "cold" && !wake.current.ready)) { armed.current?.resolve(); armed.current = undefined; }
-    // A delayed ready on the shared socket must not release a replacement sender.
-    if (message.type === "realtime.ready" && peer.current &&
-        (browserAttempt.current === undefined ? !!wake.current : message.browser_attempt_id === browserAttempt.current)) {
+    // The server sends readiness only for its current session. Ignore untagged
+    // readiness before this peer offers, but allow it to arrive before the SDP answer.
+    if (message.type === "realtime.ready" && peer.current && offeredPeer.current === peer.current) {
       readyPeer.current = true;
       maybeReady();
     }

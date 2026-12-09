@@ -644,7 +644,7 @@ async def test_browser_live_followup_uses_production_track_without_opening_mic(
 
         monkeypatch.setattr(LiveService, "__init__", local_provider)
         try:
-            startup = {"browser_attempt_id": "22222222-2222-4222-8222-222222222222"}
+            startup = {}
             if path == "cold":
                 playing = asyncio.create_task(followup.play(manager, entry, "Test update", lambda: True,
                                                             follow_up=listen))
@@ -660,8 +660,7 @@ async def test_browser_live_followup_uses_production_track_without_opening_mic(
             )
             assert answer is not None
             await remote.setRemoteDescription(RTCSessionDescription(sdp=answer["sdp"], type=answer["type"]))
-            ready = await expect_control("realtime.ready")
-            assert ready.get("browser_attempt_id") == startup.get("browser_attempt_id")
+            await expect_control("realtime.ready")
             session = manager._sessions[device]
             assert not session.is_physical_live
             assert session._receive_only_followup is (path == "cold")

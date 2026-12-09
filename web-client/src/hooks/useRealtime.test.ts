@@ -246,9 +246,8 @@ function nativeSetup() {
     act(async () => result.current.control(message));
   const track = Object.assign(new EventTarget(), { kind: "audio", muted: false, readyState: "live" }) as MediaStreamTrack;
   const onTrack = () => act(() => peers[0].ontrack?.({ track }));
-  const attemptId = () => JSON.parse(fetchOffer.mock.calls.at(-1)![1].body as string).browser_attempt_id;
-  return { result, followup, control, peers, send, getUserMedia, micTrack, stream, fetchOffer, onTrack, audio, attemptId,
-    senderReady: () => control({ type: "realtime.ready", browser_attempt_id: attemptId() }),
+  return { result, followup, control, peers, send, getUserMedia, micTrack, stream, fetchOffer, onTrack, audio,
+    senderReady: () => control({ type: "realtime.ready" }),
     playable: () => act(async () => allowPlay()),
     blocked: () => act(async () => denyPlay(new Error("Autoplay denied"))) };
 }
@@ -483,7 +482,7 @@ it("honors the configured standby window for a retained receive-only peer", asyn
   } finally { vi.useRealTimers(); }
 });
 
-it("attaches capture before arming but releases only with negotiated, connected, matching server readiness", async () => {
+it("attaches capture before arming but releases only with negotiated, connected peer and server readiness", async () => {
   const t = nativeSetup();
   await act(async () => { void t.result.current.start("browser", "scoped-token"); });
   const graph = graphs[0];
@@ -512,23 +511,38 @@ it("attaches capture before arming but releases only with negotiated, connected,
   act(() => t.result.current.stop());
 });
 
-it("closes an interrupted graph and rejects readiness from the replaced offer", async () => {
+it("discards stale readiness and peer callbacks when replacing a sender", async () => {
   const t = nativeSetup();
   await act(async () => { void t.result.current.start("browser", "scoped-token"); });
+  let oldAnswer!: () => void;
+  t.peers[0].setRemoteDescription.mockImplementationOnce(() => new Promise(resolve => { oldAnswer = resolve; }));
   await t.control({ type: "realtime.armed" });
-  const oldId = t.attemptId();
+  await t.senderReady();
+  expect(graphs[0].port.postMessage).not.toHaveBeenCalled();
+
   await act(async () => { void t.result.current.start("browser", "scoped-token"); });
   expect(graphs[0].track.stop).toHaveBeenCalledOnce();
   expect(graphs[0].port.close).toHaveBeenCalledOnce();
   expect(graphs[0].close).toHaveBeenCalledOnce();
+  await t.senderReady(); // An old control arriving before the replacement offers.
+  t.peers[1].connectionState = "connecting";
   await t.control({ type: "realtime.armed" });
-  expect(t.attemptId()).not.toBe(oldId);
-  await t.control({ type: "realtime.ready", browser_attempt_id: oldId });
-  await t.control({ type: "realtime.ready" });
+  expect(JSON.parse(t.fetchOffer.mock.calls[1][1].body as string)).toEqual({
+    sdp: "test offer", type: "offer", device_id: "browser",
+  });
+  await act(async () => {
+    oldAnswer();
+    t.peers[0].onconnectionstatechange?.();
+  });
   expect(graphs[1].port.postMessage).not.toHaveBeenCalled();
+  t.peers[1].connectionState = "connected";
+  act(() => t.peers[1].onconnectionstatechange?.());
+  expect(graphs[1].port.postMessage).not.toHaveBeenCalled();
+  await t.senderReady();
+  expect(graphs[1].port.postMessage).toHaveBeenCalledExactlyOnceWith("release");
   act(() => t.result.current.stop());
   await t.senderReady();
-  expect(graphs[1].port.postMessage).not.toHaveBeenCalled();
+  expect(graphs[1].port.postMessage).toHaveBeenCalledTimes(1);
   expect(graphs[1].track.stop).toHaveBeenCalledOnce();
 });
 

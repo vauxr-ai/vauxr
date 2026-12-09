@@ -42,7 +42,6 @@ test("realtime playback survives transcript overlap and restart with bounded dia
     };
   });
   let socket: any;
-  let browserAttemptId: string;
   await page.routeWebSocket(/\/device$/, ws => {
     socket = ws;
     ws.onMessage(raw => {
@@ -56,7 +55,7 @@ test("realtime playback survives transcript overlap and restart with bounded dia
     const body = route.request().postDataJSON();
     const answer = await page.evaluate(offer => (window as any).answerLoopback(offer), { type: "offer", sdp: body.sdp });
     await route.fulfill({ json: answer });
-    browserAttemptId = body.browser_attempt_id;
+    expect(Object.keys(body).sort()).toEqual(["device_id", "sdp", "type"]);
   });
   seedRealtimeAgent(server);
   await server.restart();
@@ -89,10 +88,26 @@ test("realtime playback survives transcript overlap and restart with bounded dia
     await page.evaluate(() => (window as any).loopback.mic.stop());
     await page.waitForTimeout(150);
     expect((await micStats()).peak).toBeLessThan(0.005);
-    send({ type: "realtime.ready", browser_attempt_id: browserAttemptId });
-    await expect.poll(async () => (await micStats()).peak).toBeGreaterThan(0.025);
-    const deviceState = talk.locator(".emulator-state");
+    const stage = talk.locator(".emulator-stage");
+    const deviceState = stage.locator(".emulator-state");
     const header = page.locator(".companion-header [role=status]");
+    await expect(stage).toHaveAttribute("data-state", "listening");
+    await expect(deviceState).toHaveText("Live listening");
+    await expect(header).toHaveText("Starting live voice");
+    const geometry = () => Promise.all([header, deviceState, stage.locator(".emulator-face")].map(
+      locator => locator.evaluate(el => {
+        const { x, y, width, height } = el.getBoundingClientRect();
+        return { x, y, width, height, whiteSpace: getComputedStyle(el).whiteSpace };
+      }),
+    ));
+    const connecting = await geometry();
+    expect(connecting.slice(0, 2).map(line => line.whiteSpace)).toEqual(["nowrap", "nowrap"]);
+    send({ type: "realtime.ready" });
+    await expect.poll(async () => (await micStats()).peak).toBeGreaterThan(0.025);
+    await expect(deviceState).toHaveText("Live listening");
+    await expect(header).toHaveText("Listening");
+    await expect(stage).toHaveAttribute("data-state", "listening");
+    expect(await geometry()).toEqual(connecting);
     const transcript = page.locator(".chat-card");
     await expect(deviceState).toHaveText("Live listening");
     send({ type: "transcript", text: "Stale Standard transcript" });

@@ -298,8 +298,8 @@ Retain the Standard rainbow sweep, organic Live wave, three purple processing
 lobes, blue speaking, orange follow-up, magenta announcement, steady red mute,
 and three red error blinks. Keep the state
 readable in text without relying on the LEDs. Reserve a single line for the
-header status and wheel state, and keep the wake status slot below the gestures
-when detection is disarmed. Truncate only visually; keep the full live status
+header status and wheel state. Show **Idle** in the idle header; show wake
+readiness separately below the wheel and keep its slot when detection is disarmed. Truncate only visually; keep the full live status
 text. With reduced motion, use steady channel colors and instant switch changes. Play
 local boot and gesture feedback through the same volume and output-mute
 controls as regular playback.
