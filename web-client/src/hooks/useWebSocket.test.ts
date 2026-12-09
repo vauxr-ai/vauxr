@@ -141,6 +141,7 @@ describe("useWebSocket", () => {
       const { result } = renderHook(() => useWebSocket(opts));
       act(() => result.current.connect("ws://localhost:8765", "dev1", "tok"));
       act(() => lastWs().simulateOpen());
+      act(() => lastWs().simulateMessage(JSON.stringify({ type: "hello" })));
 
       const payload = new Uint8Array([1, 2, 3, 4]);
       const frame = makeBinaryFrame(0x02, payload);
@@ -156,6 +157,7 @@ describe("useWebSocket", () => {
       const { result } = renderHook(() => useWebSocket(opts));
       act(() => result.current.connect("ws://localhost:8765", "dev1", "tok"));
       act(() => lastWs().simulateOpen());
+      act(() => lastWs().simulateMessage(JSON.stringify({ type: "hello" })));
 
       const payload = new Uint8Array([1, 2, 3, 4]);
       act(() => lastWs().simulateMessage(makeBinaryFrame(0x02, payload)));
@@ -168,6 +170,7 @@ describe("useWebSocket", () => {
       const { result } = renderHook(() => useWebSocket(opts));
       act(() => result.current.connect("ws://localhost:8765", "dev1", "tok"));
       act(() => lastWs().simulateOpen());
+      act(() => lastWs().simulateMessage(JSON.stringify({ type: "hello" })));
 
       const payload = new Uint8Array([1, 2]);
       act(() => lastWs().simulateMessage(makeBinaryFrame(0x02, payload)));
@@ -193,6 +196,7 @@ describe("useWebSocket", () => {
       const { result } = renderHook(() => useWebSocket(opts));
       act(() => result.current.connect("ws://localhost:8765", "dev1", "tok"));
       act(() => lastWs().simulateOpen());
+      act(() => lastWs().simulateMessage(JSON.stringify({ type: "hello" })));
 
       const payload = new Uint8Array([5, 6, 7, 8]);
       act(() => lastWs().simulateMessage(makeBinaryFrame(0x03, payload)));
@@ -207,6 +211,7 @@ describe("useWebSocket", () => {
       const { result } = renderHook(() => useWebSocket(opts));
       act(() => result.current.connect("ws://localhost:8765", "dev1", "tok"));
       act(() => lastWs().simulateOpen());
+      act(() => lastWs().simulateMessage(JSON.stringify({ type: "hello" })));
 
       const payload = new Uint8Array([5, 6, 7, 8]);
       act(() => lastWs().simulateMessage(makeBinaryFrame(0x03, payload)));
@@ -219,6 +224,7 @@ describe("useWebSocket", () => {
       const { result } = renderHook(() => useWebSocket(opts));
       act(() => result.current.connect("ws://localhost:8765", "dev1", "tok"));
       act(() => lastWs().simulateOpen());
+      act(() => lastWs().simulateMessage(JSON.stringify({ type: "hello" })));
 
       const logLenBefore = result.current.log.length;
       act(() => lastWs().simulateMessage(makeBinaryFrame(0xff, new Uint8Array([1]))));
@@ -235,6 +241,8 @@ describe("useWebSocket", () => {
       const { result } = renderHook(() => useWebSocket(opts));
       act(() => result.current.connect("ws://localhost:8765", "dev1", "tok"));
       act(() => lastWs().simulateOpen());
+      act(() => lastWs().simulateMessage(JSON.stringify({ type: "hello" })));
+      opts.onReady.mockClear();
       act(() => lastWs().simulateMessage(JSON.stringify({ type: "ready" })));
 
       expect(result.current.state).toBe("connected");
@@ -260,6 +268,7 @@ describe("useWebSocket", () => {
       const { result } = renderHook(() => useWebSocket(opts));
       act(() => result.current.connect("ws://localhost:8765", "dev1", "tok"));
       act(() => lastWs().simulateOpen());
+      act(() => lastWs().simulateMessage(JSON.stringify({ type: "hello" })));
       act(() => lastWs().simulateMessage(JSON.stringify({ type: "audio.end" })));
 
       expect(result.current.state).toBe("connected");
@@ -297,6 +306,7 @@ describe("useWebSocket", () => {
       const { result } = renderHook(() => useWebSocket(defaultOpts()));
       act(() => result.current.connect("ws://localhost:8765", "dev1", "tok"));
       act(() => lastWs().simulateOpen());
+      act(() => lastWs().simulateMessage(JSON.stringify({ type: "hello" })));
       act(() => result.current.sendVoiceStart());
 
       const ws = lastWs();
@@ -309,6 +319,7 @@ describe("useWebSocket", () => {
       const { result } = renderHook(() => useWebSocket(defaultOpts()));
       act(() => result.current.connect("ws://localhost:8765", "dev1", "tok"));
       act(() => lastWs().simulateOpen());
+      act(() => lastWs().simulateMessage(JSON.stringify({ type: "hello" })));
       act(() => result.current.sendVoiceStart());
 
       expect(findLog(result.current.log, "voice.start device_id=dev1")).toBeDefined();
@@ -318,6 +329,7 @@ describe("useWebSocket", () => {
       const { result } = renderHook(() => useWebSocket(defaultOpts()));
       act(() => result.current.connect("ws://localhost:8765", "dev1", "tok"));
       act(() => lastWs().simulateOpen());
+      act(() => lastWs().simulateMessage(JSON.stringify({ type: "hello" })));
 
       const pcm = new Int16Array([100, 200, 300]);
       act(() => result.current.sendAudioFrame(pcm));
@@ -336,6 +348,7 @@ describe("useWebSocket", () => {
       const { result } = renderHook(() => useWebSocket(defaultOpts()));
       act(() => result.current.connect("ws://localhost:8765", "dev1", "tok"));
       act(() => lastWs().simulateOpen());
+      act(() => lastWs().simulateMessage(JSON.stringify({ type: "hello" })));
 
       const pcm = new Int16Array([100]);
       act(() => result.current.sendAudioFrame(pcm));
@@ -349,6 +362,7 @@ describe("useWebSocket", () => {
       const { result } = renderHook(() => useWebSocket(defaultOpts()));
       act(() => result.current.connect("ws://localhost:8765", "dev1", "tok"));
       act(() => lastWs().simulateOpen());
+      act(() => lastWs().simulateMessage(JSON.stringify({ type: "hello" })));
 
       const msg = { type: "custom", data: 42 };
       act(() => result.current.sendJson(msg));
@@ -383,6 +397,7 @@ it("advertises native follow-up and sends push and turn PCM to different handler
   expect(JSON.parse(wire.sent[0] as string)).toEqual({
     type: "hello", device_id: "browser", token: "scoped-token", caps: ["ws", "webrtc", "realtime.followup"],
   });
+  act(() => wire.simulateMessage(JSON.stringify({ type: "hello" })));
   const message = { type: "realtime.followup", path: "cold", request_id: "aa".repeat(16), expect_user: false };
   act(() => wire.simulateMessage(JSON.stringify(message)));
   expect(opts.onControl).toHaveBeenCalledWith(message);

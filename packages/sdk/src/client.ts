@@ -21,6 +21,7 @@ export type VauxrMode = "standard" | "live";
 export type DeviceGesture = "double_press" | "triple_press" | "long_press";
 
 export interface VauxrClientOptions {
+  reconnect?: boolean | { initialDelayMs?: number; maxDelayMs?: number };
   audio?: AudioAdapter;
   wakeWord?: WakeWordAdapter;
   offerUrl?: string;
@@ -40,6 +41,8 @@ export class VauxrClient {
   private authenticated = false;
   private identity?: { id: string; token: string };
   private wake?: AbortController;
+  private wakeRequest?: { onWake: () => void; onError?: (error: Error) => void };
+  private resumeWake?: { onWake: () => void; onError?: (error: Error) => void };
 
   // Fence late permission grants separately from the server-ready and reply gates.
   private captureAttempt = 0;
@@ -61,15 +64,34 @@ export class VauxrClient {
   private lastRealtimeError = "";
 
   constructor(private readonly options: VauxrClientOptions = {}) {
+    if (typeof options.reconnect === "object") {
+      const { initialDelayMs = 1000, maxDelayMs = 15000 } = options.reconnect;
+      if (!Number.isFinite(initialDelayMs) || !Number.isFinite(maxDelayMs) ||
+          initialDelayMs <= 0 || maxDelayMs < initialDelayMs) {
+        throw new RangeError("Reconnect delays must be positive and maxDelayMs must not be below initialDelayMs.");
+      }
+    }
     this.audio = options.audio ?? createWebAudioAdapter();
     this.audio.setOutputVolume(this.volume / 100);
     const events = options.transportEvents;
     this.socket = createSocket({
+      reconnect: options.reconnect ?? true,
+      onTransportLost: () => {
+        this.authenticated = false;
+        const wake = this.wakeRequest ?? this.resumeWake;
+        this.clearMedia();
+        this.resumeWake = wake;
+      },
       onReady: () => {
         if (this.awaitingStandardReady) {
           this.awaitingStandardReady = false;
           this.acceptingStandardPcm = true;
           this.socket.setState("listening");
+        }
+        const wake = this.resumeWake;
+        if (this.authenticated && wake) {
+          this.resumeWake = undefined;
+          void this.armWake(wake.onWake, wake.onError).catch(error => wake.onError?.(error));
         }
         events?.onReady?.();
       },
@@ -212,6 +234,7 @@ export class VauxrClient {
   disconnect() {
     this.authenticated = false;
     this.identity = undefined;
+    this.resumeWake = undefined;
     this.clearMedia();
     this.socket.disconnect();
   }
@@ -296,6 +319,7 @@ export class VauxrClient {
   async armWake(onWake: () => void = () => { void this.action(); }, onError = this.options.onError) {
     this.disarmWake();
     if (this.micMuted || !this.options.wakeWord) return;
+    this.wakeRequest = { onWake, onError };
     const wake = new AbortController();
     this.wake = wake;
     try { await this.options.wakeWord.start({
@@ -313,6 +337,8 @@ export class VauxrClient {
   }
 
   disarmWake() {
+    this.wakeRequest = undefined;
+    this.resumeWake = undefined;
     this.wake?.abort();
     this.wake = undefined;
   }

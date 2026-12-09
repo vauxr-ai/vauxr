@@ -45,6 +45,8 @@ upgrade itself does not authenticate: successful 101 is not admission to audio.
 
 ## Device WebSocket: `/device`
 
+An authenticated device whose credential is revoked is closed with WebSocket code `4003` (authorization revoked). Treat this as terminal; do not reconnect with that credential. Authorization failures may also arrive as `UNAUTHORIZED` or `FORBIDDEN` error frames before close. Ordinary network closes do not indicate revocation.
+
 `/ws` remains a temporary migration alias with identical authentication and behavior.
 
 Text frames are JSON objects with string `type`. Unknown extra keys generally

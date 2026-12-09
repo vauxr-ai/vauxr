@@ -5,9 +5,10 @@ import { VauxrClient, VauxrState } from "@vauxr/sdk";
 function fixture(options) {
   const sent = [];
   let transport;
+  const transports = [];
   class DeviceSocket {
     static OPEN = 1;
-    constructor() { transport = this; }
+    constructor() { transport = this; transports.push(this); }
     readyState = 0;
     send(data) { sent.push(typeof data === "string" ? JSON.parse(data) : [...new Uint8Array(data)]); }
     close() { this.readyState = 3; }
@@ -30,7 +31,7 @@ function fixture(options) {
   client.connect("wss://example.test/device", "test-device", "scoped-token");
   transport.open();
   transport.json({ type: "hello" });
-  return { client, audio, sent, transport, states, output,
+  return { client, audio, sent, transport, transports, states, output,
     input: () => capture?.(Int16Array.of(0x1234)),
     outputSettings: () => ({ volume, muted }),
   };
@@ -95,12 +96,13 @@ test("transport errors reach onError and socket close releases active media", as
   t.audio.stopCapture = () => { stops++; };
   await t.client.action();
   t.transport.onerror();
-  assert.equal(t.client.state, VauxrState.ERROR);
-  assert.equal(errors.length, 1);
+  assert.notEqual(t.client.state, VauxrState.ERROR);
+  assert.equal(errors.length, 0);
   t.transport.onclose();
   assert.equal(stops, 1);
   t.client.button("long_press");
   assert.equal(t.sent.at(-1).type, "voice.start");
+  t.client.disconnect();
 });
 
 test("Action stops receive-only Standard playback even with microphone muted", async () => {
@@ -138,4 +140,35 @@ test("Live uses LISTENING with a separate mode and does not send Standard voice.
   assert.equal(t.client.state, VauxrState.LISTENING);
   t.client.setMode("standard");
   assert.equal(t.client.state, VauxrState.IDLE);
+});
+
+
+test("reconnect releases media and rearms wake only after authenticated hello", async () => {
+  const savedTimeout = globalThis.setTimeout, savedClear = globalThis.clearTimeout;
+  const savedRandom = Math.random;
+  let retry;
+  globalThis.setTimeout = fn => { retry = fn; return 1; };
+  globalThis.clearTimeout = () => { retry = undefined; };
+  Math.random = () => 0.5;
+  const starts = [];
+  const t = fixture({ wakeWord: { async start(options) { starts.push(options); } } });
+  try {
+    await t.client.armWake();
+    t.transport.onclose({code: 1006});
+    assert.equal(starts[0].signal.aborted, true);
+    assert.equal(t.client.state, VauxrState.CONNECTING);
+    retry();
+    const replacement = t.transports[1];
+    replacement.open();
+    replacement.json({type: "ready"});
+    assert.equal(starts.length, 1);
+    replacement.json({type: "hello"});
+    assert.equal(t.client.state, VauxrState.IDLE);
+    assert.equal(starts.length, 2);
+    t.transport.json({type: "hello"});
+    assert.equal(starts.length, 2);
+  } finally {
+    t.client.disconnect();
+    globalThis.setTimeout = savedTimeout; globalThis.clearTimeout = savedClear; Math.random = savedRandom;
+  }
 });
