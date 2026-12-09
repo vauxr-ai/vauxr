@@ -100,7 +100,12 @@ export async function auditPage(page, tokens, label = 'page') {
           && el.getAttribute('title') === el.textContent && !!el.textContent?.trim()
           && s.overflow === 'hidden' && (s.textOverflow === 'ellipsis' || s.webkitLineClamp === '2');
         if (namedEllipsis) continue;
+        // A titled status may truncate horizontally, but must never clip vertically.
+        const statusEllipsis = el.matches('p.voice-status-line[role="status"]')
+          && !!el.textContent?.trim() && el.title === el.textContent
+          && s.overflowX === 'hidden' && s.textOverflow === 'ellipsis' && s.whiteSpace === 'nowrap';
         for (const [axis, delta] of [['X', el.scrollWidth - el.clientWidth], ['Y', el.scrollHeight - el.clientHeight]]) {
+          if (axis === 'X' && statusEllipsis) continue;
           // Inline elements have no client box; native controls have intentional intrinsic content.
           if (!el.clientWidth || !el.clientHeight || delta <= 2) continue;
           const overflow = s[`overflow${axis}`];

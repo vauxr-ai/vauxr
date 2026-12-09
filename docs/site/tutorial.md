@@ -85,7 +85,7 @@ an inference health check. See [Ollama troubleshooting](guides.md) if no reply a
 
 ## 6. Select it and try a conversation
 
-Select **Patio garden helper** in the browser companion. Use its text chat first.
+Select **Patio garden helper** in the Voice Assistant. Use its text chat first.
 A default-agent change is separate from this explicit browser selection.
 
 Illustrative conversation, not a recorded model run:

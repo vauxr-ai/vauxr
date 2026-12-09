@@ -40,6 +40,7 @@ configuration, credentials, speech and routing before serving traffic.
 | `src/vauxr/speech/` | Server-owned deployments, immutable selections, Wyoming/OpenAI adapters |
 | `src/vauxr/devices/` | Device config, connected registry, metrics, firmware delivery |
 | `src/vauxr/settings/`, `src/vauxr/plugins/` | Provider secrets/settings and bundled integration distribution |
+| `packages/sdk/` | JavaScript/TypeScript platform SDK (browser device transport and media adapters); see the [browser client guide](docs/site/browser-client.md) |
 | `web-client/src/` | React management portal and separately enrolled browser voice identity |
 
 ## Authority and persistence
@@ -165,7 +166,7 @@ A failed delayed direct reconnect can stop retries. See the [bounded findings](d
 
 Install the package for Python 3.12, then run `python3 -m vauxr`
 or the installed `vauxr` command. `python3 -m server` is a pre-package command and
-is no longer the entrypoint. Build the UI with `npm --prefix web-client run build`;
+is no longer the entrypoint. Build the UI with `npm run build -w web-client`;
 the backend resolves `web-client/dist` relative to its working directory.
 
 `pyproject.toml` packages `src/vauxr`. Realtime is enabled by default for native

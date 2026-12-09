@@ -38,3 +38,5 @@ data-backup*/
 # Isolated auth/browser verification runtime and disposable server data
 /.auth50-runtime/
 /.browser-test-*/
+
+/packages/sdk/dist/

@@ -1,7 +1,7 @@
 import {test,expect,login,seedRealtimeAgent,openAgentAction} from './auth-fixture';
 import {auditPage} from '../scripts/design-audit.mjs';
 import {readFileSync,writeFileSync,mkdirSync} from 'node:fs';
-import {parse} from '../web-client/node_modules/yaml/dist/index.js';
+import {parse} from 'yaml';
 const tokens=parse(readFileSync(new URL('../DESIGN.md',import.meta.url),'utf8').split('---')[1]);
 for(const width of [390,768,1366]) test(`diagnose rendered rules ${width}`,async({page,server})=>{
  await page.setViewportSize({width,height:width===390?844:768});
@@ -45,12 +45,12 @@ test('collect phone Webhooks and dark expanded companion evidence',async({page,s
  const rows=await auditPage(page,tokens,'390/light/Settings-Webhooks');
  await page.getByRole('button',{name:'Agents',exact:true}).click();
  await page.getByLabel('Appearance').selectOption('dark');
- await page.getByRole('button',{name:'Connect browser',exact:true}).click();
+ await page.getByRole("switch", { name: "Power", checked: false }).click();
  await expect(page.locator('#voice-companion').getByLabel('Conversation agent')).toBeEnabled();
- const expand=page.getByRole('button',{name:/Expand (voice|text) companion/});
+ const expand=page.getByRole('button',{name:"Expand Voice Assistant"});
  if(await expand.count()) await expand.click();
- await expect(page.getByRole('dialog',{name:/companion/i})).toHaveCount(1);
- rows.push(...await auditPage(page,tokens,'390/dark/Voice companion'));
+ await expect(page.getByRole('dialog',{name:"Voice Assistant"})).toHaveCount(1);
+ rows.push(...await auditPage(page,tokens,'390/dark/Voice Assistant'));
  await page.waitForTimeout(200);
  await page.screenshot({path:'/tmp/vauxr-design-triage/companion-390-dark.png'});
  mkdirSync('/tmp/vauxr-design-triage',{recursive:true});

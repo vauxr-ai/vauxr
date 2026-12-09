@@ -35,7 +35,7 @@ test("B2 keeps administration independent, browser ownership stable, and microph
   });
   await login(page, server);
   await expect(
-    page.getByRole("button", { name: "Expand voice companion" }),
+    page.getByRole("button", { name: "Expand Voice Assistant" }),
   ).toBeVisible();
   for (const name of ["Devices", "Settings", "Agents"])
     await page.getByRole("button", { name, exact: true }).click();
@@ -44,12 +44,13 @@ test("B2 keeps administration independent, browser ownership stable, and microph
   page.on("websocket", () => sockets++);
   await closeAgentDetail(page);
   await page
-    .getByRole("button", { name: "Connect browser", exact: true })
+    .getByRole("switch", { name: "Power", checked: false })
     .click();
   const talk = page.getByRole("complementary", { name: "Talk panel" });
   await expect(
     talk.getByRole("radio", { name: "Standard push-to-talk" }),
   ).toBeEnabled();
+  await talk.getByRole("radio", { name: "Standard push-to-talk" }).click();
   expect(sockets).toBe(1);
   expect(await page.evaluate(() => (window as any).micCalls)).toBe(0);
   for (const name of ["Devices", "Settings", "Agents"]) {
@@ -79,12 +80,12 @@ test("B2 keeps administration independent, browser ownership stable, and microph
   await page.getByText("Browser acceptance device", { exact: true }).click();
   await expect(page.getByLabel("Double press command")).toHaveValue("mute");
   await closeAgentDetail(page);
-  await page.getByRole("button", { name: "Collapse voice companion" }).click();
+  await page.getByRole("button", { name: "Collapse Voice Assistant" }).click();
   await expect(
     talk.getByRole("button", { name: "Hold to Talk" }),
   ).toBeVisible();
   await closeAgentDetail(page);
-  await page.getByRole("button", { name: "Expand voice companion" }).click();
+  await page.getByRole("button", { name: "Expand Voice Assistant" }).click();
   expect(sockets).toBe(1);
   const button = talk.getByRole("button", { name: "Hold to Talk" });
   await button.dispatchEvent("mousedown");
@@ -95,7 +96,7 @@ test("B2 keeps administration independent, browser ownership stable, and microph
     page.getByRole("alert").filter({ hasText: "Microphone capture failed" }),
   ).toBeVisible();
   await button.dispatchEvent("mouseup");
-  await page.getByRole("button", { name: "Disconnect", exact: true }).click();
+  await page.getByRole("switch", { name: "Power", checked: true }).click();
 });
 
 test("B2 themes, reserved desktop companion, phone focus and authenticated screenshots", async ({
@@ -121,12 +122,12 @@ test("B2 themes, reserved desktop companion, phone focus and authenticated scree
       await screenshot(page, `${size}-${theme}-agents`);
       await closeAgentDetail(page);
       await page
-        .getByRole("button", { name: "Expand voice companion" })
+        .getByRole("button", { name: "Expand Voice Assistant" })
         .click();
       if (size === "desktop") {
         const main = await page.getByRole("main").boundingBox();
         const companion = await page
-          .getByRole("region", { name: "Voice companion", exact: true })
+          .getByRole("region", { name: "Voice Assistant", exact: true })
           .boundingBox();
         expect(main!.x + main!.width).toBeLessThanOrEqual(companion!.x);
       } else {
@@ -135,22 +136,24 @@ test("B2 themes, reserved desktop companion, phone focus and authenticated scree
             .getByRole("main")
             .evaluate((el) => (el as HTMLElement).inert),
         ).toBe(true);
-        await page
-          .getByRole("button", { name: "Collapse voice companion" })
-          .focus();
+        const power = page.getByRole("switch", { name: "Power", checked: false });
+        const close = page.getByRole("button", { name: "Collapse Voice Assistant" });
+        await close.focus();
+        await page.keyboard.press("Shift+Tab");
+        await expect(power).toBeFocused();
         await page.keyboard.press("Shift+Tab");
         await expect(
           page.getByText("Browser voice connection", { exact: true }),
         ).toBeFocused();
         await page.keyboard.press("Tab");
-        await expect(
-          page.getByRole("button", { name: "Collapse voice companion" }),
-        ).toBeFocused();
+        await expect(power).toBeFocused();
+        await page.keyboard.press("Tab");
+        await expect(close).toBeFocused();
       }
       await screenshot(page, `${size}-${theme}-companion`);
       await page.keyboard.press("Escape");
       await expect(
-        page.getByRole("button", { name: "Expand voice companion" }),
+        page.getByRole("button", { name: "Expand Voice Assistant" }),
       ).toBeFocused();
       expect(
         await page
@@ -167,7 +170,7 @@ test("B2 themes, reserved desktop companion, phone focus and authenticated scree
   await page.setViewportSize({ width: 1366, height: 900 });
   await closeAgentDetail(page);
   await page
-    .getByRole("button", { name: "Connect browser", exact: true })
+    .getByRole("switch", { name: "Power", checked: false })
     .click();
   await closeAgentDetail(page);
   await page.getByRole("button", { name: "Devices", exact: true }).click();
@@ -193,7 +196,7 @@ test("B2 themes, reserved desktop companion, phone focus and authenticated scree
         ).toBe(true);
         await closeAgentDetail(page);
         await page
-          .getByRole("button", { name: "Expand voice companion" })
+          .getByRole("button", { name: "Expand Voice Assistant" })
           .click();
       }
       await screenshot(page, `${size}-${theme}-device-companion`);
@@ -272,7 +275,7 @@ test("Settings manages real webhook configuration without voice", async ({
   await openSettings(page,"Webhooks");
   await expect(page.locator("main li")).toHaveCount(1);
   await expect(
-    page.getByRole("button", { name: "Connect browser", exact: true }),
+    page.getByRole("switch", { name: "Power", checked: false }),
   ).toBeVisible();
 });
 
@@ -325,9 +328,7 @@ test("agent names persist independently of shared routing and credentials", asyn
   await detail.getByLabel("Agent name").fill("Kitchen guide");
   await detail.getByRole("button", { name: "Save name" }).click();
   await expect(page.getByRole("status").filter({ hasText: "Agent name saved." })).toHaveText("Agent name saved.");
-  await expect(page.locator(".companion-header h2")).toHaveText(
-    "Kitchen guide",
-  );
+  await expect(detail.getByRole("heading", { name: "Kitchen guide", exact: true })).toBeVisible();
   const endpoint = `${server.origin}/api/agents/${request.agent_id}`;
   expect(
     (
@@ -349,7 +350,7 @@ test("agent names persist independently of shared routing and credentials", asyn
   });
   try {
     await closeAgentDetail(page);
-    await page.getByRole("button", { name: "Expand voice companion" }).click();
+    await page.getByRole("button", { name: "Expand Voice Assistant" }).click();
     await screenshot(page, "populated-agent-detail");
     await closeAgentDetail(page);
     await page.getByRole("button", { name: "Devices", exact: true }).click();
@@ -357,9 +358,8 @@ test("agent names persist independently of shared routing and credentials", asyn
     await page.getByRole("button", {name:"Edit device name"}).click();
     await page.getByLabel("Device name", { exact: true }).fill("Kitchen speaker");
     await page.getByLabel("Device name", { exact: true }).blur();
-    await expect(page.locator(".context-chip")).toHaveText(
-      "Viewing Kitchen speaker",
-    );
+    await expect(page.getByText("Viewing Kitchen speaker", { exact: true })).toHaveCount(0);
+    await expect(page.getByText(/Browser conversation route/)).toHaveCount(0);
     for (const theme of ["light", "dark"]) {
       await page.getByLabel("Appearance").selectOption(theme);
       await screenshot(page, `populated-device-${theme}-desktop`);
@@ -368,14 +368,14 @@ test("agent names persist independently of shared routing and credentials", asyn
       await screenshot(page, `populated-device-${theme}-phone`);
       await closeAgentDetail(page);
       await page
-        .getByRole("button", { name: "Expand voice companion" })
+        .getByRole("button", { name: "Expand Voice Assistant" })
         .click();
       await screenshot(page, `populated-device-${theme}-phone-voice`);
       await page.keyboard.press("Escape");
       await page.setViewportSize({ width: 1366, height: 900 });
       await closeAgentDetail(page);
       await page
-        .getByRole("button", { name: "Expand voice companion" })
+        .getByRole("button", { name: "Expand Voice Assistant" })
         .click();
     }
     // A remote owner update is observed without a local activation event.
@@ -387,10 +387,10 @@ test("agent names persist independently of shared routing and credentials", asyn
       headers: { Origin: server.origin, "X-CSRF-Token": session.csrf_token },
     });
     expect(renamed.status()).toBe(200);
-    await expect(page.locator(".companion-header h2")).toHaveText(
-      "Remote guide",
-      { timeout: 8000 },
-    );
+    await expect(
+      page.getByRole("region", { name: "Voice Assistant", exact: true })
+        .getByRole("heading", { name: "Remote guide", exact: true }),
+    ).toBeVisible({ timeout: 8000 });
     const agents = await (
       await context.request.get(server.origin + "/api/agents")
     ).json();
@@ -418,25 +418,23 @@ test("collapsed voice dock reports pending transport and explicit cancellation",
   await login(page, server);
   await closeAgentDetail(page);
   await page
-    .getByRole("button", { name: "Connect browser", exact: true })
+    .getByRole("switch", { name: "Power", checked: false })
     .click();
   await expect(page.locator(".companion-header [role=status]")).toHaveText(
     "Connecting · Mic off",
   );
   await closeAgentDetail(page);
-  await page.getByRole("button", { name: "Collapse voice companion" }).click();
+  await page.getByRole("button", { name: "Collapse Voice Assistant" }).click();
   await expect(
-    page.getByRole("button", { name: "Cancel connection" }),
-  ).toBeVisible();
+    page.getByRole("switch", { name: "Power", checked: true }),
+  ).toHaveAccessibleDescription("Starting; switch off to cancel");
   connection.send(JSON.stringify({ type: "hello" }));
-  await expect(page.locator(".companion-header [role=status]")).toHaveText(
-    "Ready · Mic off",
-  );
+  await expect(page.locator(".companion-header [role=status]")).toHaveCount(0);
   await expect(
-    page.getByRole("button", { name: "Hold to Talk" }),
+    page.getByRole("button", { name: "Action: Wake device" }),
   ).toBeEnabled();
-  await page.getByRole("button", { name: "Disconnect", exact: true }).click();
+  await page.getByRole("switch", { name: "Power", checked: true }).click();
   await expect(
-    page.getByRole("button", { name: "Connect browser", exact: true }),
+    page.getByRole("switch", { name: "Power", checked: false }),
   ).toBeVisible();
 });

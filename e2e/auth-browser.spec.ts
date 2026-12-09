@@ -226,10 +226,10 @@ test("owner setup, signed pairing, scoped browser lifecycle, tabs, reload and lo
       if (typeof frame.payload === "string") frames.push(frame.payload);
     }),
   );
-  await page.getByRole("button", { name: "Expand voice companion" }).click();
+  await page.getByRole("button", { name: "Expand Voice Assistant" }).click();
   await page.getByText("Browser voice connection", { exact: true }).click();
   await page.getByLabel("Voice WebSocket URL").fill("ws://localhost:18080/device");
-  await page.getByText("Connect browser", { exact: true }).click();
+  await page.getByRole("switch", { name: "Power", checked: false }).click();
   await expect(
     page.getByText("Connected", { exact: true }).first(),
   ).toBeVisible();
@@ -280,10 +280,10 @@ test("owner setup, signed pairing, scoped browser lifecycle, tabs, reload and lo
   ).toBe(403);
   const tab = await context.newPage();
   await tab.goto("/");
-  await tab.getByRole("button", { name: "Expand voice companion" }).click();
+  await tab.getByRole("button", { name: "Expand Voice Assistant" }).click();
   await tab.getByText("Browser voice connection", { exact: true }).click();
   await tab.getByLabel("Voice WebSocket URL").fill("ws://localhost:18080/device");
-  await tab.getByText("Connect browser", { exact: true }).click();
+  await tab.getByRole("switch", { name: "Power", checked: false }).click();
   await expect(tab.getByRole("alert")).toContainText("another tab");
   // Permission denial does not send voice.start or start a turn.
   await page.evaluate(() => {
@@ -291,11 +291,12 @@ test("owner setup, signed pairing, scoped browser lifecycle, tabs, reload and lo
       throw new DOMException("Permission denied", "NotAllowedError");
     };
   });
+  await page.getByRole("radio", { name: "Standard push-to-talk" }).click();
   const talk = page.getByRole("button", { name: /hold to talk/i });
   await talk.dispatchEvent("mousedown");
   await expect(page.getByRole("alert").filter({ hasText: /Microphone capture failed/ })).toBeVisible();
   expect(frames.some((f) => JSON.parse(f).type === "voice.start")).toBe(false);
-  await page.getByRole("button", { name: "Disconnect", exact: true }).click();
+  await page.getByRole("switch", { name: "Power", checked: true }).click();
   // Offline rotation UI: retain queued state, then connect to deliver/save/ACK.
   await page.getByRole("button", { name: "Settings", exact: true }).click();
   await openSettings(page,"Access & security");
@@ -306,7 +307,7 @@ test("owner setup, signed pairing, scoped browser lifecycle, tabs, reload and lo
   await expect(
     page.getByText("Queued; may be offline. No replacement saved."),
   ).toBeVisible();
-  await page.getByText("Connect browser", { exact: true }).click();
+  await page.getByRole("switch", { name: "Power", checked: false }).click();
   await expect(
     page.getByText("Connected", { exact: true }).first(),
   ).toBeVisible();
@@ -319,17 +320,17 @@ test("owner setup, signed pairing, scoped browser lifecycle, tabs, reload and lo
   await page.reload();
   await expect(page.getByRole("main")).toBeVisible();
   await expect(
-    page.getByText("Connect browser", { exact: true }),
+    page.getByRole("switch", { name: "Power", checked: false }),
   ).toBeVisible();
   await post("/api/lifecycle/v1/revoke", {
     operation_id: "77777777777777777777777777777777",
     role: "device",
     subject: identity.deviceId,
   });
-  await page.getByText("Connect browser", { exact: true }).click();
+  await page.getByRole("switch", { name: "Power", checked: false }).click();
+  await page.getByRole("button", { name: "Expand Voice Assistant" }).click();
   await expect(page.getByRole("alert")).toContainText("Request failed");
   page.once("dialog", (dialog) => dialog.accept());
-  await page.getByRole("button", { name: "Expand voice companion" }).click();
   await page.getByText("Browser voice connection", { exact: true }).click();
   await page.getByText("Re-enroll this browser", { exact: true }).click();
   await expect(
@@ -448,11 +449,11 @@ test("non-loopback HTTP administration works while browser microphone remains re
   await page.getByText("Log in with saved operator token").click();
   await expect(page.getByRole("main")).toBeVisible();
   expect(await page.evaluate(() => isSecureContext)).toBe(false);
-  await page.getByRole("button", { name: "Expand voice companion" }).click();
+  await page.getByRole("button", { name: "Expand Voice Assistant" }).click();
   await expect(
     page.getByText("Microphone unavailable.", { exact: true }),
   ).toBeVisible();
-  await page.getByText("Connect browser", { exact: true }).click();
+  await page.getByRole("switch", { name: "Power", checked: false }).click();
   await expect(page.getByRole("alert")).toContainText(
     "HTTP administration remains available",
   );

@@ -73,12 +73,13 @@ for (const width of [390, 1366]) test(`saved profile drives registered runtime a
     await openAgentAction(page, "Runtime settings for Profile household");
     await expect(runtime.getByLabel("Model profile", { exact: true })).toHaveValue("selected-local");
     await closeAgentDetail(page);
-    await page.getByRole("button", { name: "Connect browser", exact: true }).click();
+    await page.getByRole("switch", { name: "Power", checked: false }).click();
     const companion = page.locator("#voice-companion");
     await closeAgentDetail(page);
     await companion.getByLabel("Conversation agent", { exact: true }).selectOption(agent.id);
     await closeAgentDetail(page);
-    await companion.getByLabel("Text message", { exact: true }).fill("Verify selected runtime");
+    await companion.getByText("Chat", { exact: true }).click();
+    await companion.getByLabel("Message", { exact: true }).fill("Verify selected runtime");
     await closeAgentDetail(page);
     await companion.getByRole("button", { name: "Send text", exact: true }).click();
     await expect(companion.getByLabel("Agent text response", { exact: true })).toContainText("Deterministic transport reply from profile-model");
@@ -88,7 +89,7 @@ for (const width of [390, 1366]) test(`saved profile drives registered runtime a
     expect(await page.evaluate(() => [(window as any).micCalls, (window as any).playCalls])).toEqual([0, 0]);
     await page.screenshot({ path: `/tmp/vauxr-b2-integrated-response-${width}.png`, fullPage: true });
     await closeAgentDetail(page);
-    await companion.getByRole("button", { name: "Collapse voice companion", exact: true }).click();
+    await companion.getByRole("button", { name: "Collapse Voice Assistant", exact: true }).click();
     const card = page.getByRole("listitem").filter({ has: page.getByRole("heading", { name: "Profile household", level:3, exact: true }) });
     await card.getByRole("button", { name: "Set as default", exact: true }).click();
     await page.getByRole("dialog", { name: "Set default agent", exact: true }).getByRole("button", { name: "Set as default", exact: true }).click();

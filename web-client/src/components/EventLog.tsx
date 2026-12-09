@@ -13,24 +13,25 @@ const DIR_LABEL: Record<LogEntry["dir"], string> = {
   sys: "SYS",
 };
 
-interface Props {
-  entries: LogEntry[];
-  onClear?: () => void;
+export function formatLogEntry(entry: LogEntry) {
+  return `${new Date(entry.ts).toLocaleTimeString()} ${DIR_LABEL[entry.dir]} ${entry.text}`;
 }
 
-export default function EventLog({ entries, onClear }: Props) {
-  const endRef = useRef<HTMLDivElement>(null);
+export default function EventLog({ entries }: { entries: LogEntry[] }) {
+  const scroll = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    endRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
-  }, [entries.length]);
+    // Scroll the stream, never the workspace or the mobile companion around it.
+    if (scroll.current) scroll.current.scrollTop = scroll.current.scrollHeight;
+  }, [entries]);
 
   return (
     <section
       aria-label="Event log"
-      className="relative flex h-full min-h-0 flex-col border-t border-white/5"
+      className="relative flex h-full min-h-0 flex-1 flex-col border-t border-white/5"
     >
-      <div className="min-h-0 flex-1 overflow-y-auto px-3 py-1 font-mono text-[11px] leading-5">
+      <div ref={scroll} className="min-h-0 flex-1 overflow-y-auto px-3 py-1 font-mono text-[11px] leading-5"
+        tabIndex={entries.length ? 0 : undefined}>
         {entries.length === 0 ? (
           <p className="text-zinc-600">No events recorded in this browser session.</p>
         ) : (
@@ -46,17 +47,7 @@ export default function EventLog({ entries, onClear }: Props) {
             </div>
           ))
         )}
-        <div ref={endRef} />
       </div>
-      {onClear && entries.length > 0 && (
-        <button
-          type="button"
-          onClick={onClear}
-          className="focus-ring absolute right-2 top-1 rounded px-1.5 py-0.5 text-[10px] font-medium text-zinc-600 opacity-50 hover:bg-white/5 hover:text-zinc-200 hover:opacity-100"
-        >
-          Clear
-        </button>
-      )}
     </section>
   );
 }

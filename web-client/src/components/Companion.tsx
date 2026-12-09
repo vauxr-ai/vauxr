@@ -1,30 +1,30 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import CloseButton from "./CloseButton";
 
 interface Props {
-  chatOnly?: boolean;
   open: boolean;
   onOpen: (open: boolean) => void;
-  context: string;
   route: string;
   state: string;
-  connection: ReactNode;
+  connection: ReactNode | ((powerSlot: HTMLDivElement | null) => ReactNode);
   children: ReactNode;
+  log?: ReactNode;
 }
 const MOBILE_QUERY = "(max-width: 760px)";
 const FOCUSABLE =
   'button:not(:disabled), input:not(:disabled), textarea:not(:disabled), select:not(:disabled), summary, [tabindex="0"]';
 
 export default function Companion({
-  chatOnly = false,
   open,
   onOpen,
-  context,
   route,
   state,
   connection,
   children,
+  log,
 }: Props) {
   const [mobile, setMobile] = useState(false);
+  const [powerSlot, setPowerSlot] = useState<HTMLDivElement | null>(null);
   const panel = useRef<HTMLElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const close = useRef<HTMLButtonElement>(null);
@@ -80,7 +80,8 @@ export default function Companion({
     window.addEventListener("keydown", keyboard);
     return () => {
       window.removeEventListener("keydown", keyboard);
-      (previous?.isConnected ? previous : trigger.current)?.focus();
+      // The opener is remounted when the close button is replaced.
+      (trigger.current ?? (previous?.isConnected ? previous : null))?.focus();
     };
   }, [open, onOpen]);
 
@@ -135,51 +136,41 @@ export default function Companion({
     <section
       id="voice-companion"
       ref={panel}
-      className={`companion ${open ? "is-open" : "is-collapsed"}`}
-      aria-label={chatOnly ? "Text companion" : "Voice companion"}
+      className={`companion ${open ? "is-open" : "is-collapsed"}${log ? " with-log" : ""}`}
+      aria-label="Voice Assistant"
       role={open && mobile ? "dialog" : "region"}
       aria-modal={open && mobile ? true : undefined}
     >
       <header className="companion-header">
-        <div>
-          <span className="eyebrow">{chatOnly ? "Text companion" : "Voice companion"}</span>
-          <h2>{route}</h2>
-          <p role="status">{state}</p>
-        </div>
-        {open ? (
-          <button
-            ref={close}
-            onClick={() => onOpen(false)}
-            aria-label={chatOnly ? "Collapse text companion" : "Collapse voice companion"}
-          >
-            ×
-          </button>
-        ) : (
-          <button
-            ref={trigger}
-            onClick={() => onOpen(true)}
-            aria-expanded={false}
-            aria-controls="voice-companion"
-            aria-label={chatOnly ? "Expand text companion" : "Expand voice companion"}
-          >
-            ↗
-          </button>
+        {open && (
+          <div className="companion-heading">
+            <span className="eyebrow">Voice Assistant</span>
+            <h2>{route}</h2>
+            <p role="status" className="voice-status-line" title={state}>{state}</p>
+          </div>
         )}
+        <div className="companion-header-actions">
+          <div ref={setPowerSlot} />
+          {open && <CloseButton ref={close} label="Collapse Voice Assistant" onClick={() => onOpen(false)} />}
+        </div>
       </header>
-      {open && (
-        <>
-          <p className="context-chip">Viewing {context}</p>
-          <p className="text-xs text-zinc-400">
-            Browser conversation route. Manage device assignments in Devices and agent
-            defaults in Agents.
-          </p>
-        </>
-      )}
       {/* Both owners stay mounted when collapsed or navigating. */}
       <div className="companion-body">
         {children}
-        <div className="companion-connection">{connection}</div>
+        <div className="companion-connection">{typeof connection === "function" ? connection(powerSlot) : connection}</div>
       </div>
+      {!open && (
+        <button type="button" className="companion-expand focus-ring" ref={trigger}
+          onClick={() => onOpen(true)} aria-expanded={false} aria-controls="voice-companion"
+          aria-label="Expand Voice Assistant">
+          <svg width="16" height="16" viewBox="0 0 16 16" fill="none"
+            stroke="currentColor" strokeWidth="1.5" strokeLinecap="round"
+            strokeLinejoin="round" aria-hidden="true">
+            <path d="M3 7V3h4m2 0h4v4m0 2v4H9m-2 0H3V9" />
+          </svg>
+        </button>
+      )}
+      {log}
     </section>
   );
 }

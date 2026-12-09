@@ -1,5 +1,4 @@
 import { render, screen } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
 import EventLog from "./EventLog";
 import type { LogEntry } from "../hooks/useWebSocket";
 
@@ -48,40 +47,11 @@ describe("EventLog", () => {
     expect(scrollBody!.className).toMatch(/\bpy-1\b/);
   });
 
-  it("hides the Clear button when there are no entries", () => {
-    const onClear = vi.fn();
-    render(<EventLog entries={[]} onClear={onClear} />);
-    expect(
-      screen.queryByRole("button", { name: /clear/i }),
-    ).not.toBeInTheDocument();
-  });
-
-  it("shows the Clear button only when there are entries and onClear is provided", () => {
-    const onClear = vi.fn();
-    render(<EventLog entries={makeEntries()} onClear={onClear} />);
-    expect(screen.getByRole("button", { name: /clear/i })).toBeInTheDocument();
-  });
-
-  it("does not render Clear if onClear is omitted", () => {
-    render(<EventLog entries={makeEntries()} />);
-    expect(
-      screen.queryByRole("button", { name: /clear/i }),
-    ).not.toBeInTheDocument();
-  });
-
-  it("calls onClear when Clear is clicked", async () => {
-    const user = userEvent.setup();
-    const onClear = vi.fn();
-    render(<EventLog entries={makeEntries()} onClear={onClear} />);
-    await user.click(screen.getByRole("button", { name: /clear/i }));
-    expect(onClear).toHaveBeenCalledTimes(1);
-  });
-
-  it("scrolls to the bottom when entries change", () => {
-    const scrollSpy = vi.spyOn(Element.prototype, "scrollIntoView");
-    const { rerender } = render(<EventLog entries={[]} />);
+  it("auto-scrolls only the log body when entries change", () => {
+    const { container, rerender } = render(<EventLog entries={[]} />);
+    const scroll = container.querySelector(".overflow-y-auto")!;
+    Object.defineProperty(scroll, "scrollHeight", { value: 180 });
     rerender(<EventLog entries={makeEntries()} />);
-    expect(scrollSpy).toHaveBeenCalled();
-    scrollSpy.mockRestore();
+    expect(scroll.scrollTop).toBe(180);
   });
 });

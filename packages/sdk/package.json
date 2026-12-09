@@ -1,0 +1,25 @@
+{
+  "name": "@vauxr/sdk",
+  "version": "0.1.0",
+  "type": "module",
+  "license": "AGPL-3.0-only AND Apache-2.0",
+  "description": "Vauxr platform SDK for JavaScript and TypeScript",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./pcm-capture.worklet.js": "./dist/pcm-capture.worklet.js"
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc && cp ../../LICENSE ../../NOTICE LICENSE-startup-chime dist/ && cp src/pcm-capture.worklet.js dist/",
+    "prepack": "npm run build",
+    "test": "npm run build && node --test"
+  },
+  "devDependencies": {
+    "typescript": "^5.7.2"
+  }
+}

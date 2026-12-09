@@ -10,6 +10,7 @@ configure and select. OpenClaw is an optional external agent, not a prerequisite
 - Learn by making something: [Build your first custom agent](tutorial.md).
 - Understand selection and ownership: [Agent concepts](concepts.md).
 - Get a local model working: [Ollama setup and troubleshooting](guides.md).
+- Add device voice to a browser app: [Build a browser voice client](browser-client.md).
 - Automate one management task: [HTTP API example](api.md).
 - Connect an existing OpenClaw agent: [OpenClaw connection guide](/openclaw/docs/connect).
 
@@ -34,8 +35,8 @@ This is a development path, not an upgrade procedure for an existing installatio
 python3 -m venv .venv
 . .venv/bin/activate
 python3 -m pip install -e '.[dev]'
-npm --prefix web-client ci
-npm --prefix web-client run build
+npm ci
+npm run build -w web-client
 VAUXR_CONFIG_DIR="$PWD/.tutorial-data/config" VAUXR_DATA_DIR="$PWD/.tutorial-data/data" python3 -m vauxr
 ```
 

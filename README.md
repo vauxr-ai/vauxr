@@ -22,6 +22,8 @@ synthesis services for Standard voice. OpenClaw is supported through the
 | Look up a contract | [HTTP API](docs/http-api.md), [interface reference](docs/reference.md), [configuration](docs/configuration.md) |
 | Understand design decisions | [Architecture](ARCHITECTURE.md) |
 
+Building a browser voice device with `@vauxr/sdk`? Start with the [browser client guide](docs/site/browser-client.md).
+
 Browse the [documentation library](docs/README.md) for all paths.
 
 ## Quick Start
@@ -44,8 +46,8 @@ cd vauxr
 python3.12 -m venv .venv
 .venv/bin/python -m pip install -e '.[realtime]'
 .venv/bin/python -m nltk.downloader punkt punkt_tab
-npm --prefix web-client ci
-npm --prefix web-client run build
+npm ci
+npm run build -w web-client
 ```
 
 3. Start Vauxr from the repository root:

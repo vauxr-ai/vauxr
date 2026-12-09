@@ -15,6 +15,7 @@ export interface ApiAgent {
   createdAt: string;
   builtin?: boolean;
   avatar_url?: string;
+  avatar_revision?: string;
   chat_only?: boolean;
   integration_metadata?: IntegrationMetadata;
 }

@@ -1,4 +1,5 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import CloseButton from "./CloseButton";
 import { createPortal } from "react-dom";
 import AgentPipeline from "./AgentPipeline";
 import RefreshButton from "./RefreshButton";
@@ -58,7 +59,7 @@ function EntityPopover({anchor, title, children, onClose}: {anchor: HTMLButtonEl
     return () => { resize.disconnect(); document.removeEventListener("keydown", keydown, true); document.removeEventListener("pointerdown", outside, true); window.removeEventListener("resize", place); window.removeEventListener("scroll", place, true); };
   }, [anchor]);
   return createPortal(<div ref={ref} role="dialog" aria-label={title} aria-labelledby={titleId} className="pipeline-popover">
-    <header><h4 id={titleId}>{title}</h4><button type="button" aria-label="Close entity settings" onClick={() => { onClose(); anchor.focus(); }}>×</button></header>
+    <header><h4 id={titleId}>{title}</h4><CloseButton label="Close entity settings" onClick={() => { onClose(); anchor.focus(); }} /></header>
     {children}
   </div>, anchor.closest("dialog") || document.body);
 }

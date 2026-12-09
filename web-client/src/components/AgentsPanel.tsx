@@ -36,12 +36,10 @@ function positionDeleteTooltip(trigger: HTMLElement, pointer?: {x: number; y: nu
 
 export default function AgentsPanel({
   refreshVersion = 0,
-  onContext,
   browserDeviceId, browserConnected = false, browserCredential,
 }: {
   refreshVersion?: number;
   browserDeviceId?: string; browserConnected?: boolean; browserCredential?: () => string | null;
-  onContext?: (context: string) => void;
 }) {
   const api = useAgents();
   const runtimeTabsId = useId();
@@ -60,7 +58,6 @@ export default function AgentsPanel({
   const [avatarOpen, setAvatarOpen] = useState(false);
   const [diagnosticsId, setDiagnosticsId] = useState("");
   const [editingName, setEditingName] = useState(false);
-  const [avatarRevision, setAvatarRevision] = useState(0);
   const [avatarError, setAvatarError] = useState("");
   const [avatarBusy, setAvatarBusy] = useState(false);
   const [agents, setAgents] = useState<ApiAgent[]>([]);
@@ -75,9 +72,6 @@ export default function AgentsPanel({
   const deletingAgent = agents.find(agent=>agent.id === deleteId);
   const activatingAgent = agents.find(agent => agent.id === activationId);
   const selected = agents.find((agent) => agent.id === selectedId);
-  useEffect(() => {
-    onContext?.(selected?.name || "Agents");
-  }, [selected?.name, onContext]);
   const refresh = async () => {
     try {
       setAgents(await api.listAgents());
@@ -160,7 +154,10 @@ export default function AgentsPanel({
         method: "POST", headers: {"Content-Type": file.type}, body: file,
       });
       if (!response.ok) throw new Error();
-      setAvatarRevision(value => value + 1); setAvatarOpen(false); setSaved("Agent avatar saved.");
+      const { avatar_url, avatar_revision }: Pick<ApiAgent, "avatar_url" | "avatar_revision"> = await response.json();
+      setAgents(current => current.map(agent => agent.id === selected.id
+        ? { ...agent, avatar_url, avatar_revision } : agent));
+      setAvatarOpen(false); setSaved("Agent avatar saved.");
     } catch {setAvatarError("Avatar upload failed. Try another image or retry.");}
     finally {setAvatarBusy(false);}
   }
@@ -204,7 +201,7 @@ export default function AgentsPanel({
                 <button className="agent-avatar-edit" aria-label={`Edit avatar for ${agent.name}`} title="Edit agent avatar" onClick={event => {
                   (avatarReturnFocus as {current:HTMLButtonElement|null}).current=event.currentTarget;
                   setSelectedId(agent.id); setAvatarError(""); setAvatarOpen(true);
-                }}><AgentAvatar agentId={agent.id} revision={avatarRevision}/><span className="avatar-edit-badge" aria-hidden="true">✎</span></button>
+                }}><AgentAvatar url={agent.avatar_url} revision={agent.avatar_revision}/><span className="avatar-edit-badge" aria-hidden="true">✎</span></button>
                 <div className="agent-name">
                   <div className="agent-inline-title">
                     {editingName && selectedId === agent.id ? <form id="rename-agent" onSubmit={async event => {
@@ -289,7 +286,7 @@ export default function AgentsPanel({
       {saved && <p role="status">{saved}</p>}
       {activatingAgent && <Modal title="Set default agent" returnFocus={activationReturnFocus} onClose={() => { if (!busy) setActivationId(""); }}>
         <p>Make <strong>{activatingAgent.name}</strong> the default fallback route for unassigned devices?</p>
-        <p>This changes server routing, not just your companion. Devices with an explicit agent assignment keep their assigned route.</p>
+        <p>This changes server routing, not just your Voice Assistant. Devices with an explicit agent assignment keep their assigned route.</p>
         {activationError && <p role="alert">{activationError}</p>}
         <div className="modal-actions">
           <button type="button" disabled={busy} onClick={() => setActivationId("")}>Cancel</button>
@@ -320,7 +317,7 @@ export default function AgentsPanel({
         <label className="avatar-dropzone" onDragOver={event => event.preventDefault()} onDrop={event => {
           event.preventDefault(); if (!avatarBusy) void uploadAvatar(event.dataTransfer.files[0]);
         }}>
-          <AgentAvatar agentId={selected.id} revision={avatarRevision} />
+          <AgentAvatar url={selected.avatar_url} revision={selected.avatar_revision} />
           <strong>{avatarBusy ? "Uploading…" : "Drop an image here or choose a file"}</strong>
           <input type="file" aria-label="Choose agent avatar" accept="image/png,image/jpeg,image/webp" disabled={avatarBusy}
             onChange={event => {const file = event.target.files?.[0]; event.target.value = ""; if (file) void uploadAvatar(file);}} />
@@ -373,7 +370,7 @@ export default function AgentsPanel({
         </p>
         <p>
           {diagnostics.active
-            ? "Fallback for unassigned devices only. Explicit device assignments and your independent companion selection are unchanged."
+            ? "Fallback for unassigned devices only. Explicit device assignments and your independent Voice Assistant selection are unchanged."
             : "Not the shared default. Explicit device assignments remain separate."}{" "}
           Setting the default does not prove the integration is online or
           ready; check the agent’s voice pipeline and device diagnostics.

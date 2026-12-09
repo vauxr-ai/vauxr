@@ -9,6 +9,8 @@ Follow-up and yielded-consult behavior is source-checked at
 **529615505360e447b15bc8cfba9d935b7475eb34**; the rest of the reference retains
 the baseline above.
 
+For the TypeScript integration workflow, see [Build a browser voice client](browser-client.md).
+
 ## Routes and authority
 
 | Method/path | Status | Contract |
@@ -115,6 +117,7 @@ The allowlist is:
 | `realtime.followup.cancel` | `request_id: string`; best-effort cleanup of an abandoned wake before audible output, not another delivery attempt. |
 | `speech.start` | Realtime detected speech |
 | `transcript` | `text: string`, recognized user utterance |
+| `transcript.reply` | `text: string`, completed Standard agent reply for browser devices |
 | `audio.start` | Standard PCM output includes `sample_rate: integer` Hz; realtime control may omit it because media is on RTP |
 | `audio.end` | `follow_up: boolean`; server's next-listen policy, not proof the listener heard all output |
 | `device.control` | `command: string`, optional `params`; see below |

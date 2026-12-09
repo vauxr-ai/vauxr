@@ -1,4 +1,6 @@
+import EmulatorSwitch from "./EmulatorSwitch";
 import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { browserIdentity, maintainIdentity } from "../auth/browser";
 
 export function validateVoiceUrl(value: string) {
@@ -19,6 +21,7 @@ export function validateVoiceUrl(value: string) {
   return url.href;
 }
 interface Props {
+  powerSlot: HTMLDivElement | null;
   compact?: boolean;
   chatOnly?: boolean;
   connected: boolean;
@@ -26,8 +29,11 @@ interface Props {
   onEnrollmentChange?: (pending: boolean) => void;
   onConnect: (url: string, deviceId: string, token: string) => void;
   onDisconnect: () => void;
+  onPowerOn?: () => void;
+  onPowerChange?: (on: boolean) => void;
 }
 export default function ConfigPanel({
+  powerSlot,
   compact = false,
   chatOnly = false,
   connected,
@@ -35,9 +41,11 @@ export default function ConfigPanel({
   onEnrollmentChange,
   onConnect,
   onDisconnect,
+  onPowerOn,
+  onPowerChange,
 }: Props) {
   const [url, setUrl] = useState(
-    `${location.protocol === "https:" ? "wss:" : "ws:"}//${location.host}/device`,
+    `${location.protocol === "https:" ? "wss:" : "ws:"}//${location.host}/device`
   );
   const [message, setMessage] = useState("");
   const [active, setActive] = useState(false);
@@ -65,6 +73,7 @@ export default function ConfigPanel({
   }, []);
   async function connect(recover: boolean) {
     if (active || enrolling) return;
+    onPowerOn?.();
     setEnrolling(true);
     setMessage("");
     onEnrollmentChange?.(true);
@@ -84,6 +93,7 @@ export default function ConfigPanel({
               "Voice is active in another tab. Disconnect it first.",
             );
           setActive(true);
+          onPowerChange?.(true);
           let timer: number | undefined;
           try {
             const identity = await browserIdentity(recover);
@@ -125,6 +135,7 @@ export default function ConfigPanel({
             window.clearInterval(timer);
             release.current = undefined;
             setActive(false);
+            onPowerChange?.(false);
           }
         },
       );
@@ -138,38 +149,32 @@ export default function ConfigPanel({
   return (
     <div className={`auth-panel voice-connection ${compact ? "compact" : ""}`}>
       {message && <p role="alert">{message}</p>}
-      {active ? (
-        <button
-          onClick={() => {
+      {powerSlot && createPortal(
+        <EmulatorSwitch label="Power" checked={active} pending={active && connecting}
+          disabled={!active && enrolling}
+          onToggle={() => {
+            if (!active) {
+              void connect(false);
+              return;
+            }
             stopRequested.current = true;
+            onPowerChange?.(false);
             onEnrollmentChange?.(false);
             onDisconnect();
             release.current?.();
-          }}
-        >
-          {connecting ? "Cancel connection" : "Disconnect"}
-        </button>
-      ) : (
-        <button disabled={enrolling} onClick={() => void connect(false)}>
-          Connect browser
-        </button>
-      )}
+          }} />, powerSlot)}
       <details>
         <summary>{chatOnly ? "Browser connection (text-only)" : "Browser voice connection"}</summary>
         <p>
-          Connect enrolls this browser for text and any agent-enabled voice modes. Its key and
+          Powering on enrolls this browser for text and any agent-enabled voice modes. Its key and
           credential stay in this browser profile; one tab owns this browser connection at a time.
-          Reload requires Connect. Logout revokes browser access and clears its
+          Power is off after reload. Logout revokes browser access and clears its
           credential. Re-enrollment uses the saved key.
         </p>
         <label>
           Voice WebSocket URL
-          <input
-            className="block w-full"
-            value={url}
-            disabled={active}
-            onChange={(e) => setUrl(e.target.value)}
-          />
+          <input className="block w-full" value={url} disabled={active}
+            onChange={event => setUrl(event.target.value)} />
         </label>
         <p>
           {connected

@@ -8,11 +8,15 @@
     "build": "tsc && vite build",
     "test": "vitest",
     "preview": "vite preview",
-    "design:lint": "designmd lint ../DESIGN.md"
+    "design:lint": "designmd lint ../DESIGN.md",
+    "prebuild": "npm run build -w @vauxr/sdk",
+    "predev": "npm run build -w @vauxr/sdk",
+    "pretest": "npm run build -w @vauxr/sdk"
   },
   "dependencies": {
     "react": "^18.3.1",
-    "react-dom": "^18.3.1"
+    "react-dom": "^18.3.1",
+    "@vauxr/sdk": "0.1.0"
   },
   "devDependencies": {
     "@google/design.md": "0.4.0",

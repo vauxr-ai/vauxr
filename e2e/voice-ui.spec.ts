@@ -34,6 +34,70 @@ test.beforeEach(async ({ page }) => {
   });
 });
 
+for (const width of [390, 1280]) {
+  test(`Voice Assistant keeps push geometry across voice states at ${width}px`, async ({ page, server }) => {
+    await page.setViewportSize({ width, height: 844 });
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.addInitScript(() => {
+      Object.defineProperty(navigator, "userAgentData", {
+        configurable: true, value: { brands: [{ brand: "Google Chrome" }] },
+      });
+      class LocalSpeech extends EventTarget {
+        static async available() { return "available"; }
+        processLocally = false;
+        start() { this.dispatchEvent(new Event("start")); }
+        abort() {}
+      }
+      Object.defineProperty(window, "SpeechRecognition", { configurable: true, value: LocalSpeech });
+    });
+    let speak!: () => void;
+    let voiceStarted = false;
+    await page.routeWebSocket(/\/device$/, ws => {
+      ws.onMessage(message => {
+        if (typeof message !== "string") return;
+        const { type } = JSON.parse(message);
+        if (type === "hello") ws.send(JSON.stringify({ type: "hello" }));
+        if (type === "voice.start") { voiceStarted = true; ws.send(JSON.stringify({ type: "ready" })); }
+      });
+      speak = () => {
+        ws.send(JSON.stringify({ type: "audio.start", sample_rate: 16000 }));
+        const playback = Buffer.alloc(32003); playback[0] = 2;
+        ws.send(playback);
+      };
+    });
+    await login(page, server);
+    const expand = page.getByRole("button", { name: "Expand Voice Assistant" });
+    if (await expand.isVisible()) await expand.click();
+    const panel = page.getByRole("complementary", { name: "Talk panel" });
+    const push = panel.locator("button.emulator-action", { hasText: /^push$/ });
+    const header = page.locator(".companion-header [role=status]");
+    const mute = panel.getByRole("switch", { name: "Mic mute" });
+    const log = page.getByRole("button", { name: "Show Log" });
+    const top = (locator: typeof push) => locator.evaluate(el => el.getBoundingClientRect().top);
+    const geometry = async () => Promise.all([top(push), top(mute), top(log)]);
+    await expect(header).toHaveText(/Disconnected/);
+    const off = await geometry();
+    const power = page.getByRole("switch", { name: "Power" });
+    await power.click();
+    await expect(header).toHaveText("Ready · On-device wake active");
+    await expect(panel.getByText(/On-device wake word ready/)).toBeVisible();
+    expect(await geometry()).toEqual(off);
+    const settingsTop = await top(panel.getByText("Wake phrase", { exact: true }));
+    await push.click();
+    await expect(header).toHaveText("Listening");
+    await expect(panel.getByText(/On-device wake word ready/)).toHaveCount(0);
+    expect(await geometry()).toEqual(off);
+    expect(await top(panel.locator(".emulator-wake-settings summary"))).toBe(settingsTop);
+    await page.evaluate(() => { (window as any).voiceTest.gain.gain.value = 0.2; });
+    await expect.poll(() => voiceStarted).toBe(true);
+    await page.evaluate(() => { (window as any).voiceTest.gain.gain.value = 0; });
+    await expect(header).toHaveText("Thinking");
+    speak();
+    await expect(header).toHaveText("Speaking");
+    expect(await geometry()).toEqual(off);
+  });
+}
+
 test("Talk segments real worklet PCM, barges in, persists modes and keeps button geometry", async ({ page, server }) => {
   test.setTimeout(60000);
   const messages: string[] = [];
@@ -53,20 +117,21 @@ test("Talk segments real worklet PCM, barges in, persists modes and keeps button
   seedRealtimeAgent(server);
   await server.restart();
   await login(page, server);
-  await page.getByRole("button", { name: "Connect browser", exact: true }).click();
+  await page.getByRole("switch", { name: "Power", checked: false }).click();
   const talk = page.getByRole("complementary", { name: "Talk panel" });
   await expect(talk.getByRole("radio", { name: "Standard push-to-talk" })).toBeEnabled();
+  await talk.getByRole("radio", { name: "Standard push-to-talk" }).click();
   const hold = talk.getByRole("button", { name: "Hold to Talk", exact: true });
   const box = await hold.boundingBox();
   expect(box?.width).toBe(112); expect(box?.height).toBe(112);
   expect(await talk.getByRole("combobox").count()).toBe(0);
   await talk.getByRole("radio", { name: "Standard hands-free" }).click();
-  const start = talk.getByRole("button", { name: "Start listening", exact: true });
+  const start = talk.getByRole("button", { name: "Action: Wake device", exact: true });
   await expect(start).toBeEnabled();
   expect((await start.boundingBox())?.width).toBe(box?.width);
   await start.click();
-  await expect(talk.getByRole("button", { name: "Stop listening" })).toBeEnabled();
-  expect((await talk.getByRole("button", { name: "Stop listening" }).boundingBox())?.width).toBe(box?.width);
+  await expect(talk.getByRole("button", { name: /Action: (Stop listening|Cancel startup|Cancel processing|Stop reply)/ })).toBeEnabled();
+  expect((await talk.getByRole("button", { name: /Action: (Stop listening|Cancel startup|Cancel processing|Stop reply)/ }).boundingBox())?.width).toBe(box?.width);
   const tone = (value: number) => page.evaluate(v => { (window as any).voiceTest.gain.gain.value = v; }, value);
   await page.emulateMedia({ reducedMotion: "reduce" });
   // Keep real capture active while navigating the companion's phone compositions.
@@ -77,10 +142,10 @@ test("Talk segments real worklet PCM, barges in, persists modes and keeps button
     await expect(page.locator(".companion-header [role=status]")).toHaveText("Listening");
     await capture(page, `phone-${theme}-listening`);
     await page.keyboard.press("Escape");
-    await expect(page.locator(".companion-header [role=status]")).toHaveText("Listening");
-    await expect(page.getByRole("button", { name: "Stop listening", exact: true })).toBeVisible();
+    await expect(page.locator(".companion-header [role=status]")).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Action: Stop listening", exact: true })).toBeVisible();
     await page.setViewportSize({ width: 1280, height: 720 });
-    await page.getByRole("button", { name: "Expand voice companion" }).click();
+    await page.getByRole("button", { name: "Expand Voice Assistant" }).click();
   }
   await talk.getByRole("button", { name: "Mute output" }).click();
   await expect(page.locator(".companion-header [role=status]")).toHaveText("Listening · Output muted");
@@ -109,7 +174,7 @@ test("Talk segments real worklet PCM, barges in, persists modes and keeps button
   expect(await page.evaluate(() => (window as any).voiceTest.tracks[0].readyState)).toBe("live");
   await tone(0);
   await expect.poll(() => messages.filter(x => x === "voice.end").length).toBe(2);
-  await talk.getByRole("radio", { name: "Realtime", exact: true }).click();
+  await talk.getByRole("radio", { name: "Live hands-free", exact: true }).click();
   await expect(start).toBeEnabled();
   expect((await start.boundingBox())?.width).toBe(box?.width);
   await expect.poll(() => page.evaluate(() => (window as any).voiceTest.tracks[0].readyState)).toBe("ended");
@@ -117,8 +182,8 @@ test("Talk segments real worklet PCM, barges in, persists modes and keeps button
   // local control stub deliberately never arms a provider session.
   await start.click();
   await expect.poll(() => messages.includes("realtime.start")).toBe(true);
-  expect((await talk.getByRole("button", { name: "Stop listening" }).boundingBox())?.width).toBe(box?.width);
-  await talk.getByRole("button", { name: "Stop listening" }).click();
+  expect((await talk.getByRole("button", { name: /Action: (Stop listening|Cancel startup|Cancel processing|Stop reply)/ }).boundingBox())?.width).toBe(box?.width);
+  await talk.getByRole("button", { name: /Action: (Stop listening|Cancel startup|Cancel processing|Stop reply)/ }).click();
   await expect.poll(() => messages.includes("realtime.stop")).toBe(true);
   await expect.poll(() => page.evaluate(() => (window as any).voiceTest.tracks[1].readyState)).toBe("ended");
   // Persist distinct per-mode voices through the real owner API.
@@ -133,8 +198,8 @@ test("Talk segments real worklet PCM, barges in, persists modes and keeps button
     return voice;
   }, deviceId);
   await page.reload();
-  await page.getByRole("button", { name: "Connect browser", exact: true }).click();
-  await expect(talk.getByRole("radio", { name: "Realtime", exact: true })).toHaveAttribute("aria-checked", "true");
+  await page.getByRole("switch", { name: "Power", checked: false }).click();
+  await expect(talk.getByRole("radio", { name: "Live hands-free", exact: true })).toHaveAttribute("aria-checked", "true");
   await expect(start).toBeEnabled();
   await talk.getByRole("radio", { name: "Standard hands-free" }).click();
   await expect(start).toBeEnabled();
@@ -150,7 +215,7 @@ test("Talk segments real worklet PCM, barges in, persists modes and keeps button
   const settings = page.getByRole("region", { name: "Assigned agent", exact: true });
   await settings.getByRole("button", { name: "Override agent voice pipeline defaults", exact: true }).click();
   await expect(settings.getByRole("combobox", { name: "Voice", exact: true })).toHaveValue(standardVoice);
-  await talk.getByRole("radio", { name: "Realtime", exact: true }).click();
+  await talk.getByRole("radio", { name: "Live hands-free", exact: true }).click();
   await expect(settings.getByRole("combobox", { name: "Realtime voice", exact: true })).toHaveValue("cedar");
   await settings.getByLabel("Voice mode").selectOption("standard");
   await expect(talk.getByRole("radio", { name: "Standard hands-free" })).toHaveAttribute("aria-checked", "true");
@@ -158,7 +223,7 @@ test("Talk segments real worklet PCM, barges in, persists modes and keeps button
   await start.click();
   await expect.poll(() => page.evaluate(() => (window as any).voiceTest.tracks.length)).toBe(1);
   await page.getByRole("button", { name: "Settings", exact: true }).click();
-  await page.getByRole("button", { name: "Disconnect", exact: true }).click();
+  await page.getByRole("switch", { name: "Power", checked: true }).click();
   await expect.poll(() => page.evaluate(() => (window as any).voiceTest.tracks[0].readyState)).toBe("ended");
 });
 
@@ -176,11 +241,11 @@ test("Standard failures release real capture and stale response messages cannot 
     });
   });
   await login(page, server);
-  await page.getByRole("button", { name: "Connect browser", exact: true }).click();
+  await page.getByRole("switch", { name: "Power", checked: false }).click();
   const talk = page.getByRole("complementary", { name: "Talk panel" });
   await expect(talk.getByRole("radio", { name: "Standard hands-free" })).toBeEnabled();
   await talk.getByRole("radio", { name: "Standard hands-free" }).click();
-  const start = talk.getByRole("button", { name: "Start listening", exact: true });
+  const start = talk.getByRole("button", { name: "Action: Wake device", exact: true });
   const tone = (value: number) => page.evaluate(v => { (window as any).voiceTest.gain.gain.value = v; }, value);
   const response = () => {
     socket.send(JSON.stringify({ type: "audio.start", sample_rate: 16000 }));
@@ -207,5 +272,399 @@ test("Standard failures release real capture and stale response messages cannot 
     await expect(page.getByRole("alert")).toHaveText("After stale response");
     expect(await page.evaluate(() => (window as any).voiceTest.all.length)).toBe(contexts);
     await expect(start).toBeEnabled();
+  }
+});
+
+test("device Action cancels a turn and microphone mute stops capture without muting output", async ({ page, server }) => {
+  const messages: string[] = [];
+  await page.routeWebSocket(/\/device$/, ws => {
+    ws.onMessage(message => {
+      if (typeof message !== "string") return;
+      const { type } = JSON.parse(message);
+      messages.push(type);
+      if (type === "hello" || type === "voice.start") {
+        ws.send(JSON.stringify({ type: type === "hello" ? "hello" : "ready" }));
+      }
+    });
+  });
+  await login(page, server);
+  await page.getByRole("switch", { name: "Power", checked: false }).click();
+  const panel = page.getByRole("complementary", {name: "Talk panel"});
+  await expect(panel.getByText("On-device wake word is not supported here. Use Action.")).toBeVisible();
+  const wake = panel.getByRole("button", {name: "Action: Wake device"});
+  await wake.click();
+  await expect.poll(() => page.evaluate(() => Boolean((window as any).voiceTest.gain))).toBe(true);
+  await page.evaluate(() => { (window as any).voiceTest.gain.gain.value = 0.2; });
+  await expect.poll(() => messages.includes("voice.start")).toBe(true);
+  await page.evaluate(() => { (window as any).voiceTest.gain.gain.value = 0; });
+  const cancel = panel.getByRole("button", {name: "Action: Cancel processing"});
+  await expect(cancel).toHaveText("push");
+  await page.getByRole("button", { name: "Collapse Voice Assistant" }).click();
+  await expect(cancel).toHaveText("push");
+  await cancel.click();
+  await expect.poll(() => messages.at(-1)).toBe("abort");
+  await page.getByRole("button", { name: "Expand Voice Assistant" }).click();
+  await wake.click();
+  await expect.poll(() => page.evaluate(() => (window as any).voiceTest.tracks.length)).toBe(2);
+  await panel.getByRole("switch", { name: "Mic mute", checked: false }).click();
+  await expect(panel.getByRole("switch", { name: "Mic mute", checked: true })).toHaveAttribute("aria-checked", "true");
+  await expect(wake).toBeDisabled();
+  await expect(panel.getByRole("button", {name: "Mute output"})).toBeEnabled();
+  await expect.poll(() => page.evaluate(() => (window as any).voiceTest.tracks.every((t: MediaStreamTrack) => t.readyState === "ended"))).toBe(true);
+  for (const width of [1280, 390]) {
+    await page.setViewportSize({width, height: 844});
+    await expect(panel.getByRole("switch", { name: "Mic mute", checked: true })).toBeVisible();
+    await capture(page, `mic-muted-${width}`);
+  }
+  await page.getByRole("switch", { name: "Power", checked: true }).click();
+  await expect(page.getByRole("switch", { name: "Power", checked: false })).toBeVisible();
+});
+
+test("Power stays in the upper-right and Action recognizes physical-style gestures", async ({ page, server }) => {
+  const gestures: string[] = [];
+  await page.routeWebSocket(/\/device$/, socket => {
+    socket.onMessage(message => {
+      if (typeof message !== "string") return;
+      const data = JSON.parse(message);
+      if (data.type === "hello") socket.send(JSON.stringify({type: "hello"}));
+      if (data.type === "device.button") gestures.push(data.gesture);
+    });
+  });
+  await login(page, server);
+  const header = page.locator(".companion-header");
+  await header.getByRole("switch", { name: "Power", checked: false }).click();
+  const action = page.getByRole("button", {name: "Action: Wake device"});
+  await expect(action).toBeEnabled();
+  for (const width of [1280, 390]) {
+    await page.setViewportSize({width, height: 844});
+    const power = await header.getByRole("switch", { name: "Power", checked: true }).boundingBox();
+    const stage = await page.locator(".emulator-stage").boundingBox();
+    const heading = await header.locator("h2").boundingBox();
+    expect(power!.x).toBeGreaterThan(heading!.x + heading!.width / 2);
+    expect(power!.y + power!.height).toBeLessThan(stage!.y);
+    expect(power!.x + power!.width).toBeLessThan(width);
+    await capture(page, `power-${width}`);
+  }
+  await action.dblclick();
+  await expect.poll(() => gestures.slice()).toEqual(["double_press"]);
+  await action.click({clickCount: 3});
+  await expect.poll(() => gestures.slice()).toEqual(["double_press", "triple_press"]);
+  const box = (await action.boundingBox())!;
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  await expect.poll(() => gestures.slice()).toEqual(["double_press", "triple_press", "long_press"]);
+  await page.mouse.up();
+  await expect(action).toBeEnabled();
+  await expect.poll(() => page.evaluate(() => (window as any).voiceTest.tracks.length)).toBe(0);
+
+  const menu = page.getByText("Action gestures", {exact: true});
+  await menu.focus();
+  await page.keyboard.press("Enter");
+  await page.getByRole("button", {name: "Double press", exact: true}).focus();
+  await page.keyboard.press("Enter");
+  await expect.poll(() => gestures.slice()).toEqual(["double_press", "triple_press", "long_press", "double_press"]);
+  await action.focus();
+  await page.keyboard.press("Space");
+  await expect(page.getByRole("button", {name: "Action: Stop listening"})).toBeEnabled();
+  await page.keyboard.press("Space");
+  await expect(action).toBeEnabled();
+});
+
+test("emulator switches and twelve LED lenses render on desktop and mobile in both themes", async ({ page, server }) => {
+  await page.routeWebSocket(/\/device$/, socket => {
+    socket.onMessage(message => {
+      if (typeof message === "string" && JSON.parse(message).type === "hello") {
+        socket.send(JSON.stringify({ type: "hello" }));
+      }
+    });
+  });
+  await login(page, server);
+  const power = page.getByRole("switch", { name: "Power" });
+  const mute = page.getByRole("switch", { name: "Mic mute" });
+  await expect(power).toHaveAttribute("aria-checked", "false");
+  await expect(power.locator('[data-selected="true"]')).toHaveText("Off");
+  await expect(mute).toBeDisabled();
+  await power.focus();
+  await page.keyboard.press("Space");
+  await expect(power).toHaveAttribute("aria-checked", "true");
+  await expect(power.locator('[data-selected="true"]')).toHaveText("On");
+  await expect(mute).toBeEnabled();
+
+  const pixels = page.locator(".emulator-pixel");
+  await expect(pixels).toHaveCount(12);
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await expect(pixels.first()).toHaveCSS("--pixel-intensity", "0.000");
+
+  for (const theme of ["light", "dark"]) {
+    await page.setViewportSize({ width: 1280, height: 844 });
+    await page.getByLabel("Appearance").selectOption(theme);
+    for (const width of [1280, 390]) {
+      await page.setViewportSize({ width, height: 844 });
+      const action = page.getByRole("button", { name: "Action: Wake device" });
+      await action.focus();
+      await page.keyboard.press("Space");
+      await expect(pixels.first()).toHaveCSS("--pixel-intensity", "0.420");
+      await capture(page, `emulator-${width}-${theme}`);
+
+      await mute.focus();
+      await page.keyboard.press("Space");
+      await expect(mute).toBeFocused();
+      await expect(mute).toHaveAttribute("aria-checked", "true");
+      await expect(mute.locator('[data-selected="true"]')).toHaveText("On");
+      await expect(pixels.first()).toHaveCSS("--pixel-intensity", "0.240");
+      await expect(action).toBeDisabled();
+      if (width === 390 && theme === "dark") await capture(page, "emulator-390-dark-muted");
+      await page.keyboard.press("Enter");
+      await expect(mute).toHaveAttribute("aria-checked", "false");
+      await expect(mute.locator('[data-selected="true"]')).toHaveText("Off");
+      await expect(action).toBeEnabled();
+    }
+  }
+  await power.click();
+  await expect(power).toHaveAttribute("aria-checked", "false");
+  await expect(pixels.first()).toHaveCSS("--pixel-intensity", "0.000");
+});
+
+test("local speech pack requires an explicit install and respects mute while downloading", async ({ page, server }) => {
+  await page.routeWebSocket(/\/device$/, socket => {
+    socket.onMessage(message => {
+      if (typeof message === "string" && JSON.parse(message).type === "hello")
+        socket.send(JSON.stringify({ type: "hello" }));
+    });
+  });
+  await page.addInitScript(() => {
+    const fixture = {
+      installs: 0, starts: 0, remoteStarts: 0, available: false,
+      installOptions: {} as { langs?: string[]; processLocally?: boolean },
+      activation: false,
+      installsAtClickEnd: 0,
+      complete: (_result: "false" | "available" | "reject") => {},
+    };
+    Object.assign(window, { wakeFixture: fixture });
+    Object.defineProperty(navigator, "userAgentData", {
+      configurable: true, value: { brands: [{ brand: "Google Chrome" }] },
+    });
+    window.addEventListener("click", event => {
+      const button = (event.target as Element)?.closest("button");
+      if (/^(Install|Installing) English speech pack/.test(button?.textContent ?? ""))
+        fixture.installsAtClickEnd = fixture.installs;
+    });
+    class Speech extends EventTarget {
+      static async available() { return fixture.available ? "available" : "downloadable"; }
+      static install(options: typeof fixture.installOptions) {
+        fixture.installs++;
+        fixture.installOptions = options;
+        fixture.activation = navigator.userActivation.isActive;
+        return new Promise<boolean>((resolve, reject) => {
+          fixture.complete = result => {
+            fixture.available = result === "available";
+            if (result === "reject") reject(new DOMException("Installation blocked", "NotAllowedError"));
+            else resolve(false);
+          };
+        });
+      }
+      processLocally = false;
+      start() {
+        fixture.starts++;
+        if (!this.processLocally) fixture.remoteStarts++;
+        this.dispatchEvent(new Event("start"));
+      }
+      abort() {}
+    }
+    Object.defineProperty(window, "SpeechRecognition", { configurable: true, value: Speech });
+  });
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await login(page, server);
+  await page.getByRole("switch", { name: "Power", checked: false }).click();
+  const panel = page.getByRole("complementary", { name: "Talk panel" });
+  const install = panel.getByRole("button", { name: "Install English speech pack", exact: true });
+  const mute = panel.getByRole("switch", { name: "Mic mute" });
+  const stats = () => page.evaluate(() => (window as unknown as {
+    wakeFixture: { installs: number; starts: number; remoteStarts: number };
+  }).wakeFixture);
+  const finish = (result: "false" | "available" | "reject") => page.evaluate(value => (window as unknown as {
+    wakeFixture: { complete: (result: typeof value) => void };
+  }).wakeFixture.complete(value), result);
+  await expect(install).toBeVisible();
+  await expect(panel.getByRole("button", { name: "Action: Wake device" })).toBeEnabled();
+  expect(await stats()).toMatchObject({ installs: 0, starts: 0 });
+  for (const theme of ["light", "dark"]) {
+    await page.setViewportSize({ width: 1280, height: 844 });
+    await page.getByLabel("Appearance").selectOption(theme);
+    for (const width of [1280, 390]) {
+      await page.setViewportSize({ width, height: 844 });
+      await expect(install).toBeInViewport();
+      await capture(page, `wake-pack-${width}-${theme}`);
+    }
+  }
+  await panel.getByText("Wake phrase", { exact: true }).click();
+  await panel.getByLabel("English wake phrase").fill("hello computer");
+  await panel.getByRole("button", { name: "Save", exact: true }).click();
+  await expect.poll(() => page.evaluate(() => localStorage.getItem("vauxr.browser.wakePhrase")))
+    .toBe("hello computer");
+  await install.click();
+  await expect(panel.getByRole("button", { name: "Installing English speech pack…" })).toBeDisabled();
+  expect(await stats()).toMatchObject({
+    installs: 1, starts: 0, activation: true, installsAtClickEnd: 1,
+    installOptions: { langs: ["en-US"], processLocally: true },
+  });
+  await expect(panel.getByText(/on-device English speech pack enables wake words/)).toBeVisible();
+  await capture(page, "wake-pack-390-dark-installing");
+  await finish("reject");
+  await expect(panel.getByText(/Chrome could not install.*NotAllowedError: Installation blocked/)).toBeVisible();
+  await install.click();
+  await finish("false");
+  await expect(panel.getByText(/Chrome did not install.*returned false; availability: downloadable/)).toBeVisible();
+  await install.click();
+  await mute.click();
+  await finish("available");
+  await expect(panel.getByText(/wake word ready/)).toHaveCount(0);
+  expect(await stats()).toMatchObject({ installs: 3, starts: 0 });
+  await mute.click();
+  await expect(panel.getByText(/wake word ready · Say “hello computer”/)).toBeVisible();
+  expect(await stats()).toMatchObject({ installs: 3, starts: 1, remoteStarts: 0 });
+  await page.setViewportSize({ width: 1280, height: 844 });
+  await page.getByRole("button", { name: "Show Log" }).click();
+  const log = page.getByRole("region", { name: "Log", exact: true });
+  await expect(log).toContainText("install() rejected: NotAllowedError: Installation blocked");
+  await expect(log).toContainText("install() returned false; availability: downloadable");
+  await expect(log).toContainText("install() returned false; availability: available");
+});
+
+test("Log docks in the center on desktop and below Voice Assistant controls on mobile", async ({ page, server }) => {
+  await page.setViewportSize({ width: 1280, height: 844 });
+  await login(page, server);
+  const assistant = page.locator("#voice-companion");
+  const toggle = assistant.getByRole("button", { name: "Show Log" });
+  const log = page.getByRole("region", { name: "Log", exact: true });
+  await expect(log).toHaveCount(0);
+  if (!(await toggle.isVisible())) await page.getByRole("button", { name: "Expand Voice Assistant" }).click();
+  await expect(toggle).toHaveAttribute("aria-expanded", "false");
+  await capture(page, "log-1280-closed");
+  await page.getByRole("switch", { name: "Power", checked: false }).click();
+  await expect(assistant.getByLabel("Conversation agent")).toBeEnabled();
+  await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+  await toggle.click();
+  const close = log.getByRole("button", { name: "Close Log" });
+  await expect(close).toBeFocused();
+  for (const button of [close, assistant.getByRole("button", { name: "Collapse Voice Assistant" })]) {
+    const icon = button.locator('svg[viewBox="0 0 16 16"][aria-hidden="true"]');
+    await expect(icon).toHaveCSS("display", "block");
+    const buttonBox = (await button.boundingBox())!;
+    const iconBox = (await icon.boundingBox())!;
+    expect(buttonBox.width).toBe(buttonBox.height);
+    expect(iconBox.x + iconBox.width / 2).toBeCloseTo(buttonBox.x + buttonBox.width / 2, 0);
+    expect(iconBox.y + iconBox.height / 2).toBeCloseTo(buttonBox.y + buttonBox.height / 2, 0);
+  }
+  const center = await page.locator(".workspace").boundingBox();
+  const desk = await log.boundingBox();
+  expect(desk?.x).toBe(center?.x);
+  expect(desk?.width).toBe(center?.width);
+  expect(desk!.y + desk!.height).toBe(center!.y + center!.height);
+  await capture(page, "log-1280-open");
+  const resize = log.getByRole("separator", { name: "Resize Log" });
+  await resize.press("ArrowUp");
+  await expect(resize).toHaveAttribute("aria-valuenow", "256");
+  const grip = (await resize.boundingBox())!;
+  await page.mouse.move(grip.x + grip.width / 2, grip.y + 7);
+  await page.mouse.down();
+  await page.mouse.move(grip.x + grip.width / 2, grip.y - 41);
+  await page.mouse.up();
+  await expect(resize).toHaveAttribute("aria-valuenow", "304");
+  await resize.press("Home");
+  await expect(resize).toHaveAttribute("aria-valuenow", "160");
+  await resize.press("End");
+  await expect(resize).toHaveAttribute("aria-valuenow", "506");
+  await resize.press("ArrowDown");
+  await capture(page, "log-1280-resized");
+  await log.getByRole("button", { name: "Copy", exact: true }).click();
+  await expect(log.getByText("Log copied.")).toBeVisible();
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toMatch(/TX|SYS|RX/);
+  await log.getByRole("button", { name: "Clear", exact: true }).click();
+  await expect(log.getByText("No events recorded in this browser session.")).toBeVisible();
+  await close.click();
+  await expect(toggle).toBeFocused();
+
+  await page.getByLabel("Appearance").selectOption("dark");
+  await page.setViewportSize({ width: 390, height: 844 });
+  await capture(page, "log-390-closed");
+  await toggle.click();
+  await expect(assistant.getByRole("region", { name: "Log", exact: true })).toBeVisible();
+  const phone = (await log.boundingBox())!;
+  expect(phone.y + phone.height).toBeCloseTo(834, 0);
+  expect(phone.x).toBeGreaterThanOrEqual(0);
+  expect(phone.x + phone.width).toBeLessThanOrEqual(390);
+  await capture(page, "log-390-open");
+  await resize.press("End");
+  await expect(resize).toHaveAttribute("aria-valuenow", "506");
+  await capture(page, "log-390-resized");
+  await resize.press("Escape");
+  await expect(log).toHaveCount(0);
+  await expect(toggle).toBeFocused();
+});
+
+test("Chat opens at the latest message and follows only near the bottom", async ({ page, server }) => {
+  let sendTranscript: (text: string, type?: "transcript" | "transcript.reply") => void;
+  await page.routeWebSocket(/\/device$/, socket => {
+    sendTranscript = (text, type = "transcript") => socket.send(JSON.stringify({ type, text }));
+    socket.onMessage(message => {
+      if (typeof message === "string" && JSON.parse(message).type === "hello")
+        socket.send(JSON.stringify({ type: "hello" }));
+    });
+  });
+  await page.setViewportSize({ width: 1280, height: 844 });
+  await login(page, server);
+  await page.getByRole("switch", { name: "Power", checked: false }).click();
+  const assistant = page.getByRole("region", { name: "Voice Assistant" })
+    .or(page.getByRole("dialog", { name: "Voice Assistant" }));
+  const chat = assistant.locator(".chat-card");
+  const heading = chat.getByText("Chat", { exact: true });
+  const list = chat.locator("ul");
+  const composer = chat.getByRole("textbox", { name: "Message", exact: true });
+  const transcript = (count: number) => Array.from({ length: count }, (_, i) => `Transcript line ${i + 1}`).join("\n");
+  const distance = () => list.evaluate(el => el.scrollHeight - el.clientHeight - el.scrollTop);
+  const scroll = (position: "top" | "near-bottom") => list.evaluate((el, position) => {
+    el.scrollTop = position === "top" ? 0 : el.scrollHeight - el.clientHeight - 20;
+    el.dispatchEvent(new Event("scroll"));
+  }, position);
+
+  await expect(chat).not.toHaveAttribute("open");
+  await expect(composer).toBeHidden();
+  await expect.poll(() => typeof sendTranscript).toBe("function");
+  sendTranscript!(transcript(30));
+  await expect(list).toContainText("Transcript line 30");
+  await heading.click();
+  await expect(composer).toHaveAttribute("placeholder", "Message…");
+  await expect(list).toContainText("You: Transcript line 1");
+  sendTranscript!("Spoken reply", "transcript.reply");
+  await expect(list.getByText("Agent: Spoken reply", { exact: true })).toBeVisible();
+  await expect.poll(distance).toBeLessThanOrEqual(1);
+  sendTranscript!(transcript(40));
+  await expect(list).toContainText("Transcript line 40");
+  await expect(list.getByText("Agent: Spoken reply", { exact: true })).toHaveCount(1);
+  await expect.poll(distance).toBeLessThanOrEqual(1);
+  await scroll("top");
+  sendTranscript!(transcript(50));
+  await expect(list).toContainText("Transcript line 50");
+  expect(await list.evaluate(el => el.scrollTop)).toBe(0);
+  await scroll("near-bottom");
+  expect(await distance()).toBeCloseTo(20, 0);
+  sendTranscript!(transcript(60));
+  await expect(list).toContainText("Transcript line 60");
+  await expect.poll(distance).toBeLessThanOrEqual(1);
+  await scroll("top");
+  await heading.click();
+  await heading.click();
+  await expect.poll(distance).toBeLessThanOrEqual(1);
+
+  for (const theme of ["light", "dark"]) {
+    await page.setViewportSize({ width: 1280, height: 844 });
+    await page.getByLabel("Appearance").selectOption(theme);
+    for (const width of [1280, 390]) {
+      await page.setViewportSize({ width, height: 844 });
+      await expect(composer).toBeVisible();
+      await composer.scrollIntoViewIfNeeded();
+      await capture(page, `chat-${width}-${theme}`);
+    }
   }
 });

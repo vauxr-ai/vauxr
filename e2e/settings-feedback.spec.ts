@@ -222,14 +222,10 @@ for (const width of [320, 390, 1440])
     ).toBeVisible();
     await capture("add-device");
     await page
-      .getByRole("button", { name: /Expand (voice|text) companion/ })
+      .getByRole("button", { name: "Expand Voice Assistant" })
       .click();
-    await page
-      .getByText("Browser session diagnostics", { exact: true })
-      .click();
-    await expect(
-      page.locator("#voice-companion details.diagnostics"),
-    ).toHaveAttribute("open", "");
+    await page.getByRole("button", { name: "Show Log" }).click();
+    await expect(page.getByRole("region", { name: "Log", exact: true })).toBeVisible();
     await capture("companion-diagnostics");
     await page.keyboard.press("Escape");
     await server.restart();

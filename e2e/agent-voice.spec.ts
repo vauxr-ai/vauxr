@@ -371,7 +371,7 @@ for (const width of [375, 390])
         await capture(page, `${width}-${theme}-desktop-reloaded`, card);
         await closeAgentDetail(page);
         await page
-          .getByRole("button", { name: "Expand voice companion" })
+          .getByRole("button", { name: "Expand Voice Assistant" })
           .click();
         await bounds(card);
         await capture(page, `${width}-${theme}-desktop-expanded`, card);

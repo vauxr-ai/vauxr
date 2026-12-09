@@ -170,13 +170,13 @@ for (const width of [375, 390]) {
       await page.getByLabel("Appearance").selectOption(theme);
       await page.setViewportSize({ width, height: 844 });
       await page
-        .getByRole("button", { name: "Connect browser", exact: true })
+        .getByRole("switch", { name: "Power", checked: false })
         .click();
       await expect(
         page.getByRole("radio", { name: "Standard push-to-talk" }),
       ).toBeEnabled();
       await page
-        .getByRole("button", { name: "Collapse voice companion" })
+        .getByRole("button", { name: "Collapse Voice Assistant" })
         .click();
       let sockets = 0;
       page.on("websocket", () => sockets++);
@@ -251,7 +251,7 @@ for (const width of [375, 390]) {
       await controls.getByRole("button", {name:"Close dialog"}).click();
       expect(await page.evaluate(() => (window as any).layoutMicCalls)).toBe(0);
       expect(sockets).toBe(0);
-      await page.getByRole("button", {name:"Disconnect",exact:true}).click();
+      await page.getByRole("switch", { name: "Power", checked: true }).click();
       // Desktop retains useful columns rather than stretching long options across the page.
       await page.setViewportSize({ width: 1366, height: 900 });
       await device.scrollIntoViewIfNeeded();
@@ -268,7 +268,7 @@ for (const width of [375, 390]) {
       expect(columns[0].width).toBeGreaterThanOrEqual(200);
       await capture(page, `${width}-${theme}-desktop-device`, device);
       await page
-        .getByRole("button", { name: "Expand voice companion" })
+        .getByRole("button", { name: "Expand Voice Assistant" })
         .click();
       await expectInsideSpeechCard(device);
       const expandedColumns = await device

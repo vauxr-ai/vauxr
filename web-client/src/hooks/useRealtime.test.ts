@@ -288,7 +288,7 @@ it("acknowledges warm wakes once while keeping the live microphone active", asyn
   expect(t.send).toHaveBeenLastCalledWith({ type: "realtime.followup.ready", request_id: next });
   expect(t.getUserMedia).toHaveBeenCalledOnce();
   expect(t.micTrack.stop).not.toHaveBeenCalled();
-  expect(t.result.current.state).toBe("listening");
+  expect(t.result.current.state).toBe("follow-up");
 });
 
 it("rejects policy, malformed wakes, unavailable warm peers, and autoplay failure", async () => {
@@ -401,4 +401,53 @@ it("returns to standby when the browser leaves the permission prompt unresolved"
   } finally {
     vi.useRealTimers();
   }
+});
+
+it("pauses a warm sender, resumes the same peer and tapers it closed", async () => {
+  vi.useFakeTimers();
+  try {
+    const t = nativeSetup();
+    await act(async () => { void t.result.current.start("browser", "scoped-token"); });
+    await t.control({ type: "realtime.armed" });
+    await t.control({ type: "realtime.ready" });
+    t.onTrack();
+    await t.playable();
+    await t.control({ type: "audio.start" });
+    expect(t.result.current.state).toBe("speaking");
+    await t.control({ type: "audio.end", follow_up: false });
+    expect(t.result.current.state).toBe("standby");
+    expect(t.micTrack).toMatchObject({ enabled: false });
+    expect(t.send).toHaveBeenLastCalledWith({ type: "realtime.pause" });
+    act(() => t.result.current.resume());
+    expect(t.micTrack).toMatchObject({ enabled: true });
+    expect(t.send).toHaveBeenLastCalledWith({ type: "realtime.resume" });
+    expect(t.peers).toHaveLength(1);
+    await t.control({ type: "audio.end", follow_up: true });
+    expect(t.result.current.state).toBe("follow-up");
+    expect(t.micTrack.enabled).toBe(true);
+    await t.control({ type: "audio.end", follow_up: false });
+    await act(async () => vi.advanceTimersByTimeAsync(179999));
+    expect(t.result.current.state).toBe("standby");
+    await act(async () => vi.advanceTimersByTimeAsync(1));
+    expect(t.peers[0].close).toHaveBeenCalledOnce();
+    expect(t.micTrack.stop).toHaveBeenCalledOnce();
+    expect(t.result.current.state).toBe("stopped");
+  } finally { vi.useRealTimers(); }
+});
+
+it("honors the configured standby window for a retained receive-only peer", async () => {
+  vi.useFakeTimers();
+  try {
+    const t = await readyReply();
+    act(() => t.result.current.setStandbyDuration(2500));
+    await t.control({ ...taggedEnd, follow_up: false });
+    expect(t.result.current.state).toBe("standby");
+    expect(t.result.current.receiveOnly).toBe(true);
+    expect(t.getUserMedia).not.toHaveBeenCalled();
+    await act(async () => vi.advanceTimersByTimeAsync(2499));
+    expect(t.peers[0].close).not.toHaveBeenCalled();
+    await act(async () => vi.advanceTimersByTimeAsync(1));
+    expect(t.peers[0].close).toHaveBeenCalledOnce();
+    expect(t.result.current.state).toBe("stopped");
+  } finally { vi.useRealTimers(); }
 });

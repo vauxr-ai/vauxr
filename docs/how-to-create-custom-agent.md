@@ -60,7 +60,7 @@ health check. [Runtime validation](../src/vauxr/agents/support.py) and
 
 ## 3. Select and exercise the agent
 
-1. Select this agent in the browser's voice companion, or assign an enrolled
+1. Select this agent in the Voice Assistant, or assign an enrolled
    device to it. If it should handle unassigned devices, use **Set as default**
    in its runtime dialog or action menu. Default routing is separate from the
    browser/device's explicit assignment.

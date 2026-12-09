@@ -67,6 +67,10 @@ for (const width of [390, 1366]) for (const theme of ['light', 'dark']) {
         };
       });
       await page.setViewportSize({width,height:844});
+      let avatarGets = 0;
+      page.on("request", request => {
+        if (request.method() === "GET" && request.url().endsWith(`/api/agents/${agentId}/avatar`)) avatarGets++;
+      });
       await login(page, server);
       await page.getByLabel('Appearance').selectOption(theme);
       await page.getByRole('button',{name:'Agents',exact:true}).click();
@@ -104,12 +108,14 @@ for (const width of [390, 1366]) for (const theme of ['light', 'dark']) {
       await page.screenshot({path:resolve(artifactDir,`agent-avatar-${width}-${theme}.png`)});
       await avatarDialog.getByLabel('Choose agent avatar').setInputFiles({name:'bad.txt',mimeType:'text/plain',buffer:Buffer.from('invalid')});
       await expect(avatarDialog.getByRole('alert')).toContainText('Choose a PNG');
+      expect(avatarGets).toBe(0);
       await avatarDialog.getByLabel('Choose agent avatar').setInputFiles({name:'safe-fixture.png',mimeType:'image/png',buffer:png});
       await expect(avatarDialog).toHaveCount(0);
       await expect(avatarButton).toBeFocused();
       expect((await upload).status()).toBe(200);
       await expect.poll(() => savedRow.locator('.agent-avatar img').evaluateAll(images => images.every(image => (image as HTMLImageElement).naturalWidth > 0) && images.length > 0)).toBe(true);
       mkdirSync(artifactDir,{recursive:true});
+      expect(avatarGets).toBe(1);
       await page.screenshot({path:resolve(artifactDir,`agent-identity-${width}-${theme}.png`)});
       await expect(page.locator('dialog')).toHaveCount(0);
       await openAgentAction(page, `Voice pipeline for ${renamed}`);
@@ -166,9 +172,9 @@ for (const width of [390, 1366]) for (const theme of ['light', 'dark']) {
       await openAgentAction(page, `Voice pipeline for ${renamed}`);
       await expectPipelineEnabled(voice, 'Live', false);
       await page.keyboard.press('Escape');
-      await page.getByRole('button',{name:'Connect browser',exact:true}).click({timeout:5000});
-      await expect(page.getByRole('button',{name:'Disconnect',exact:true})).toBeVisible();
-      await page.getByRole('button',{name:'Collapse voice companion',exact:true}).click();
+      await page.getByRole("switch", { name: "Power", checked: false }).click({timeout:5000});
+      await expect(page.getByRole("switch", { name: "Power", checked: true })).toBeVisible();
+      await page.getByRole('button',{name:'Collapse Voice Assistant',exact:true}).click();
       await openAgentAction(page, `Voice pipeline for ${renamed}`);
       await voice.getByRole('button',{name:'Edit Text To Speech',exact:true}).click();
       const ttsPopover = page.getByRole('dialog',{name:'Text To Speech settings',exact:true});
@@ -237,7 +243,7 @@ for (const width of [390, 1366]) for (const theme of ['light', 'dark']) {
       await expect.poll(()=>page.evaluate(()=>(window as any).decodedSamples.filter((s:any)=>s.src.startsWith('blob:') && s.duration>0).length)).toBeGreaterThan(1);
       expect(readFileSync(resolve(server.data,'speech.json'),'utf8')).toBe(persisted);
       await graph.screenshot({path:resolve(artifactDir,`device-tts-${width}-${theme}.png`)});
-      await page.getByRole('button',{name:'Disconnect',exact:true}).click();
+      await page.getByRole("switch", { name: "Power", checked: true }).click();
       await expect(sample).toBeDisabled();
       const tooltipTrigger = graph.locator('.pipeline-sample-trigger');
       await tooltipTrigger.focus();

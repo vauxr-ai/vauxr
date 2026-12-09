@@ -80,7 +80,7 @@
 .pipeline-popover { position:fixed; z-index:20; box-sizing:border-box; max-height:calc(100dvh - 24px); overflow:auto; overscroll-behavior:contain; padding:18px; border:1px solid rgb(var(--accent-400) / 0.4667); border-radius:20px; background:var(--panel); color:var(--text); box-shadow:0 16px 64px #0004; }
 .pipeline-popover header { display:flex; align-items:center; justify-content:space-between; gap:12px; margin-bottom:12px; }
 .pipeline-popover h4 { font-size:15px; font-weight:650; }
-.pipeline-popover header button { min-width:44px; min-height:44px; font-size:24px; border-radius:12px; }
+.pipeline-popover .icon-close { --close-size:44px; }
 .pipeline-choices { display:grid; gap:8px; border:0; margin:0 0 16px; padding:0; min-width:0; }
 .pipeline-choices legend { font-size:12px; color:var(--muted); margin-bottom:8px; }
 .pipeline-choice { display:flex; align-items:center; gap:12px; min-height:48px; padding:10px; border:1px solid var(--line); border-radius:12px; cursor:pointer; }

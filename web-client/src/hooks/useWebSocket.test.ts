@@ -241,16 +241,17 @@ describe("useWebSocket", () => {
       expect(opts.onReady).toHaveBeenCalledTimes(1);
     });
 
-    it("transcript → state becomes processing, opts.onTranscript called with text", () => {
+    it("transcript delivers text without changing the transport state", () => {
       const opts = defaultOpts();
       const { result } = renderHook(() => useWebSocket(opts));
       act(() => result.current.connect("ws://localhost:8765", "dev1", "tok"));
       act(() => lastWs().simulateOpen());
+      act(() => lastWs().simulateMessage(JSON.stringify({ type: "hello" })));
       act(() =>
         lastWs().simulateMessage(JSON.stringify({ type: "transcript", text: "hello world" })),
       );
 
-      expect(result.current.state).toBe("processing");
+      expect(result.current.state).toBe("connected");
       expect(opts.onTranscript).toHaveBeenCalledWith("hello world");
     });
 
@@ -344,7 +345,7 @@ describe("useWebSocket", () => {
       expect(audioLogs).toHaveLength(1);
     });
 
-    it("sendJson sends stringified JSON and logs it", () => {
+    it("sendJson sends stringified JSON and logs only its type", () => {
       const { result } = renderHook(() => useWebSocket(defaultOpts()));
       act(() => result.current.connect("ws://localhost:8765", "dev1", "tok"));
       act(() => lastWs().simulateOpen());
@@ -355,7 +356,8 @@ describe("useWebSocket", () => {
       const ws = lastWs();
       expect(ws.sent).toHaveLength(2);
       expect(ws.sent[1]).toBe(JSON.stringify(msg));
-      expect(findLog(result.current.log, JSON.stringify(msg))).toBeDefined();
+      expect(findLog(result.current.log, msg.type)).toBeDefined();
+      expect(findLog(result.current.log, JSON.stringify(msg))).toBeUndefined();
     });
   });
 });

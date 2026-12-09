@@ -9,9 +9,9 @@ for (const width of [390,1366]) for (const theme of ["light","dark"]) {
     await page.setViewportSize({width,height:900});
     await login(page,server);
     await page.getByLabel("Appearance").selectOption(theme);
-    await page.getByRole("button",{name:"Connect browser",exact:true}).click();
+    await page.getByRole("switch", { name: "Power", checked: false }).click();
     await expect(page.locator("#voice-companion").getByLabel("Conversation agent")).toBeEnabled();
-    await page.getByRole("button", {name:"Collapse voice companion",exact:true}).click();
+    await page.getByRole("button", {name:"Collapse Voice Assistant",exact:true}).click();
     await page.getByRole("button",{name:"Devices",exact:true}).click();
     const card=page.locator("main li").first();
     await card.getByRole("button").first().click({timeout:10000});
@@ -61,9 +61,9 @@ for (const width of [390,1366]) for (const theme of ["light","dark"]) {
     await page.screenshot({path:resolve(artifacts,`metrics-${width}-${theme}.png`)});
     expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
     await page.reload();
-    await page.getByRole("button",{name:"Connect browser",exact:true}).click();
+    await page.getByRole("switch", { name: "Power", checked: false }).click();
     await expect(page.locator("#voice-companion").getByLabel("Conversation agent")).toBeEnabled();
-    await page.getByRole("button", {name:"Collapse voice companion",exact:true}).click();
+    await page.getByRole("button", {name:"Collapse Voice Assistant",exact:true}).click();
     await page.getByRole("button",{name:"Devices",exact:true}).click();
     await page.locator("main li").first().getByRole("button").first().click({timeout:10000});
     await expect(page.getByRole("button",{name:"Always",exact:true})).toHaveAttribute("aria-pressed","true");

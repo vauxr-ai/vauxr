@@ -26,9 +26,9 @@ jobs:
         with:
           node-version: 22
           cache: npm
-          cache-dependency-path: web-client/package-lock.json
-      - run: npm --prefix web-client ci
-      - run: npm --prefix web-client run design:lint
+          cache-dependency-path: package-lock.json
+      - run: npm ci
+      - run: npm run design:lint -w web-client
 
   design-check:
     name: Management design finish gate
@@ -43,8 +43,8 @@ jobs:
       - uses: actions/setup-node@v6
         with:
           node-version: 22
-      - run: npm --prefix web-client ci
-      - run: npm --prefix web-client run build
+      - run: npm ci
+      - run: npm run build -w web-client
       - run: npm --prefix e2e ci
       - run: npm --prefix e2e exec -- playwright install --with-deps chromium
       - run: node --test scripts/design-check.test.mjs
@@ -151,8 +151,9 @@ jobs:
 
       - name: Run web-client unit tests once before browser domains
         run: |
-          npm --prefix web-client ci
-          npm --prefix web-client test -- --run
+          npm ci
+          npm test -w @vauxr/sdk
+          npm test -w web-client -- --run
 
   e2e-domains:
     name: Playwright (${{ matrix.domain }})
@@ -183,8 +184,8 @@ jobs:
 
       - name: Build web client for isolated browser servers
         run: |
-          npm --prefix web-client ci
-          npm --prefix web-client run build
+          npm ci
+          npm run build -w web-client
 
       - name: Install e2e deps
         working-directory: e2e

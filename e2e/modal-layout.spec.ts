@@ -1,7 +1,7 @@
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { test, expect, login, openAgentAction, seedRealtimeAgent, requestIntegration, client } from './auth-fixture';
 import { auditPage } from '../scripts/design-audit.mjs';
-import { parse } from '../web-client/node_modules/yaml/dist/index.js';
+import { parse } from 'yaml';
 import { resolve } from 'node:path';
 import type { Locator, Page } from '@playwright/test';
 
@@ -34,8 +34,12 @@ async function fits(dialog: Locator, page: Page) {
         && el.getAttribute('title') === el.textContent && !!el.textContent?.trim()
         && s.overflow === 'hidden' && (s.textOverflow === 'ellipsis' || s.webkitLineClamp === '2');
       if (namedEllipsis) return false;
+      // A titled status may truncate horizontally, but must never clip vertically.
+      const statusEllipsis = el.matches('p.voice-status-line[role="status"]')
+        && !!el.textContent?.trim() && el.title === el.textContent
+        && s.overflowX === 'hidden' && s.textOverflow === 'ellipsis' && s.whiteSpace === 'nowrap';
       if (s.clipPath === 'inset(50%)' || el.classList.contains('sr-only')) return false;
-      return (el === root || el.classList.contains('modal-body') || /auto|scroll|hidden|clip/.test(s.overflowY)) && el.clientHeight > 0 && (el.scrollHeight > el.clientHeight + 1 || el.scrollWidth > el.clientWidth + 1);
+      return (el === root || el.classList.contains('modal-body') || /auto|scroll|hidden|clip/.test(s.overflowY)) && el.clientHeight > 0 && (el.scrollHeight > el.clientHeight + 1 || (!statusEllipsis && el.scrollWidth > el.clientWidth + 1));
     }).map(el => ({tag:el.tagName, classes:el.className, height:el.clientHeight, content:el.scrollHeight}));
     const controls = [...root.querySelectorAll('button,input,select,textarea,[role="tab"]')].filter(rendered).map(el => {
       const b = el.getBoundingClientRect(); return {name:el.getAttribute('aria-label') || el.textContent?.trim(), fits:b.left >= r.left && b.right <= r.right + 1 && b.top >= r.top && b.bottom <= r.bottom + 1};
@@ -153,9 +157,9 @@ for (const width of (designDir ? [390,768,1366] : [390,1366])) for (const theme 
   const trailing=await remove.locator('.modal-actions').evaluate(el=>{const r=el.getBoundingClientRect();const b=el.lastElementChild!.getBoundingClientRect();return Math.abs(r.right-b.right)<1;});
   expect(trailing).toBeTruthy();
   await cancel.click(); await expect(remove).not.toBeVisible();
-  await page.getByRole('button',{name:'Connect browser',exact:true}).click();await expect(page.locator('#voice-companion').getByLabel('Conversation agent')).toBeEnabled();
-  const expand=page.getByRole('button',{name:/Expand (voice|text) companion/});if(await expand.count()) await expand.click();
-  if(width===390){const companion=page.getByRole('dialog',{name:/companion/i});await expect(companion).toHaveCount(1);await fits(companion,page);await shot('companion');}
-  await page.getByRole('button',{name:/Collapse (voice|text) companion/}).click();
+  await page.getByRole("switch", { name: "Power", checked: false }).click();await expect(page.locator('#voice-companion').getByLabel('Conversation agent')).toBeEnabled();
+  const expand=page.getByRole('button',{name:"Expand Voice Assistant"});if(await expand.count()) await expand.click();
+  if(width===390){const companion=page.getByRole('dialog',{name:"Voice Assistant"});await expect(companion).toHaveCount(1);await fits(companion,page);await shot('companion');}
+  await page.getByRole('button',{name:"Collapse Voice Assistant"}).click();
   await page.getByRole('button',{name:'Devices',exact:true}).click();const card=page.locator('main li').first();await card.getByRole('button').first().click();await card.getByRole('button',{name:'Device Diagnostics',exact:true}).click();const device=page.getByRole('dialog',{name:'Device Diagnostics',exact:true});await fits(device,page);await shot('device-diagnostics');await close(device);
 });

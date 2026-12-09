@@ -13,18 +13,21 @@ vi.mock("./auth/api", async (importOriginal) => ({
   ...await importOriginal<typeof import("./auth/api")>(),
   ownerFetch: (...args: any[]) => mocks.request(...args),
 }));
-vi.mock("./hooks/useAudio", () => ({ useAudio: (opts: any) => { mocks.pcm = opts.onPcmChunk; return mocks.audio; } }));
+vi.mock("./hooks/useAudio", () => ({ browserAudio: () => mocks.audio, useAudio: (opts: any) => { mocks.pcm = opts.onPcmChunk; return mocks.audio; } }));
 vi.mock("./hooks/useWebSocket", () => ({ useWebSocket: (opts: any) => { mocks.control = opts; return mocks.ws; } }));
 vi.mock("./components/Layout", () => ({ default: ({ main, talk }: any) => <>{main}{talk}</> }));
 vi.mock("./components/ResizableSplit", () => ({ default: ({ top }: any) => top }));
 vi.mock("./components/AccessPanel", () => ({ default: () => null }));
-vi.mock("./components/ConfigPanel", () => ({ default: ({ onConnect }: any) => <button onClick={() => onConnect("ws://localhost/ws", "opaque-id", "credential")}>Connect</button> }));
+vi.mock("./components/ConfigPanel", () => ({ default: ({ onConnect }: any) => <button onClick={() => onConnect("ws://localhost/device", "opaque-id", "credential")}>Connect</button> }));
 
 beforeEach(() => {
   vi.clearAllMocks();
   mocks.ws.state = "connected";
   mocks.audio.startCapture.mockResolvedValue(undefined);
   mocks.request.mockImplementation(async (path: string) => ({ ok: true, json: async () => path === "/api/agents" ? [] : ({ voice: { mode: "standard" } }) }));
+  // The hook is mocked, but the shared client still constructs its own socket.
+  // Do not let a real connection failure race this test's simulated transport.
+  vi.stubGlobal("WebSocket", class { close() {} });
   vi.stubGlobal("isSecureContext", true);
   vi.stubGlobal("localStorage", { getItem: () => null, setItem: vi.fn() });
   Object.defineProperty(navigator, "mediaDevices", { configurable: true, value: { getUserMedia: vi.fn() } });
@@ -34,7 +37,7 @@ async function setup() {
   fireEvent.click(screen.getByText("Connect"));
   await waitFor(() => expect(screen.getByRole("radio", { name: "Standard hands-free" })).toBeEnabled());
   fireEvent.click(screen.getByRole("radio", { name: "Standard hands-free" }));
-  await waitFor(() => expect(screen.getByRole("button", { name: "Start listening" })).toBeEnabled());
+  await waitFor(() => expect(screen.getByRole("button", { name: "Action: Wake device" })).toBeEnabled());
   return view;
 }
 function chunks(value: number, count: number) {
@@ -42,7 +45,7 @@ function chunks(value: number, count: number) {
 }
 it("segments successive turns, closes playback on barge-in and suppresses stale response PCM", async () => {
   await setup();
-  await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Start listening" })); });
+  await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Action: Wake device" })); });
   chunks(0, 30);
   expect(mocks.ws.sendVoiceStart).not.toHaveBeenCalled();
   chunks(2000, 2);
@@ -59,7 +62,7 @@ it("segments successive turns, closes playback on barge-in and suppresses stale 
   act(() => { mocks.control.onAudioStart(16000); mocks.control.onAudioFrame(new ArrayBuffer(3200)); });
   expect(mocks.audio.queuePlayback).toHaveBeenCalledTimes(1);
   expect(mocks.audio.startCapture).toHaveBeenCalledTimes(1);
-  fireEvent.click(screen.getByRole("button", { name: "Stop listening" }));
+  fireEvent.click(screen.getByRole("button", { name: /Action: (Stop listening|Stop reply)/ }));
   const frames = mocks.ws.sendAudioFrame.mock.calls.length;
   chunks(2000, 4);
   expect(mocks.ws.sendAudioFrame).toHaveBeenCalledTimes(frames);
@@ -69,12 +72,12 @@ it.each(["mode", "disconnect", "logout", "stop"])("cancels permission acquisitio
   const view = await setup();
   let resolve!: () => void;
   mocks.audio.startCapture.mockImplementationOnce(() => new Promise<void>(yes => { resolve = yes; }));
-  fireEvent.click(screen.getByRole("button", { name: "Start listening" }));
+  fireEvent.click(screen.getByRole("button", { name: "Action: Wake device" }));
   await act(async () => {
-    if (reason === "mode") fireEvent.click(screen.getByRole("radio", { name: "Realtime" }));
+    if (reason === "mode") fireEvent.click(screen.getByRole("radio", { name: "Live hands-free" }));
     if (reason === "disconnect") { mocks.ws.state = "disconnected"; view.rerender(<App />); }
     if (reason === "logout") window.dispatchEvent(new Event("voice-stop"));
-    if (reason === "stop") fireEvent.click(screen.getByRole("button", { name: "Stop listening" }));
+    if (reason === "stop") fireEvent.click(screen.getByRole("button", { name: /Action: (Stop listening|Stop reply)/ }));
   });
   await act(async () => resolve());
   chunks(2000, 3);
@@ -84,7 +87,7 @@ it.each(["mode", "disconnect", "logout", "stop"])("cancels permission acquisitio
 it("patches only mode and leaves the selected mode unchanged on API failure", async () => {
   await setup();
   mocks.request.mockResolvedValueOnce({ ok: false });
-  fireEvent.click(screen.getByRole("radio", { name: "Realtime" }));
+  fireEvent.click(screen.getByRole("radio", { name: "Live hands-free" }));
   await screen.findByRole("alert");
   expect(screen.getByRole("radio", { name: "Standard hands-free" })).toHaveAttribute("aria-checked", "true");
   expect(JSON.parse(mocks.request.mock.calls.at(-1)![1].body)).toEqual({ mode: "realtime" });
@@ -98,7 +101,7 @@ function responseAudio() {
   });
 }
 async function respond() {
-  await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Start listening" })); });
+  await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Action: Wake device" })); });
   chunks(2000, 2);
   act(() => mocks.control.onReady());
   chunks(0, 7);
@@ -109,9 +112,9 @@ it.each(["stop", "mode", "interrupt"])("%s cancels a response and rejects stale 
   await respond();
   if (reason === "interrupt") { mocks.ws.state = "speaking"; view.rerender(<App />); }
   await act(async () => {
-    if (reason === "stop") fireEvent.click(screen.getByRole("button", { name: "Stop listening" }));
-    if (reason === "mode") fireEvent.click(screen.getByRole("radio", { name: "Realtime" }));
-    if (reason === "interrupt") fireEvent.click(screen.getByRole("button", { name: "Interrupt" }));
+    if (reason === "stop") fireEvent.click(screen.getByRole("button", { name: /Action: (Stop listening|Stop reply)/ }));
+    if (reason === "mode") fireEvent.click(screen.getByRole("radio", { name: "Live hands-free" }));
+    if (reason === "interrupt") fireEvent.click(screen.getByRole("button", { name: "Action: Stop reply" }));
   });
   expect(mocks.ws.sendJson).toHaveBeenLastCalledWith({ type: "abort" });
   const frames = mocks.audio.queuePlayback.mock.calls.length;
@@ -140,7 +143,7 @@ it.each(["SPEECH_UNAVAILABLE", "PIPELINE_ERROR", "STT_ERROR", "TTS_ERROR", "NO_A
   await respond();
   act(() => mocks.control.onError(code, "Turn failed"));
   expect(screen.getByRole("alert")).toHaveTextContent("Turn failed");
-  expect(screen.getByRole("button", { name: "Start listening" })).toBeEnabled();
+  expect(screen.getByRole("button", { name: "Action: Wake device" })).toBeEnabled();
   expect(mocks.ws.sendJson).toHaveBeenLastCalledWith({ type: "abort" });
   expect(mocks.ws.setState).toHaveBeenLastCalledWith("connected");
   const frames = mocks.ws.sendAudioFrame.mock.calls.length;
@@ -149,8 +152,8 @@ it.each(["SPEECH_UNAVAILABLE", "PIPELINE_ERROR", "STT_ERROR", "TTS_ERROR", "NO_A
   const played = mocks.audio.queuePlayback.mock.calls.length;
   responseAudio();
   expect(mocks.audio.queuePlayback).toHaveBeenCalledTimes(played);
-  await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Start listening" })); });
-  expect(screen.getByRole("button", { name: "Stop listening" })).toBeEnabled();
+  await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Action: Wake device" })); });
+  expect(screen.getByRole("button", { name: /Action: (Stop listening|Stop reply)/ })).toBeEnabled();
 });
 it("ignores unrelated device settings and preserves capture on unchanged effective mode", async () => {
   await setup();
@@ -163,11 +166,11 @@ it("ignores unrelated device settings and preserves capture on unchanged effecti
   await act(async () => { changed({ scope: "global" }); });
   await act(async () => { changed({ scope: "device", deviceId: "opaque-id" }); });
   expect(mocks.audio.stopCapture).toHaveBeenCalledTimes(stops);
-  expect(screen.getByRole("button", { name: "Stop listening" })).toBeEnabled();
+  expect(screen.getByRole("button", { name: /Action: (Stop listening|Stop reply)/ })).toBeEnabled();
   mocks.request.mockResolvedValueOnce({ ok: true, json: async () => ({ voice: { mode: "realtime" } }) });
   await act(async () => { changed({ scope: "global" }); });
   expect(mocks.audio.stopCapture).toHaveBeenCalledTimes(stops + 1);
-  expect(screen.getByRole("radio", { name: "Realtime" })).toHaveAttribute("aria-checked", "true");
+  expect(screen.getByRole("radio", { name: "Live hands-free" })).toHaveAttribute("aria-checked", "true");
 });
 
 it("chat-only policy removes microphone and output controls without starting capture or choosing a fallback mode", async () => {
@@ -179,14 +182,16 @@ it("chat-only policy removes microphone and output controls without starting cap
   }) });
   await act(async () => { window.dispatchEvent(new CustomEvent("speech-settings-changed", { detail: { scope: "global" } })); });
   expect(screen.getByText("Chat-only · Voice unavailable")).toBeVisible();
-  expect(screen.queryByRole("button", { name: /Hold to Talk|Start listening/i })).not.toBeInTheDocument();
-  expect(screen.queryByRole("radio", { name: "Realtime" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: /Hold to Talk|Action:/i })).not.toBeInTheDocument();
+  expect(screen.queryByRole("radio", { name: "Live hands-free" })).not.toBeInTheDocument();
   expect(screen.queryByRole("slider", { name: "Output volume" })).not.toBeInTheDocument();
   fireEvent.keyDown(window, { key: " ", code: "Space" });
   fireEvent.keyUp(window, { key: " ", code: "Space" });
   expect(mocks.audio.startCapture).toHaveBeenCalledTimes(starts);
   expect(localStorage.setItem).toHaveBeenCalledTimes(modeWrites);
-  expect(screen.getByLabelText("Text message")).toBeEnabled();
+  expect(screen.getByLabelText("Message")).not.toBeVisible();
+  fireEvent.click(screen.getByText("Chat", { exact: true }));
+  expect(screen.getByLabelText("Message")).toBeEnabled();
 });
 
 it("plays idle announcements separately and applies remote volume and mute", async () => {
@@ -205,4 +210,35 @@ it("plays idle announcements separately and applies remote volume and mute", asy
   expect(mocks.audio.setMuted).toHaveBeenLastCalledWith(true);
   act(() => mocks.control.onControl({ type: "device.control", command: "unmute" }));
   expect(mocks.audio.setMuted).toHaveBeenLastCalledWith(false);
+});
+
+it("keeps consecutive Standard voice and typed turns in one bounded chronological Chat", async () => {
+  await setup();
+  const typed = ["First typed", "Second typed"];
+  const voiceTurn = (speech: string, reply: string) => act(() => {
+    mocks.control.onTranscript(speech);
+    mocks.control.onControl({ type: "transcript.reply", text: reply });
+  });
+  mocks.request.mockImplementation(async (path: string, init?: RequestInit) => ({
+    ok: true,
+    json: async () => path === "/api/companion/chat"
+      ? { text: `Reply to ${JSON.parse(String(init?.body)).text}` }
+      : path === "/api/agents" ? [] : { voice: { mode: "standard" } },
+  }));
+  const disclosure = screen.getByText("Chat", { exact: true });
+  fireEvent.click(disclosure);
+  const input = screen.getByLabelText("Message");
+  for (const [i, message] of typed.entries()) {
+    voiceTurn(`Speech ${i + 1}`, `Voice reply ${i + 1}`);
+    fireEvent.change(input, { target: { value: message } });
+    fireEvent.submit(input.closest("form")!);
+    await screen.findByText(`Agent: Reply to ${message}`);
+  }
+  const rows = () => Array.from(screen.getByRole("list", { name: "Conversation transcript" }).children, row => row.textContent);
+  expect(rows()).toEqual([
+    "You: Speech 1", "Agent: Voice reply 1", "You: First typed", "Agent: Reply to First typed",
+    "You: Speech 2", "Agent: Voice reply 2", "You: Second typed", "Agent: Reply to Second typed",
+  ]);
+  voiceTurn("More speech", "x".repeat(6000));
+  expect(rows()).toEqual([`Agent: ${"x".repeat(5993)}`]);
 });

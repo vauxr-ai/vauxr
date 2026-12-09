@@ -1,0 +1,114 @@
+# Build a browser voice client
+
+Use `@vauxr/sdk`, the Vauxr platform SDK for JavaScript and TypeScript, to add
+Vauxr device voice to a browser app. The current SDK ships the browser voice API,
+the counterpart to the `vauxr_client` ESP-IDF component. Dedicated HTTP and agent
+subpaths are not included. The SDK does not enroll devices or replace the owner
+console. If you only want to try voice, use the Voice Assistant in the Vauxr
+console instead.
+
+## Start with Standard voice
+
+1. Follow the [package quickstart](https://github.com/vauxr-ai/vauxr/blob/develop/packages/sdk/README.md#quickstart)
+   to build from a checkout and wire up an existing button. For a separate app, the
+   quickstart uses a local package tarball; no registry release is assumed.
+2. Supply a separately enrolled device ID and its device-scoped credential.
+   Enrollment, credential storage and reconnect policy belong to the host.
+   Do not pass an owner or integration credential to `VauxrClient.connect()`.
+3. Use a secure browser context (HTTPS or localhost) and a reachable
+   `/device` WebSocket endpoint. Wait for `VauxrState.IDLE`, then start
+   Action from a click and grant microphone permission.
+4. Speak, then click the same button to call `endUtterance()`. With an agent and
+   speech services configured, expect processing followed by a spoken reply.
+   Call `disconnect()` when removing the device UI.
+
+## Choose a mode
+
+| Mode | What the client does | What your app does |
+| --- | --- | --- |
+| Standard (default) | Sends PCM over the authenticated device WebSocket and plays PCM replies. An `audio.end` follow-up flag can make the next Action available without opening the microphone automatically. | Decide when to end the utterance: a button or your own voice activity detection. |
+| Live | Negotiates WebRTC through `/api/offer`; the device WebSocket still carries device controls. Action can resume a paused peer in Standby. | Call `setMode("live")` before Action. Enable server realtime support and make the advertised media route reachable. Server voice activity detection ends turns; `endUtterance()` is a no-op in Live. |
+
+Both modes report `LISTENING`; read `client.mode` for the selected mode.
+WebRTC Standard in the Voice Assistant still uses Standard turn behavior.
+
+Live derives the offer endpoint from the device URL's HTTP(S) authority;
+override it via `VauxrClientOptions.offerUrl` only when your deployment
+requires a different endpoint. The host must handle connection failures;
+select Standard explicitly when testing without WebRTC.
+
+The package exposes standard media and wake adapter interfaces, plus the
+lower-level `createSocket()` and `createRealtime()` helpers. Start with
+`VauxrClient` unless you need to own the turn lifecycle yourself.
+The Vauxr Voice Assistant adds voice activity detection, timed Action
+gestures and the visual emulator. Those are Voice Assistant features, not behavior
+you get by importing the package alone.
+
+## Wire up device controls
+
+- **Power:** use `connect()` and `disconnect()`. Render `client.state` and update
+  it in `onState`. A typical Standard turn moves from `IDLE` to `LISTENING`,
+  `PROCESSING`, `SPEAKING`, then back to `IDLE` in the standalone SDK.
+  `IDLE` has no retained peer. `FOLLOW_UP` keeps the conversation microphone
+  open for the next utterance; `STANDBY` pauses the microphone and retains the
+  Live peer for up to `taper.t_idle2_ms` (180,000 ms by default).
+- **Action:** call `action()` to start, resume or interrupt. Use
+  `button("double_press")`, `button("triple_press")` or `button("long_press")`
+  to send a `device.button` event. The host measures the press timing;
+  the server's configuration determines what the gesture does.
+- **Mic and output:** `setMicrophoneMuted(true)` blocks wake and capture
+  and cancels the active turn. `setVolume(volume, muted?)` changes output (0–100) and
+  reports `device.status` when authenticated. The default client applies
+  volume and output mute commands received through `device.control`.
+- **Addressed audio:** ordinary PCM announcements or server-driven Live
+  follow-ups are separate from starting a turn. The client handles
+  `realtime.followup` using a retained peer for a warm path or a playback
+  connection for a cold path, subject to the server's request and client state.
+- **Custom media and wake:** inject an `AudioAdapter` for Standard PCM and
+  cues, or a `WakeWordAdapter` for detection. Call `armWake()` when ready
+  to listen for the wake word, and `disarmWake()` when leaving that state.
+  The wake adapter must release its microphone when aborted.
+
+## Add browser audio or hands-free wake
+
+- [Serve the browser PCM worklet](browser-audio.md), including Vite and plain static hosting.
+- [Set up optional hands-free wake](browser-wake.md), including the Voice Assistant's
+  Chrome speech-pack flow and the SDK's adapter lifecycle.
+
+## Use Chat and the session log
+
+The minimized Voice Assistant keeps Power, the LED-ring push button, and Mic
+mute available. Select **Expand Voice Assistant** to reach Chat, agent
+selection, and session status.
+
+In Standard mode, Chat keeps a bounded rolling history of spoken and typed
+messages and agent replies in the order they arrive.
+
+Expand **Chat** in the Voice Assistant to read voice transcripts or send a
+text message. Chat labels your speech and typed messages **You:** and replies
+**Agent:**. The single-line field sits below the transcript. Select **Send
+text** or press Enter after finishing any input-method composition. Chat opens
+at the latest message and follows updates until you scroll up. Scroll back to
+the bottom to resume following.
+
+**Thinking** is a Standard voice state. Live shows listening, speaking,
+announcement playback, or Standby without switching to Thinking when
+transcripts arrive.
+
+Select **Show Log** to open the browser session log below the center workspace
+on desktop or at the bottom of the Voice Assistant on mobile. Use **Copy**,
+**Clear**, or **Close Log** in the header. Drag the top separator, or focus it
+and use the Up and Down arrow keys to resize.
+
+## Troubleshoot by boundary
+
+| Symptom | Check |
+| --- | --- |
+| Action stays unavailable | Check `/device`, TLS and the enrolled ID/credential pair. Owner login does not authenticate a device. |
+| Action cannot open the microphone | Check secure context, site permission and microphone mute. Start Action directly from a user gesture. |
+| Standard records but never replies | Check that the host calls `endUtterance()` and that STT, agent routing and TTS are configured. |
+| Live fails but Standard works | Check realtime server support, the offer endpoint and ICE/media reachability. |
+| Voice works but wake does not | The package has no built-in detector. Use supported Chrome and install the on-device English speech pack from the Voice Assistant if offered. Otherwise use Action. |
+
+For wire messages and frame types, see the
+[device transport reference](api-transports.md).

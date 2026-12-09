@@ -86,7 +86,6 @@ interface SaveStatus {
 
 interface Props extends BrowserVoiceProps {
   logs?: LogEntry[];
-  onContext?: (context: string) => void;
   wsUrl: string;
   token: string;
   wsState: ConnectionState;
@@ -111,7 +110,6 @@ export default function DevicesPanel({
   token,
   wsState,
   addLog,
-  onContext,
   logs = [],
   ...browserVoice
 }: Props) {
@@ -242,15 +240,6 @@ export default function DevicesPanel({
   const toggleExpanded = useCallback((id: string) => {
     setExpanded((e) => ({ [id]: !e[id] }));
   }, []);
-
-  useEffect(() => {
-    const selected = devices.find((device) => expanded[device.id]);
-    onContext?.(
-      selected
-        ? selected.config?.name || selected.name || selected.id
-        : "Devices",
-    );
-  }, [devices, expanded, onContext]);
 
   if (wsState === "disconnected") {
     return (
@@ -491,7 +480,7 @@ function DeviceCard({
           <DeviceVoicePipeline {...browserVoice} deviceId={device.id} onModeChange={setEffectiveMode} transport={<label className="device-field">Voice transport<select aria-label="Voice transport" value={voiceMode === "websocket" ? "websocket" : "webrtc"} disabled={saving || chatOnly} onChange={event => onPatch(device.id, {transport_mode:event.target.value as "websocket" | "webrtc"}, `Voice transport → ${event.target.value}`)}><option value="websocket">WebSocket only · no barge-in</option><option value="webrtc">WebRTC · Standard or Live</option></select></label>} />
           <section aria-label="Device features" className="device-section space-y-3">
             <h3>Device features</h3>
-            <fieldset disabled={saving || chatOnly} className="device-follow-up"><legend>Follow-up</legend><div role="group" aria-label="Follow-up mode">{FOLLOW_UP_OPTIONS.map(value => <button key={value} type="button" aria-pressed={mode === value} onClick={() => onPatch(device.id, {follow_up_mode:value}, `follow_up_mode → ${value}`)}>{value === "auto" ? "Auto" : value === "always" ? "Always" : "Never"}</button>)}</div></fieldset>
+            <fieldset disabled={saving || chatOnly} className="device-follow-up"><legend>Follow-up</legend><div className="segmented-control" role="group" aria-label="Follow-up mode">{FOLLOW_UP_OPTIONS.map(value => <button key={value} type="button" className="segmented-option" aria-pressed={mode === value} onClick={() => onPatch(device.id, {follow_up_mode:value}, `follow_up_mode → ${value}`)}>{value === "auto" ? "Auto" : value === "always" ? "Always" : "Never"}</button>)}</div></fieldset>
             {voiceMode === "webrtc" && effectiveMode !== "realtime" && <label className="device-switch"><input type="checkbox" role="switch" aria-label="Barge-in" checked={bargeIn} disabled={saving || chatOnly} onChange={event => onPatch(device.id, {barge_in:event.target.checked}, `barge_in → ${event.target.checked}`)}/> Barge-in</label>}
             <p className="device-muted">{chatOnly ? "Chat-only: voice features are inactive." : voiceMode === "websocket" ? "WebSocket uses turn-based audio without barge-in." : effectiveMode === "realtime" ? "Realtime handles interruptions through the selected provider." : "Barge-in lets you interrupt a spoken response."} Changes apply when the device reconnects.</p>
             <h4>Button Actions</h4>

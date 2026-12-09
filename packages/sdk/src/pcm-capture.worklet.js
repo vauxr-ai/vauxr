@@ -1,4 +1,4 @@
-/** AudioWorkletProcessor that buffers input and emits fixed-size chunks. */
+/** Aggregate render quanta before crossing to the main thread; emit only complete capture chunks. */
 class PcmCaptureProcessor extends AudioWorkletProcessor {
   constructor(options) {
     super();

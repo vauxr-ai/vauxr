@@ -104,6 +104,8 @@ spacing:
   control: 16px
   panel: 24px
 components:
+  device-led-lens:
+    backgroundColor: "{colors.line-dark}"
   button-primary:
     textColor: "#ffffff"
     rounded: "{rounded.control}"
@@ -265,14 +267,65 @@ same dialog with the draft intact and an actionable message; success closes it.
 Deletion confirmation names the agent. Block deletion of the current default and
 bundled agents; removed-agent device assignments fall back to the default route.
 
-### Browser Talk panel
+### Browser device emulator
 
-A Live reply that opens a receive-only connection must not prompt for microphone
-permission or label the browser as listening. Show **Live reply · mic off** while
-the reply plays and label its main control **Stop reply**, not **Stop listening**.
-After the reply, show **Click to start listening**. Playback errors should tell
-the listener how to retry from the Talk panel. Keep output controls independent
-of microphone capture.
+The Voice Assistant is a generic device, not a hardware replica. Put **Power** at
+the upper right and **Mic mute** below the face. Use a compact **Off | On**
+variant of the follow-up segmented control: a rounded outer border, muted
+unselected text, and a softly tinted, inset-bordered selected segment with
+accent text in both themes. Keep each binary control one labeled switch with
+one focus stop and a 44 px touch target. Power stays On while starting; switch
+it off to cancel the existing browser enrollment.
+
+When minimized on desktop or mobile, show only Power, the LED face and its
+small muted **push** label, Mic mute, and a centered icon-only Expand Voice
+Assistant button. Keep the full accessible action name (including Stop or
+Cancel), and put agent selection, session status, and Chat in the expanded view.
+
+Use the same small muted **push** label on the tactile center button in both
+layouts. Center it inside twelve evenly spaced circular LED
+pixels. Use a restrained conic bezel, a small bloom on each lit pixel, and
+unlit lenses in idle or when powered off. Show a red scan while connecting,
+a pond ripple for boot and standby, and distinct Standard, Live, processing,
+speaking, follow-up, announcement, error, and mic-mute patterns. Keep the state
+readable in text without relying on the LEDs. Reserve a single line for the
+header status and wheel state, and keep the wake status slot below the gestures
+when detection is disarmed. Truncate only visually; keep the full live status
+text. With reduced motion, use steady pixels and instant switch changes. Play
+local boot and gesture feedback through the same volume and output-mute
+controls as regular playback.
+
+In Standard or Live hands-free, Action wakes an idle device, cancels processing,
+or stops a reply. Thinking is Standard-only; Live shows its current listening,
+speaking, announcement, or standby state. In idle or standby, wait 250 ms after the last pointer tap
+to distinguish single, double, and triple presses; send a long press once
+at 1 second while held. An active turn stops without waiting for a gesture.
+Keyboard and assistive activation invoke the primary action directly; the
+expanded gesture menu provides untimed alternatives. The microphone mute stops listening and disables wake, without
+changing output volume. On-device **hey vauxr** is optional. When Chrome offers
+an English speech pack, use the compact amber warning callout with an explicit
+install button, visible progress, and Action as a fallback. Do not download
+automatically. Keep the locally saved phrase editor behind a disclosure.
+A receive-only Live announcement must not ask permission or claim to be
+listening; its Action is **Stop reply**. In Standby, show that voice input
+is paused. Keep the controls operable on narrow screens and preserve the
+separate legacy Standard push-to-talk mode.
+
+Keep Chat collapsed by default. Use a themed disclosure heading with a small
+rotating chevron in place of the native marker. On expansion, place the
+transcript above the single-line composer. Use **You:** for spoken or typed input
+and **Agent:** for replies. Scroll to the latest message on open
+and follow updates only within 24 px of the bottom. Give the field the accessible
+name **Message** and the placeholder **Message…**, with a paper-airplane submit
+control inside. Enter submits except during text composition. Disable send for
+blank text or a disconnected browser.
+
+Use a compact Show Log toggle rather than inline browser diagnostics. Dock the
+Log at the bottom of the center workspace on desktop, below the voice controls
+on mobile. Keep Copy, Clear, and Close in the header and auto-scroll only the
+monospace stream. Support pointer and keyboard resizing at the top separator,
+clamped to 160 px–60% of the viewport (less on very short screens). Return focus
+to the toggle when closing.
 
 ### Agent identity and overflow menu
 
@@ -312,8 +365,8 @@ invisible controls cannot catch clicks or Tab during the animation.
 Keep every section’s short tagline visible when selected and unselected, on both
 desktop and mobile. On mobile, keep two columns, hide the chevrons, and let labels
 and taglines wrap without horizontal overflow. Selection must not change the
-height of a navigation item. Settings navigation is owner-driven; the voice
-companion does not change the selected section or highlight controls.
+height of a navigation item. Settings navigation is owner-driven; the
+Voice Assistant does not change the selected section or highlight controls.
 
 ### Privacy and telemetry
 
@@ -329,6 +382,11 @@ and a refresh path for uncertain outcomes. Label latency buckets as completed-se
 duration, not provider latency. Disabled reporting clears queue and identity.
 
 ### Tabs, switches, and popovers
+
+Use the shared icon-only Close button for modal, popover, Voice Assistant,
+and Log dismissal. Center the symmetric 16 × 16 SVG in a square, zero-padding
+button; hide the decorative SVG and keep the button’s accessible action name
+and the surface’s focus-return behavior.
 
 Use explicit selected/enabled/default states with text/icons as well as color.
 Tabs support arrow-key navigation and Home/End; switches expose checked state and
@@ -379,7 +437,7 @@ first painted theme frame, then restore ordinary hover/focus motion. Primary
 gradient stops use the named `action-*` RGB tokens. Management and avatar
 tints derive from the theme-aware accent ramps rather than extra violet literals.
 The voice orb retains its pale-violet stops as `voice-*` tokens; the volume track
-uses accent/neutral ramps. Companion status labels must retain AA contrast.
+uses accent/neutral ramps. Voice Assistant status labels must retain AA contrast.
 
 ### Motion and interaction
 
@@ -394,7 +452,7 @@ those. Do not delay interaction safety until an animation finishes.
 
 ### Review and verification
 
-Before opening/updating a PR, run `npm --prefix web-client run design:lint` (or `npx @google/design.md lint DESIGN.md`); CI runs the same lightweight format check. Keep YAML tokens synchronized with `web-client/src/index.css` and `web-client/tailwind.config.js`. Light ramps inherit unspecified dark entries; semantic aliases `primary`, `bg`, `surface`, and `surface-2` must not introduce a second palette. `npx @google/design.md export --format json-tailwind DESIGN.md` can help compare values; do not replace the existing variable-backed Tailwind config with generated static colors.
+Before opening/updating a PR, run `npm run design:lint -w web-client` (or `npx @google/design.md lint DESIGN.md`); CI runs the same lightweight format check. Keep YAML tokens synchronized with `web-client/src/index.css` and `web-client/tailwind.config.js`. Light ramps inherit unspecified dark entries; semantic aliases `primary`, `bg`, `surface`, and `surface-2` must not introduce a second palette. `npx @google/design.md export --format json-tailwind DESIGN.md` can help compare values; do not replace the existing variable-backed Tailwind config with generated static colors.
 
 For each UI pass: inspect desktop/phone light/dark screenshots and the actual diff,
 then run focused tests for touched components, affected browser flows, and the

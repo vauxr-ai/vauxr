@@ -6,7 +6,7 @@ const mocks = vi.hoisted(() => ({
   ws: { state: "connected", disconnect: vi.fn(), sendVoiceStart: vi.fn(), setState: vi.fn(), addLog: vi.fn(), log: [] },
 }));
 vi.mock("./auth/OwnerGate", () => ({ default: ({ children }: any) => children }));
-vi.mock("./hooks/useAudio", () => ({ useAudio: () => mocks.audio }));
+vi.mock("./hooks/useAudio", () => ({ browserAudio: () => mocks.audio, useAudio: () => mocks.audio }));
 vi.mock("./hooks/useWebSocket", () => ({ useWebSocket: () => mocks.ws }));
 vi.mock("./components/Layout", () => ({ default: ({ talk }: any) => talk }));
 vi.mock("./components/TalkPanel", () => ({ default: (props: any) => <button onClick={props.onTalkStart}>{props.talking ? "Talking" : "Start"}</button> }));
@@ -20,7 +20,7 @@ it.each(["reject", "resolve"])("stale capture %s cannot stop a newer capture aft
   mocks.ws.state = "connected";
   mocks.audio.startCapture.mockReturnValueOnce(pending).mockResolvedValueOnce(undefined);
   const view = render(<App />);
-  fireEvent.click(screen.getByRole("button", { name: "Expand voice companion" }));
+  fireEvent.click(screen.getByRole("button", { name: "Expand Voice Assistant" }));
   fireEvent.click(screen.getByText("Start"));
   mocks.ws.state = "disconnected";
   view.rerender(<App />);

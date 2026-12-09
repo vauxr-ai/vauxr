@@ -1,0 +1,345 @@
+import { createSocket, type UseWebSocketOpts } from "./createSocket.js";
+import { createRealtime, type Control } from "./createRealtime.js";
+import { createWebAudioAdapter } from "./createWebAudioAdapter.js";
+import type { AudioAdapter, WakeWordAdapter } from "./adapters.js";
+
+export enum VauxrState {
+  DISCONNECTED = "disconnected",
+  CONNECTING = "connecting",
+  IDLE = "idle",
+  LISTENING = "listening",
+  PROCESSING = "processing",
+  SPEAKING = "speaking",
+  FOLLOW_UP = "follow_up",
+  STANDBY = "standby",
+  ANNOUNCING = "announcing",
+  ERROR = "error",
+}
+
+export type VauxrMode = "standard" | "live";
+
+export type DeviceGesture = "double_press" | "triple_press" | "long_press";
+
+export interface VauxrClientOptions {
+  audio?: AudioAdapter;
+  wakeWord?: WakeWordAdapter;
+  offerUrl?: string;
+  onState?: (state: VauxrState) => void;
+  onTranscript?: (text: string) => void;
+  onControl?: (message: Control) => void;
+  onError?: (error: Error) => void;
+  /** Host-owned turn scheduling (e.g. local VAD and policy). */
+  transportEvents?: Partial<UseWebSocketOpts>;
+}
+
+/** Owns device authentication and turn policy; transport and media lifetimes stay in their adapters. */
+export class VauxrClient {
+  readonly socket: ReturnType<typeof createSocket>;
+  readonly realtime: ReturnType<typeof createRealtime>;
+  readonly audio: AudioAdapter;
+  private authenticated = false;
+  private identity?: { id: string; token: string };
+  private wake?: AbortController;
+
+  // Fence late permission grants separately from the server-ready and reply gates.
+  private captureAttempt = 0;
+  private awaitingStandardReady = false;
+  private acceptingStandardPcm = false;
+  private awaitingReply = false;
+  private acceptingReply = false;
+  private playbackTimer?: ReturnType<typeof setTimeout>;
+
+  private offerUrl = "/api/offer";
+  private micMuted = false;
+  private currentMode: VauxrMode = "standard";
+  private volume = 85;
+  private outputMuted = false;
+  private standardState?: VauxrState;
+  private lastState = VauxrState.DISCONNECTED;
+  private lastLiveTranscript = "";
+  private lastSocketError = "";
+  private lastRealtimeError = "";
+
+  constructor(private readonly options: VauxrClientOptions = {}) {
+    this.audio = options.audio ?? createWebAudioAdapter();
+    this.audio.setOutputVolume(this.volume / 100);
+    const events = options.transportEvents;
+    this.socket = createSocket({
+      onReady: () => {
+        if (this.awaitingStandardReady) {
+          this.awaitingStandardReady = false;
+          this.acceptingStandardPcm = true;
+          this.socket.setState("listening");
+        }
+        events?.onReady?.();
+      },
+      onControl: message => {
+        if (message.type === "hello" && !this.authenticated) {
+          this.realtime.setStandbyDuration(message.realtime?.taper?.t_idle2_ms);
+          this.authenticated = true;
+          this.reportVolume();
+        }
+        options.onControl?.(message);
+        if (events?.onControl) { events.onControl(message); return; }
+        if (message.type === "device.control") this.applyControl(message);
+        if (message.type === "realtime.followup" && this.identity) {
+          this.realtime.followup(message, this.identity.id, this.identity.token,
+            this.mode === "live" && !this.micMuted, this.offerUrl);
+        } else this.realtime.control(message);
+      },
+      onTranscript: text => {
+        options.onTranscript?.(text);
+        events?.onTranscript?.(text);
+      },
+      onAudioStart: rate => {
+        if (events?.onAudioStart) { events.onAudioStart(rate); return; }
+        if (!this.awaitingReply) return;
+        this.acceptingReply = true;
+        this.audio.setPlaybackRate(rate);
+      },
+      onAudioFrame: pcm => {
+        if (events?.onAudioFrame) { events.onAudioFrame(pcm); return; }
+        if (!this.acceptingReply) return;
+        this.standardState = VauxrState.SPEAKING;
+        this.notifyState();
+        this.audio.queuePlayback(pcm);
+      },
+      onPushAudio: (pcm, rate) => {
+        if (events?.onPushAudio) { events.onPushAudio(pcm, rate); return; }
+        if (this.state !== VauxrState.IDLE && this.state !== VauxrState.ANNOUNCING) return;
+        this.standardState = VauxrState.ANNOUNCING;
+        this.notifyState();
+        this.audio.setPlaybackRate(rate);
+        this.audio.queuePlayback(pcm);
+      },
+      onAudioEnd: followUp => {
+        if (events?.onAudioEnd) { events.onAudioEnd(followUp); return; }
+        const announced = this.standardState === VauxrState.ANNOUNCING;
+        if (!this.acceptingReply && !announced) return;
+        this.acceptingReply = this.awaitingReply = false;
+        const finish = () => {
+          this.audio.resetPlayback();
+          // Standalone Standard capture has ended; only an open mic is FOLLOW_UP.
+          this.standardState = undefined;
+          this.notifyState();
+        };
+        const wait = this.audio.playbackRemainingMs?.() ?? 0;
+        clearTimeout(this.playbackTimer);
+        if (wait > 0) this.playbackTimer = setTimeout(finish, wait);
+        else finish();
+      },
+      onError: (code, message) => {
+        options.onError?.(new Error(message));
+        if (events?.onError) events.onError(code, message);
+        else if (this.mode === "standard") this.cancel();
+      },
+    });
+    this.realtime = createRealtime(this.socket.sendJson);
+    let previousSocketState = this.socket.state;
+    this.socket.subscribe(() => {
+      const disconnected = this.socket.state === "disconnected" && previousSocketState !== "disconnected";
+      previousSocketState = this.socket.state;
+      if (disconnected && this.identity) {
+        this.authenticated = false;
+        this.identity = undefined;
+        this.clearMedia();
+      }
+      this.notifyState();
+      const error = this.socket.connectionError;
+      if (error !== this.lastSocketError) {
+        this.lastSocketError = error;
+        if (error) options.onError?.(new Error(error));
+      }
+    });
+    this.realtime.subscribe(() => {
+      this.notifyState();
+      const error = this.realtime.error;
+      if (error !== this.lastRealtimeError) {
+        this.lastRealtimeError = error;
+        if (error) options.onError?.(new Error(error));
+      }
+      if (this.realtime.transcript !== this.lastLiveTranscript) {
+        this.lastLiveTranscript = this.realtime.transcript;
+        options.onTranscript?.(this.lastLiveTranscript);
+      }
+    });
+  }
+
+  get mode(): VauxrMode { return this.currentMode; }
+
+  get state(): VauxrState {
+    const socket = this.socket.state;
+    if (socket === "disconnected") return this.socket.connectionError ? VauxrState.ERROR : VauxrState.DISCONNECTED;
+    if (this.socket.connectionError || this.realtime.error) return VauxrState.ERROR;
+    if (socket === "connecting" || this.realtime.state === "connecting") return VauxrState.CONNECTING;
+    // Device WebSocket controls still arrive during Live; peer state wins while media is active.
+    switch (this.realtime.state) {
+      case "listening": return VauxrState.LISTENING;
+      case "follow-up": return VauxrState.FOLLOW_UP;
+      case "playback": return VauxrState.ANNOUNCING;
+      case "speaking": return VauxrState.SPEAKING;
+      case "standby": return VauxrState.STANDBY;
+      case "mic-permission": return VauxrState.CONNECTING;
+    }
+    if (this.mode === "live") return this.standardState ?? VauxrState.IDLE;
+    return this.standardState ?? ({
+      connected: VauxrState.IDLE, listening: VauxrState.LISTENING,
+      processing: VauxrState.PROCESSING, speaking: VauxrState.SPEAKING,
+    }[socket]);
+  }
+
+  private notifyState() {
+    const state = this.state;
+    if (state === this.lastState) return;
+    this.lastState = state;
+    this.options.onState?.(state);
+  }
+
+  connect(url: string, deviceId: string, token: string) {
+    const endpoint = new URL(url);
+    if (!["ws:", "wss:"].includes(endpoint.protocol) || endpoint.pathname !== "/device" ||
+        endpoint.username || endpoint.password || endpoint.search || endpoint.hash) {
+      throw new TypeError("Use a WS/WSS /device URL without credentials, query or fragment.");
+    }
+    if (this.socket.state !== "disconnected") return;
+    this.offerUrl = this.options.offerUrl ??
+      `${endpoint.protocol === "wss:" ? "https:" : "http:"}//${endpoint.host}/api/offer`;
+    this.authenticated = false;
+    this.identity = { id: deviceId, token };
+    this.socket.connect(endpoint.href, deviceId, token);
+  }
+
+  disconnect() {
+    this.authenticated = false;
+    this.identity = undefined;
+    this.clearMedia();
+    this.socket.disconnect();
+  }
+
+  private clearMedia() {
+    this.captureAttempt++;
+    this.awaitingStandardReady = this.acceptingStandardPcm = this.awaitingReply = this.acceptingReply = false;
+    clearTimeout(this.playbackTimer);
+    this.disarmWake();
+    this.standardState = undefined;
+    this.audio.stopCapture();
+    this.audio.stopPlayback();
+    this.realtime.stop();
+  }
+
+  setMode(mode: VauxrMode) {
+    if (mode === this.mode) return;
+    this.currentMode = mode;
+    this.cancel();
+  }
+
+  async action() {
+    const state = this.state;
+    if (!this.authenticated || !this.identity || state === VauxrState.ERROR) return;
+    if (![VauxrState.IDLE, VauxrState.STANDBY].includes(state)) {
+      this.cancel();
+      return;
+    }
+    if (this.micMuted) return;
+    this.disarmWake();
+    if (state === VauxrState.STANDBY && !this.realtime.receiveOnly) { this.realtime.resume(); return; }
+    this.audio.preparePlayback();
+    this.audio.cue("wake");
+    if (this.mode === "live") {
+      await this.realtime.start(this.identity.id, this.identity.token, undefined, undefined, this.offerUrl);
+      return;
+    }
+    const attempt = ++this.captureAttempt;
+    this.socket.setState("listening");
+    this.audio.configure({ onPcmChunk: pcm => {
+      if (this.acceptingStandardPcm && attempt === this.captureAttempt && !this.micMuted) this.socket.sendAudioFrame(pcm);
+    } });
+    try {
+      await this.audio.startCapture();
+      if (attempt !== this.captureAttempt) return;
+      this.standardState = undefined;
+      this.awaitingStandardReady = true;
+      this.socket.sendVoiceStart();
+    } catch (error) {
+      if (attempt !== this.captureAttempt) return;
+      this.cancel();
+      this.options.onError?.(error instanceof Error ? error : new Error(String(error)));
+    }
+  }
+
+  /** Finish a Standard utterance. Live uses server VAD, so it never sends voice.end here. */
+  endUtterance() {
+    if (this.mode !== "standard" || this.state !== VauxrState.LISTENING) return;
+    if (!this.awaitingStandardReady && !this.acceptingStandardPcm) { this.cancel(); return; }
+    this.captureAttempt++;
+    this.awaitingStandardReady = this.acceptingStandardPcm = false;
+    this.awaitingReply = true;
+    this.audio.stopCapture();
+    this.socket.sendJson({ type: "voice.end" });
+    this.socket.setState("processing");
+  }
+
+  cancel() {
+    this.clearMedia();
+    if (this.socket.state !== "disconnected" && this.socket.state !== "connecting") {
+      this.socket.sendJson({ type: "abort" });
+      this.socket.setState("connected");
+    }
+  }
+
+  setMicrophoneMuted(muted: boolean) {
+    if (muted === this.micMuted) return;
+    this.micMuted = muted;
+    if (muted) this.cancel();
+  }
+
+  async armWake(onWake: () => void = () => { void this.action(); }, onError = this.options.onError) {
+    this.disarmWake();
+    if (this.micMuted || !this.options.wakeWord) return;
+    const wake = new AbortController();
+    this.wake = wake;
+    try { await this.options.wakeWord.start({
+      signal: wake.signal,
+      onWake: () => {
+        if (wake.signal.aborted) return;
+        this.disarmWake();
+        onWake();
+      },
+      onError: error => { if (!wake.signal.aborted) onError?.(error); },
+    }); } catch (error) {
+      if (this.wake === wake) this.disarmWake();
+      throw error;
+    }
+  }
+
+  disarmWake() {
+    this.wake?.abort();
+    this.wake = undefined;
+  }
+
+  button(gesture: DeviceGesture) {
+    if (this.authenticated)
+      this.socket.sendJson({ type: "device.button", button: "action", gesture });
+  }
+
+  setVolume(volume: number, muted = this.outputMuted) {
+    if (!Number.isFinite(volume)) return;
+    this.volume = Math.round(Math.max(0, Math.min(100, volume)));
+    this.outputMuted = muted;
+    this.audio.setOutputVolume(this.volume / 100);
+    this.audio.setMuted(muted);
+    this.realtime.volume(this.volume / 100, muted);
+    this.reportVolume();
+  }
+
+  private reportVolume() {
+    if (this.authenticated) this.socket.sendJson({ type: "device.status", volume: this.outputMuted ? 0 : this.volume });
+  }
+
+  private applyControl(message: Control) {
+    if (message.command === "set_volume" && typeof message.params?.volume === "number")
+      this.setVolume(message.params.volume);
+    if (message.command === "mute" || message.command === "unmute")
+      this.setVolume(this.volume, message.command === "mute");
+  }
+}
