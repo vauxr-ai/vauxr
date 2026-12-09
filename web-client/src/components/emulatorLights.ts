@@ -1,28 +1,22 @@
-import { VauxrState, type VauxrMode } from "@vauxr/sdk";
+import { gestureSamples } from "./emulatorFire";
+import { VauxrState, type DeviceGesture, type VauxrMode } from "@vauxr/sdk";
 
 export const pixelCount = 12;
 export const bootSeconds = 1.5;
 const turn = Math.PI * 2;
 const wrap = (n: number, period: number) => ((n % period) + period) % period;
-const distance = (a: number, b: number) => Math.abs(wrap(a - b + 6, 12) - 6);
+const distance = (a: number, b: number) => {
+  const half = pixelCount / 2;
+  return Math.abs(wrap(a - b + half, pixelCount) - half);
+};
 const pulse = (t: number, period: number) => (1 + Math.cos(turn * t / period)) / 2;
 export type Pixel = readonly [hue: number, intensity: number];
 
-function ripple(i: number, t: number, origin: number): Pixel {
-  const d = distance(i, origin);
-  const elapsed = t - d * .115;
-  if (t < .16 && d === 0) return [190, .95 * pulse(t, .32)];
-  if (elapsed < 0 || elapsed >= .76) return [0, 0];
-  const crest = Math.min(3, Math.floor(elapsed / .19));
-  return [[192, 224, 268, 315][crest], .22 * Math.sin(Math.PI * (elapsed % .19) / .19) ** 2 * (1 - crest * .16)];
-}
-
-// Pure frame sampler: time and the ripple origin are supplied by the renderer.
-export function samplePixel(state: VauxrState, i: number, t: number, origin: number,
-  { mode, muted, boot, reduced }: { mode: VauxrMode; muted: boolean; boot: boolean; reduced: boolean }): Pixel {
+// Pure sampler for base patterns that do not need radial depth.
+export function samplePixel(state: VauxrState, i: number, t: number,
+  { mode, muted, reduced }: { mode: VauxrMode; muted: boolean; reduced: boolean }): Pixel {
   if (state === VauxrState.DISCONNECTED) return [0, 0];
   if (muted) return [0, .24];
-  if (boot && !reduced) return ripple(i, t, origin);
   if (reduced) {
     const hues: Partial<Record<VauxrState, number>> = {
       connecting: 0, listening: mode === "live" ? 165 : 199, processing: 280,
@@ -39,10 +33,8 @@ export function samplePixel(state: VauxrState, i: number, t: number, origin: num
       const wave = (Math.sin(angle - t * 4) + Math.sin(2 * angle + t * 5.6) + Math.sin(3 * angle - t * 7.3)) / 3;
       return [i * 30, (.6 + .4 * wave) * .7];
     }
-    case VauxrState.STANDBY:
-      return ripple(i, t % 1.86, origin);
     case VauxrState.PROCESSING: {
-      const d = Math.min(...[0, 4, 8].map(offset => distance(i, offset + t * 24)));
+      const d = distance(i * 3, t * 72) / 3;
       return [280, .7 * Math.exp(-d * d / 1.4)];
     }
     case VauxrState.SPEAKING: return [211, .25 + .75 * pulse(t, 1)];
@@ -51,4 +43,77 @@ export function samplePixel(state: VauxrState, i: number, t: number, origin: num
     case VauxrState.ERROR: return [0, t < 1.2 && Math.floor(t / .2) % 2 === 0 ? .85 : 0];
     default: return [0, 0];
   }
+}
+
+export const longPressMs = 1000;
+const clamp = (n: number) => Math.max(0, Math.min(1, n));
+const fract = (n: number) => n - Math.floor(n);
+const wave = (n: number) => .5 + .5 * Math.sin(n);
+const gaussian = (n: number, width: number) => Math.exp(-((n / width) ** 2));
+const seed = (n: number) => fract(Math.sin(n * 127.1 + 311.7) * 43758.5453);
+
+export function gestureDuration(gesture: DeviceGesture) {
+  return gesture === "long_press" ? 5.5 : 3.6;
+}
+
+export function gestureLightingAllowed(state: VauxrState, reduced: boolean) {
+  return !reduced && state !== VauxrState.ERROR && state !== VauxrState.DISCONNECTED;
+}
+
+export function holdProgress(elapsedMs: number) {
+  return elapsedMs < 600 ? 0 : clamp(elapsedMs / longPressMs);
+}
+
+export function lightBlend(deltaMs: number) {
+  return 1 - Math.exp(-Math.max(0, deltaMs) / 95);
+}
+
+export type Light = readonly [r: number, g: number, b: number, alpha: number];
+const dark: Light = [0, 0, 0, 0];
+
+function hsv(hue: number, saturation: number, value: number): Light {
+  const channel = (offset: number) =>
+    1 - saturation + saturation * clamp(Math.abs(fract(hue + offset) * 6 - 3) - 1);
+  return [channel(0), channel(2 / 3), channel(1 / 3), clamp(value)];
+}
+
+const embers = Array.from({ length: 9 }, (_, i) => {
+  const angle = seed(i + 60) * turn;
+  const speed = 2 + seed(i + 80) * 2.5;
+  return [Math.cos(angle) * speed, Math.sin(angle) * speed] as const;
+});
+function emberNova(t: number, x: number, y: number): Light {
+  const r = Math.hypot(x, y);
+  // Light gathers at the center, then the expanding crest and falling embers reach the lens.
+  const age = Math.max(0, t - 2);
+  const charge = gaussian(r, 3.5) * clamp(t / 2) * (.55 + .22 * wave(t * 14));
+  let value = charge * Math.exp(-age * 3);
+  if (age > 0) {
+    value += gaussian(r - age * 5, 1.1) * Math.exp(-age * .52);
+    for (const [vx, vy] of embers) {
+      value += gaussian(x - vx * age, .65) * gaussian(y - vy * age + age * age * 1.1, .75)
+        * Math.exp(-age * .6) * .8;
+    }
+  }
+  return hsv(.035 + .095 * clamp(value), .95 - .6 * clamp(value), value);
+}
+
+export function gestureEnvelope(gesture: DeviceGesture, age: number) {
+  return clamp(age * 6) * clamp((gestureDuration(gesture) - age) * 2);
+}
+
+export function novaLight(t: number, angle: number, depth: number): Light {
+  const envelope = gestureEnvelope("long_press", t);
+  if (!envelope) return dark;
+  const radius = 6.6 - 2 * depth;
+  const [r, g, b, a] = emberNova(t, radius * Math.sin(angle), radius * Math.cos(angle));
+  return [r, g, b, a * envelope];
+}
+
+export function holdLight(progress: number, fraction: number): Light {
+  if (!progress) return dark;
+  const edge = clamp((progress - fraction) * gestureSamples + .5);
+  // Keep the seam continuous at twelve o'clock.
+  const seam = clamp((1 - fraction) * gestureSamples);
+  return hsv(progress >= 1 ? .36 : .10, .85, .08 + .76 * Math.max(edge, 1 - seam));
 }

@@ -47,14 +47,28 @@ for (const width of [375, 390, 1366]) for (const theme of ["light", "dark"]) {
     await expect(companion.getByRole("heading")).toHaveCount(0);
     await expect(companion.getByLabel("Conversation agent")).toBeHidden();
     await expect(companion.getByText("Chat", { exact: true })).toBeHidden();
-    await expect(companion.getByRole("button")).toHaveCount(2);
-    await expect(companion.getByRole("switch")).toHaveCount(2);
+    await expect(companion.getByRole("button")).toHaveCount(4);
+    await expect(companion.getByRole("switch")).toHaveCount(1);
+    await expect(companion.getByRole("switch", { name: "Power", checked: true })).toBeVisible();
+    const mic = companion.getByRole("button", { name: "Mute microphone", pressed: false });
+    const sfx = companion.getByRole("button", { name: "Disable sound effects", pressed: true });
+    await expect(mic).toBeEnabled();
+    await expect(sfx).toBeEnabled();
     await expect(push).toHaveText("push");
     expect(await labelStyle()).toEqual(expandedLabelStyle);
     const expand = companion.getByRole("button", { name: "Expand Voice Assistant" });
     await expect(expand.locator('svg[aria-hidden="true"]')).toBeVisible();
     const bounds = await companion.boundingBox();
-    expect(bounds!.height).toBeLessThanOrEqual(80);
+    const [face, micBox, sfxBox] = await Promise.all([
+      companion.locator(".emulator-face").boundingBox(), mic.boundingBox(), sfx.boundingBox(),
+    ]);
+    expect(face).toMatchObject({ width: 62, height: 62 });
+    expect(micBox).toMatchObject({ width: 44, height: 44 });
+    expect(sfxBox).toMatchObject({ width: 44, height: 44, y: micBox!.y });
+    expect(micBox!.y).toBeGreaterThanOrEqual(face!.y + face!.height);
+    expect(sfxBox!.x).toBeGreaterThanOrEqual(micBox!.x + micBox!.width);
+    // The compact dock now reserves a second row for the two icon buttons.
+    expect(bounds!.height).toBeLessThanOrEqual(122);
     expect(bounds!.x + bounds!.width).toBeLessThanOrEqual(width);
     expect(await companion.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
     if (artifacts) {

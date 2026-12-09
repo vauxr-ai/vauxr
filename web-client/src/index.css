@@ -1161,7 +1161,7 @@ dialog.modal.agent-diagnostics-modal[open] { height:min(720px,calc(100dvh - 24px
 .telemetry-actions { display: flex; flex-wrap: wrap; gap: 12px; }
 .telemetry-payload { white-space: pre-wrap; overflow-wrap: anywhere; max-width: 100%; font-size: 13px; }
 
-/* A dark LED lens and its bloom are separate from the stationary bezel. */
+/* The stationary bezel holds a smoked diffuser, even with its LEDs off. */
 .emulator-stage {
   display: grid;
   justify-items: center;
@@ -1179,26 +1179,59 @@ dialog.modal.agent-diagnostics-modal[open] { height:min(720px,calc(100dvh - 24px
   box-shadow: inset 0 0 0 1px var(--line), var(--surface-shadow);
   isolation: isolate;
 }
-.emulator-ring { position: absolute; inset: 0; pointer-events: none; }
-.emulator-pixel {
+.emulator-ring {
+  --channel-width: 7px;
   position: absolute;
-  width: 6px;
-  height: 6px;
-  translate: -50% -50%;
+  inset: 4px;
   border-radius: 50%;
-  background: var(--line);
+  pointer-events: none;
+  box-shadow: 0 0 0 1px var(--line);
+  background: radial-gradient(circle closest-side,
+    transparent calc(100% - var(--channel-width) - 1px),
+    var(--line) calc(100% - var(--channel-width)),
+    color-mix(in srgb, var(--text), var(--canvas) 58%) calc(100% - var(--channel-width) + 1px),
+    color-mix(in srgb, var(--text), var(--canvas) 66%) calc(100% - 1px),
+    var(--line) 100%, transparent 101%);
 }
-.emulator-pixel::after {
-  content: "";
-  position: absolute;
-  inset: -9px;
-  border-radius: inherit;
-  opacity: var(--pixel-intensity, 0);
-  background: radial-gradient(circle,
-    color-mix(in srgb, var(--pixel-ink), white 46%) 0 13%,
-    color-mix(in srgb, var(--pixel-ink), transparent 36%) 24%,
-    transparent 69%);
+.emulator-ring canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  /* The soft edges and brighter center suggest light beneath the lens, not on the bezel. */
+  mask-image: radial-gradient(circle closest-side,
+    transparent calc(100% - var(--channel-width)),
+    #000a calc(100% - var(--channel-width) + 1px),
+    black calc(100% - var(--channel-width) / 2),
+    #000a calc(100% - 1px), transparent 100%);
 }
+.talk-panel:not(.talk-compact) .emulator-face {
+  inline-size: 204px;
+  block-size: 204px;
+  padding: 0;
+}
+.talk-panel:not(.talk-compact) .emulator-ring {
+  --channel-width: 46px;
+  inset: 0;
+  box-shadow: none;
+  background: radial-gradient(circle closest-side,
+    transparent 55px,
+    color-mix(in srgb, var(--text), var(--canvas) 64%) 56px,
+    var(--line) 58px,
+    color-mix(in srgb, var(--text), var(--canvas) 77%) 65px,
+    color-mix(in srgb, var(--text), var(--canvas) 82%) 86px,
+    color-mix(in srgb, var(--text), var(--canvas) 89%) 96px,
+    var(--panel-raised) 101px, var(--line) 102px);
+}
+.talk-panel:not(.talk-compact) .emulator-ring canvas {
+  /* Let the inner lip and outer rim remain visible above the light. */
+  mask-image: radial-gradient(circle closest-side,
+    transparent calc(100% - var(--channel-width)),
+    #000b calc(100% - var(--channel-width) + 3px),
+    black calc(100% - var(--channel-width) + 8px),
+    black calc(100% - 8px),
+    #0009 calc(100% - 3px), transparent 100%);
+}
+.emulator-ring .emulator-gesture-texture { position: absolute; inset: 0; }
 .emulator-stage .emulator-action {
   touch-action: manipulation;
   user-select: none;
@@ -1234,6 +1267,44 @@ dialog.modal.agent-diagnostics-modal[open] { height:min(720px,calc(100dvh - 24px
   line-height: 1;
 }
 .companion .emulator-switch:hover:not(:disabled) { background: transparent; }
+.companion .emulator-switch {
+  inline-size: auto;
+  block-size: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-block-size: 44px;
+  padding: 0 4px;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  color: var(--text);
+  white-space: nowrap;
+  font-size: 12px;
+  font-weight: 650;
+  line-height: 1;
+}
+.companion .emulator-switch:hover:not(:disabled) { background: transparent; }
+.companion .emulator-audio-controls {
+  display: flex;
+  justify-content: center;
+  gap: 4px;
+}
+.companion .emulator-audio-toggle {
+  display: inline-grid;
+  place-items: center;
+  inline-size: 44px;
+  block-size: 44px;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-control);
+  background: var(--panel);
+  color: var(--text);
+}
+.companion .emulator-audio-toggle:hover:not(:disabled) {
+  border-color: var(--accent);
+  color: var(--accent);
+}
 .segmented-control {
   display: inline-flex;
   gap: 4px;
@@ -1285,24 +1356,21 @@ dialog.modal.agent-diagnostics-modal[open] { height:min(720px,calc(100dvh - 24px
   background: var(--canvas);
   color: var(--text);
 }
-@media (max-width: 600px) {
-  .emulator-stage .emulator-action { inline-size: 84px; block-size: 84px; }
-}
 .companion-heading { min-width: 0; overflow-wrap: anywhere; }
 .companion-header-actions { display: flex; gap: 8px; align-items: flex-start; flex: none; }
 .companion.is-collapsed .companion-body { display: contents; }
 .companion.is-collapsed .companion-body > :not(.talk-compact),
 .talk-compact > :not(.voice-stage),
-.talk-compact .emulator-stage > :not(.emulator-face, .emulator-switch),
+.talk-compact .emulator-stage > :not(.emulator-face, .emulator-audio-controls),
 .talk-compact .voice-stage > div > p { display: none; }
 .talk-compact .voice-stage { padding: 0; }
 .talk-compact .emulator-stage {
-  display: flex;
-  align-items: center;
-  gap: 6px;
+  display: grid;
+  justify-items: center;
+  gap: 4px;
 }
 .talk-compact .emulator-face { padding: 9px; }
-.talk-compact .emulator-pixel { width: 4px; height: 4px; }
+.talk-compact .emulator-ring { inset: 2px; --channel-width: 4px; }
 .talk-compact .emulator-stage .emulator-action {
   inline-size: 44px;
   block-size: 44px;
@@ -1336,9 +1404,9 @@ dialog.modal.agent-diagnostics-modal[open] { height:min(720px,calc(100dvh - 24px
   }
   .companion.is-open .emulator-face,
   .companion.is-open .emulator-state,
+  .companion.is-open .emulator-audio-controls,
+  .companion.is-open .emulator-gestures,
   .companion.is-open .emulator-wake { grid-column: 1 / -1; }
-  .companion.is-open .emulator-face { padding: 12px; }
-  .companion.is-open .emulator-action { inline-size: 64px; block-size: 64px; }
 }
 
 

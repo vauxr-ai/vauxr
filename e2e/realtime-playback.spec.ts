@@ -50,6 +50,8 @@ test("realtime playback survives transcript overlap and restart with bounded dia
   await login(page, server);
   await page.getByRole("switch", { name: "Power", checked: false }).click();
   const talk = page.getByRole("complementary", { name: "Talk panel" });
+  await talk.getByRole("button", { name: "Disable sound effects" }).click();
+  await expect(talk.getByRole("button", { name: "Enable sound effects" })).toHaveAttribute("aria-pressed", "false");
   await talk.getByRole("radio", { name: "Live hands-free", exact: true }).click();
   await page.evaluate(() => (window as any).vauxrRealtimeDiagnostics.enable());
   const snapshot = () => page.evaluate(() => (window as any).vauxrRealtimeDiagnostics.snapshot().entries);

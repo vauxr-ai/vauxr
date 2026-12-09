@@ -24,6 +24,7 @@ import DevicesPanel from "./components/DevicesPanel";
 import SettingsPanel from "./components/SettingsPanel";
 import { useWebSocket } from "./hooks/useWebSocket";
 import { browserAudio, useAudio } from "./hooks/useAudio";
+import { loadSoundEffects, saveSoundEffects, withSoundEffects } from "./hooks/soundEffects";
 
 const CONNECTED_STATES = [
   "connected",
@@ -141,6 +142,14 @@ function OwnerApp() {
   talkModeRef.current = talkMode;
   const [micMuted, setMicMuted] = useState(false);
   const micMutedRef = useRef(false);
+  const [soundEffects, setSoundEffects] = useState(loadSoundEffects);
+  const soundEffectsRef = useRef(soundEffects);
+  const toggleSoundEffects = () => {
+    const enabled = !soundEffectsRef.current;
+    soundEffectsRef.current = enabled;
+    setSoundEffects(enabled);
+    saveSoundEffects(enabled);
+  };
   const [wakePhrase, setWakePhrase] = useState(loadWakePhrase);
   const wakePhraseRef = useRef(wakePhrase);
   wakePhraseRef.current = wakePhrase;
@@ -186,7 +195,7 @@ function OwnerApp() {
   );
 
   const [client] = useState(() => new VauxrClient({
-    audio: browserAudio(),
+    audio: withSoundEffects(browserAudio(), () => soundEffectsRef.current),
     wakeWord: localWakeWord(() => wakePhraseRef.current),
     transportEvents: wsOpts,
   }));
@@ -647,12 +656,14 @@ function OwnerApp() {
   const isConnected = (CONNECTED_STATES as readonly string[]).includes(
     ws.state,
   );
-  const [booted, setBooted] = useState(false);
+  const [bootAt, setBootAt] = useState<number | null>(null);
   const playbackEnabled = useRef(false);
   useEffect(() => {
-    if (!isConnected) { setBooted(false); return; }
+    if (!isConnected) { setBootAt(null); return; }
+    // Anchor the ring to the chime trigger, not to a render or an expand/collapse.
+    const started = performance.now();
     if (playbackEnabled.current) audio.cue("boot");
-    setBooted(true);
+    setBootAt(started);
   }, [isConnected, audio]);
   const handleMicMute = () => {
     const muted = !micMutedRef.current;
@@ -692,7 +703,7 @@ function OwnerApp() {
   // Talk mode selects turn policy; a configured WebRTC Standard route is not Live.
   const standardTurn = talkMode !== "realtime" && liveState === "stopped";
   const deviceState = enrollingBrowser || ws.state === "connecting" ||
-    (powerRequested && ws.state === "disconnected") || (!booted && isConnected)
+    (powerRequested && ws.state === "disconnected") || (bootAt === null && isConnected)
     ? VauxrState.CONNECTING
     : voiceConflict || modeError ? VauxrState.ERROR
       : liveState !== "stopped" ? client.state
@@ -828,7 +839,10 @@ function OwnerApp() {
           <TalkPanel
             emulator
             deviceState={deviceState}
+            bootAt={bootAt}
             micMuted={micMuted}
+            soundEffects={soundEffects}
+            onSoundEffects={toggleSoundEffects}
             wakeStatus={wake.message}
             wakePack={wake.pack}
             wakeSettings={wake.settingsSupported ? {

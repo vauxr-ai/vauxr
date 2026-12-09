@@ -104,7 +104,7 @@ spacing:
   control: 16px
   panel: 24px
 components:
-  device-led-lens:
+  device-led-channel:
     backgroundColor: "{colors.line-dark}"
   button-primary:
     textColor: "#ffffff"
@@ -270,28 +270,37 @@ bundled agents; removed-agent device assignments fall back to the default route.
 ### Browser device emulator
 
 The Voice Assistant is a generic device, not a hardware replica. Put **Power** at
-the upper right and **Mic mute** below the face. Use a compact **Off | On**
-variant of the follow-up segmented control: a rounded outer border, muted
-unselected text, and a softly tinted, inset-bordered selected segment with
-accent text in both themes. Keep each binary control one labeled switch with
-one focus stop and a 44 px touch target. Power stays On while starting; switch
+the upper right as a compact **Off | On** segmented switch. Center a microphone
+and music-note button side by side below the face in both layouts. Both icons
+use a 44 px touch target, a slash for their muted state, and an accessible
+action label and pressed state. Sound Effects default on and persist in the
+browser; they affect local cues only, not Standard or Live voice playback.
+Power stays On while starting; switch
 it off to cancel the existing browser enrollment.
 
 When minimized on desktop or mobile, show only Power, the LED face and its
-small muted **push** label, Mic mute, and a centered icon-only Expand Voice
+small muted **push** label, the microphone and sound effects controls, and a centered icon-only Expand Voice
 Assistant button. Keep the full accessible action name (including Stop or
 Cancel), and put agent selection, session status, and Chat in the expanded view.
 
 Use the same small muted **push** label on the tactile center button in both
-layouts. Center it inside twelve evenly spaced circular LED
-pixels. Use a restrained conic bezel, a small bloom on each lit pixel, and
-unlit lenses in idle or when powered off. Show a red scan while connecting,
-a pond ripple for boot and standby, and distinct Standard, Live, processing,
-speaking, follow-up, announcement, error, and mic-mute patterns. Keep the state
+layouts. On desktop and mobile, the expanded face is 204 px across: a 112 px
+cap inside a 46 px radial diffuser with a subtle inner lip and soft smoked
+outer falloff. Keep the compact dock dimensions unchanged. Set twelve
+virtual LEDs behind one recessed smoked diffuser, with no
+individual dots or spill over the bezel. Keep the unlit channel visible in both
+themes and layouts. A red scan indicates connecting; the 1.5-second boot ripple
+starts with the local chime trigger even when Sound Effects are disabled.
+Startup and standby launch damped, concentric lake crests from seeded points
+midway across the diffuser, shifting aqua → cerulean → violet → magenta.
+Standby leaves a quiet pause between impacts, about 3.55 seconds apart.
+Retain the Standard rainbow sweep, organic Live wave, three purple processing
+lobes, blue speaking, orange follow-up, magenta announcement, steady red mute,
+and three red error blinks. Keep the state
 readable in text without relying on the LEDs. Reserve a single line for the
 header status and wheel state, and keep the wake status slot below the gestures
 when detection is disarmed. Truncate only visually; keep the full live status
-text. With reduced motion, use steady pixels and instant switch changes. Play
+text. With reduced motion, use steady channel colors and instant switch changes. Play
 local boot and gesture feedback through the same volume and output-mute
 controls as regular playback.
 
@@ -299,7 +308,15 @@ In Standard or Live hands-free, Action wakes an idle device, cancels processing,
 or stops a reply. Thinking is Standard-only; Live shows its current listening,
 speaking, announcement, or standby state. In idle or standby, wait 250 ms after the last pointer tap
 to distinguish single, double, and triple presses; send a long press once
-at 1 second while held. An active turn stops without waiting for a gesture.
+at 1 second while held. After 600 ms of an eligible hold, an amber arc shows
+progress toward recognition. On recognition, blend Warm Fire (double press)
+or Blue Fire (triple press) for 3.6 seconds, or Ember Nova (long press) for
+5.5 seconds, over the current state using the recessed diffuser. Fire starts
+at the full outer rim and carries tongues and sparks inward toward **push**.
+Advect, churn, and cool the seeded heat field across 64 wrapped angles and
+24 depth samples; blend it smoothly through the diffuser without a visible seam. Suppress
+both the hold arc and gesture animation on error or with reduced motion.
+An active turn stops without waiting for a gesture.
 Keyboard and assistive activation invoke the primary action directly; the
 expanded gesture menu provides untimed alternatives. The microphone mute stops listening and disables wake, without
 changing output volume. On-device **hey vauxr** is optional. When Chrome offers
