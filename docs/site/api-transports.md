@@ -1,21 +1,35 @@
 # Transport API reference
 
-This reference describes server source **25469df63362853a2a4daf18cc0a115c6626b6bf**.
-For REST operations see [HTTP API](api.md); for identity and routing see
-[types and instances](concepts.md). The [coverage ledger](https://github.com/vauxr-ai/vauxr/blob/docs/complete-api-reference/docs/site/api-transport-coverage.json)
-records registration, evidence, consumer revisions and verification limits.
+Vauxr uses two WebSockets for messages and an optional HTTP endpoint to set
+up WebRTC audio:
 
-Follow-up and yielded-consult behavior is source-checked at
-**529615505360e447b15bc8cfba9d935b7475eb34**; the rest of the reference retains
-the baseline above.
+- **`GET /device` — connect a voice device.** Start with an authenticated
+  `hello` to get the server's voice policy. Standard voice sends microphone
+  PCM and receives playback PCM on this socket. The server also sends
+  commands such as `set_volume`, `mute`, `unmute`, `reboot`, and `ota` here.
+- **`GET /agent` — connect an agent integration.** Authenticate with
+  `agent.auth`, then receive transcripts and stream text replies. In Realtime,
+  `bootstrap` opens a conversation scope, `record` saves conversation
+  fragments, `consult` asks the agent to handle a user turn, and `release`
+  closes the scope without deleting the conversation.
+- **`POST /api/offer` — set up a new WebRTC peer when enabled.** After
+  `realtime.start` arms a wake that needs a new peer, send the peer's SDP offer
+  to the advertised URL and apply the SDP answer. A warm wake can reuse its
+  peer without another offer. Once connected, realtime voice audio travels
+  over WebRTC RTP; control messages stay on `/device`. A physical cold wake
+  can send microphone audio over the WebSocket while the peer comes up.
 
-For the TypeScript integration workflow, see [Build a browser voice client](browser-client.md).
+See the [HTTP API](api.md) for REST operations, [types and instances](concepts.md)
+for identity and routing, and [Build a browser voice client](browser-client.md)
+for the TypeScript workflow. The [transport coverage ledger](https://github.com/vauxr-ai/vauxr/blob/develop/docs/site/api-transport-coverage.json)
+maps the routes and operations to implementation evidence.
 
 ## Routes and authority
 
 | Method/path | Status | Contract |
 | --- | --- | --- |
 | GET `/device` | Shipping device transport | WebSocket upgrade, then device credential in JSON control frames |
+| GET `/ws` | Temporary migration alias | Same handler and authentication as `/device`; use `/device` for new clients |
 | GET `/agent` | Shipping integration transport | WebSocket upgrade, then `agent.auth` within 10 seconds |
 | POST `/api/offer` | Conditional WebRTC signaling | Device credential, active realtime wake, JSON SDP offer |
 
@@ -57,8 +71,9 @@ First send `hello`, `voice.start` or `realtime.start` with `token` (string enrol
 device credential) and `device_id` (string matching its subject). `hello` is the
 normal handshake. The principal and device identity bind to the connection;
 subsequent messages may omit token/device_id. If supplied they must resolve to
-the same live principal and identity. Another socket registering the device
-supersedes this socket's output ownership. Permission failure sends error code
+the same live principal and identity, except that `device.status` ignores any
+payload `device_id` and uses the socket identity. A replacement connection
+takes over output for that device. Permission failure sends error code
 `UNAUTHORIZED` (no current credential) or `FORBIDDEN` (wrong operation/identity),
 message `Access denied`, and closes the socket. Unknown string operations are
 rejected by this authorization gate, not a reliable `UNKNOWN_MESSAGE` response.
@@ -69,7 +84,7 @@ All rows require the bound device identity. Fields below are in addition to `typ
 
 | Type | Fields, defaults and effect |
 | --- | --- |
-| `hello` | First-frame credential/identity as above; optional `caps: string[]` (non-strings ignored, default empty), `platform: string`, `fw_version: string`, output-rate hints below. Registers an idle device and returns server policy. The exact `realtime.followup` capability applies only to this authenticated connection. |
+| `hello` | First-frame credential/identity as above; optional `caps: string[]` (non-strings ignored, default empty), `platform: string`, `fw_version: string`, output-rate hints below, and optional `volume`. Registers an idle device and returns server policy. The exact `realtime.followup` capability applies only to this authenticated connection. |
 | `voice.start` | Optional `name` (registration metadata), output-rate hints. Aborts old standard turn, clears capture, resolves speech settings, enters listening and returns `ready`. Ignored during active realtime. |
 | `voice.end` | No fields. Ends standard capture and starts asynchronous processing; without listening returns `INVALID_STATE` / `Not in listening state`. Ignored during realtime. |
 | `abort` | No fields. Clears standard capture/active output or stops realtime; no success acknowledgement. |
@@ -80,6 +95,7 @@ All rows require the bound device identity. Fields below are in addition to `typ
 | `realtime.pause` | Pause realtime microphone admission (warm quiet), no acknowledgement. |
 | `realtime.resume` | Resume realtime microphone admission, no acknowledgement. |
 | `realtime.stop` | Optional `reason: string` for [stop diagnostics](#realtime-stop-diagnostics). Stops peer/startup and aborts the local turn regardless of reason; no acknowledgement. |
+| `device.status` | After an authenticated `hello`, [report volume](#report-speaker-volume) for this connection; no acknowledgement. |
 | `device.button` | Optional `button: string` (default `action`), `gesture: string` (default empty). Schedules configured button action using authenticated device identity; not an arbitrary webhook target. |
 
 Permissions map respectively to `device.connect`, `device.audio`,
@@ -89,6 +105,26 @@ integration credentials cannot impersonate a device here.
 Rate hints: positive numeric `output_sample_rate`, falling back to `sample_rate`,
 are converted to integer Hz; then persisted output rate, then platform defaults
 apply. These are playback hints, **not** microphone-format negotiation.
+
+### Report speaker volume
+
+Include `"volume": 40` in `hello` to report the current speaker level on
+connect. After that authenticated `hello`, report changes on the same socket:
+
+```json
+{"type":"device.status","volume":65}
+```
+
+Both frames accept JSON integers from 0 through 100 inclusive, not booleans,
+strings, or decimals. Missing or invalid values leave the last valid report
+unchanged. A status frame cannot target another device, and a superseded socket
+cannot update the replacement's report.
+
+[GET `/api/devices`](api-http-control.md#get-apidevices) returns the last reported
+`volume` for each connected device, or `null` if it hasn't reported one.
+Sending a `set_volume` command does not change this field by itself. The report
+survives voice starts on the same socket, but is not saved across disconnects
+or carried over to a replacement socket. Report it again in the new `hello`.
 
 ### Realtime stop diagnostics
 
@@ -330,9 +366,9 @@ but the inspected server does not emit it; do not depend on it.
 
 ## WebRTC signaling: POST `/api/offer`
 
-Send JSON after a successful `realtime.start` (including a native cold
-follow-up arm). Authentication accepts an exact
-`Authorization: Bearer DEVICE_CREDENTIAL` or a body `token: string`. If both are
+For a wake that needs a new peer, send JSON after a successful
+`realtime.start` (including a native cold follow-up arm). Authentication
+accepts an exact `Authorization: Bearer DEVICE_CREDENTIAL` or a body `token: string`. If both are
 present they must authenticate to the same principal. Device identity must match
 the credential's subject (`realtime.offer` permission); owner/integration tokens
 are insufficient. Body keys:
@@ -384,6 +420,6 @@ There is **no registered SSE endpoint or HTTP streaming-audio endpoint** in this
 source revision. `StreamResponse` type annotations alone do not imply SSE.
 Firmware artifact download is a binary file stream, not an audio protocol (REST
 reference owns it). Wyoming TCP audio is a server/provider dependency, not a
-registered client-facing API route. No deprecated transport alias is registered.
+registered client-facing API route.
 This page documents shipping routes plus the explicitly conditional signaling
 route, not a redesigned transport or generic plugin tool catalogue.
