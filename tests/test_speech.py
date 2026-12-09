@@ -595,3 +595,179 @@ async def test_standard_webrtc_speech_start_uses_device_wire_contract(store, mon
     finally:
         await connection._pc.close()
         registry.unregister("a")
+
+
+@pytest.mark.parametrize("mode", ["playing", "idle", "processing", "disabled", "paused"])
+async def test_standard_webrtc_audio_gate_precedes_snapshot_interrupt_and_transcript(
+    store, monkeypatch, mode: str,
+) -> None:
+    pytest.importorskip("pipecat")
+    from importlib.metadata import version
+
+    import pipecat.pipeline.pipeline as pipeline_module
+    from pipecat.frames.frames import (
+        BotStartedSpeakingFrame,
+        DataFrame,
+        Frame,
+        InputAudioRawFrame,
+        InterruptionFrame,
+        LLMContextFrame,
+        VADUserStartedSpeakingFrame,
+    )
+    from pipecat.pipeline.runner import PipelineRunner
+    from pipecat.pipeline.task import PipelineParams, PipelineTask
+    from pipecat.processors.frame_processor import FrameDirection, FrameProcessor
+    from pipecat.transports.smallwebrtc.connection import SmallWebRTCConnection
+
+    import vauxr.devices.registry as registry
+    import vauxr.realtime.session as realtime_session
+    from vauxr.realtime import wyoming
+    from vauxr.realtime.llm import AgentLLMService
+
+    assert version("pipecat-ai") == "1.9.0"
+    manager = realtime_session.RealtimeManager()
+    monkeypatch.setattr(realtime_session, "_manager", manager)
+    monkeypatch.setattr(registry, "get_config_for", lambda _: {"barge_in": mode != "disabled"})
+    events: list[str] = []
+    selected = store.resolve("a")
+
+    def resolve(device_id: str) -> speech.Selection:
+        events.append("snapshot")
+        return store.resolve(device_id)
+
+    heard = "stop please" if mode == "playing" else "yes"
+
+    async def transcribe(audio: list[bytes], *, sample_rate: int, backend: Backend, device_id: str) -> str:
+        assert sample_rate == 16000 and device_id == "a"
+        assert backend == selected.stt
+        assert any(any(chunk) for chunk in audio)
+        events.append("STT")
+        return heard
+
+    monkeypatch.setattr(realtime_session, "resolve", resolve)
+    monkeypatch.setattr(wyoming, "transcribe", transcribe)
+
+    class Captured(Exception):
+        pass
+
+    processors: list[FrameProcessor] = []
+
+    def capture(items: list[FrameProcessor]) -> None:
+        processors.extend(items)
+        raise Captured
+
+    session = realtime_session.RealtimeSession("a", object())
+    manager._sessions["a"] = session
+    ws = SimpleNamespace(closed=False)
+
+    playback = asyncio.Event()
+
+    async def send_str(data: str) -> None:
+        kind = json.loads(data)["type"]
+        events.append(kind)
+        if kind == "audio.start":
+            playback.set()
+
+    ws.send_str = send_str
+    registry.register("a", ws=ws)
+    connection = SmallWebRTCConnection(ice_servers=[])
+    try:
+        with monkeypatch.context() as patch:
+            patch.setattr(pipeline_module, "Pipeline", capture)
+            with pytest.raises(Captured):
+                await session.start(connection)
+        analyzer = session._vad_analyzer
+        assert analyzer.params.model_dump() == {
+            "confidence": 0.6, "start_secs": 0.4, "stop_secs": 2.0, "min_volume": 0.1,
+        }
+        # Substitute only acoustic scores. Pipecat still counts actual PCM
+        # windows, emits boundaries, buffers audio and dispatches batch STT.
+        monkeypatch.setattr(analyzer, "voice_confidence", lambda pcm: pcm[0] / 100)
+        monkeypatch.setattr(analyzer, "_get_smoothed_volume", lambda pcm: pcm[1] / 100)
+
+        barrier = asyncio.Event()
+        interrupted = asyncio.Event()
+        context_ready = asyncio.Event()
+
+        class Barrier(DataFrame):
+            pass
+
+        class Probe(FrameProcessor):
+            async def process_frame(self, frame: Frame, direction: FrameDirection) -> None:
+                await super().process_frame(frame, direction)
+                if isinstance(frame, Barrier):
+                    barrier.set()
+                elif isinstance(frame, InterruptionFrame):
+                    events.append("interruption")
+                    interrupted.set()
+                elif isinstance(frame, LLMContextFrame):
+                    assert frame.context.get_messages()[-1]["content"] == heard
+                    events.append("context")
+                    context_ready.set()
+                await self.push_frame(frame, direction)
+
+        probe = Probe()
+        llm_index = next(i for i, p in enumerate(processors) if isinstance(p, AgentLLMService))
+        # Leave StartupInput → mic gate → VAD → STT → control tap → real
+        # aggregator linked as in production; omit only the external endpoints.
+        task = PipelineTask(
+            pipeline_module.Pipeline([*processors[1:llm_index], probe]),
+            params=PipelineParams(audio_in_sample_rate=16000),
+        )
+        runner = asyncio.create_task(PipelineRunner(handle_sigint=False).run(task))
+
+        async def send_pcm(*windows: tuple[int, int, int]) -> None:
+            barrier.clear()
+            for confidence, volume, count in windows:
+                for _ in range(count):
+                    await task.queue_frame(InputAudioRawFrame(bytes((confidence, volume)) * 512, 16000, 1))
+            await task.queue_frame(Barrier())
+            await asyncio.wait_for(barrier.wait(), 2)
+
+        try:
+            if mode in {"playing", "disabled"}:
+                await send_pcm()  # Ensure the pipeline is live before sending feedback upstream.
+                await probe.push_frame(BotStartedSpeakingFrame(), FrameDirection.UPSTREAM)
+                await asyncio.wait_for(playback.wait(), 2)
+                assert analyzer.params.model_dump() == (
+                    {"confidence": 0.85, "start_secs": 0.6, "stop_secs": 2.0, "min_volume": 0.45}
+                    if mode == "playing" else
+                    {"confidence": 0.6, "start_secs": 0.4, "stop_secs": 2.0, "min_volume": 0.1}
+                )
+                assert events == ["audio.start"]
+                events.clear()
+            elif mode == "paused":
+                session.set_mic_paused(True)
+            elif mode == "processing":
+                session._awaiting_reply = True
+
+            if mode == "playing":
+                # Fail each playback criterion independently, including a
+                # .512 s bump that would have cleared the old onset.
+                await send_pcm((99, 60, 16), (0, 0, 1), (82, 60, 22), (99, 42, 22))
+                assert not events
+            await send_pcm((99, 60, 22))
+            if mode not in {"playing", "idle"}:
+                await send_pcm((0, 0, 64))
+                assert not events
+                assert not interrupted.is_set()
+                # A queued onset can reach the controller after a pause or
+                # PROCESSING transition. Exercise the production strategy too.
+                stt = next(p for p in processors if isinstance(p, wyoming.WyomingSTTService))
+                await stt.push_frame(VADUserStartedSpeakingFrame())
+                await send_pcm()
+                assert not interrupted.is_set()
+                return
+
+            await asyncio.wait_for(interrupted.wait(), 2)
+            assert events == ["snapshot", "speech.start", "interruption"]
+            store.update({"stt_backend": "parakeet"})
+            await send_pcm((0, 0, 64))
+            await asyncio.wait_for(context_ready.wait(), 2)
+            assert events == ["snapshot", "speech.start", "interruption", "STT", "transcript", "context"]
+        finally:
+            await task.cancel()
+            await asyncio.wait_for(runner, 2)
+    finally:
+        registry.unregister("a")
+        await connection._pc.close()

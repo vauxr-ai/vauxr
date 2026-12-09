@@ -37,20 +37,13 @@ _DEFAULT_VAD_STOP_SECS = 2.0
 # against echo while the bot is speaking.)
 _DEFAULT_VAD_MIN_VOLUME = 0.1
 
-# Barge-in profile: applied only while the bot is speaking. The device's XMOS
-# AEC leaves a variable residual echo (peak ~0.2-0.65) that the snappy idle
-# profile above would mistake for the user and self-interrupt the reply. To keep
-# barge-in working without that false trigger we demand stronger, *sustained*
-# evidence during playback: a higher neural confidence, a louder volume floor
-# (above the typical echo residual), and a longer onset so intermittent echo
-# blips that track the bot's phonemes don't latch. A user genuinely talking over
-# the bot clears all three. Restored to the idle profile once the reply drains.
-_BARGE_IN_VAD_CONFIDENCE = 0.8
-_BARGE_IN_VAD_START_SECS = 0.5
-# Same anti-fragmentation reasoning as the idle profile: hold the turn open
-# through brief pauses so a barge-in utterance stays a single turn.
-_BARGE_IN_VAD_STOP_SECS = 2.0
-_BARGE_IN_VAD_MIN_VOLUME = 0.4
+# Standard WebRTC playback needs more sustained speech evidence than idle:
+# clicks and residual speaker echo can otherwise stop a reply before STT.
+# These are conservative starting values; validate them with real microphones.
+_BARGE_IN_VAD_CONFIDENCE = 0.85
+_BARGE_IN_VAD_START_SECS = 0.6
+_BARGE_IN_VAD_STOP_SECS = _DEFAULT_VAD_STOP_SECS
+_BARGE_IN_VAD_MIN_VOLUME = 0.45
 
 
 @dataclass(frozen=True)
