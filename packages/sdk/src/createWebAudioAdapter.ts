@@ -22,7 +22,7 @@ export function createWebAudioAdapter(arg: ((pcm: Int16Array) => void) | AudioCa
   // Each attempt owns its resources, including those delivered after cancellation.
   const captureRef = ref<{ dispose: () => void } | null>(null);
 
-  // Playback scheduling
+  // Playback owns its own clock and gain; stopping capture must not cut off the reply.
   const playCtxRef = ref<AudioContext | null>(null);
   const playRateRef = ref(DEFAULT_PLAYBACK_SAMPLE_RATE);
   const nextStartRef = ref(0);

@@ -1,11 +1,13 @@
 import { useEffect, useState } from "react";
 import { ownerFetch } from "../auth/api";
 import Icon from "./Icon";
+
 export default function AgentAvatar({ url: avatarUrl, revision }: {url?: string; revision?: string}) {
   const [image, setImage] = useState("");
   useEffect(() => {
     const controller = new AbortController(); let url = "";
     setImage("");
+    // Callers supply a URL only when metadata confirms the avatar exists.
     if (!avatarUrl) return;
     ownerFetch(avatarUrl, {signal: controller.signal})
       .then(async response => {

@@ -6,6 +6,7 @@ export interface AudioCaptureOptions {
   onInputLevel?: (rms: number) => void;
 }
 
+/** Standard PCM and cue surface. Live media uses its own WebRTC peer. */
 export interface AudioAdapter {
   configure(options: AudioCaptureOptions): void;
   startCapture(): Promise<void>;
@@ -21,6 +22,7 @@ export interface AudioAdapter {
   cue(kind: AudioCue): void;
 }
 
+/** An optional detector whose microphone lifetime is bounded by the supplied abort signal. */
 export interface WakeWordAdapter {
   /** Resolve when armed or aborted. Reject startup failures; report later failures via onError.
    * Abort must release any microphone opened by the adapter and suppress further wake callbacks.

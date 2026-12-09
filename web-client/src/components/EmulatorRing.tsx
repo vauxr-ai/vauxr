@@ -21,6 +21,7 @@ export default function EmulatorRing({ state, mode, powered, muted }: {
     let lastPaint = -Infinity;
     let cycle = -1;
     let origin = 0;
+    // Write frame values to the lenses directly so animation never rerenders the controls.
     const paint = (now: number) => {
       if (now - lastPaint >= 15 || motion?.matches) {
         lastPaint = now;

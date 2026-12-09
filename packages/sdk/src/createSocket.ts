@@ -27,6 +27,7 @@ export interface UseWebSocketOpts {
   onError: (code: string, message: string) => void;
 }
 
+/** Authenticated device framing and control dispatch; callers decide when media belongs to a turn. */
 export function createSocket(opts: UseWebSocketOpts) {
   const { stateCell, subscribe } = observable();
   const wsRef = ref<WebSocket | null>(null);
@@ -86,6 +87,7 @@ export function createSocket(opts: UseWebSocketOpts) {
       ws.onmessage = (ev) => {
         if (wsRef.current !== ws) return;
         if (ev.data instanceof ArrayBuffer) {
+          // Three header bytes must be followed by at least one whole 16-bit PCM sample.
           if (ev.data.byteLength < 5 || ev.data.byteLength % 2 === 0) return;
           const view = new DataView(ev.data);
           const frameType = view.getUint8(0);
@@ -99,6 +101,7 @@ export function createSocket(opts: UseWebSocketOpts) {
                 `First ${label} audio frame, ${payload.byteLength} bytes`,
               );
             }
+            // Addressed audio is not a response to the current microphone turn.
             if (frameType === 0x03) opts.onPushAudio?.(payload, audioRate);
             else opts.onAudioFrame(payload);
           }

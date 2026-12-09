@@ -32,6 +32,7 @@ export interface VauxrClientOptions {
   transportEvents?: Partial<UseWebSocketOpts>;
 }
 
+/** Owns device authentication and turn policy; transport and media lifetimes stay in their adapters. */
 export class VauxrClient {
   readonly socket: ReturnType<typeof createSocket>;
   readonly realtime: ReturnType<typeof createRealtime>;
@@ -39,12 +40,15 @@ export class VauxrClient {
   private authenticated = false;
   private identity?: { id: string; token: string };
   private wake?: AbortController;
+
+  // Fence late permission grants separately from the server-ready and reply gates.
   private captureAttempt = 0;
   private awaitingStandardReady = false;
   private acceptingStandardPcm = false;
   private awaitingReply = false;
   private acceptingReply = false;
   private playbackTimer?: ReturnType<typeof setTimeout>;
+
   private offerUrl = "/api/offer";
   private micMuted = false;
   private currentMode: VauxrMode = "standard";
@@ -168,6 +172,7 @@ export class VauxrClient {
     if (socket === "disconnected") return this.socket.connectionError ? VauxrState.ERROR : VauxrState.DISCONNECTED;
     if (this.socket.connectionError || this.realtime.error) return VauxrState.ERROR;
     if (socket === "connecting" || this.realtime.state === "connecting") return VauxrState.CONNECTING;
+    // Device WebSocket controls still arrive during Live; peer state wins while media is active.
     switch (this.realtime.state) {
       case "listening": return VauxrState.LISTENING;
       case "follow-up": return VauxrState.FOLLOW_UP;
@@ -262,6 +267,7 @@ export class VauxrClient {
     }
   }
 
+  /** Finish a Standard utterance. Live uses server VAD, so it never sends voice.end here. */
   endUtterance() {
     if (this.mode !== "standard" || this.state !== VauxrState.LISTENING) return;
     if (!this.awaitingStandardReady && !this.acceptingStandardPcm) { this.cancel(); return; }

@@ -266,7 +266,7 @@ function OwnerApp() {
     }
   }, [ws.state]);
 
-  // Patch the memoized opts to use live refs
+  // The SDK holds one handler object across renders; refresh its delegates with the current UI policy.
   wsOpts.onControl = (message) => {
     if (message.type === "transcript.reply") {
       if (talkMode !== "realtime" && typeof message.text === "string") appendStandardChat("assistant", message.text);
@@ -689,6 +689,7 @@ function OwnerApp() {
     followUpListening ||
     (talkMode === "realtime" && !["stopped", "standby"].includes(realtime.state) && !realtime.receiveOnly);
   const liveState = realtime.state;
+  // Talk mode selects turn policy; a configured WebRTC Standard route is not Live.
   const standardTurn = talkMode !== "realtime" && liveState === "stopped";
   const deviceState = enrollingBrowser || ws.state === "connecting" ||
     (powerRequested && ws.state === "disconnected") || (!booted && isConnected)

@@ -78,6 +78,7 @@ export async function installWakePack() {
   };
 }
 
+/** Chrome on-device recognition only; wake matches never become conversation input. */
 export function localWakeWord(phrase: () => string = () => defaultWakePhrase): WakeWordAdapter {
   return {
     async start({ signal, onWake, onError }) {

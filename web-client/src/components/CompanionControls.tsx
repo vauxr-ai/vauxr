@@ -26,6 +26,7 @@ export default function CompanionControls({ browserId, credential, epoch, connec
   const [sentText, setSentText] = useState("");
   const [reply, setReply] = useState("");
   const [chatError, setChatError] = useState("");
+  // A reply from the previous device session or agent route must not enter this Chat.
   const chatGeneration = useRef(0);
   const composing = useRef(false);
   const chatList = useRef<HTMLUListElement>(null);

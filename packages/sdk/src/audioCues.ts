@@ -11,6 +11,7 @@ const feedback = {
 } satisfies Record<Exclude<AudioCue, "boot">, number[]>;
 
 const sine = (phase: number) => Math.sin(phase);
+// Soften both edges before the silent gap to avoid a click at a nonzero sample.
 const edge = (t: number, length: number) => Math.max(0, Math.min(1, t / .01, (length - t) / .01));
 
 export function synthesizeCue(kind: AudioCue, rate: number): Float32Array<ArrayBuffer> {

@@ -1,5 +1,4 @@
 import { ref, observable } from "./observable.js";
-
 import { observePlayback } from "./realtimeDiagnostics.js";
 
 export type Control = { type: string; code?: string; message?: string; role?: string; text?: string; turn_id?: string; final?: boolean;
@@ -11,6 +10,7 @@ const captureMic = () => navigator.mediaDevices.getUserMedia({
   audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
 });
 
+/** Owns Live browser media; the device socket carries control and peer admission. */
 export function createRealtime(send: (message: Record<string, unknown>) => void) {
   const { stateCell, subscribe } = observable();
   const [state, setState] = stateCell<"stopped" | "connecting" | "listening" | "playback" | "mic-permission" | "standby" | "speaking" | "follow-up">("stopped");
@@ -18,10 +18,13 @@ export function createRealtime(send: (message: Record<string, unknown>) => void)
   const [error, setError] = stateCell("");
   const [transcript, setTranscript] = stateCell("");
   const turns = ref<TranscriptTurn[]>([]);
+
   const peer = ref<RTCPeerConnection>();
   const mic = ref<MediaStream>();
   const output = ref<HTMLAudioElement>();
   const diagnostics = ref<ReturnType<typeof observePlayback>>();
+
+  // Permission, offer and playback completions must belong to the current peer attempt.
   const generation = ref(0);
   const timer = ref<ReturnType<typeof setInterval>>();
   let standbyMs = DEFAULT_STANDBY_MS;
@@ -37,6 +40,7 @@ export function createRealtime(send: (message: Record<string, unknown>) => void)
   const outputSettings = ref({ value: 1, muted: false });
   const armed = ref<{ resolve: () => void; reject: (e: Error) => void }>();
   const sendRef = ref(send); sendRef.current = send;
+
   const stop = () => {
     const wasActive = !!peer.current;
     generation.current++;
@@ -64,6 +68,7 @@ export function createRealtime(send: (message: Record<string, unknown>) => void)
     }
     setError(message); stop();
   };
+
   const maybeReady = () => {
     const pending = wake.current;
     if (mic.current && negotiated.current && readyPeer.current &&
@@ -71,6 +76,7 @@ export function createRealtime(send: (message: Record<string, unknown>) => void)
       clearTimeout(readyTimer.current);
       setState("listening");
     }
+    // A negotiated offer alone does not prove a follow-up is ready to play.
     if (!pending || pending.ready || !negotiated.current || !playbackReady.current || !readyPeer.current) return;
     pending.ready = true;
     clearTimeout(readyTimer.current);
@@ -170,6 +176,7 @@ export function createRealtime(send: (message: Record<string, unknown>) => void)
       fail(e instanceof Error ? e.message : "Realtime failed", "startup_failed");
     }
   };
+
   const listenAfterReply = async (finished: Wake) => {
     const attempt = generation.current;
     let expired = false;
@@ -198,6 +205,8 @@ export function createRealtime(send: (message: Record<string, unknown>) => void)
       capturePending.current = false;
     }
   };
+
+  // Standby with a sending peer can reuse its tracks; a receive-only peer cannot.
   const resume = () => {
     if (state() !== "standby" || !mic.current) return;
     clearTimeout(standbyTimer.current);
@@ -300,6 +309,7 @@ export function createRealtime(send: (message: Record<string, unknown>) => void)
     }
     return noReply ? "no-reply" : undefined;
   };
+
   const followup = (message: Control, deviceId: string, token: string, allowed: boolean, offerUrl?: string) => {
     const id = message.request_id;
     if (typeof id !== "string" || !/^[0-9a-f]{32}$/.test(id)) return;

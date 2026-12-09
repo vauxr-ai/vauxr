@@ -2,12 +2,14 @@ import { useEffect, useRef, useState } from "react";
 import type { VauxrClient } from "@vauxr/sdk";
 import { installWakePack, supportsLocalWake, WakePackNeeded } from "./localWakeWord";
 
+/** Bind SDK wake detection to UI eligibility; Chrome owns speech-pack downloads. */
 export function useBrowserWake(client: VauxrClient, eligible: boolean, phrase: string, onWake: () => void, onInstallLog: (message: string) => void) {
   const wake = useRef(onWake);
   wake.current = onWake;
   const [state, setState] = useState<{ armed?: boolean; message?: string; pack?: WakePackNeeded }>({});
   const [installing, setInstalling] = useState(false);
   const [installError, setInstallError] = useState("");
+  // Guard duplicate installs before React can commit the disabled button.
   const inFlight = useRef(false);
 
   const install = async () => {

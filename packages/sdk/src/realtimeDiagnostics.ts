@@ -49,6 +49,7 @@ export function observePlayback(pc: RTCPeerConnection, audio: HTMLAudioElement) 
   const interval = setInterval(async () => {
     if (!enabled || !active || pending) return;
     pending = true;
+    // Clearing diagnostics must also discard a stats promise already in flight.
     const sampledEpoch = epoch;
     record("sample", { ...playback(), hidden: document.hidden, connection: pc.connectionState, ice: pc.iceConnectionState });
     try {
