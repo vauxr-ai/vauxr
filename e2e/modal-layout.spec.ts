@@ -34,8 +34,12 @@ async function fits(dialog: Locator, page: Page) {
         && el.getAttribute('title') === el.textContent && !!el.textContent?.trim()
         && s.overflow === 'hidden' && (s.textOverflow === 'ellipsis' || s.webkitLineClamp === '2');
       if (namedEllipsis) return false;
+      // A titled status may truncate horizontally, but must never clip vertically.
+      const statusEllipsis = el.matches('p.voice-status-line[role="status"]')
+        && !!el.textContent?.trim() && el.title === el.textContent
+        && s.overflowX === 'hidden' && s.textOverflow === 'ellipsis' && s.whiteSpace === 'nowrap';
       if (s.clipPath === 'inset(50%)' || el.classList.contains('sr-only')) return false;
-      return (el === root || el.classList.contains('modal-body') || /auto|scroll|hidden|clip/.test(s.overflowY)) && el.clientHeight > 0 && (el.scrollHeight > el.clientHeight + 1 || el.scrollWidth > el.clientWidth + 1);
+      return (el === root || el.classList.contains('modal-body') || /auto|scroll|hidden|clip/.test(s.overflowY)) && el.clientHeight > 0 && (el.scrollHeight > el.clientHeight + 1 || (!statusEllipsis && el.scrollWidth > el.clientWidth + 1));
     }).map(el => ({tag:el.tagName, classes:el.className, height:el.clientHeight, content:el.scrollHeight}));
     const controls = [...root.querySelectorAll('button,input,select,textarea,[role="tab"]')].filter(rendered).map(el => {
       const b = el.getBoundingClientRect(); return {name:el.getAttribute('aria-label') || el.textContent?.trim(), fits:b.left >= r.left && b.right <= r.right + 1 && b.top >= r.top && b.bottom <= r.bottom + 1};

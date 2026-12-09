@@ -116,3 +116,14 @@ test('paused finite transitions fail rather than accepting an intermediate token
   });
   await expect(auditPage(page,tokens,'paused-transition')).rejects.toThrow(/Timeout 2500ms exceeded/);
 });
+
+test('voice status permits titled horizontal ellipsis but not vertical clipping', async ({page}) => {
+  const status = 'Ready with on-device wake recognition enabled';
+  await page.setContent(`<style>body{margin:0;background:white;color:black}dialog{display:block;position:static}.voice-status-line{width:80px;line-height:20px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}</style><dialog open><p class="voice-status-line" role="status">${status}</p></dialog>`);
+  const overflowFails = async () => (await auditPage(page,tokens,'voice-status')).some(row => row.rule === 'overflow' && row.status === 'FAIL');
+  expect(await overflowFails()).toBe(true);
+  await page.getByRole('status').evaluate((el, text) => el.setAttribute('title', text), status);
+  expect(await overflowFails()).toBe(false);
+  await page.getByRole('status').evaluate(el => el.style.height = '8px');
+  expect(await overflowFails()).toBe(true);
+});
