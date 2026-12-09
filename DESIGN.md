@@ -290,7 +290,9 @@ outer falloff. Keep the compact dock dimensions unchanged. Set twelve
 virtual LEDs behind one recessed smoked diffuser, with no
 individual dots or spill over the bezel. Keep the unlit channel visible in both
 themes and layouts. A red scan indicates connecting; the 1.5-second boot ripple
-starts with the local chime trigger even when Sound Effects are disabled.
+starts with the first authenticated connection after Power On, even when Sound
+Effects are disabled. Automatic reconnect keeps the connecting indication but
+does not replay the chime or ripple.
 Startup and standby launch damped, concentric lake crests from seeded points
 midway across the diffuser, shifting aqua → cerulean → violet → magenta.
 Standby leaves a quiet pause between impacts, about 3.55 seconds apart.

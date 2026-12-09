@@ -658,8 +658,12 @@ function OwnerApp() {
   );
   const [bootAt, setBootAt] = useState<number | null>(null);
   const playbackEnabled = useRef(false);
+  const bootPending = useRef(false);
   useEffect(() => {
     if (!isConnected) { setBootAt(null); return; }
+    // Consume the power-on cue once; retry and credential refresh also send hello.
+    if (!bootPending.current) return;
+    bootPending.current = false;
     // Anchor the ring to the chime trigger, not to a render or an expand/collapse.
     const started = performance.now();
     if (playbackEnabled.current) audio.cue("boot");
@@ -703,7 +707,7 @@ function OwnerApp() {
   // Talk mode selects turn policy; a configured WebRTC Standard route is not Live.
   const standardTurn = talkMode !== "realtime" && liveState === "stopped";
   const deviceState = enrollingBrowser || ws.state === "connecting" ||
-    (powerRequested && ws.state === "disconnected") || (bootAt === null && isConnected)
+    (powerRequested && ws.state === "disconnected") || (bootPending.current && isConnected)
     ? VauxrState.CONNECTING
     : voiceConflict || modeError ? VauxrState.ERROR
       : liveState !== "stopped" ? client.state
@@ -805,12 +809,19 @@ function OwnerApp() {
               connected={isConnected}
               connecting={enrollingBrowser || ws.state === "connecting"}
               onEnrollmentChange={setEnrollingBrowser}
-              onPowerChange={setPowerRequested}
+              onPowerChange={(on) => {
+                if (!on) {
+                  bootPending.current = false;
+                  setBootAt(null);
+                }
+                setPowerRequested(on);
+              }}
               onConnect={(url, id, token) => {
                 handleConnect(url, id, token);
                 setCompanionOpen(true);
               }}
               onPowerOn={() => {
+                bootPending.current = true;
                 playbackEnabled.current = typeof AudioContext === "function";
                 if (playbackEnabled.current) audio.preparePlayback();
               }}

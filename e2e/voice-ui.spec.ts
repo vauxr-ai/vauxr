@@ -766,3 +766,65 @@ test("local sound effects stay off across reload without muting Standard voice",
   await expect.poll(buffers).toEqual([1600]);
   await expect(page.getByRole("button",{name:"Mute output"})).toBeEnabled();
 });
+
+test("boot chime and ripple play once per explicit power cycle, not on automatic reconnect", async ({ page, server }) => {
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await page.addInitScript(() => {
+    const boot = { chimes: 0, rippleFrames: 0 };
+    Object.assign(window, { bootTest: boot });
+    const create = BaseAudioContext.prototype.createBuffer;
+    BaseAudioContext.prototype.createBuffer = function(channels, length, rate) {
+      if (channels === 1 && length === 24000 && rate === 16000) boot.chimes++;
+      return create.call(this, channels, length, rate);
+    };
+    const paint = CanvasRenderingContext2D.prototype.putImageData;
+    CanvasRenderingContext2D.prototype.putImageData = function(...args: Parameters<typeof paint>) {
+      // The base ring uses image data only for lake ripples, not its steady or connecting gradient.
+      if (this.canvas.matches(".emulator-ring > canvas:first-child")) boot.rippleFrames++;
+      return Reflect.apply(paint, this, args);
+    };
+  });
+
+  let hellos = 0;
+  let drop!: () => Promise<void>;
+  let authenticateRetry!: () => void;
+  await page.routeWebSocket(/\/device$/, ws => {
+    ws.onMessage(raw => {
+      if (typeof raw !== "string" || JSON.parse(raw).type !== "hello") return;
+      const authenticate = () => ws.send(JSON.stringify({ type: "hello" }));
+      hellos++;
+      if (hellos === 1) drop = () => ws.close({ code: 1012, reason: "test restart" });
+      if (hellos === 2) authenticateRetry = authenticate;
+      else authenticate();
+    });
+  });
+  await login(page, server);
+  const power = page.getByRole("switch", { name: "Power" });
+  const stage = page.locator(".emulator-stage");
+  const sampleBoot = () => page.evaluate(() => (window as unknown as {
+    bootTest: { chimes: number; rippleFrames: number };
+  }).bootTest);
+  await power.click();
+  await expect(stage).toHaveAttribute("data-state", "idle");
+  await expect.poll(async () => (await sampleBoot()).chimes).toBe(1);
+  await expect.poll(async () => (await sampleBoot()).rippleFrames).toBeGreaterThan(0);
+
+  await drop();
+  await expect.poll(() => hellos).toBe(2);
+  await expect(power).toHaveAttribute("aria-checked", "true");
+  await expect(stage).toHaveAttribute("data-state", "connecting");
+  const beforeRetry = await sampleBoot();
+  authenticateRetry();
+  await expect(stage).toHaveAttribute("data-state", "idle");
+  await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+  expect(await sampleBoot()).toEqual({ chimes: 1, rippleFrames: beforeRetry.rippleFrames });
+
+  await power.click();
+  await expect(power).toHaveAttribute("aria-checked", "false");
+  await expect(stage).toHaveAttribute("data-state", "disconnected");
+  await power.click();
+  await expect(stage).toHaveAttribute("data-state", "idle");
+  await expect.poll(() => hellos).toBe(3);
+  await expect.poll(async () => (await sampleBoot()).chimes).toBe(2);
+  await expect.poll(async () => (await sampleBoot()).rippleFrames).toBeGreaterThan(beforeRetry.rippleFrames);
+});
