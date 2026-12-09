@@ -3,7 +3,9 @@
 The browser SDK's default Web Audio adapter needs its PCM capture worklet for
 Standard voice. Use HTTPS or localhost, and start capture from a user gesture
 so the browser can unlock audio and ask for microphone permission. Live uses
-WebRTC media APIs rather than this worklet.
+a separate `live-preroll.worklet.js` next to the SDK module to buffer briefly
+before sending audio over WebRTC. Keep that file next to the module when
+serving it directly, or let your bundler include it via the module-relative URL.
 
 The Web Audio adapter includes the canonical Vauxr startup chime. It does not need a separate URL or bundler configuration.
 

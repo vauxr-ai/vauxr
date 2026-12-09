@@ -205,6 +205,7 @@ class RealtimeSession:
         # latch it; quiet timeout diagnostics are managed separately below.
         self._mic_paused = False
         self._receive_only_followup = False
+        self._browser_attempt_id: str | None = None
         self._cold_followup = False
         self._device_wake = get_manager()._device_wakes.get(device_id)
         self._startup: Any = None
@@ -982,6 +983,8 @@ class RealtimeSession:
     async def _send_control(self, message: dict[str, Any]) -> bool:
         if self._closed or self._ended_notified or not self._owns_control():
             return False
+        if message["type"] == "realtime.ready" and self._browser_attempt_id:
+            message = {**message, "browser_attempt_id": self._browser_attempt_id}
         return await _send_json(_device_ws(self.device_id), message)
 
     async def _send_audio_end(self, follow_up: bool, *, resume_mic: bool = False) -> bool:
@@ -1528,6 +1531,10 @@ class RealtimeManager:
                     raise RealtimeOfferConflict("Realtime wake superseded")
             session = RealtimeSession(device_id, self._agent_server)
             session._startup = self._startups.get(device_id)
+            # Echo the offer's correlation ID only on this browser peer's ready event.
+            attempt_id = body.get("browser_attempt_id")
+            if binding.get("kind") == "browser" and isinstance(attempt_id, str) and len(attempt_id) == 36:
+                session._browser_attempt_id = attempt_id
             if cold is not None:
                 session._cold_followup = True
                 # Keep the cold wake generation for ownership, but a browser

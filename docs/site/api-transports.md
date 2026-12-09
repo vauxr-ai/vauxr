@@ -114,7 +114,7 @@ The allowlist is:
 | `hello` | `pipeline_mode` (selected mode or null for chat-only), `chat_only: boolean`, `voice_enabled: boolean`, `realtime: object` below |
 | `ready` | No additional fields; capture/start accepted, not completed audio |
 | `realtime.armed` | Browser Live armed; send SDP offer next |
-| `realtime.ready` | Realtime pipeline ready; not a playback receipt |
+| `realtime.ready` | Realtime pipeline ready; not a playback receipt. Echoes `browser_attempt_id` for a browser offer supplying it. |
 | `realtime.followup` | `request_id: string` (32 hex characters), `path: "cold" \| "warm"`, `expect_user: false`; prepares media for a native reply, without asking for user speech. |
 | `realtime.followup.cancel` | `request_id: string`; best-effort cleanup of an abandoned wake before audible output, not another delivery attempt. |
 | `speech.start` | Realtime detected speech |
@@ -344,6 +344,7 @@ are insufficient. Body keys:
 | `device_id` | Required enrolled device subject string |
 | `token` | Optional only when valid Authorization header is supplied |
 | `startup_id` | Integer matching armed physical cold wake; not required for explicit browser Live path |
+| `browser_attempt_id` | Optional browser correlation ID (36-character UUID string); echoed on that peer’s `realtime.ready`, not an authentication credential |
 | `pc_id` | Must be absent/null: caller-selected peer handles forbidden |
 | `restart_pc` | Must be absent/false: peer restart selection forbidden |
 

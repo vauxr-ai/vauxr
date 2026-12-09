@@ -1,7 +1,30 @@
 import { act, renderHook } from "@testing-library/react";
 import { useRealtime } from "./useRealtime";
 
+let graphs: FakeCapture[];
+class FakeCapture {
+  track = { enabled: true, stop: vi.fn() };
+  stream = { getTracks: () => [this.track], getAudioTracks: () => [this.track] };
+  resume = vi.fn(async () => {});
+  close = vi.fn(async () => {});
+  audioWorklet = { addModule: vi.fn(async () => {}) };
+  source = { connect: vi.fn((node: unknown) => node), disconnect: vi.fn() };
+  createMediaStreamSource = vi.fn(() => this.source);
+  createMediaStreamDestination = () => ({ stream: this.stream });
+  port!: { postMessage: ReturnType<typeof vi.fn>; close: ReturnType<typeof vi.fn> };
+  constructor() { graphs.push(this); }
+}
 beforeEach(() => {
+  graphs = [];
+  vi.stubGlobal("AudioContext", FakeCapture);
+  vi.stubGlobal("AudioWorkletNode", class {
+    connect = vi.fn();
+    disconnect = vi.fn();
+    constructor(context: FakeCapture) {
+      context.port = { postMessage: vi.fn(), close: vi.fn() };
+      Object.assign(this, { port: context.port });
+    }
+  });
   vi.stubGlobal("RTCPeerConnection", class extends EventTarget {
     close = vi.fn();
   });
@@ -202,6 +225,7 @@ function nativeSetup() {
     addTransceiver = vi.fn();
     addTrack = vi.fn();
     close = vi.fn();
+    onconnectionstatechange?: () => void;
     ontrack?: (e: { track: MediaStreamTrack }) => void;
   }
   const fetchOffer = vi.fn(async (_url: string, _init: RequestInit) =>
@@ -222,7 +246,9 @@ function nativeSetup() {
     act(async () => result.current.control(message));
   const track = Object.assign(new EventTarget(), { kind: "audio", muted: false, readyState: "live" }) as MediaStreamTrack;
   const onTrack = () => act(() => peers[0].ontrack?.({ track }));
-  return { result, followup, control, peers, send, getUserMedia, micTrack, stream, fetchOffer, onTrack, audio,
+  const attemptId = () => JSON.parse(fetchOffer.mock.calls.at(-1)![1].body as string).browser_attempt_id;
+  return { result, followup, control, peers, send, getUserMedia, micTrack, stream, fetchOffer, onTrack, audio, attemptId,
+    senderReady: () => control({ type: "realtime.ready", browser_attempt_id: attemptId() }),
     playable: () => act(async () => allowPlay()),
     blocked: () => act(async () => denyPlay(new Error("Autoplay denied"))) };
 }
@@ -271,7 +297,7 @@ it("acknowledges warm wakes once while keeping the live microphone active", asyn
   const t = nativeSetup();
   await act(async () => { void t.result.current.start("browser", "scoped-token"); });
   await t.control({ type: "realtime.armed" });
-  await t.control({ type: "realtime.ready" });
+  await t.senderReady();
   t.onTrack();
   await t.playable();
   const warm = { ...followupControl, path: "warm" };
@@ -350,10 +376,10 @@ it("acquires permitted microphone once after the matching tagged playback ends",
   await t.control(taggedEnd);
   expect(t.getUserMedia).toHaveBeenCalledOnce();
   expect(t.peers[0].close).toHaveBeenCalledOnce();
-  expect(t.peers[1].addTrack).toHaveBeenCalledWith(t.micTrack, t.stream);
+  expect(t.peers[1].addTrack).toHaveBeenCalledWith(graphs[0].track, graphs[0].stream);
   expect(t.send).toHaveBeenLastCalledWith({ type: "realtime.start", mode: "live" });
   await t.control({ type: "realtime.armed" });
-  await t.control({ type: "realtime.ready" });
+  await t.senderReady();
   expect(t.result.current.state).toBe("listening");
   expect(t.result.current.receiveOnly).toBe(false);
 });
@@ -409,7 +435,7 @@ it("pauses a warm sender, resumes the same peer and tapers it closed", async () 
     const t = nativeSetup();
     await act(async () => { void t.result.current.start("browser", "scoped-token"); });
     await t.control({ type: "realtime.armed" });
-    await t.control({ type: "realtime.ready" });
+    await t.senderReady();
     t.onTrack();
     await t.playable();
     await t.control({ type: "audio.start" });
@@ -417,9 +443,14 @@ it("pauses a warm sender, resumes the same peer and tapers it closed", async () 
     await t.control({ type: "audio.end", follow_up: false });
     expect(t.result.current.state).toBe("standby");
     expect(t.micTrack).toMatchObject({ enabled: false });
+    expect(graphs[0].track.enabled).toBe(false);
+    expect(graphs[0].source.disconnect).toHaveBeenCalledOnce();
+    expect(graphs[0].port.postMessage).toHaveBeenLastCalledWith("pause");
     expect(t.send).toHaveBeenLastCalledWith({ type: "realtime.pause" });
     act(() => t.result.current.resume());
     expect(t.micTrack).toMatchObject({ enabled: true });
+    expect(graphs[0].track.enabled).toBe(true);
+    expect(graphs[0].port.postMessage).toHaveBeenLastCalledWith("release");
     expect(t.send).toHaveBeenLastCalledWith({ type: "realtime.resume" });
     expect(t.peers).toHaveLength(1);
     await t.control({ type: "audio.end", follow_up: true });
@@ -450,4 +481,66 @@ it("honors the configured standby window for a retained receive-only peer", asyn
     expect(t.peers[0].close).toHaveBeenCalledOnce();
     expect(t.result.current.state).toBe("stopped");
   } finally { vi.useRealTimers(); }
+});
+
+it("attaches capture before arming but releases only with negotiated, connected, matching server readiness", async () => {
+  const t = nativeSetup();
+  await act(async () => { void t.result.current.start("browser", "scoped-token"); });
+  const graph = graphs[0];
+  expect(t.getUserMedia).toHaveBeenCalledWith({
+    audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+  });
+  expect(graph.createMediaStreamSource).toHaveBeenCalledWith(t.stream);
+  expect(t.peers[0].addTrack).toHaveBeenCalledWith(graph.track, graph.stream);
+  expect(t.fetchOffer).not.toHaveBeenCalled();
+  expect(graph.port.postMessage).not.toHaveBeenCalled();
+
+  const peer = t.peers[0];
+  peer.connectionState = "connecting";
+  let answer!: () => void;
+  peer.setRemoteDescription.mockImplementationOnce(() => new Promise(resolve => { answer = resolve; }));
+  await t.control({ type: "realtime.armed" });
+  await t.senderReady();
+  expect(graph.port.postMessage).not.toHaveBeenCalled();
+  await act(async () => answer());
+  expect(graph.port.postMessage).not.toHaveBeenCalled();
+  peer.connectionState = "connected";
+  act(() => peer.onconnectionstatechange?.());
+  expect(graph.port.postMessage).toHaveBeenCalledExactlyOnceWith("release");
+  await t.senderReady();
+  expect(graph.port.postMessage).toHaveBeenCalledTimes(1);
+  act(() => t.result.current.stop());
+});
+
+it("closes an interrupted graph and rejects readiness from the replaced offer", async () => {
+  const t = nativeSetup();
+  await act(async () => { void t.result.current.start("browser", "scoped-token"); });
+  await t.control({ type: "realtime.armed" });
+  const oldId = t.attemptId();
+  await act(async () => { void t.result.current.start("browser", "scoped-token"); });
+  expect(graphs[0].track.stop).toHaveBeenCalledOnce();
+  expect(graphs[0].port.close).toHaveBeenCalledOnce();
+  expect(graphs[0].close).toHaveBeenCalledOnce();
+  await t.control({ type: "realtime.armed" });
+  expect(t.attemptId()).not.toBe(oldId);
+  await t.control({ type: "realtime.ready", browser_attempt_id: oldId });
+  await t.control({ type: "realtime.ready" });
+  expect(graphs[1].port.postMessage).not.toHaveBeenCalled();
+  act(() => t.result.current.stop());
+  await t.senderReady();
+  expect(graphs[1].port.postMessage).not.toHaveBeenCalled();
+  expect(graphs[1].track.stop).toHaveBeenCalledOnce();
+});
+
+it("stops a microphone grant received after cancellation without attaching it to the graph", async () => {
+  const t = nativeSetup();
+  let grant!: (stream: typeof t.stream) => void;
+  t.getUserMedia.mockImplementationOnce(() => new Promise(resolve => { grant = resolve; }));
+  await act(async () => { void t.result.current.start("browser", "scoped-token"); });
+  act(() => t.result.current.stop());
+  await act(async () => grant(t.stream));
+  expect(t.micTrack.stop).toHaveBeenCalledOnce();
+  expect(graphs[0].createMediaStreamSource).not.toHaveBeenCalled();
+  expect(graphs[0].close).toHaveBeenCalledOnce();
+  expect(t.fetchOffer).not.toHaveBeenCalled();
 });
