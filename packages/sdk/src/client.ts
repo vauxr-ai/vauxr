@@ -193,9 +193,10 @@ export class VauxrClient {
     const socket = this.socket.state;
     if (socket === "disconnected") return this.socket.connectionError ? VauxrState.ERROR : VauxrState.DISCONNECTED;
     if (this.socket.connectionError || this.realtime.error) return VauxrState.ERROR;
-    if (socket === "connecting" || this.realtime.state === "connecting") return VauxrState.CONNECTING;
+    if (socket === "connecting") return VauxrState.CONNECTING;
     // Device WebSocket controls still arrive during Live; peer state wins while media is active.
     switch (this.realtime.state) {
+      case "connecting": return VauxrState.LISTENING;
       case "listening": return VauxrState.LISTENING;
       case "follow-up": return VauxrState.FOLLOW_UP;
       case "playback": return VauxrState.ANNOUNCING;
@@ -292,7 +293,8 @@ export class VauxrClient {
 
   /** Finish a Standard utterance. Live uses server VAD, so it never sends voice.end here. */
   endUtterance() {
-    if (this.mode !== "standard" || this.state !== VauxrState.LISTENING) return;
+    // Live negotiation projects LISTENING but is not a Standard capture.
+    if (this.mode !== "standard" || this.realtime.state === "connecting" || this.state !== VauxrState.LISTENING) return;
     if (!this.awaitingStandardReady && !this.acceptingStandardPcm) { this.cancel(); return; }
     this.captureAttempt++;
     this.awaitingStandardReady = this.acceptingStandardPcm = false;

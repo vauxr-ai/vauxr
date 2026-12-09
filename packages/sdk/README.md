@@ -77,9 +77,9 @@ WebSocket and Live turns over WebRTC.
 | State | Meaning |
 | --- | --- |
 | `DISCONNECTED` | No device connection. |
-| `CONNECTING` | Opening the device connection or preparing Live media, including retry delays and microphone permission. |
+| `CONNECTING` | Opening or retrying the device connection, or awaiting microphone permission. |
 | `IDLE` | Connected and ready for Action, with no conversation microphone or retained peer. |
-| `LISTENING` | Capturing speech in the selected mode. |
+| `LISTENING` | Capturing speech in the selected mode, or negotiating a Live connection. |
 | `PROCESSING` | A Standard utterance has ended and the reply has not started. |
 | `SPEAKING` | Playing the current turn's reply. |
 | `FOLLOW_UP` | The microphone is open for the next utterance. Live keeps it open when the server allows follow-up. |

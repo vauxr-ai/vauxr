@@ -172,3 +172,23 @@ test("reconnect releases media and rearms wake only after authenticated hello", 
     globalThis.setTimeout = savedTimeout; globalThis.clearTimeout = savedClear; Math.random = savedRandom;
   }
 });
+
+
+test("Live negotiation projects listening without changing action or end guards", async () => {
+  const t = fixture();
+  let mediaState = "connecting", stops = 0;
+  Object.defineProperty(t.client.realtime, "state", { get: () => mediaState });
+  t.client.realtime.stop = () => { stops++; mediaState = "stopped"; };
+  assert.equal(t.client.state, VauxrState.LISTENING);
+  const before = t.sent.length;
+  t.client.endUtterance();
+  assert.equal(stops, 0);
+  assert.equal(t.sent.length, before);
+  t.client.socket.setState("connecting");
+  assert.equal(t.client.state, VauxrState.CONNECTING);
+  t.client.socket.setState("connected");
+  await t.client.action();
+  assert.equal(stops, 1);
+  assert.equal(t.sent.at(-1).type, "abort");
+  t.client.disconnect();
+});
