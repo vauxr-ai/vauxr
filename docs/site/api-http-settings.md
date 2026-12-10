@@ -38,7 +38,7 @@ The server default is `REALTIME_OUTPUT_GAIN_DB` (6 dB by default). For example,
 PATCH `{"realtime_output_gain_db": 0}` for unity or
 `{"realtime_output_gain_db": null}` to restore inheritance. Strings, booleans
 and non-finite or out-of-range numbers are invalid. The resolved gain applies
-at the next GPT-Live session start, not to Standard speech or device volume.
+at the next GPT-Live session start, not to Pipeline speech or device volume.
 Agent policy fields are not device/global fields. Unknown fields are rejected.
 Example device patch `{"agent_id":"<agent-id>","reset":true}`. Example agent
 chat-only patch `{"enabled_modes":[]}` automatically sets default_mode null if
@@ -111,7 +111,7 @@ Does not save a selection or run inference; unavailable discovery returns 400.
 
 ### PUT /api/settings/providers/speech-auth
 
-Exactly `{backend_id:string,profile_id:string|null}`. Only OpenAI Standard TTS
+Exactly `{backend_id:string,profile_id:string|null}`. Only OpenAI Pipeline TTS
 adapter accepts shared profile authentication. Null removes binding and uses
 environment authentication. Returns complete provider view. Example
 `{"backend_id":"openai-tts","profile_id":null}`. This is not realtime auth setup.

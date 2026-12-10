@@ -16,7 +16,7 @@ export enum VauxrState {
   ERROR = "error",
 }
 
-export type VauxrMode = "standard" | "live";
+export type VauxrMode = "pipeline" | "live";
 
 export type DeviceGesture = "double_press" | "triple_press" | "long_press";
 
@@ -54,7 +54,7 @@ export class VauxrClient {
 
   private offerUrl = "/device/webrtc/offer";
   private micMuted = false;
-  private currentMode: VauxrMode = "standard";
+  private currentMode: VauxrMode = "pipeline";
   private volume = 85;
   private outputMuted = false;
   private standardState?: VauxrState;
@@ -153,7 +153,7 @@ export class VauxrClient {
       onError: (code, message) => {
         options.onError?.(new Error(message));
         if (events?.onError) events.onError(code, message);
-        else if (this.mode === "standard") this.cancel();
+        else if (this.mode === "pipeline") this.cancel();
       },
     });
     this.realtime = createRealtime(this.socket.sendJson);
@@ -252,7 +252,9 @@ export class VauxrClient {
     this.realtime.stop();
   }
 
-  setMode(mode: VauxrMode) {
+  /** The legacy "standard" input still selects Pipeline. */
+  setMode(selection: VauxrMode | "standard") {
+    const mode = selection === "standard" ? "pipeline" : selection;
     if (mode === this.mode) return;
     this.currentMode = mode;
     this.cancel();
@@ -292,10 +294,10 @@ export class VauxrClient {
     }
   }
 
-  /** Finish a Standard utterance. Live uses server VAD, so it never sends voice.end here. */
+  /** Finish a Pipeline utterance. Live uses server VAD, so it never sends voice.end here. */
   endUtterance() {
     // Live negotiation projects LISTENING but is not a Standard capture.
-    if (this.mode !== "standard" || this.realtime.state === "connecting" || this.state !== VauxrState.LISTENING) return;
+    if (this.mode !== "pipeline" || this.realtime.state === "connecting" || this.state !== VauxrState.LISTENING) return;
     if (!this.awaitingStandardReady && !this.acceptingStandardPcm) { this.cancel(); return; }
     this.captureAttempt++;
     this.awaitingStandardReady = this.acceptingStandardPcm = false;

@@ -256,7 +256,7 @@ for (const width of [375, 390])
         await expectPipelineEnabled(agent, "Live", false);
         // Capability loss is learned on authenticated reconnect and cannot silently switch modes.
         await pipelineEnabled(agent, "Live", true);
-        await pipelineEnabled(agent, "Standard", false);
+        await pipelineEnabled(agent, "Pipeline", false);
         await pipelineDefault(agent, "Live");
         await agent
           .getByRole("tab", {name:"Live / Realtime",exact:true}).click();
@@ -274,7 +274,7 @@ for (const width of [375, 390])
           default_mode: "realtime",
           realtime_voice: "ash",
         });
-        await expectPipelineEnabled(agent, "Standard", false);
+        await expectPipelineEnabled(agent, "Pipeline", false);
         await capture(page, `${width}-${theme}-agent-live-only`, agent);
         await closeAgentDetail(page);
         await page
@@ -285,7 +285,7 @@ for (const width of [375, 390])
         await expect(
           card
             .getByLabel("Voice mode", { exact: true })
-            .getByRole("option", { name: "Standard", exact: true }),
+            .getByRole("option", { name: "Pipeline", exact: true }),
         ).toHaveCount(0);
         await expect(
           card.getByLabel("Voice mode", { exact: true }),
@@ -296,8 +296,8 @@ for (const width of [375, 390])
         await closeAgentDetail(page);
         await page.getByRole("button", { name: "Agents", exact: true }).click();
         await openAgentAction(page, "Voice pipeline for Household agent with a long populated display name");
-        await pipelineEnabled(agent, "Standard", true);
-        await pipelineDefault(agent, "Standard");
+        await pipelineEnabled(agent, "Pipeline", true);
+        await pipelineDefault(agent, "Pipeline");
         await savePipelineAndReopen(agent);
         await closeAgentDetail(page);
         await page

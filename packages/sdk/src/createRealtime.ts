@@ -109,11 +109,11 @@ export function createRealtime(send: (message: Record<string, unknown>) => void)
   };
   const startPeer = async (
     deviceId: string, token: string, cold?: Wake, captured?: MediaStream, offerUrl = "/device/webrtc/offer",
-    mode: "live" | "standard" = "live",
+    mode: "live" | "pipeline" = "live",
   ) => {
     stopMonitor?.();
     stop();
-    pipeline = mode === "standard";
+    pipeline = mode === "pipeline";
     if (!captured) { turns.current = []; setTranscript(""); }
     if (captured) mic.current = captured;
     setError(""); setState("connecting");
@@ -222,7 +222,8 @@ export function createRealtime(send: (message: Record<string, unknown>) => void)
         timer.current = setInterval(ping, 1000);
       };
       const wait = new Promise<void>((resolve, reject) => { armed.current = { resolve, reject }; });
-      sendRef.current({ type: "realtime.start", mode,
+      // The public SDK mode is Pipeline; existing servers still expect "standard".
+      sendRef.current({ type: "realtime.start", mode: pipeline ? "standard" : "live",
         ...(startupId !== undefined ? { startup_id: startupId } : {}),
         ...(cold ? { followup_request_id: cold.id } : {}) });
       await wait;
@@ -437,8 +438,8 @@ export function createRealtime(send: (message: Record<string, unknown>) => void)
   };
   return { get state() { return state(); }, get receiveOnly() { return receiveOnly(); },
     get error() { return error(); }, get transcript() { return transcript(); }, get transcriptTurns() { return turns.current.slice(); }, subscribe, stop, control, followup, volume, resume,
-    start(deviceId: string, token: string, mode: "live" | "standard" = "live", offerUrl?: string) {
-      return startPeer(deviceId, token, undefined, undefined, offerUrl, mode);
+    start(deviceId: string, token: string, mode: "live" | "pipeline" | "standard" = "live", offerUrl?: string) {
+      return startPeer(deviceId, token, undefined, undefined, offerUrl, mode === "standard" ? "pipeline" : mode);
     },
     watchMic(listener: (sample: MicTelemetry | undefined) => void) {
       micListeners.add(listener);

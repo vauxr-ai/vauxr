@@ -4,7 +4,7 @@
 
 Hardware speakers and browser voice clients keep this connection open to
 authenticate, discover voice policy, and report status and button gestures.
-Standard voice turns can send microphone PCM and receive playback PCM over
+Pipeline voice turns can send microphone PCM and receive playback PCM over
 this socket. Devices also receive remote commands such as `set_volume`,
 `mute`, `unmute`, `reboot`, and `ota` here.
 
@@ -97,7 +97,7 @@ All rows require the bound device identity. Fields below are in addition to `typ
 | `voice.start` | Optional `name` (registration metadata), output-rate hints. Aborts old standard turn, clears capture, resolves speech settings, enters listening and returns `ready`. Ignored during active realtime. |
 | `voice.end` | No fields. Ends standard capture and starts asynchronous processing; without listening returns `INVALID_STATE` / `Not in listening state`. Ignored during realtime. |
 | `abort` | No fields. Clears standard capture/active output or stops realtime; no success acknowledgement. |
-| `realtime.start` | Optional `name`, rate hints; physical cold wake requires `startup_id: integer` in 1…4294967295. Browser `mode: "standard"` starts Pipeline on WebRTC without WebSocket pre-roll; it requires durable browser enrollment, Standard voice policy, and a startup ID. Browser `mode: "live"` starts Live subject to voice policy. Native starts without an explicit browser mode use the selected pipeline. Returns `ready` (native) or `realtime.armed` (browser). Native cold follow-up also supplies `followup_request_id: string`. |
+| `realtime.start` | Optional `name`, rate hints; physical cold wake requires `startup_id: integer` in 1…4294967295. Browser `mode: "standard"` starts Pipeline on WebRTC without WebSocket pre-roll; it requires durable browser enrollment, Pipeline voice policy, and a startup ID. Browser `mode: "live"` starts Live subject to voice policy. Native starts without an explicit browser mode use the selected pipeline. Returns `ready` (native) or `realtime.armed` (browser). Native cold follow-up also supplies `followup_request_id: string`. |
 | `realtime.media_ready` | `startup_id: integer`, `next_seq: integer`; closes the WS pre-roll segment only when startup ID matches and next sequence is exact. Invalid types/stale IDs do not complete startup. |
 | `realtime.followup.ready` | `request_id: string`; signals media readiness for the matching native wake on this socket, after arming on the cold path. Not a playback receipt. |
 | `realtime.followup.rejected` | `request_id: string`, optional `reason: string`; fails the matching wake before ready. Unknown reasons are logged as `unknown`. |
@@ -162,8 +162,8 @@ The allowlist is:
 | `realtime.followup.cancel` | `request_id: string`; best-effort cleanup of an abandoned wake before audible output, not another delivery attempt. |
 | `speech.start` | Realtime detected speech |
 | `transcript` | `text: string`, recognized user utterance |
-| `transcript.reply` | `text: string`, completed Standard agent reply for browser devices |
-| `audio.start` | Standard PCM output includes `sample_rate: integer` Hz; realtime control may omit it because media is on RTP |
+| `transcript.reply` | `text: string`, completed Pipeline agent reply for browser devices |
+| `audio.start` | Pipeline PCM output includes `sample_rate: integer` Hz; realtime control may omit it because media is on RTP |
 | `audio.end` | `follow_up: boolean`; server's next-listen policy, not proof the listener heard all output |
 | `device.control` | `command: string`, optional `params`; see below |
 | `error` | `code: string`, `message: string` |
@@ -184,7 +184,7 @@ microphone PCM. Output `0x02` is TTS; `0x03` is proactive announcement PCM at th
 advertised output sample rate. Sequence is 16-bit and wraps. Frames shorter than
 three bytes or non-`0x01` device binary types are silently discarded; binary
 before valid registration/current socket ownership closes the connection.
-Standard capture buffers payloads only while listening, does not enforce input
+Pipeline capture buffers payloads only while listening, does not enforce input
 sequence continuity and does not expose a transport-level backpressure protocol.
 Do not describe the bounded realtime startup queue as a bound on standard capture.
 
@@ -241,7 +241,7 @@ and closes. Bad credential gives `UNAUTHORIZED`, wrong role/subject gives
 text exceeding 65536 characters closes. Invalid JSON (including duplicate keys)
 returns `INVALID_MESSAGE`; JSON non-objects are ignored.
 
-### Standard transcript exchange
+### Pipeline transcript exchange
 
 Server sends:
 
@@ -288,7 +288,7 @@ to become idle. Terminal status is `played`, `duplicate`, `offline`,
 delivery; a new prompt cancels a hold that was in a listening window.
 There is no alternate speaker or replay across reconnects.
 
-- **Standard and Realtime without the exact capability:** WebSocket
+- **Pipeline and Realtime without the exact capability:** WebSocket
   `audio.start`, `0x02` PCM, then `audio.end` with `follow_up` set according
   to the marker on success. The server caps the estimated buffered PCM as it streams, replenishes
   that buffer after stalls, and waits for an estimated drain before sending

@@ -24,7 +24,7 @@ interface Props extends EmulatorWakeProps {
   noVoice?: boolean;
   status?: string;
   modeBusy?: boolean;
-  availableModes?: string[];
+  availableModes?: BrowserVoice["mode"][];
   voiceConflict?: boolean;
   connectionState: ConnectionState;
   isConnected: boolean;
@@ -88,7 +88,7 @@ export default function TalkPanel(props: Props) {
     props.voiceConflict === true;
 
   const hold = voice.transport === "websocket" && voice.interaction === "hold";
-  const live = voice.mode === "realtime";
+  const live = voice.mode === "live";
   const settingsDisabled = !!props.modeBusy || !isConnected;
   const modeUnavailable = (mode: BrowserVoice["mode"]) =>
     props.availableModes != null && !props.availableModes.includes(mode);
@@ -111,7 +111,7 @@ export default function TalkPanel(props: Props) {
       {props.emulator ? <DeviceEmulator
         state={props.deviceState ?? VauxrState.DISCONNECTED}
         bootAt={props.bootAt ?? null}
-        mode={live ? "live" : "standard"}
+        mode={voice.mode}
         powered={isConnected}
         disabled={buttonDisabled || !!props.micMuted}
         pushToTalk={hold}
@@ -179,10 +179,10 @@ export default function TalkPanel(props: Props) {
               select: () => onVoiceChange({ transport: "webrtc" }) },
           ]} disabled={settingsDisabled} />
           <VoiceChoice label="Voice Mode" choices={[
-            { label: "Pipeline", checked: !live, disabled: modeUnavailable("standard"),
-              select: () => onVoiceChange({ mode: "standard" }) },
-            { label: "Live", checked: live, disabled: modeUnavailable("realtime"),
-              select: () => onVoiceChange({ mode: "realtime" }) },
+            { label: "Pipeline", checked: !live, disabled: modeUnavailable("pipeline"),
+              select: () => onVoiceChange({ mode: "pipeline" }) },
+            { label: "Live", checked: live, disabled: modeUnavailable("live"),
+              select: () => onVoiceChange({ mode: "live" }) },
           ]} disabled={settingsDisabled} />
           <VoiceChoice label="Interaction" choices={[
             { label: "Push-to-Talk", checked: hold, disabled: voice.transport === "webrtc",

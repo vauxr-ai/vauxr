@@ -242,7 +242,7 @@ it("saves Live-only enablement and default atomically, retaining the draft on an
     .mockResolvedValue({ ok: true, json: async () => ({ ...view, policy }) });
   vi.stubGlobal("fetch", fetcher);
   render(<SpeechSettings agentId="agent" />);
-  const standard = await screen.findByLabelText("Enable Standard");
+  const standard = await screen.findByLabelText("Enable Pipeline");
   fireEvent.click(standard);
   fireEvent.click(screen.getByRole("tab", {name: "Live / Realtime"}));
   fireEvent.click(screen.getByRole("button", {name: "Default Live"}));
@@ -259,8 +259,8 @@ it("saves Live-only enablement and default atomically, retaining the draft on an
   expect(await screen.findByRole("alert")).toHaveTextContent(
     "kitchen-speaker: reset its Standard override",
   );
-  fireEvent.click(screen.getByRole("tab", {name: "Standard"}));
-  expect(screen.getByRole("button", {name: "Enable Standard"})).toHaveAttribute("aria-pressed", "false");
+  fireEvent.click(screen.getByRole("tab", {name: "Pipeline"}));
+  expect(screen.getByRole("button", {name: "Enable Pipeline"})).toHaveAttribute("aria-pressed", "false");
   fireEvent.click(screen.getByRole("tab", {name: "Live / Realtime"}));
   expect(screen.getByRole("button", {name: "Default Live"})).toHaveAttribute("aria-pressed", "true");
   expect(JSON.parse(fetcher.mock.calls[1][1].body)).toEqual({
@@ -361,7 +361,7 @@ it("stages a disabled Live provider and saves provider, voice, enablement and de
   });
   vi.stubGlobal("fetch", fetcher);
   render(<SpeechSettings agentId="agent" />);
-  await screen.findByLabelText("Enable Standard");
+  await screen.findByLabelText("Enable Pipeline");
   fireEvent.click(screen.getByRole("tab", {name: "Live / Realtime"}));
   fireEvent.click(screen.getByRole("button", {name: "Edit Realtime Provider"}));
   fireEvent.click(screen.getByRole("radio", {name: /live-provider/}));
@@ -370,8 +370,8 @@ it("stages a disabled Live provider and saves provider, voice, enablement and de
   expect(screen.getByRole("radio", {name: /live-provider/})).toBeChecked();
   expect(screen.getByRole("radio", {name: "ash", exact: true})).toBeChecked();
   fireEvent.click(screen.getByRole("button", {name: "Close entity settings"}));
-  fireEvent.click(screen.getByRole("tab", {name: "Standard"}));
-  fireEvent.click(screen.getByLabelText("Enable Standard"));
+  fireEvent.click(screen.getByRole("tab", {name: "Pipeline"}));
+  fireEvent.click(screen.getByLabelText("Enable Pipeline"));
   fireEvent.click(screen.getByRole("tab", {name: "Live / Realtime"}));
   fireEvent.click(screen.getByLabelText("Enable Live"));
   fireEvent.click(screen.getByRole("tab", {name: "Live / Realtime"}));
@@ -391,8 +391,8 @@ it("stages a disabled Live provider and saves provider, voice, enablement and de
   expect(screen.getByRole("radio", {name: /live-provider/})).toBeChecked();
   expect(screen.getByRole("radio", {name: "ash", exact: true})).toBeChecked();
   fireEvent.click(screen.getByRole("button", {name: "Close entity settings"}));
-  fireEvent.click(screen.getByRole("tab", {name: "Standard"}));
-  expect(screen.getByLabelText("Enable Standard")).toHaveAttribute("aria-pressed", "false");
+  fireEvent.click(screen.getByRole("tab", {name: "Pipeline"}));
+  expect(screen.getByLabelText("Enable Pipeline")).toHaveAttribute("aria-pressed", "false");
   fireEvent.click(screen.getByRole("tab", {name: "Live / Realtime"}));
   expect(JSON.parse(fetcher.mock.calls[1][1].body)).toEqual({
     realtime_backend: "live-provider",
@@ -446,11 +446,11 @@ it("navigates provider tabs by keyboard and disables disconnected previews", asy
   fireEvent.click(await screen.findByRole("button", {name: "Edit Text To Speech"}));
   expect(screen.getByRole("button", {name: "Test selected voice"})).toBeDisabled();
   fireEvent.click(screen.getByRole("button", {name: "Close entity settings"}));
-  const standard = screen.getByRole("tab", {name: "Standard"});
+  const standard = screen.getByRole("tab", {name: "Pipeline"});
   fireEvent.keyDown(standard, {key: "End"});
   expect(screen.getByRole("tab", {name: "Live / Realtime"})).toHaveFocus();
   fireEvent.click(screen.getByRole("button", {name: "Edit Realtime Provider"}));
-  expect(screen.getByText(/samples are available for Standard/)).toBeVisible();
+  expect(screen.getByText(/samples are available for Pipeline/)).toBeVisible();
   fireEvent.keyDown(screen.getByRole("dialog"), {key: "Escape"});
   fireEvent.keyDown(screen.getByRole("tab", {name: "Live / Realtime"}), {key: "ArrowRight"});
   expect(standard).toHaveFocus();
@@ -561,7 +561,7 @@ it("does not leave a saved confirmation on a newly changed graph policy", async 
   render(<SpeechSettings agentId="agent"/>);
   fireEvent.click(await screen.findByRole("button", {name:"Save pipeline configuration"}));
   await screen.findByText(/Pipeline configuration saved/);
-  fireEvent.click(screen.getByRole("button", {name:"Enable Standard"}));
+  fireEvent.click(screen.getByRole("button", {name:"Enable Pipeline"}));
   expect(screen.getByText("Unsaved pipeline changes.")).toBeVisible();
   expect(screen.queryByText(/Pipeline configuration saved/)).toBeNull();
 });

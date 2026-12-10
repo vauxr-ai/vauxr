@@ -48,7 +48,7 @@ existing entry; add the separating comma required by JSON.
 
 Expected: `garden` is unique. The ID is not an instance ID. This extension point
 supports the shared LangChain runner, not arbitrary uploaded code or frameworks.
-Standard is the supported voice mode for local types.
+Pipeline is the supported voice mode for local types.
 
 ## 3. Check the registration before restarting
 
@@ -103,7 +103,7 @@ Illustrative conversation, not a recorded model run:
 Expected: an actual answer from your selected instance. Wording varies by model;
 check the response rather than expecting this transcript verbatim. A text reply
 proves neither microphone capture nor synthesized or audible speech. Voice needs
-Standard speech providers and a separately enrolled browser/device.
+Pipeline speech providers and a separately enrolled browser/device.
 
 ## Keep what you built
 

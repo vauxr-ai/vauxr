@@ -14,7 +14,8 @@ import Layout from "./components/Layout";
 import Sidebar, { type SectionId } from "./components/Sidebar";
 import TalkPanel from "./components/TalkPanel";
 import {
-  DEFAULT_VOICE, changeBrowserVoice, readBrowserVoice, type BrowserVoiceChange,
+  DEFAULT_VOICE, changeBrowserVoice, fromSpeechMode, readBrowserVoice, toSpeechMode,
+  type BrowserVoice, type BrowserVoiceChange,
 } from "./browserVoice";
 import { AppearanceProvider } from "./components/Appearance";
 import CompanionControls, { type ChatLine } from "./components/CompanionControls";
@@ -82,10 +83,7 @@ function OwnerApp() {
   const [modeError, setModeError] = useState("");
   const [voiceConflict, setVoiceConflict] = useState("");
   const [chatOnly, setChatOnly] = useState(false);
-  const [availableVoiceModes, setAvailableVoiceModes] = useState([
-    "standard",
-    "realtime",
-  ]);
+  const [availableVoiceModes, setAvailableVoiceModes] = useState<BrowserVoice["mode"][]>(["pipeline", "live"]);
   const [deviceRoute, setDeviceRoute] = useState("");
   const modeRequest = useRef(0);
   const segmenter = useRef(new SpeechSegmenter());
@@ -145,7 +143,7 @@ function OwnerApp() {
   const [voice, setVoice] = useState(DEFAULT_VOICE);
   const voiceRef = useRef(voice);
   voiceRef.current = voice;
-  const isLive = voice.mode === "realtime";
+  const isLive = voice.mode === "live";
   const usesRtc = voice.transport === "webrtc";
   const pushToTalk = !usesRtc && voice.interaction === "hold";
   const socketHandsFree = !usesRtc && !pushToTalk;
@@ -179,7 +177,7 @@ function OwnerApp() {
       onControl: (_message: Parameters<ReturnType<typeof useRealtime>["control"]>[0]) => {},
       onTranscript: (text: string) => {
         setTranscript(text);
-        if (voiceRef.current.mode === "standard") appendStandardChat("user", text);
+        if (voiceRef.current.mode === "pipeline") appendStandardChat("user", text);
       },
       onAudioStart: (sampleRate: number) => {
         audio.setPlaybackRate(sampleRate);
@@ -295,7 +293,7 @@ function OwnerApp() {
       if (!isLive && typeof message.text === "string") appendStandardChat("assistant", message.text);
     } else if (message.type === "realtime.followup") {
       realtime.followup(message, deviceId, credential.current, isLive && !micMutedRef.current &&
-        modeLoaded && !modeBusy && !chatOnly && !voiceConflict && availableVoiceModes.includes("realtime"));
+        modeLoaded && !modeBusy && !chatOnly && !voiceConflict && availableVoiceModes.includes("live"));
     } else if (message.type === "device.control") {
       const volume = message.params?.volume;
       if (message.command === "mute") setMuted(true);
@@ -459,8 +457,11 @@ function OwnerApp() {
         if (policy?.chat_only) stopVoiceRef.current();
         setAvailableVoiceModes(
           policy?.assigned || policy?.configured
-            ? policy.available_modes
-            : ["standard", "realtime"],
+            ? (policy.available_modes as unknown[]).flatMap(value => {
+                const mode = fromSpeechMode(value);
+                return mode ? [mode] : [];
+              })
+            : ["pipeline", "live"],
         );
         setVoiceConflict(policy?.conflict || "");
         setDeviceRoute(
@@ -474,7 +475,7 @@ function OwnerApp() {
         if (!policy?.chat_only) {
           const saved = event ? current : readBrowserVoice(deviceId);
           const next = changeBrowserVoice(saved, {
-            mode: data.voice?.mode === "realtime" ? "realtime" : "standard",
+            mode: fromSpeechMode(data.voice?.mode) ?? "pipeline",
           });
           if (next.mode !== current.mode || next.transport !== current.transport ||
               next.interaction !== current.interaction) {
@@ -510,7 +511,7 @@ function OwnerApp() {
     setModeError("");
     const save = () => {
       setVoice(next);
-      if (next.mode === "standard")
+      if (next.mode === "pipeline")
         localStorage.setItem(`vauxr-transport-${deviceId}`, next.transport);
       localStorage.setItem(`vauxr-talk-${deviceId}`, next.interaction);
     };
@@ -529,7 +530,7 @@ function OwnerApp() {
           method: "PATCH",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
-            mode: next.mode,
+            mode: toSpeechMode(next.mode),
           }),
         },
       );
@@ -621,7 +622,7 @@ function OwnerApp() {
     if (usesRtc) {
       if (realtime.state === "standby" && !realtime.receiveOnly) realtime.resume();
       else if (realtime.state === "stopped" || realtime.state === "standby")
-        await realtime.start(deviceId, credential.current, isLive ? "live" : "standard");
+        await realtime.start(deviceId, credential.current, voice.mode);
       else stopVoice();
       return;
     }

@@ -149,7 +149,7 @@ export async function pairDevice(server: Server, integration: string) {
   return post("redeem", { request_id: challenge.request_id, signature: signature("redeem") });
 }
 
-// Synthetic media tests need a framework that implements Live; built-in Support is Standard-only.
+// Synthetic media tests need a framework that implements Live; built-in Support is Pipeline-only.
 export function seedRealtimeAgent(server: Server) {
   const path = resolve(server.data, "agents.json");
   const data = JSON.parse(readFileSync(path, "utf8"));

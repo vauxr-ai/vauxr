@@ -22,7 +22,7 @@ function renderPanel(
     inputLevel: 0,
     outputVolume: 0.5,
     outputMuted: false,
-    voice: { transport: "websocket", mode: "standard", interaction: "hold" },
+    voice: { transport: "websocket", mode: "pipeline", interaction: "hold" },
     latencyMs: null,
     ...handlers,
     ...overrides,
@@ -97,12 +97,12 @@ describe("TalkPanel", () => {
   });
 });
 
-it.each(["toggle", "realtime"] as const)(
+it.each(["toggle", "live"] as const)(
   "%s starts once on click and supports a focused Space press",
   async (mode) => {
-    const handlers = renderPanel({ voice: mode === "realtime"
-      ? { transport: "webrtc", mode: "realtime", interaction: "toggle" }
-      : { transport: "websocket", mode: "standard", interaction: "toggle" } });
+    const handlers = renderPanel({ voice: mode === "live"
+      ? { transport: "webrtc", mode: "live", interaction: "toggle" }
+      : { transport: "websocket", mode: "pipeline", interaction: "toggle" } });
     const button = screen.getByRole("button", { name: "Start listening" });
     await userEvent.click(button);
     expect(handlers.onTalkStart).toHaveBeenCalledTimes(1);
@@ -128,7 +128,7 @@ it.each([
   "shows %s during hands-free capture and keeps explicit stop available",
   async (state, helper) => {
     const handlers = renderPanel({
-      voice: { transport: "websocket", mode: "standard", interaction: "toggle" },
+      voice: { transport: "websocket", mode: "pipeline", interaction: "toggle" },
       talking: true,
       connectionState: state,
     });
@@ -145,7 +145,7 @@ it.each([
   [false, "Stop listening"],
 ] as const)("labels the active Realtime control for playbackOnly=%s", async (playbackOnly, label) => {
   const handlers = renderPanel({
-    voice: { transport: "webrtc", mode: "realtime", interaction: "toggle" },
+    voice: { transport: "webrtc", mode: "live", interaction: "toggle" },
     talking: true,
     playbackOnly,
     connectionState: "speaking",
@@ -157,7 +157,7 @@ it.each([
 
 it("offers cancellation while a Realtime microphone request is pending", async () => {
   const handlers = renderPanel({
-    voice: { transport: "webrtc", mode: "realtime", interaction: "toggle" },
+    voice: { transport: "webrtc", mode: "live", interaction: "toggle" },
     talking: true,
     microphonePending: true,
   });

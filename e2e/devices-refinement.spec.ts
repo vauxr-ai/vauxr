@@ -27,7 +27,7 @@ for (const width of [390,1366]) for (const theme of ["light","dark"]) {
     await card.getByRole("button",{name:"Override agent voice pipeline defaults"}).click();
     await expect(card.getByRole("combobox",{name:"Voice transport"})).toBeVisible();
     await expect(card.getByRole("combobox",{name:"STT backend"})).toBeVisible();
-    const graph = card.getByRole("group", {name:"Standard voice pipeline",exact:true});
+    const graph = card.getByRole("group", {name:"Pipeline voice pipeline",exact:true});
     const graphBox = await graph.boundingBox();
     const overrideBox = await card.locator(".device-voice-overrides").boundingBox();
     expect(graphBox!.width).toBeGreaterThan(overrideBox!.width * 0.95);

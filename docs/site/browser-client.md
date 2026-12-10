@@ -7,7 +7,7 @@ subpaths are not included. The SDK does not enroll devices or replace the owner
 console. If you only want to try voice, use the Voice Assistant in the Vauxr
 console instead.
 
-## Start with Standard voice
+## Start with Pipeline voice
 
 1. Follow the [package quickstart](https://github.com/vauxr-ai/vauxr/blob/develop/packages/sdk/README.md#quickstart)
    to build from a checkout and wire up an existing button. For a separate app, the
@@ -26,14 +26,18 @@ console instead.
 
 | Mode | What the client does | What your app does |
 | --- | --- | --- |
-| Standard (default) | Sends PCM over the authenticated device WebSocket and plays PCM replies. An `audio.end` follow-up flag can make the next Action available without opening the microphone automatically. | Decide when to end the utterance: a button or your own voice activity detection. |
+| Pipeline (default) | Sends PCM over the authenticated device WebSocket and plays PCM replies. An `audio.end` follow-up flag can make the next Action available without opening the microphone automatically. | Decide when to end the utterance: a button or your own voice activity detection. |
 | Live | Negotiates WebRTC through `/device/webrtc/offer`; the device WebSocket still carries device controls. Action can resume a paused peer in Standby. | Call `setMode("live")` before Action. Enable server realtime support and make the advertised media route reachable. Server voice activity detection ends turns; `endUtterance()` is a no-op in Live. |
+
+Use `setMode("pipeline")` to return to Pipeline. The legacy `setMode("standard")`
+input is still accepted, but `client.mode` reports `"pipeline"`. The server’s
+stored mode and wire values are unchanged.
 
 Both modes report `LISTENING`; read `client.mode` for the selected mode.
 
 ### In the Voice Assistant
 
-**Pipeline + WebSocket** uses Standard voice with a choice of **Push-to-Talk**
+**Pipeline + WebSocket** offers a choice of **Push-to-Talk**
 or **Hands-Free** (the browser detects utterance boundaries). **Pipeline +
 WebRTC** is hands-free: the gateway uses Silero to segment microphone RTP,
 sends the result through STT → Agent → TTS, and plays the reply on WebRTC.
@@ -59,7 +63,7 @@ AudioWorklet support.
 Live derives the offer endpoint from the device URL's HTTP(S) authority;
 override it via `VauxrClientOptions.offerUrl` only when your deployment
 requires a different endpoint. The host must handle connection failures;
-select Standard explicitly when testing without WebRTC.
+select Pipeline explicitly when testing without WebRTC.
 
 The package exposes standard media and wake adapter interfaces, plus the
 lower-level `createSocket()` and `createRealtime()` helpers. Start with
@@ -71,7 +75,7 @@ you get by importing the package alone.
 ## Wire up device controls
 
 - **Power:** use `connect()` and `disconnect()`. Render `client.state` and update
-  it in `onState`. A typical Standard turn moves from `IDLE` to `LISTENING`,
+  it in `onState`. A typical Pipeline turn moves from `IDLE` to `LISTENING`,
   `PROCESSING`, `SPEAKING`, then back to `IDLE` in the standalone SDK.
   `IDLE` has no retained peer. `FOLLOW_UP` keeps the conversation microphone
   open for the next utterance; `STANDBY` pauses the microphone and retains the
@@ -88,7 +92,7 @@ you get by importing the package alone.
   follow-ups are separate from starting a turn. The client handles
   `realtime.followup` using a retained peer for a warm path or a playback
   connection for a cold path, subject to the server's request and client state.
-- **Custom media and wake:** inject an `AudioAdapter` for Standard PCM and
+- **Custom media and wake:** inject an `AudioAdapter` for Pipeline PCM and
   cues, or a `WakeWordAdapter` for detection. Call `armWake()` when ready
   to listen for the wake word, and `disarmWake()` when leaving that state.
   The wake adapter must release its microphone when aborted.
@@ -105,7 +109,7 @@ The minimized Voice Assistant keeps Power, the LED-ring push button, and Mic
 mute available. Select **Expand Voice Assistant** to reach Chat, agent
 selection, and session status.
 
-In Standard mode, Chat keeps a bounded rolling history of spoken and typed
+In Pipeline mode, Chat keeps a bounded rolling history of spoken and typed
 messages and agent replies in the order they arrive.
 
 Expand **Chat** in the Voice Assistant to read voice transcripts or send a
@@ -115,7 +119,7 @@ text** or press Enter after finishing any input-method composition. Chat opens
 at the latest message and follows updates until you scroll up. Scroll back to
 the bottom to resume following.
 
-**Thinking** is a Standard voice state. Live shows listening, speaking,
+**Thinking** is a Pipeline voice state. Live shows listening, speaking,
 announcement playback, or Standby without switching to Thinking when
 transcripts arrive.
 
@@ -130,8 +134,8 @@ and use the Up and Down arrow keys to resize.
 | --- | --- |
 | Action stays unavailable | Check `/device`, TLS and the enrolled ID/credential pair. Owner login does not authenticate a device. |
 | Action cannot open the microphone | Check secure context, site permission and microphone mute. Start Action directly from a user gesture. |
-| Standard records but never replies | Check that the host calls `endUtterance()` and that STT, agent routing and TTS are configured. |
-| Live fails but Standard works | Check realtime server support, the offer endpoint and ICE/media reachability. |
+| Pipeline records but never replies | Check that the host calls `endUtterance()` and that STT, agent routing and TTS are configured. |
+| Live fails but Pipeline works | Check realtime server support, the offer endpoint and ICE/media reachability. |
 | Voice works but wake does not | The package has no built-in detector. Use supported Chrome and install the on-device English speech pack from the Voice Assistant if offered. Otherwise use Action. |
 
 For wire messages and frame types, see the

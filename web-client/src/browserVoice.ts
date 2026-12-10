@@ -1,13 +1,25 @@
+import type { VauxrMode } from "@vauxr/sdk";
+
+const speechMode = { pipeline: "standard", live: "realtime" } as const;
+
+export function toSpeechMode(mode: VauxrMode) {
+  return speechMode[mode];
+}
+
+export function fromSpeechMode(mode: unknown): VauxrMode | undefined {
+  return mode === speechMode.pipeline ? "pipeline" : mode === speechMode.live ? "live" : undefined;
+}
+
 export type BrowserVoice = {
   transport: "websocket" | "webrtc";
-  mode: "standard" | "realtime";
+  mode: VauxrMode;
   // Remember the WebSocket preference while WebRTC requires hands-free.
   interaction: "hold" | "toggle";
 };
 
 export type BrowserVoiceChange = { [K in keyof BrowserVoice]: Pick<BrowserVoice, K> }[keyof BrowserVoice];
 
-export const DEFAULT_VOICE: BrowserVoice = { transport: "websocket", mode: "standard", interaction: "toggle" };
+export const DEFAULT_VOICE: BrowserVoice = { transport: "websocket", mode: "pipeline", interaction: "toggle" };
 
 export function readBrowserVoice(deviceId: string): BrowserVoice {
   return {
@@ -20,7 +32,7 @@ export function readBrowserVoice(deviceId: string): BrowserVoice {
 export function changeBrowserVoice(current: BrowserVoice, change: BrowserVoiceChange): BrowserVoice {
   if ("interaction" in change && current.transport === "webrtc") return current;
   const next = { ...current, ...change };
-  if (next.mode === "realtime") next.transport = "webrtc";
+  if (next.mode === "live") next.transport = "webrtc";
   return next.mode === current.mode && next.transport === current.transport &&
     next.interaction === current.interaction ? current : next;
 }

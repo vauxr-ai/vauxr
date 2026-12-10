@@ -592,9 +592,9 @@ it("transfers only scalar ambient calibration into the Live worklet and stops it
   expect(ambientTrack.stop).toHaveBeenCalledOnce();
 });
 
-it("arms Standard over the enrolled device socket and sends native audio only when ready", async () => {
+it.each(["pipeline", "standard"] as const)("arms %s over the enrolled device socket and sends native audio only when ready", async mode => {
   const t = nativeSetup();
-  await act(async () => { void t.result.current.start("browser", "scoped-token", "standard"); });
+  await act(async () => { void t.result.current.start("browser", "scoped-token", mode); });
   const [start] = t.send.mock.calls[0];
   expect(start).toEqual({ type: "realtime.start", mode: "standard", startup_id: expect.any(Number) });
   expect(t.peers[0].addTrack).toHaveBeenCalledWith(t.micTrack, t.stream);
@@ -603,7 +603,8 @@ it("arms Standard over the enrolled device socket and sends native audio only wh
   expect(t.fetchOffer).not.toHaveBeenCalled();
   await t.control({ type: "realtime.armed", startup_id: start.startup_id });
   expect(t.fetchOffer).toHaveBeenCalledOnce();
-  const [, init] = t.fetchOffer.mock.calls[0];
+  const [url, init] = t.fetchOffer.mock.calls[0];
+  expect(url).toBe("/device/webrtc/offer");
   expect(init).toMatchObject({ credentials: "omit", headers: { Authorization: "Bearer scoped-token" } });
   expect(JSON.parse(init.body as string)).toMatchObject({ device_id: "browser", startup_id: start.startup_id });
   expect(t.micTrack).toMatchObject({ enabled: false });

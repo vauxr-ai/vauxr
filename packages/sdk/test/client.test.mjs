@@ -42,7 +42,7 @@ test("scoped hello, authenticated ready gate, Standard PCM, follow-up and announ
   assert.deepEqual(t.sent[0], { type: "hello", device_id: "test-device", token: "scoped-token",
     caps: ["ws", "webrtc", "realtime.followup"] });
   assert.equal(t.client.state, VauxrState.IDLE);
-  assert.equal(t.client.mode, "standard");
+  assert.equal(t.client.mode, "pipeline");
   await t.client.action();
   assert.equal(t.client.state, VauxrState.LISTENING);
   t.input();
@@ -115,33 +115,37 @@ test("Action stops receive-only Standard playback even with microphone muted", a
   assert.equal(t.sent.at(-1).type, "abort");
 });
 
-test("Live uses LISTENING with a separate mode and does not send Standard voice.end", async () => {
-  const t = fixture();
-  let mediaState = "stopped";
-  Object.defineProperty(t.client.realtime, "state", { get: () => mediaState });
-  t.client.realtime.start = async () => { mediaState = "listening"; };
-  t.client.realtime.resume = () => { mediaState = "listening"; };
-  t.client.realtime.stop = () => { mediaState = "stopped"; };
+for (const returnMode of ["pipeline", "standard"]) {
+  test(`Live does not send voice.end and returns to Pipeline via ${returnMode}`, async () => {
+    const t = fixture();
+    let mediaState = "stopped";
+    Object.defineProperty(t.client.realtime, "state", { get: () => mediaState });
+    t.client.realtime.start = async () => { mediaState = "listening"; };
+    t.client.realtime.resume = () => { mediaState = "listening"; };
+    t.client.realtime.stop = () => { mediaState = "stopped"; };
 
-  t.client.setMode("live");
-  assert.equal(t.client.mode, "live");
-  await t.client.action();
-  assert.equal(t.client.state, VauxrState.LISTENING);
-  const frames = t.sent.length;
-  t.client.endUtterance();
-  assert.equal(t.sent.length, frames);
-  t.client.socket.setState("processing");
-  assert.equal(t.client.state, VauxrState.LISTENING);
-  mediaState = "follow-up";
-  assert.equal(t.client.state, VauxrState.FOLLOW_UP);
-  mediaState = "standby";
-  assert.equal(t.client.state, VauxrState.STANDBY);
-  await t.client.action();
-  assert.equal(t.client.state, VauxrState.LISTENING);
-  t.client.setMode("standard");
-  assert.equal(t.client.state, VauxrState.IDLE);
-});
+    t.client.setMode("live");
+    assert.equal(t.client.mode, "live");
+    await t.client.action();
+    assert.equal(t.client.state, VauxrState.LISTENING);
+    const frames = t.sent.length;
+    t.client.endUtterance();
+    assert.equal(t.sent.length, frames);
+    t.client.socket.setState("processing");
+    assert.equal(t.client.state, VauxrState.LISTENING);
+    mediaState = "follow-up";
+    assert.equal(t.client.state, VauxrState.FOLLOW_UP);
+    mediaState = "standby";
+    assert.equal(t.client.state, VauxrState.STANDBY);
+    await t.client.action();
+    assert.equal(t.client.state, VauxrState.LISTENING);
+    t.client.setMode(returnMode);
+    assert.equal(t.client.mode, "pipeline");
+    assert.equal(t.client.state, VauxrState.IDLE);
+  });
 
+
+}
 
 test("reconnect releases media and rearms wake only after authenticated hello", async () => {
   const savedTimeout = globalThis.setTimeout, savedClear = globalThis.clearTimeout;

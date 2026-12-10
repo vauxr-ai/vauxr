@@ -38,7 +38,7 @@ for(const width of [390,1366]) for(const theme of ['light','dark']) {
     await expect(page.locator('dialog')).toHaveCount(0);
     await openAgentAction(page, 'Voice pipeline for Retry Support');
     const pipeline=page.getByRole('dialog',{name:'Voice pipeline',exact:true});
-    await expect(pipeline.getByRole('tab',{name:'Standard',exact:true}).locator('svg.pipeline-default-check')).toHaveCount(1);
+    await expect(pipeline.getByRole('tab',{name:'Pipeline',exact:true}).locator('svg.pipeline-default-check')).toHaveCount(1);
     await pipeline.getByRole('button',{name:'Save pipeline configuration',exact:true}).click();
     await expect(pipeline).toHaveCount(0);
     await expect(page.getByLabel('Actions for Retry Support',{exact:true})).toBeFocused();

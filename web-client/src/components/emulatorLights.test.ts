@@ -4,7 +4,7 @@ import { gestureDuration, gestureEnvelope, gestureLightingAllowed, holdLight, ho
 
 import { diffuserDepth } from "./emulatorGestureTexture";
 
-const options = { mode: "standard" as const, muted: false, reduced: false };
+const options = { mode: "pipeline" as const, muted: false, reduced: false };
 const at = (state: S, i: number, t: number, override = {}) =>
   samplePixel(state, i, t, { ...options, ...override });
 

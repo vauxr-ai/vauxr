@@ -1,7 +1,7 @@
 # Serve the browser PCM worklet
 
 The browser SDK's default Web Audio adapter needs its PCM capture worklet for
-Standard voice. Use HTTPS or localhost, and start capture from a user gesture
+Pipeline voice. Use HTTPS or localhost, and start capture from a user gesture
 so the browser can unlock audio and ask for microphone permission. Live uses
 a separate `live-preroll.worklet.js` next to the SDK module to buffer briefly
 before sending audio over WebRTC. Keep that file next to the module when

@@ -355,7 +355,7 @@ export default function SpeechSettings({
           <p>
             Available:{" "}
             {data.policy.available_modes
-              .map((mode) => (mode === "realtime" ? "Live" : "Standard"))
+              .map((mode) => (mode === "realtime" ? "Live" : "Pipeline"))
               .join(", ") || "none"}
             .{" "}
             {!data.policy.capabilities_known &&
@@ -382,7 +382,7 @@ export default function SpeechSettings({
                 ? [
                     {
                       value: "",
-                      label: `Inherit agent default (${chatOnly ? "Chat-only; no voice" : data.defaults.mode === "realtime" ? "Live" : "Standard"})`,
+                      label: `Inherit agent default (${chatOnly ? "Chat-only; no voice" : data.defaults.mode === "realtime" ? "Live" : "Pipeline"})`,
                     },
                   ]
                 : []),
@@ -395,7 +395,7 @@ export default function SpeechSettings({
               ).map((mode) => ({
                 value: mode,
                 label:
-                  mode === "realtime" ? "Live / Realtime" : "Standard",
+                  mode === "realtime" ? "Live / Realtime" : "Pipeline",
               })),
             ]}
             onChange={(mode) =>

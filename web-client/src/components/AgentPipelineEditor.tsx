@@ -126,7 +126,7 @@ export default function AgentPipelineEditor({agentId, agentType, agentName, poli
       {policy.integration_modes.map((item, index, modes) => <button type="button" key={item} role="tab" id={`${id}-${item}`} aria-controls={`${id}-panel`} aria-selected={mode === item} tabIndex={mode === item ? 0 : -1} disabled={busy || saving} onClick={() => { setOpen(null); onModeChange(item); }} onKeyDown={event => {
         const next = event.key === "Home" ? 0 : event.key === "End" ? modes.length - 1 : event.key === "ArrowRight" ? (index + 1) % modes.length : event.key === "ArrowLeft" ? (index + modes.length - 1) % modes.length : -1;
         if (next >= 0) { event.preventDefault(); setOpen(null); onModeChange(modes[next]); document.getElementById(`${id}-${modes[next]}`)?.focus(); }
-      }}>{item === "realtime" ? "Live / Realtime" : "Standard"}{enabled.includes(item) && defaultMode === item && <svg className="pipeline-default-check" aria-hidden="true" viewBox="0 0 20 20"><path d="m4 10 4 4 8-8" fill="none" stroke="currentColor" strokeWidth="2"/></svg>}</button>)}
+      }}>{item === "realtime" ? "Live / Realtime" : "Pipeline"}{enabled.includes(item) && defaultMode === item && <svg className="pipeline-default-check" aria-hidden="true" viewBox="0 0 20 20"><path d="m4 10 4 4 8-8" fill="none" stroke="currentColor" strokeWidth="2"/></svg>}</button>)}
     </div><RefreshButton label="Discard pipeline edits and refresh" busy={busy || saving} onClick={() => { setProfileDraft(null); setOpen(null); onRefresh(); }}/></div>
     <fieldset disabled={busy || saving} className="pipeline-editor-content" role="tabpanel" id={`${id}-panel`} aria-labelledby={`${id}-${mode}`}>
       <AgentPipeline ttsIcon={preview} mode={mode} agentName={agentName} stt={defaults.stt_backend} tts={defaults.tts_backend} realtime={defaults.realtime_backend}
@@ -149,7 +149,7 @@ export default function AgentPipelineEditor({agentId, agentType, agentName, poli
       </> : <>
         <Choices label={open.kind === "realtime" ? "Realtime provider / model" : `${open.kind.toUpperCase()} backend`} value={selected?.id || ""} options={backends.filter(item => item.kind === open.kind).map(item => ({value: item.id, label: item.id, detail: `${item.model} · ${item.readiness}`}))} onChange={value => chooseBackend(open.kind as Backend["kind"], value)}/>
         {(open.kind === "tts" || open.kind === "realtime") && <Choices label={open.kind === "tts" ? "Voice" : "Realtime voice"} value={voice} options={(selected?.voices || []).map(value => ({value, label: value}))} onChange={value => onDraft(open.kind === "realtime" ? {realtime_voice: value} : {voices: {[selected!.id]: value}})}/>}
-        {open.kind === "realtime" && <p>Voice samples are available for Standard text-to-speech providers only.</p>}
+        {open.kind === "realtime" && <p>Voice samples are available for Pipeline text-to-speech providers only.</p>}
       </>}
     </EntityPopover>}
   </div>;

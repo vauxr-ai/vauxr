@@ -96,7 +96,7 @@ export default function DeviceVoicePipeline({ deviceId, onModeChange, transport,
             <PipelineGraph ttsIcon={<VoiceSample {...browserVoice} backend={tts} voice={data.effective?.voice_id || ""} mode={mode}/>} mode={mode} agentName={agent?.name || data.policy.fallback_agent || "Agent"} stt={data.effective?.stt_backend} tts={data.effective?.tts_backend} realtime={data.voice?.realtime_backend} />
             {data.effective && mode !== "realtime" && <p className="device-muted">Effective: {data.effective.stt_backend} / {data.effective.tts_backend} / {data.effective.voice_id}</p>}
             {transport}
-            {select("Voice mode", data.overrides.mode || "", data.defaults.mode === "realtime" ? "Live" : "Standard", [...new Set([...data.policy.available_modes, ...(data.overrides.mode ? [data.overrides.mode] : [])])].map(value => ({value, label: value === "realtime" ? "Live / Realtime" : "Standard"})), value => save({ mode: value || null }))}
+            {select("Voice mode", data.overrides.mode || "", data.defaults.mode === "realtime" ? "Live" : "Pipeline", [...new Set([...data.policy.available_modes, ...(data.overrides.mode ? [data.overrides.mode] : [])])].map(value => ({value, label: value === "realtime" ? "Live / Realtime" : "Pipeline"})), value => save({ mode: value || null }))}
             <div className="device-provider-grid">
               {mode === "realtime" ? <>
                 {select("Realtime provider / model", data.overrides.realtime_backend || "", data.defaults.realtime_backend, backendOptions("realtime"), value => save({ realtime_backend: value || null, realtime_voice: value ? data.backends.find(b => b.id === value)?.voices[0] : null }))}

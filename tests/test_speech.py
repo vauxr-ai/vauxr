@@ -689,13 +689,13 @@ async def test_enrolled_browser_pipeline_webrtc_routes_rtp_to_standard_voice(
             await remote.setLocalDescription(await remote.createOffer())
             offer = {"device_id": "a", "sdp": remote.localDescription.sdp, "type": "offer", "startup_id": 23}
             headers = {**TRANSPORT_HEADERS, "Authorization": "Bearer speech-test"}
-            stale = await client.post("/api/offer", headers=headers, json={**offer, "startup_id": 22})
+            stale = await client.post("/device/webrtc/offer", headers=headers, json={**offer, "startup_id": 22})
             assert stale.status == 409
-            other = await client.post("/api/offer", json=offer, headers={
+            other = await client.post("/device/webrtc/offer", json=offer, headers={
                 **headers, "Authorization": "Bearer other-test",
             })
             assert other.status == 403
-            response = await client.post("/api/offer", headers=headers, json=offer)
+            response = await client.post("/device/webrtc/offer", headers=headers, json=offer)
             assert response.status == 200, await response.text()
             answer = await response.json()
             await remote.setRemoteDescription(RTCSessionDescription(sdp=answer["sdp"], type=answer["type"]))
@@ -724,7 +724,7 @@ async def test_enrolled_browser_pipeline_webrtc_routes_rtp_to_standard_voice(
                 async with client.ws_connect("/device", headers=TRANSPORT_HEADERS) as replacement:
                     await replacement.send_json({"type": "hello", "device_id": "a", "token": "speech-test"})
                     assert (await replacement.receive_json(timeout=2))["type"] == "hello"
-                    denied = await client.post("/api/offer", headers=headers, json=offer)
+                    denied = await client.post("/device/webrtc/offer", headers=headers, json=offer)
                     assert denied.status == 403
                     assert manager._sessions["a"]._turns_suppressed()
             finally:

@@ -235,7 +235,7 @@ test("Talk segments real worklet PCM, barges in, persists modes and keeps button
 });
 
 
-test("Standard failures release real capture and stale response messages cannot restart playback", async ({ page, server }) => {
+test("Pipeline failures release real capture and stale response messages cannot restart playback", async ({ page, server }) => {
   let socket: any;
   const messages: string[] = [];
   await page.routeWebSocket(/\/device$/, ws => {
@@ -760,7 +760,7 @@ test("Chat opens at the latest message and follows only near the bottom", async 
   }
 });
 
-test("local sound effects stay off across reload without muting Standard voice", async ({ page, server }) => {
+test("local sound effects stay off across reload without muting Pipeline voice", async ({ page, server }) => {
   await page.addInitScript(() => {
     const buffers: number[] = [];
     Object.assign(window, { sfxTestBuffers: buffers });

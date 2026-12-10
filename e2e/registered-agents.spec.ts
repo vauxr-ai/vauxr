@@ -41,7 +41,7 @@ for (const width of [390, 1366])
     const diagnostics = page.getByRole("dialog", { name: "Agent runtime settings", exact: true });
     await expect(diagnostics.getByRole("region", { name: "Agent model runtime", exact: true })).toContainText("Setup needed");
     console.log(
-      `Registered agent ${width}: Standard enabled, Live unavailable`,
+      `Registered agent ${width}: Pipeline enabled, Live unavailable`,
     );
     await closeAgentDetail(page);
     await page
