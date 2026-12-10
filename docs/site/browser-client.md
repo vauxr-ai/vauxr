@@ -27,7 +27,7 @@ console instead.
 | Mode | What the client does | What your app does |
 | --- | --- | --- |
 | Standard (default) | Sends PCM over the authenticated device WebSocket and plays PCM replies. An `audio.end` follow-up flag can make the next Action available without opening the microphone automatically. | Decide when to end the utterance: a button or your own voice activity detection. |
-| Live | Negotiates WebRTC through `/api/offer`; the device WebSocket still carries device controls. Action can resume a paused peer in Standby. | Call `setMode("live")` before Action. Enable server realtime support and make the advertised media route reachable. Server voice activity detection ends turns; `endUtterance()` is a no-op in Live. |
+| Live | Negotiates WebRTC through `/device/webrtc/offer`; the device WebSocket still carries device controls. Action can resume a paused peer in Standby. | Call `setMode("live")` before Action. Enable server realtime support and make the advertised media route reachable. Server voice activity detection ends turns; `endUtterance()` is a no-op in Live. |
 
 Both modes report `LISTENING`; read `client.mode` for the selected mode.
 WebRTC Standard in the Voice Assistant still uses Standard turn behavior.

@@ -4,12 +4,12 @@
   "server_revision": "e43fc3f4fe64bfc822fdf6deded3e5765731d5e2",
   "scope": "All client-facing WebSocket upgrades, WebRTC signaling registrations and audio/SSE transport existence; remaining REST belongs to api.md coverage. Not a claim of whole-repository route coverage.",
   "denominator": {
-    "explicit_registration_calls": 4,
+    "explicit_registration_calls": 5,
     "always_registered": 3,
-    "conditional": 1,
+    "conditional": 2,
     "implicit_HEAD_routes": 3,
-    "expanded_method_path_pairs_when_realtime_enabled": 7,
-    "documented_explicit_routes": 4,
+    "expanded_method_path_pairs_when_realtime_enabled": 8,
+    "documented_explicit_routes": 5,
     "unreconciled_explicit_routes": 0,
     "registered_SSE_routes": 0,
     "registered_HTTP_audio_stream_routes": 0
@@ -50,14 +50,25 @@
     },
     {
       "method": "POST",
-      "path": "/api/offer",
+      "path": "/device/webrtc/offer",
       "expression": "cfg.offer_path",
       "handler": "_offer_handler",
       "registration": "src/vauxr/realtime/app.py:244",
       "condition": "cfg.realtime.enabled; configurable offer path; optional dependencies required",
       "classification": "conditional WebRTC signaling",
       "implicit_head": false,
-      "reference": "api-transports.md#webrtc-signaling-post-apioffer"
+      "reference": "api-transports.md#webrtc-signaling-post-devicewebrtcoffer"
+    },
+    {
+      "method": "POST",
+      "path": "/api/offer",
+      "expression": "legacy default alias",
+      "handler": "_offer_handler",
+      "registration": "src/vauxr/realtime/app.py",
+      "condition": "realtime enabled and default offer path",
+      "classification": "temporary legacy WebRTC signaling alias",
+      "implicit_head": false,
+      "reference": "api-transports.md#webrtc-signaling-post-devicewebrtcoffer"
     }
   ],
   "device_operations": [

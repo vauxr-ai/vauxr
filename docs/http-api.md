@@ -183,7 +183,7 @@ contracts instead of duplicating their schemas.
 | POST | `/api/companion/{action}` | [Companion](../src/vauxr/web/companion.py): `select`, `chat`; also needs `X-Vauxr-Browser` credential and matching `browser_id` |
 
 The optional realtime application registers POST at the configured offer path
-(default `/api/offer`); [realtime/app.py](../src/vauxr/realtime/app.py) authenticates
+(default `/device/webrtc/offer`); [realtime/app.py](../src/vauxr/realtime/app.py) authenticates
 the scoped device and offer. It is not an owner management endpoint, nor is it
 available merely because the control plane is running.
 

@@ -52,7 +52,7 @@ export class VauxrClient {
   private acceptingReply = false;
   private playbackTimer?: ReturnType<typeof setTimeout>;
 
-  private offerUrl = "/api/offer";
+  private offerUrl = "/device/webrtc/offer";
   private micMuted = false;
   private currentMode: VauxrMode = "standard";
   private volume = 85;
@@ -146,7 +146,7 @@ export class VauxrClient {
           this.notifyState();
         };
         const wait = this.audio.playbackRemainingMs?.() ?? 0;
-        clearTimeout(this.playbackTimer);
+        if (this.playbackTimer !== undefined) clearTimeout(this.playbackTimer);
         if (wait > 0) this.playbackTimer = setTimeout(finish, wait);
         else finish();
       },
@@ -226,7 +226,7 @@ export class VauxrClient {
     }
     if (this.socket.state !== "disconnected") return;
     this.offerUrl = this.options.offerUrl ??
-      `${endpoint.protocol === "wss:" ? "https:" : "http:"}//${endpoint.host}/api/offer`;
+      `${endpoint.protocol === "wss:" ? "https:" : "http:"}//${endpoint.host}/device/webrtc/offer`;
     this.authenticated = false;
     this.identity = { id: deviceId, token };
     this.socket.connect(endpoint.href, deviceId, token);
@@ -243,7 +243,7 @@ export class VauxrClient {
   private clearMedia() {
     this.captureAttempt++;
     this.awaitingStandardReady = this.acceptingStandardPcm = this.awaitingReply = this.acceptingReply = false;
-    clearTimeout(this.playbackTimer);
+    if (this.playbackTimer !== undefined) clearTimeout(this.playbackTimer);
     this.disarmWake();
     this.standardState = undefined;
     this.audio.stopCapture();

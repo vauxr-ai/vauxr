@@ -375,7 +375,7 @@ async def test_hello_offer_url_uses_trusted_owner_origin_not_realtime_host(clien
         policy = hello["realtime"]
         assert policy["enabled"] is True
         from vauxr.auth.owner import configured_origin
-        assert policy["offer_url"] == configured_origin() + "/api/offer"
+        assert policy["offer_url"] == configured_origin() + "/device/webrtc/offer"
         assert "192.168.1.50" not in policy["offer_url"]
 
 

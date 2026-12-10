@@ -480,7 +480,7 @@ async def _realtime_start(
     """Arm the selected pipeline; buffer physical WS PCM while WebRTC connects."""
     device_id = ctx.device_id
     # Realtime must actually be reachable server-side before we arm pre-roll: the
-    # /api/offer endpoint only exists when REALTIME_ENABLED=1. The hello policy
+    # /device/webrtc/offer endpoint only exists when REALTIME_ENABLED=1. The hello policy
     # also requires a selected local ICE host. Arming without that host
     # would strand the device in "listening" with no WebRTC path — the first
     # utterance gets buffered and never processed until it disconnects.

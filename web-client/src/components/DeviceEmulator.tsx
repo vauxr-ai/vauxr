@@ -58,7 +58,7 @@ export default function DeviceEmulator(props: Props) {
   callbacks.current = props;
   const reset = () => {
     ring.current?.hold(false);
-    clearTimeout(pending.current.timer);
+    if (pending.current.timer !== undefined) clearTimeout(pending.current.timer);
     pending.current = { count: 0 };
   };
   // A pending wake must not fire after power, mode, or voice state changes.
@@ -76,7 +76,7 @@ export default function DeviceEmulator(props: Props) {
     if (!timed) return;
     const press = pending.current;
     if (press.pointer !== undefined) return;
-    clearTimeout(press.timer);
+    if (press.timer !== undefined) clearTimeout(press.timer);
     press.pointer = event.pointerId;
     press.count = Math.min(3, press.count + 1);
     event.currentTarget.setPointerCapture(event.pointerId);
@@ -90,7 +90,7 @@ export default function DeviceEmulator(props: Props) {
   const endPress = (event: PointerEvent<HTMLButtonElement>) => {
     const press = pending.current;
     if (press.pointer !== event.pointerId) return;
-    clearTimeout(press.timer);
+    if (press.timer !== undefined) clearTimeout(press.timer);
     press.pointer = undefined;
     ring.current?.hold(false);
     if (!press.count) return;

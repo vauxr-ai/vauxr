@@ -304,12 +304,15 @@ async def test_realtime_signaling_identity(monkeypatch, token, device_id, extra,
     assert calls == (["speaker"] if status == 200 else [])
 
 
-async def test_realtime_browser_offer_omits_owner_cookie_but_keeps_device_auth(monkeypatch):
+@pytest.mark.parametrize("path", ["/device/webrtc/offer", "/api/offer", "/custom/offer"])
+async def test_realtime_browser_offer_omits_owner_cookie_but_keeps_device_auth(monkeypatch, path):
     """A logged-in browser must not turn a device offer into an owner CSRF request."""
     import vauxr.realtime.session as realtime_session
 
     monkeypatch.setenv("REALTIME_ENABLED", "1")
     monkeypatch.setenv("REALTIME_HOST", "127.0.0.1")
+    if path == "/custom/offer":
+        monkeypatch.setenv("REALTIME_OFFER_PATH", path)
     config.reset_config()
 
     class Manager:
@@ -329,18 +332,30 @@ async def test_realtime_browser_offer_omits_owner_cookie_but_keeps_device_auth(m
         body = {"type": "offer", "sdp": "test", "device_id": "speaker"}
         # This is the accidental browser-default request: the real owner middleware
         # correctly rejects its missing CSRF token before device authentication.
-        with_cookie = await client.post("/api/offer", headers={
+        with_cookie = await client.post(path, headers={
             **{k: v for k, v in owner.items() if k != "X-CSRF-Token"},
             "Authorization": "Bearer device-secret",
         }, json=body)
         assert with_cookie.status == 403
         # The client request uses credentials: omit: the same scoped bearer reaches
         # the real handler without owner-cookie/CSRF authority.
-        without_cookie = await client.post("/api/offer", headers={
+        without_cookie = await client.post(path, headers={
             **TRANSPORT_HEADERS, "Authorization": "Bearer device-secret",
         }, json=body)
         assert without_cookie.status == 200
         assert await without_cookie.json() == {"type": "answer", "sdp": "test"}
+        # Owner sessions cannot substitute for a device credential, even with CSRF.
+        owner_only = await client.post(path, headers=owner, json=body)
+        assert owner_only.status == 401
+        foreign_origin = await client.post(path, headers={
+            **owner, "Origin": "https://foreign.example",
+            "Authorization": "Bearer device-secret",
+        }, json=body)
+        assert foreign_origin.status == 403
+        if path == "/custom/offer":
+            registered = {route.resource.canonical for route in app.router.routes()}
+            assert "/api/offer" not in registered
+            assert "/device/webrtc/offer" not in registered
 
 
 async def test_auth_denials_log_no_client_values(caplog):

@@ -16,7 +16,7 @@ For Realtime conversations, `bootstrap` opens a conversation scope,
 `record` saves conversation fragments, `consult` asks the agent to handle
 a user turn, and `release` closes the scope without deleting the conversation.
 
-### WebRTC signaling — `POST /api/offer`
+### WebRTC signaling — `POST /device/webrtc/offer`
 
 When WebRTC is enabled and `realtime.start` arms a wake that needs a new
 peer, the device sends an SDP offer to the advertised URL and applies the
@@ -37,11 +37,14 @@ maps the routes and operations to implementation evidence.
 | GET `/device` | Shipping device transport | WebSocket upgrade, then device credential in JSON control frames |
 | GET `/ws` | Temporary migration alias | Same handler and authentication as `/device`; use `/device` for new clients |
 | GET `/agent` | Shipping integration transport | WebSocket upgrade, then `agent.auth` within 10 seconds |
-| POST `/api/offer` | Conditional WebRTC signaling | Device credential, active realtime wake, JSON SDP offer |
+| POST `/device/webrtc/offer` | Conditional WebRTC signaling | Device credential, active realtime wake, JSON SDP offer |
+| POST `/api/offer` | Temporary default-path alias | Same handler and authentication as `/device/webrtc/offer` |
 
 `/agent` is `cfg.agent.ws_path` (currently fixed by config construction).
-`/api/offer` is `cfg.realtime.offer_path`, configurable with
-`REALTIME_OFFER_PATH` or persisted realtime configuration. Only
+`/device/webrtc/offer` is `cfg.realtime.offer_path`, configurable with
+`REALTIME_OFFER_PATH` or persisted realtime configuration. The default also registers
+`/api/offer` temporarily for existing clients, with the same authorization and middleware.
+An explicit non-default path is exclusive; it does not add either default route. Only
 `realtime.enabled` registers it; optional realtime dependencies must be installed.
 Advertising/arming the device WebRTC path additionally requires a usable
 ICE host (explicit `REALTIME_HOST` or a local IPv4 address matching the trusted
@@ -295,7 +298,7 @@ There is no alternate speaker or replay across reconnects.
 - **Realtime with `realtime.followup` in authenticated `hello.caps`:** the
   server sends a native wake on `/device`. Cold devices send `realtime.start`
   with the matching `followup_request_id` and a new `startup_id`, then
-  negotiate `/api/offer` with that startup ID and signal readiness. This is
+  negotiate `/device/webrtc/offer` with that startup ID and signal readiness. This is
   not a user-prompt startup: skip WS microphone pre-roll and
   `realtime.media_ready`. Warm devices reuse the live peer and signal
   readiness without a new start or offer. The server waits up to 15 seconds
@@ -368,7 +371,7 @@ behavior, not server-guaranteed delivery/replay. No network `agent.cancel`
 operation is registered. The plugin type union includes `agent.device_state`,
 but the inspected server does not emit it; do not depend on it.
 
-## WebRTC signaling: POST `/api/offer`
+## WebRTC signaling: POST `/device/webrtc/offer`
 
 For a wake that needs a new peer, send JSON after a successful
 `realtime.start` (including a native cold follow-up arm). Authentication

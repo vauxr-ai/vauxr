@@ -12,7 +12,7 @@ can operate without cloud APIs; selecting a hosted provider requires its service
 ```mermaid
 flowchart LR
     D[Device or browser] -->|/device WebSocket control and PCM| S[vauxr.server]
-    D -->|/api/offer SDP signaling when needed| R[vauxr.realtime]
+    D -->|/device/webrtc/offer SDP signaling when needed| R[vauxr.realtime]
     D <-->|WebRTC RTP audio| R
     W[React owner portal] -->|same-origin /api| H[vauxr.web]
     S --> P[vauxr.pipeline]
@@ -92,7 +92,7 @@ The current physical-device startup is **ordered PCM streaming**, not the old
 `voice.end.webrtc_connected` batch-transcription/text-seed protocol:
 
 1. Device sends `realtime.start` with a nonzero 32-bit `startup_id`, then ordered
-   WS microphone frames while signaling `/api/offer` with the same startup ID.
+   WS microphone frames while signaling `/device/webrtc/offer` with the same startup ID.
 2. Device stops the WS capture writer before starting WebRTC media. It sends
    `realtime.media_ready` with `startup_id` and `next_seq` (the next 16-bit WS sequence).
 3. `StartupAudio.finish_ws()` checks identity and sequence. WS input is drained

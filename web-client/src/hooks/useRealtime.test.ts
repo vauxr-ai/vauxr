@@ -269,7 +269,7 @@ it("correlates the cold arm and offer; waits for provider and real audio element
   expect(t.fetchOffer).not.toHaveBeenCalled();
   await t.control({ type: "ready" });
   const [url, init] = t.fetchOffer.mock.calls[0];
-  expect(url).toBe("/api/offer");
+  expect(url).toBe("/device/webrtc/offer");
   expect(init).toMatchObject({ credentials: "omit", headers: { Authorization: "Bearer scoped-token" } });
   expect(JSON.parse(init.body as string)).toMatchObject({ startup_id: start.startup_id, device_id: "browser" });
 

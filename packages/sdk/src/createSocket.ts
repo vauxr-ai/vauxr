@@ -228,7 +228,7 @@ export function createSocket(opts: UseWebSocketOpts) {
   const disconnect = () => {
     stopped = true;
     generation++;
-    clearTimeout(retry);
+    if (retry !== undefined) clearTimeout(retry);
     retry = undefined;
     attempts = 0;
     const ws = wsRef.current;
