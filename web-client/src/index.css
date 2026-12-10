@@ -789,10 +789,73 @@
 }
 .log-resize::after { content: ""; inline-size: 32px; block-size: 3px; border-radius: 2px; background: var(--muted); }
 .log-pane-header { display: flex; flex: none; align-items: center; gap: 6px; padding: 0 10px 4px; }
-.log-pane-header h2 { margin-inline-end: auto; font-weight: 650; }
+.log-pane-header [role="tablist"] { display: flex; margin-inline-end: auto; gap: 4px; }
+.log-pane-header [role="tab"] { color: var(--muted); border-block-end: 2px solid transparent; }
+.log-pane-header [role="tab"][aria-selected="true"] { color: var(--accent); border-block-end-color: var(--accent); }
+.log-pane-actions { display: flex; gap: 4px; }
 .log-pane-header button { padding: 4px 8px; min-block-size: 32px; font-size: 12px; }
 .log-pane-status, .log-copy-status { padding-inline: 10px; font-size: 12px; color: var(--muted); }
-.log-pane > section { height: auto; }
+.log-pane-content:not([hidden]) { display: flex; flex: 1; flex-direction: column; min-block-size: 0; }
+.log-pane-content > section { height: auto; }
+.mic-monitor {
+  --monitor-gate: rgb(var(--edit-ink));
+  display: grid;
+  grid-template-rows: auto minmax(24px, 1fr);
+  gap: 6px;
+  flex: 1;
+  min-block-size: 0;
+  padding: 4px 10px 10px;
+}
+.mic-monitor-values {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(max-content, 1fr)) minmax(148px, 2fr);
+  gap: 4px;
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.25;
+}
+.mic-monitor-values dd { color: var(--text); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.mic-monitor-values [data-trace="micRms"] dt { color: var(--accent); }
+.mic-monitor-values [data-trace="quietThreshold"] dt { color: var(--monitor-gate); }
+.mic-monitor-lag {
+  display: grid;
+  grid-template: "state speaking" "duration speaking" "track track" / minmax(0, 1fr) 72px;
+  column-gap: 4px;
+}
+.mic-monitor-lag dt { grid-area: state; white-space: nowrap; }
+.mic-monitor-lag dd { grid-area: duration; }
+.mic-monitor-lag-track { grid-area: track; }
+/* Give the readouts the full row before the fixed Lag controls compete for width. */
+@media (max-width: 420px) {
+  .mic-monitor-values { grid-template-columns: repeat(3, minmax(max-content, 1fr)); }
+  .mic-monitor-lag { grid-column: 1 / -1; }
+}
+.mic-monitor-speaking {
+  visibility: hidden;
+  display: grid;
+  place-items: center;
+  grid-area: speaking;
+  place-self: center end;
+  inline-size: 72px;
+  block-size: 16px;
+  border: 1px solid var(--accent);
+  border-radius: 999px;
+  background: var(--panel-raised);
+  color: var(--accent);
+  font-size: 10px;
+  font-weight: 650;
+  line-height: 1;
+  white-space: nowrap;
+}
+.mic-monitor-speaking[data-active="true"] { visibility: visible; }
+.mic-monitor canvas {
+  display: block;
+  inline-size: 100%;
+  block-size: 100%;
+  min-block-size: 0;
+  border-radius: var(--radius-control);
+  background: var(--panel-raised);
+}
 @media (max-width: 760px) {
   .companion.is-open.with-log { overflow: hidden; }
   .companion.with-log .companion-body { flex: 1; overflow-y: auto; }
@@ -1427,3 +1490,13 @@ button.icon-close {
 .icon-close > svg { display: block; }
 .companion-header .icon-close { --close-size: 34px; }
 .modal-heading .icon-close { --close-size: 44px; }
+
+.mic-monitor-lag-track {
+  display: block;
+  block-size: 2px;
+  margin-block-start: 2px;
+  background: var(--line);
+}
+.mic-monitor-lag-track > span { display: block; block-size: 100%; background: var(--muted); }
+.mic-monitor-lag-track > [data-state="filling"] { background: rgb(var(--status-ok-ink)); }
+.mic-monitor-lag-track > [data-state="draining"] { background: rgb(var(--status-error)); }

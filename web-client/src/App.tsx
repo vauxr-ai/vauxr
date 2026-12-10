@@ -5,6 +5,8 @@ import "./hooks/realtimeDiagnostics";
 import { ABORT_MESSAGE } from "./hooks/voiceProtocol";
 import { ownerFetch } from "./auth/api";
 import { SpeechSegmenter } from "./hooks/speechSegmenter";
+import { useMicHistory } from "./hooks/micHistory";
+import { useMicCalibration } from "./hooks/useMicCalibration";
 import { useRealtime } from "./hooks/useRealtime";
 import OwnerGate from "./auth/OwnerGate";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
@@ -201,6 +203,10 @@ function OwnerApp() {
   }));
   const ws = useWebSocket(wsOpts, client.socket);
   const realtime = useRealtime(ws.sendJson, client.realtime);
+  const micHistory = useMicHistory(realtime.watchMic);
+  const stopCalibration = useMicCalibration(powerRequested && modeLoaded && !micMuted && !chatOnly && !voiceConflict &&
+    !talking && !followUpListening && (realtime.state === "stopped" || realtime.state === "standby"),
+    realtime.monitorMic);
   const audio = useAudio({
     onPcmChunk: useCallback(
       (pcm: Int16Array) => {
@@ -589,6 +595,7 @@ function OwnerApp() {
   const handleTalkStart = useCallback(async () => {
     if (micMutedRef.current || chatOnly || !availableVoiceModes.includes(talkMode === "realtime" ? "realtime" : "standard")
       || voiceConflict || modeBusy || (deviceId && !modeLoaded)) return;
+    stopCalibration();
     client.disarmWake();
     if (talkMode === "realtime") {
       if (realtime.state === "standby" && !realtime.receiveOnly) realtime.resume();
@@ -607,6 +614,7 @@ function OwnerApp() {
     talkMode,
     client,
     startActualTalking,
+    stopCalibration,
     stopVoice,
     realtime,
     deviceId,
@@ -658,8 +666,12 @@ function OwnerApp() {
   );
   const [bootAt, setBootAt] = useState<number | null>(null);
   const playbackEnabled = useRef(false);
+  const bootPending = useRef(false);
   useEffect(() => {
     if (!isConnected) { setBootAt(null); return; }
+    // Consume the power-on cue once; retry and credential refresh also send hello.
+    if (!bootPending.current) return;
+    bootPending.current = false;
     // Anchor the ring to the chime trigger, not to a render or an expand/collapse.
     const started = performance.now();
     if (playbackEnabled.current) audio.cue("boot");
@@ -669,7 +681,7 @@ function OwnerApp() {
     const muted = !micMutedRef.current;
     micMutedRef.current = muted; // Block callbacks before React commits the new UI.
     setMicMuted(muted);
-    if (muted) stopVoice();
+    if (muted) { stopCalibration(); stopVoice(); }
   };
   const handleAction = () => {
     if ((talkMode !== "realtime" && (ws.state === "processing" || ws.state === "speaking")) ||
@@ -703,7 +715,7 @@ function OwnerApp() {
   // Talk mode selects turn policy; a configured WebRTC Standard route is not Live.
   const standardTurn = talkMode !== "realtime" && liveState === "stopped";
   const deviceState = enrollingBrowser || ws.state === "connecting" ||
-    (powerRequested && ws.state === "disconnected") || (bootAt === null && isConnected)
+    (powerRequested && ws.state === "disconnected") || (bootPending.current && isConnected)
     ? VauxrState.CONNECTING
     : voiceConflict || modeError ? VauxrState.ERROR
       : liveState !== "stopped" ? client.state
@@ -721,7 +733,6 @@ function OwnerApp() {
     realtime: liveState === "mic-permission" ? "connecting" : liveState,
     error: ws.connectionError,
     outputMuted,
-    wakeArmed: wake.armed,
   });
   const pageTitle =
     activeSection === "devices"
@@ -740,7 +751,7 @@ function OwnerApp() {
     ? realtime.transcriptTurns.map(turn => ({ id: turn.id, text: `${turn.role === "user" ? "You" : "Agent"}: ${turn.text}` }))
     : standardChat;
   const logPane = logOpen && companionOpen ? <LogPane entries={ws.log} state={ws.state}
-    transcript={talkMode === "realtime" ? realtime.transcript : transcript} onClear={ws.clearLog} onClose={closeLog} /> : null;
+    transcript={talkMode === "realtime" ? realtime.transcript : transcript} micHistory={micHistory} onClear={ws.clearLog} onClose={closeLog} /> : null;
 
   return (
     <Layout
@@ -806,12 +817,20 @@ function OwnerApp() {
               connected={isConnected}
               connecting={enrollingBrowser || ws.state === "connecting"}
               onEnrollmentChange={setEnrollingBrowser}
-              onPowerChange={setPowerRequested}
+              onPowerChange={(on) => {
+                if (!on) {
+                  stopCalibration();
+                  bootPending.current = false;
+                  setBootAt(null);
+                }
+                setPowerRequested(on);
+              }}
               onConnect={(url, id, token) => {
                 handleConnect(url, id, token);
                 setCompanionOpen(true);
               }}
               onPowerOn={() => {
+                bootPending.current = true;
                 playbackEnabled.current = typeof AudioContext === "function";
                 if (playbackEnabled.current) audio.preparePlayback();
               }}

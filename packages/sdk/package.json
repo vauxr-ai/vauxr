@@ -15,7 +15,7 @@
     "dist"
   ],
   "scripts": {
-    "build": "tsc && cp ../../LICENSE ../../NOTICE LICENSE-startup-chime dist/ && cp src/pcm-capture.worklet.js dist/",
+    "build": "tsc && cp ../../LICENSE ../../NOTICE LICENSE-startup-chime dist/ && cp src/*.worklet.js dist/",
     "prepack": "npm run build",
     "test": "npm run build && node --test"
   },

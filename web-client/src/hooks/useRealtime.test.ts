@@ -1,7 +1,34 @@
 import { act, renderHook } from "@testing-library/react";
 import { useRealtime } from "./useRealtime";
 
+let graphs: FakeCapture[];
+class FakeCapture {
+  track = { enabled: true, stop: vi.fn() };
+  stream = { getTracks: () => [this.track], getAudioTracks: () => [this.track] };
+  resume = vi.fn(async () => {});
+  close = vi.fn(async () => {});
+  audioWorklet = { addModule: vi.fn(async () => {}) };
+  source = { connect: vi.fn((node: unknown) => node), disconnect: vi.fn() };
+  createMediaStreamSource = vi.fn(() => this.source);
+  createMediaStreamDestination = () => ({ stream: this.stream });
+  port!: { postMessage: ReturnType<typeof vi.fn>; close: ReturnType<typeof vi.fn>;
+    onmessage?: (event: { data: unknown }) => void };
+  workletOptions?: AudioWorkletNodeOptions;
+  createGain = () => ({ gain: { value: 1 }, connect: vi.fn(), disconnect: vi.fn() });
+  constructor() { graphs.push(this); }
+}
 beforeEach(() => {
+  graphs = [];
+  vi.stubGlobal("AudioContext", FakeCapture);
+  vi.stubGlobal("AudioWorkletNode", class {
+    connect = vi.fn((node: unknown) => node);
+    disconnect = vi.fn();
+    constructor(context: FakeCapture, _name: string, options: AudioWorkletNodeOptions) {
+      context.workletOptions = options;
+      context.port = { postMessage: vi.fn(), close: vi.fn() };
+      Object.assign(this, { port: context.port });
+    }
+  });
   vi.stubGlobal("RTCPeerConnection", class extends EventTarget {
     close = vi.fn();
   });
@@ -202,6 +229,7 @@ function nativeSetup() {
     addTransceiver = vi.fn();
     addTrack = vi.fn();
     close = vi.fn();
+    onconnectionstatechange?: () => void;
     ontrack?: (e: { track: MediaStreamTrack }) => void;
   }
   const fetchOffer = vi.fn(async (_url: string, _init: RequestInit) =>
@@ -223,6 +251,7 @@ function nativeSetup() {
   const track = Object.assign(new EventTarget(), { kind: "audio", muted: false, readyState: "live" }) as MediaStreamTrack;
   const onTrack = () => act(() => peers[0].ontrack?.({ track }));
   return { result, followup, control, peers, send, getUserMedia, micTrack, stream, fetchOffer, onTrack, audio,
+    senderReady: () => control({ type: "realtime.ready" }),
     playable: () => act(async () => allowPlay()),
     blocked: () => act(async () => denyPlay(new Error("Autoplay denied"))) };
 }
@@ -271,7 +300,7 @@ it("acknowledges warm wakes once while keeping the live microphone active", asyn
   const t = nativeSetup();
   await act(async () => { void t.result.current.start("browser", "scoped-token"); });
   await t.control({ type: "realtime.armed" });
-  await t.control({ type: "realtime.ready" });
+  await t.senderReady();
   t.onTrack();
   await t.playable();
   const warm = { ...followupControl, path: "warm" };
@@ -350,10 +379,10 @@ it("acquires permitted microphone once after the matching tagged playback ends",
   await t.control(taggedEnd);
   expect(t.getUserMedia).toHaveBeenCalledOnce();
   expect(t.peers[0].close).toHaveBeenCalledOnce();
-  expect(t.peers[1].addTrack).toHaveBeenCalledWith(t.micTrack, t.stream);
+  expect(t.peers[1].addTrack).toHaveBeenCalledWith(graphs[0].track, graphs[0].stream);
   expect(t.send).toHaveBeenLastCalledWith({ type: "realtime.start", mode: "live" });
   await t.control({ type: "realtime.armed" });
-  await t.control({ type: "realtime.ready" });
+  await t.senderReady();
   expect(t.result.current.state).toBe("listening");
   expect(t.result.current.receiveOnly).toBe(false);
 });
@@ -409,7 +438,7 @@ it("pauses a warm sender, resumes the same peer and tapers it closed", async () 
     const t = nativeSetup();
     await act(async () => { void t.result.current.start("browser", "scoped-token"); });
     await t.control({ type: "realtime.armed" });
-    await t.control({ type: "realtime.ready" });
+    await t.senderReady();
     t.onTrack();
     await t.playable();
     await t.control({ type: "audio.start" });
@@ -417,9 +446,14 @@ it("pauses a warm sender, resumes the same peer and tapers it closed", async () 
     await t.control({ type: "audio.end", follow_up: false });
     expect(t.result.current.state).toBe("standby");
     expect(t.micTrack).toMatchObject({ enabled: false });
+    expect(graphs[0].track.enabled).toBe(false);
+    expect(graphs[0].source.disconnect).toHaveBeenCalledOnce();
+    expect(graphs[0].port.postMessage).toHaveBeenLastCalledWith("pause");
     expect(t.send).toHaveBeenLastCalledWith({ type: "realtime.pause" });
     act(() => t.result.current.resume());
     expect(t.micTrack).toMatchObject({ enabled: true });
+    expect(graphs[0].track.enabled).toBe(true);
+    expect(graphs[0].port.postMessage).toHaveBeenLastCalledWith("release");
     expect(t.send).toHaveBeenLastCalledWith({ type: "realtime.resume" });
     expect(t.peers).toHaveLength(1);
     await t.control({ type: "audio.end", follow_up: true });
@@ -450,4 +484,110 @@ it("honors the configured standby window for a retained receive-only peer", asyn
     expect(t.peers[0].close).toHaveBeenCalledOnce();
     expect(t.result.current.state).toBe("stopped");
   } finally { vi.useRealTimers(); }
+});
+
+it("attaches capture before arming but releases only with negotiated, connected peer and server readiness", async () => {
+  const t = nativeSetup();
+  await act(async () => { void t.result.current.start("browser", "scoped-token"); });
+  const graph = graphs[0];
+  expect(t.getUserMedia).toHaveBeenCalledWith({
+    audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+  });
+  expect(graph.createMediaStreamSource).toHaveBeenCalledWith(t.stream);
+  expect(t.peers[0].addTrack).toHaveBeenCalledWith(graph.track, graph.stream);
+  expect(t.fetchOffer).not.toHaveBeenCalled();
+  expect(graph.port.postMessage).not.toHaveBeenCalled();
+
+  const peer = t.peers[0];
+  peer.connectionState = "connecting";
+  let answer!: () => void;
+  peer.setRemoteDescription.mockImplementationOnce(() => new Promise(resolve => { answer = resolve; }));
+  await t.control({ type: "realtime.armed" });
+  await t.senderReady();
+  expect(graph.port.postMessage).not.toHaveBeenCalled();
+  await act(async () => answer());
+  expect(graph.port.postMessage).not.toHaveBeenCalled();
+  peer.connectionState = "connected";
+  act(() => peer.onconnectionstatechange?.());
+  expect(graph.port.postMessage).toHaveBeenCalledExactlyOnceWith("release");
+  await t.senderReady();
+  expect(graph.port.postMessage).toHaveBeenCalledTimes(1);
+  act(() => t.result.current.stop());
+});
+
+it("discards stale readiness and peer callbacks when replacing a sender", async () => {
+  const t = nativeSetup();
+  await act(async () => { void t.result.current.start("browser", "scoped-token"); });
+  let oldAnswer!: () => void;
+  t.peers[0].setRemoteDescription.mockImplementationOnce(() => new Promise(resolve => { oldAnswer = resolve; }));
+  await t.control({ type: "realtime.armed" });
+  await t.senderReady();
+  expect(graphs[0].port.postMessage).not.toHaveBeenCalled();
+
+  await act(async () => { void t.result.current.start("browser", "scoped-token"); });
+  expect(graphs[0].track.stop).toHaveBeenCalledOnce();
+  expect(graphs[0].port.close).toHaveBeenCalledOnce();
+  expect(graphs[0].close).toHaveBeenCalledOnce();
+  await t.senderReady(); // An old control arriving before the replacement offers.
+  t.peers[1].connectionState = "connecting";
+  await t.control({ type: "realtime.armed" });
+  expect(JSON.parse(t.fetchOffer.mock.calls[1][1].body as string)).toEqual({
+    sdp: "test offer", type: "offer", device_id: "browser",
+  });
+  await act(async () => {
+    oldAnswer();
+    t.peers[0].onconnectionstatechange?.();
+  });
+  expect(graphs[1].port.postMessage).not.toHaveBeenCalled();
+  t.peers[1].connectionState = "connected";
+  act(() => t.peers[1].onconnectionstatechange?.());
+  expect(graphs[1].port.postMessage).not.toHaveBeenCalled();
+  await t.senderReady();
+  expect(graphs[1].port.postMessage).toHaveBeenCalledExactlyOnceWith("release");
+  act(() => t.result.current.stop());
+  await t.senderReady();
+  expect(graphs[1].port.postMessage).toHaveBeenCalledTimes(1);
+  expect(graphs[1].track.stop).toHaveBeenCalledOnce();
+});
+
+it("stops a microphone grant received after cancellation without attaching it to the graph", async () => {
+  const t = nativeSetup();
+  let grant!: (stream: typeof t.stream) => void;
+  t.getUserMedia.mockImplementationOnce(() => new Promise(resolve => { grant = resolve; }));
+  await act(async () => { void t.result.current.start("browser", "scoped-token"); });
+  act(() => t.result.current.stop());
+  await act(async () => grant(t.stream));
+  expect(t.micTrack.stop).toHaveBeenCalledOnce();
+  expect(graphs[0].createMediaStreamSource).not.toHaveBeenCalled();
+  expect(graphs[0].close).toHaveBeenCalledOnce();
+  expect(t.fetchOffer).not.toHaveBeenCalled();
+});
+
+it("transfers only scalar ambient calibration into the Live worklet and stops its monitor", async () => {
+  const t = nativeSetup();
+  const ambientTrack = Object.assign(new EventTarget(), { stop: vi.fn() });
+  const ambientStream = { getTracks: () => [ambientTrack], getAudioTracks: () => [ambientTrack] };
+  t.getUserMedia.mockResolvedValueOnce(ambientStream as unknown as typeof t.stream);
+  vi.stubGlobal("navigator", {
+    permissions: { query: vi.fn(async () => ({ state: "granted" })) },
+    mediaDevices: { getUserMedia: t.getUserMedia },
+  });
+  const report = vi.fn();
+  const release = t.result.current.watchMic(report);
+  const ambient = new AbortController();
+  await act(async () => t.result.current.monitorMic(ambient.signal));
+  expect(graphs[0].workletOptions?.processorOptions?.monitor).toBe(true);
+  const onmessage = graphs[0].port.onmessage!;
+  const sample = { micRms: 0.005, noiseFloorRms: 0.005, quietThreshold: 0.0125, prerollMs: 0, prerollState: "idle" };
+  onmessage({ data: sample });
+  expect(report).toHaveBeenLastCalledWith(sample);
+  await act(async () => { void t.result.current.start("browser", "scoped-token"); });
+  expect(ambientTrack.stop).toHaveBeenCalledOnce();
+  expect(graphs[1].workletOptions?.processorOptions?.noiseFloorRms).toBe(0.005);
+  onmessage({ data: { ...sample, noiseFloorRms: 0.009 } });
+  expect(report).toHaveBeenLastCalledWith(undefined);
+  release();
+  act(() => t.result.current.stop());
+  ambient.abort();
+  expect(ambientTrack.stop).toHaveBeenCalledOnce();
 });

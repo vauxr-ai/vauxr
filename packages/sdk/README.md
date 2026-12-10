@@ -9,7 +9,7 @@ included in this version.
 ## Quickstart
 
 From the Vauxr checkout root, run `npm ci` and `npm run build -w @vauxr/sdk`.
-The built ESM, TypeScript declarations and PCM worklet are in `dist/` inside the
+The built ESM, TypeScript declarations and PCM worklets are in `dist/` inside the
 package. The in-repository web app resolves the package through npm workspaces.
 For a separate app, `npm pack -w @vauxr/sdk` builds a local tarball you can
 install by file path. This workflow does not require a registry release.
@@ -91,6 +91,29 @@ The quickstart is Standard push-to-talk. The standalone SDK does not reopen
 the Standard microphone from an `audio.end` follow-up flag: it returns to
 `IDLE`, where the next Action starts capture. The Voice Assistant's Standard
 Hands-Free mode can instead keep capture open for a bounded follow-up.
+
+## Live microphone startup
+
+A new Live Action (including the default wake-word callback) captures as soon as
+the browser grants the microphone and starts Web Audio. It keeps up to the
+newest 10 seconds in memory while the peer connects. Earlier audio is lost if
+startup exceeds that window. After the gateway confirms this peer is ready, the
+SDK drops an all-quiet buffer or keeps about 150 ms ahead of detected speech.
+It sends the retained audio and new speech in order at normal speed. While
+catching up, it omits incoming blocks under the adaptive quiet threshold after
+about 200 ms of continuous quiet, preserving the onset of new speech. Direct audio resumes once
+the backlog empties; continuous speech or background noise can keep it delayed.
+Standby discards the backlog, and resuming the same peer starts fresh. Cancel, disconnect, and mic mute discard pending audio.
+A cold unsolicited reply stays receive-only. Integrators can use
+`client.realtime.watchMic(listener)` for local scalar microphone level, noise
+floor, gate, queued duration and buffer state (`filling`, `holding`, `draining`
+or `idle`); it does not enable capture.
+
+Live requires AudioWorklet support. Release waits for a negotiated, connected
+current peer and the gateway's existing `realtime.ready` control. Configure your
+bundler to resolve the Live worklet asset relative to the SDK module, as with other
+`new URL(..., import.meta.url)` assets. Audio before permission or AudioContext
+startup cannot be recovered.
 
 ## Adapters
 

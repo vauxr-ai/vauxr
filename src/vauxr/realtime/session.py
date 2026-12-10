@@ -173,14 +173,8 @@ class RealtimeSession:
         self._drain_timer: asyncio.Task | None = None
         # True once we've relayed a terminal audio.end for an abnormal teardown.
         self._ended_notified = False
-        # True from the moment a real user transcript is in flight until the reply
-        # starts speaking (or the turn ends with no reply). Marks the PROCESSING
-        # window — after the user stops, before the bot speaks — during which
-        # SuppressibleVADUserTurnStartStrategy ignores new user-turn starts so a
-        # residual-echo/noise blip can't broadcast an interruption that cancels
-        # the in-flight LLM turn (which would drop a real reply: the device hangs
-        # in PROCESSING, then its watchdog tapers to warm-quiet). Barge-in resumes
-        # the instant the bot speaks, when this clears.
+        # Gate new segments while generating a reply, before playback makes
+        # barge-in meaningful. The first bot-speaking frame clears this.
         self._awaiting_reply = False
         # Set when the user barges in over the bot (an InterruptionFrame). The
         # interrupted turn may have already completed with follow_up=false and had
@@ -191,14 +185,8 @@ class RealtimeSession:
         # warm-quiet; consumed (one-shot) when that interrupted turn's deferred end
         # drains — NOT when the new reply starts speaking, which races ahead of it.
         self._user_barged_in = False
-        # True between a real turn-level user-turn start and its transcript. Wyoming
-        # is a SegmentedSTTService: it transcribes every raw-VAD segment, even ones
-        # the turn controller never promotes to a turn (suppressed echo blips, or
-        # speech during bot playback that the strict barge-in profile rejects).
-        # Relaying those orphaned transcripts drove the device into PROCESSING
-        # waiting on a reply that never came (the turn was never routed to
-        # OpenClaw) — stuck PROCESSING + "ignored". Only relay a transcript to the
-        # device when a turn-level UserStartedSpeaking actually opened a turn.
+        # A transcript is eligible for forwarding only after an admitted VAD
+        # onset. A mic pause or timeout can retire the turn before STT returns.
         self._turn_active = False
         # Only an explicit realtime.pause latches this gate. Current firmware
         # resumes RTP on warm wake without a WS cue, so audio.end must never
@@ -263,13 +251,15 @@ class RealtimeSession:
         from pipecat.services.tts_service import TextAggregationMode
         from pipecat.transports.base_transport import TransportParams
         from pipecat.transports.smallwebrtc.transport import SmallWebRTCTransport
-        from pipecat.turns.user_start.vad_user_turn_start_strategy import VADUserTurnStartStrategy
         from pipecat.turns.user_turn_strategies import UserTurnStrategies
 
         from vauxr.devices.settings import get_segmentation
         from vauxr.realtime.llm import AgentLLMService, OutputDrainTap
         from vauxr.realtime.startup_input import StartupInput
-        from vauxr.realtime.turn import VADStopUserTurnStopStrategy
+        from vauxr.realtime.turn import (
+            SuppressibleVADUserTurnStartStrategy,
+            VADStopUserTurnStopStrategy,
+        )
         from vauxr.realtime.wyoming import WyomingSTTService, WyomingTTSService
 
         self._connection = connection
@@ -351,7 +341,9 @@ class RealtimeSession:
             context,
             user_params=LLMUserAggregatorParams(
                 user_turn_strategies=UserTurnStrategies(
-                    start=[VADUserTurnStartStrategy()],
+                    # Wyoming only returns text after the segment ends, so a
+                    # word-count gate would not interrupt until after STT.
+                    start=[SuppressibleVADUserTurnStartStrategy(is_suppressed=self._turns_suppressed)],
                     stop=[VADStopUserTurnStopStrategy()],
                 ),
             ),
@@ -363,8 +355,8 @@ class RealtimeSession:
             """Log inbound WebRTC audio level ~1×/s so VAD min_volume can be tuned.
 
             Shows whether the device's mic audio is reaching the server at all and
-            how loud it is (peak normalized 0..1, directly comparable to the Silero
-            ``min_volume`` gate). Purely diagnostic — passes frames through.
+            how loud it is (peak normalized 0..1, not the smoothed volume
+            used by the Silero gate). Purely diagnostic — passes frames through.
 
             If ``VAUXR_RECORD_DIR`` is set, also writes the decoded inbound PCM to
             a per-session WAV in that directory so the exact audio VAD/STT
