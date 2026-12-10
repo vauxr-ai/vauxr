@@ -437,6 +437,7 @@ export function VoiceProviders({
       </div>
       <div className="settings-toolbar">
         <button
+          className="neutral-action"
           disabled={busy}
           onClick={() => {
             if (dirty && !confirm("Discard unsaved voice provider edits?"))

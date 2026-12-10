@@ -227,7 +227,7 @@ at the top right above the list. White text, violet gradient, subtle top highlig
 
 Background position and shadow may transition; **no lift, translation, or scale**
 on hover or press. Disabled actions retain recognizable styling without hover
-feedback. Secondary controls are quieter, using panel/line/raised tokens.
+feedback. Secondary controls are quieter, using panel/line/raised tokens. Neutral actions echo the Voice Assistant: accent border on hover and inset shadow on press, with no layout movement.
 Refresh actions are small icon-only controls with accessible names/tooltips,
 adequate touch targets, and retained loading/error feedback.
 
