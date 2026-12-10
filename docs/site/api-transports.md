@@ -395,7 +395,10 @@ Illustrative request shape (SDP placeholder is deliberately **not** valid SDP):
 {"sdp":"<SDP_GENERATED_BY_LOCAL_PEER>","type":"offer","device_id":"DEVICE_ID","token":"DEVICE_CREDENTIAL","startup_id":1}
 ```
 
-Success `200` passes through the Pipecat SmallWebRTC answer object: `sdp: string`,
+The realtime WebRTC media pipeline uses [Pipecat](https://docs.pipecat.ai/) and
+[SmallWebRTC](https://docs.pipecat.ai/server/services/transport/small-webrtc).
+
+Success `200` passes through the SmallWebRTC answer object: `sdp: string`,
 `type:"answer"`, `pc_id: string`. Treat the handle as opaque; it does not grant
 re-offer authority. No public trickle-ICE, peer PATCH, DELETE or cancellation HTTP
 endpoint is registered here. Media then uses negotiated WebRTC RTP/DTLS-SRTP;
