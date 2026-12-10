@@ -56,6 +56,5 @@ Local custom types currently supply a system prompt and household-tool flag to
 one shared runner. They are not arbitrary user-defined frameworks or uploaded
 runnables. They use Ollama, not OpenAI model profiles, and support Standard mode.
 
-Try [the custom-agent tutorial](tutorial.md), use [Ollama troubleshooting](guides.md),
-or connect [OpenClaw](/openclaw/docs/connect). For one concrete management
+Try [the custom-agent tutorial](tutorial.md) or connect [OpenClaw](/openclaw/docs/connect). For one concrete management
 contract see [the API example](api.md).
