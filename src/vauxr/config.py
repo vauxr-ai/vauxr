@@ -377,7 +377,7 @@ def load_config(data_dir: str | None = None, *, config_dir: str | None = None) -
             esp32_mode=value("realtime", "esp32_mode", env.REALTIME_ESP32, True, _flag),
             host=value("realtime", "host", env.REALTIME_HOST, "", str),
             stun_url=value("realtime", "stun_url", env.REALTIME_STUN_URL, "", str),
-            offer_path=value("realtime", "offer_path", env.REALTIME_OFFER_PATH, "/api/offer", str),
+            offer_path=value("realtime", "offer_path", env.REALTIME_OFFER_PATH, "/device/webrtc/offer", str),
             output_gain_db=value("realtime", "output_gain_db", env.REALTIME_OUTPUT_GAIN_DB, 6.0, float),
             audio_diagnostics=value("realtime", "audio_diagnostics", env.REALTIME_AUDIO_DIAGNOSTICS, False,
                                     lambda raw: raw == "1"),

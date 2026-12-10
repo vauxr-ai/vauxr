@@ -122,8 +122,8 @@ function OwnerApp() {
   const replyTimer = useRef<ReturnType<typeof setTimeout>>();
   const followUpTimer = useRef<ReturnType<typeof setTimeout>>();
   const clearVoiceTimers = () => {
-    clearTimeout(replyTimer.current);
-    clearTimeout(followUpTimer.current);
+    if (replyTimer.current !== undefined) clearTimeout(replyTimer.current);
+    if (followUpTimer.current !== undefined) clearTimeout(followUpTimer.current);
   };
   const stopCapture = () => {
     captureGeneration.current++;

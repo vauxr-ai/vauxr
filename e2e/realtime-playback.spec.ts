@@ -51,7 +51,7 @@ test("realtime playback survives transcript overlap and restart with bounded dia
       if (message.type === "realtime.start") ws.send(JSON.stringify({ type: "realtime.armed" }));
     });
   });
-  await page.route("**/api/offer", async route => {
+  await page.route("**/device/webrtc/offer", async route => {
     const body = route.request().postDataJSON();
     const answer = await page.evaluate(offer => (window as any).answerLoopback(offer), { type: "offer", sdp: body.sdp });
     await route.fulfill({ json: answer });

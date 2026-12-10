@@ -39,7 +39,7 @@ export function createRealtime(send: (message: Record<string, unknown>) => void)
 
   // Permission, offer and playback completions must belong to the current peer attempt.
   const generation = ref(0);
-  const timer = ref<ReturnType<typeof setInterval>>();
+  const timer = ref<ReturnType<typeof setTimeout>>();
   let standbyMs = DEFAULT_STANDBY_MS;
   const standbyTimer = ref<ReturnType<typeof setTimeout>>();
   const readyTimer = ref<ReturnType<typeof setTimeout>>();
@@ -63,8 +63,9 @@ export function createRealtime(send: (message: Record<string, unknown>) => void)
     wake.current = undefined;
     playbackReady.current = negotiated.current = readyPeer.current = awaitingReply.current = false;
     armed.current?.reject(new Error("Realtime stopped")); armed.current = undefined;
-    clearInterval(timer.current); clearTimeout(readyTimer.current);
-    clearTimeout(standbyTimer.current);
+    if (timer.current !== undefined) clearInterval(timer.current);
+    if (readyTimer.current !== undefined) clearTimeout(readyTimer.current);
+    if (standbyTimer.current !== undefined) clearTimeout(standbyTimer.current);
     request.current?.abort();
     offeredPeer.current = undefined;
     if (preroll.current) {
@@ -91,18 +92,18 @@ export function createRealtime(send: (message: Record<string, unknown>) => void)
     const pending = wake.current;
     if (mic.current && negotiated.current && readyPeer.current && peer.current?.connectionState === "connected" &&
         state() === "connecting") {
-      clearTimeout(readyTimer.current);
+      if (readyTimer.current !== undefined) clearTimeout(readyTimer.current);
       preroll.current?.release();
       setState("listening");
     }
     // A negotiated offer alone does not prove a follow-up is ready to play.
     if (!pending || pending.ready || !negotiated.current || !playbackReady.current || !readyPeer.current) return;
     pending.ready = true;
-    clearTimeout(readyTimer.current);
+    if (readyTimer.current !== undefined) clearTimeout(readyTimer.current);
     if (!mic.current && state() === "connecting") setState("playback");
     sendRef.current({ type: "realtime.followup.ready", request_id: pending.id });
   };
-  const start = async (deviceId: string, token: string, cold?: Wake, captured?: MediaStream, offerUrl = "/api/offer") => {
+  const start = async (deviceId: string, token: string, cold?: Wake, captured?: MediaStream, offerUrl = "/device/webrtc/offer") => {
     stopMonitor?.();
     stop();
     if (!captured) { turns.current = []; setTranscript(""); }
@@ -178,7 +179,7 @@ export function createRealtime(send: (message: Record<string, unknown>) => void)
         const ping = () => {
           if (attempt === generation.current && data.readyState === "open") data.send("ping");
         };
-        clearInterval(timer.current);
+        if (timer.current !== undefined) clearInterval(timer.current);
         ping();
         timer.current = setInterval(ping, 1000);
       };
@@ -253,7 +254,7 @@ export function createRealtime(send: (message: Record<string, unknown>) => void)
   const resume = () => {
     if (state() !== "standby" || !mic.current) return;
     stopMonitor?.();
-    clearTimeout(standbyTimer.current);
+    if (standbyTimer.current !== undefined) clearTimeout(standbyTimer.current);
     sendRef.current({ type: "realtime.resume" });
     mic.current.getAudioTracks().forEach(track => { track.enabled = true; });
     preroll.current?.resume(noiseFloorRms);
@@ -262,7 +263,7 @@ export function createRealtime(send: (message: Record<string, unknown>) => void)
 
   function enterStandby() {
     setState("standby");
-    clearTimeout(standbyTimer.current);
+    if (standbyTimer.current !== undefined) clearTimeout(standbyTimer.current);
     standbyTimer.current = setTimeout(stop, standbyMs);
   }
 
@@ -307,7 +308,7 @@ export function createRealtime(send: (message: Record<string, unknown>) => void)
     if (pending?.ready && pending.path === "warm" && mic.current && peer.current &&
         pending.id === message.request_id) {
       if (message.type === "audio.start" && state() === "standby") {
-        clearTimeout(standbyTimer.current);
+        if (standbyTimer.current !== undefined) clearTimeout(standbyTimer.current);
         setState("playback");
       }
       if (message.type === "audio.end") {
@@ -318,7 +319,7 @@ export function createRealtime(send: (message: Record<string, unknown>) => void)
     if (pending?.ready && !pending.ended && peer.current && !mic.current &&
         pending.id === message.request_id) {
       if (message.type === "audio.start") {
-        clearTimeout(standbyTimer.current);
+        if (standbyTimer.current !== undefined) clearTimeout(standbyTimer.current);
         setState("playback");
       }
       if (message.type === "audio.end") {

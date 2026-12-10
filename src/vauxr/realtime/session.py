@@ -1450,7 +1450,7 @@ class RealtimeManager:
             self._live_devices.discard(device_id)
 
     def can_accept_offer(self, device_id: str) -> bool:
-        """Whether an /api/offer for this device_id is tied to a real wake."""
+        """Whether an /device/webrtc/offer for this device_id is tied to a real wake."""
         return (device_id in self._preroll or device_id in self._sessions
                 or device_id in self._live_devices or device_id in self._device_wakes)
 

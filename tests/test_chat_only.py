@@ -123,7 +123,7 @@ async def test_physical_conflict_and_browser_voice_rejected_before_media(portal,
             await socket.send_json(operation)
             rejection = await socket.receive_json()
             assert rejection["code"] == "VOICE_CONFLICT" and "Chat-only" in rejection["message"]
-        response = await client.post("/api/offer", headers=TRANSPORT_HEADERS,
+        response = await client.post("/device/webrtc/offer", headers=TRANSPORT_HEADERS,
             json={"device_id": identity, "token": identity + "-secret", "sdp": "invalid", "type": "offer"})
         assert response.status == 409
         assert "Chat-only" in (await response.json())["error"]

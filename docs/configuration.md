@@ -90,7 +90,7 @@ Native TLS requires an HTTPS owner origin.
 | `realtime.esp32_mode` | `REALTIME_ESP32` | `true` | ESP32 compatibility mode |
 | `realtime.host` | `REALTIME_HOST` | Auto | Override the host used for ICE |
 | `realtime.stun_url` | `REALTIME_STUN_URL` | Unset | Optional STUN server |
-| `realtime.offer_path` | `REALTIME_OFFER_PATH` | `/api/offer` | WebRTC offer endpoint |
+| `realtime.offer_path` | `REALTIME_OFFER_PATH` | `/device/webrtc/offer` | WebRTC offer endpoint; the default also accepts legacy `/api/offer` temporarily. A non-default override is exclusive. |
 | `realtime.output_gain_db` | `REALTIME_OUTPUT_GAIN_DB` | `6.0` | Server default output gain in dB |
 | `realtime.audio_diagnostics` | `REALTIME_AUDIO_DIAGNOSTICS` | `false` | WebRTC audio diagnostics |
 | `realtime.record_dir` | `VAUXR_RECORD_DIR` | Unset | Optional audio recording directory |

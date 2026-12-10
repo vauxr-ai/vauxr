@@ -155,7 +155,7 @@ async def test_cold_and_later_wake_exact_ws_then_rtp_provider_order(env, monkeyp
                 await remote.setLocalDescription(await remote.createOffer())
                 body = {"device_id": "startup-test", "token": "startup-device-test",
                         "type": "offer", "sdp": remote.localDescription.sdp, "startup_id": number}
-                response = await env.http.post("/api/offer", json=body)
+                response = await env.http.post("/device/webrtc/offer", json=body)
                 assert response.status == 200
                 answer = await response.json()
                 session = env.manager._sessions["startup-test"]
@@ -164,7 +164,7 @@ async def test_cold_and_later_wake_exact_ws_then_rtp_provider_order(env, monkeyp
                 await until(lambda: len(rtp) >= 3)
                 assert not appended
                 # An overlapping offer must neither create another scope nor stop this one.
-                duplicate = await env.http.post("/api/offer", json=body)
+                duplicate = await env.http.post("/device/webrtc/offer", json=body)
                 assert duplicate.status == 409
                 assert env.manager._sessions["startup-test"] is session
                 if provider_first:
@@ -262,7 +262,7 @@ async def test_bootstrap_failure_or_cancellation_cannot_create_late_pipeline(env
     pending = None
     try:
         await remote.setLocalDescription(await remote.createOffer())
-        pending = asyncio.create_task(env.http.post("/api/offer", json={
+        pending = asyncio.create_task(env.http.post("/device/webrtc/offer", json={
             "device_id": "startup-test", "token": "startup-device-test", "startup_id": 1,
             "sdp": remote.localDescription.sdp, "type": "offer"}))
         await asyncio.wait_for(entered.wait(), 2)
@@ -321,7 +321,7 @@ async def test_provider_rejection_discards_pre_ready_pcm_and_allows_retry(env, m
         monkeypatch.setattr(OpenAILiveLLMService, "_connect", connect)
         try:
             await remote.setLocalDescription(await remote.createOffer())
-            response = await env.http.post("/api/offer", json={
+            response = await env.http.post("/device/webrtc/offer", json={
                 "device_id": "startup-test", "token": "startup-device-test", "startup_id": 1,
                 "sdp": remote.localDescription.sdp, "type": "offer"})
             assert response.status == 200
@@ -369,11 +369,11 @@ async def test_closed_peer_allows_authenticated_offer_retry_on_same_wake(env, mo
             await remote.setLocalDescription(await remote.createOffer())
             body = {"device_id": "startup-test", "token": "startup-device-test",
                     "type": "offer", "sdp": remote.localDescription.sdp, "startup_id": 1}
-            response = await env.http.post("/api/offer", json=body)
+            response = await env.http.post("/device/webrtc/offer", json=body)
             assert response.status == 200, await response.text()
             session = env.manager._sessions["startup-test"]
             if attempt == 0:
-                assert (await env.http.post("/api/offer", json=body)).status == 409
+                assert (await env.http.post("/device/webrtc/offer", json=body)).status == 409
                 await session.close()  # production disconnected callback's action
                 assert startup.closed and not startup._ws and not startup._rtp
                 assert "startup-test" not in env.manager._startups
@@ -382,7 +382,7 @@ async def test_closed_peer_allows_authenticated_offer_retry_on_same_wake(env, mo
                 assert session._startup is None  # never replay discarded startup PCM
                 await env.manager.stop("startup-test")
                 assert not env.manager.can_accept_offer("startup-test")
-                assert (await env.http.post("/api/offer", json=body)).status != 200
+                assert (await env.http.post("/device/webrtc/offer", json=body)).status != 200
     finally:
         await env.manager.stop("startup-test")
         for remote in remotes:

@@ -1,7 +1,7 @@
 """Realtime (WebRTC/Pipecat) HTTP wiring for the vauxr aiohttp app.
 
 Only imported when REALTIME_ENABLED=1. Adds the authenticated SmallWebRTC
-`/api/offer` endpoint and applies the aiortc DTLS cipher patch required for the
+`/device/webrtc/offer` endpoint and applies the aiortc DTLS cipher patch required for the
 firmware's esp_peer (RSA cert) to complete the DTLS handshake.
 """
 
@@ -242,6 +242,10 @@ def attach_realtime_routes(app: web.Application, agent_server: Any) -> None:
     restrict_aioice_host_candidates(ice_host)
     get_manager().configure(agent_server)
     app.router.add_post(cfg.offer_path, _offer_handler)
+    # Keep legacy clients working only under the default configuration; custom
+    # paths remain exclusive and both default routes share the same handler.
+    if cfg.offer_path == "/device/webrtc/offer":
+        app.router.add_post("/api/offer", _offer_handler)
     log.info(
         "Realtime WebRTC enabled: offer=%s esp32_mode=%s host=%r",
         cfg.offer_path,
