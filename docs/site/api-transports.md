@@ -1,23 +1,29 @@
 # Transport API reference
 
-Vauxr uses two WebSockets for messages and an optional HTTP endpoint to set
-up WebRTC audio:
+### Device WebSocket — `GET /device`
 
-- **`GET /device` — connect a voice device.** Start with an authenticated
-  `hello` to get the server's voice policy. Standard voice sends microphone
-  PCM and receives playback PCM on this socket. The server also sends
-  commands such as `set_volume`, `mute`, `unmute`, `reboot`, and `ota` here.
-- **`GET /agent` — connect an agent integration.** Authenticate with
-  `agent.auth`, then receive transcripts and stream text replies. In Realtime,
-  `bootstrap` opens a conversation scope, `record` saves conversation
-  fragments, `consult` asks the agent to handle a user turn, and `release`
-  closes the scope without deleting the conversation.
-- **`POST /api/offer` — set up a new WebRTC peer when enabled.** After
-  `realtime.start` arms a wake that needs a new peer, send the peer's SDP offer
-  to the advertised URL and apply the SDP answer. A warm wake can reuse its
-  peer without another offer. Once connected, realtime voice audio travels
-  over WebRTC RTP; control messages stay on `/device`. A physical cold wake
-  can send microphone audio over the WebSocket while the peer comes up.
+Hardware speakers and browser voice clients keep this connection open to
+authenticate, discover voice policy, and report status and button gestures.
+Standard voice turns can send microphone PCM and receive playback PCM over
+this socket. Devices also receive remote commands such as `set_volume`,
+`mute`, `unmute`, `reboot`, and `ota` here.
+
+### Agent WebSocket — `GET /agent`
+
+External AI backends and plugins authenticate with `agent.auth`, receive
+user transcripts, stream replies, and send asynchronous voice follow-ups.
+For Realtime conversations, `bootstrap` opens a conversation scope,
+`record` saves conversation fragments, `consult` asks the agent to handle
+a user turn, and `release` closes the scope without deleting the conversation.
+
+### WebRTC signaling — `POST /api/offer`
+
+When WebRTC is enabled and `realtime.start` arms a wake that needs a new
+peer, the device sends an SDP offer to the advertised URL and applies the
+SDP answer. A warm wake can reuse its peer without another offer. WebRTC
+carries Realtime audio over RTP; device control stays on `/device`. A
+physical cold wake can send microphone PCM over the device WebSocket while
+the peer comes up.
 
 See the [HTTP API](api.md) for REST operations, [types and instances](concepts.md)
 for identity and routing, and [Build a browser voice client](browser-client.md)
