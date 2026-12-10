@@ -7,6 +7,7 @@ const mocks = vi.hoisted(() => ({
   audio: { startCapture: vi.fn(), stopCapture: vi.fn(), stopPlayback: vi.fn(), setOutputVolume: vi.fn(), setMuted: vi.fn(), queuePlayback: vi.fn(), setPlaybackRate: vi.fn(), resetPlayback: vi.fn() },
   ws: { state: "connected", connect: vi.fn(), disconnect: vi.fn(), sendVoiceStart: vi.fn(), sendAudioFrame: vi.fn(), sendJson: vi.fn(), setState: vi.fn(), addLog: vi.fn(), log: [] },
   request: vi.fn(),
+  startRealtime: vi.fn(async () => {}),
 }));
 vi.mock("./auth/OwnerGate", () => ({ default: ({ children }: any) => children }));
 vi.mock("./auth/api", async (importOriginal) => ({
@@ -15,6 +16,11 @@ vi.mock("./auth/api", async (importOriginal) => ({
 }));
 vi.mock("./hooks/useAudio", () => ({ browserAudio: () => mocks.audio, useAudio: (opts: any) => { mocks.pcm = opts.onPcmChunk; return mocks.audio; } }));
 vi.mock("./hooks/useWebSocket", () => ({ useWebSocket: (opts: any) => { mocks.control = opts; return mocks.ws; } }));
+vi.mock("./hooks/useRealtime", async (importOriginal) => {
+  const { useRealtime } = await importOriginal<typeof import("./hooks/useRealtime")>();
+  return { useRealtime: (...args: Parameters<typeof useRealtime>) =>
+    ({ ...useRealtime(...args), start: mocks.startRealtime }) };
+});
 vi.mock("./components/Layout", () => ({ default: ({ main, talk }: any) => <>{main}{talk}</> }));
 vi.mock("./components/ResizableSplit", () => ({ default: ({ top }: any) => top }));
 vi.mock("./components/AccessPanel", () => ({ default: () => null }));
@@ -270,4 +276,33 @@ it("coerces WebRTC and Live without changing the stored WebSocket interaction", 
   expectSelected("WebSocket", "Pipeline", "Push-to-Talk");
   const patches = mocks.request.mock.calls.filter(([, init]) => init?.method === "PATCH");
   expect(patches.map(([, init]) => JSON.parse(init.body))).toEqual([{ mode: "realtime" }, { mode: "standard" }]);
+});
+
+
+it.each([
+  { name: "custom same-origin path", advertised: "/custom/rtc/offer?route=browser",
+    expected: () => `${location.origin}/custom/rtc/offer?route=browser` },
+  { name: "absolute same-origin URL", advertised: `${location.origin}/custom/rtc/offer`,
+    expected: () => `${location.origin}/custom/rtc/offer` },
+  { name: "legacy hello", advertised: undefined, expected: () => undefined },
+  { name: "external origin", advertised: "//elsewhere.example/offer" },
+  { name: "different port", advertised: "http://localhost:12345/offer" },
+  { name: "downgraded or upgraded scheme", advertised: location.origin.replace("http:", "https:") + "/offer" },
+  { name: "same-origin blob URL", advertised: `blob:${location.origin}/id` },
+  { name: "malformed URL", advertised: "https://[" },
+  { name: "empty advertisement", advertised: "" },
+  { name: "null advertisement", advertised: null },
+])("handles WebRTC signaling for $name", async ({ advertised, expected }) => {
+  await setup();
+  fireEvent.click(screen.getByRole("radio", { name: "WebRTC" }));
+  act(() => mocks.control.onControl({
+    type: "hello", realtime: advertised === undefined ? {} : { offer_url: advertised },
+  }));
+  await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Action: Wake device" })); });
+  if (expected) {
+    expect(mocks.startRealtime).toHaveBeenCalledExactlyOnceWith("opaque-id", "credential", "pipeline", expected());
+  } else {
+    expect(mocks.startRealtime).not.toHaveBeenCalled();
+    expect(screen.getByRole("alert")).toHaveTextContent("invalid or cross-origin WebRTC offer URL");
+  }
 });

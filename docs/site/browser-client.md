@@ -50,6 +50,11 @@ or shorten the audio; Pipeline does not use Live's adaptive pre-roll.
 WebSocket, select **Pipeline** first. If the WebRTC media route is unavailable,
 select WebSocket manually; Vauxr does not silently change the transport.
 
+For both WebRTC modes, the Voice Assistant uses the signaling endpoint advertised
+in the authenticated device hello (`realtime.offer_url`). It must resolve to the
+console's HTTP(S) origin. Older servers that omit it use `/device/webrtc/offer`;
+an invalid or cross-origin advertisement is rejected, not replaced with the default.
+
 Live captures once permission and Web Audio are active, before the peer is
 ready, and keeps up to the latest 10 seconds. The Voice Assistant header shows
 **You can start speaking** during connection setup and **Listening** when ready. Once the gateway confirms
@@ -60,7 +65,7 @@ using an adaptive noise threshold. Continuous speech or noise above the
 threshold can keep the backlog from draining. Standby discards it. Live needs
 AudioWorklet support.
 
-Live derives the offer endpoint from the device URL's HTTP(S) authority;
+The standalone SDK derives the Live offer endpoint from the device URL's HTTP(S) authority;
 override it via `VauxrClientOptions.offerUrl` only when your deployment
 requires a different endpoint. The host must handle connection failures;
 select Pipeline explicitly when testing without WebRTC.

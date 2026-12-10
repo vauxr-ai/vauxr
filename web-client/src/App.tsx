@@ -32,6 +32,20 @@ import { useWebSocket } from "./hooks/useWebSocket";
 import { browserAudio, useAudio } from "./hooks/useAudio";
 import { loadSoundEffects, saveSoundEffects, withSoundEffects } from "./hooks/soundEffects";
 
+// Only an omitted advertisement enables the legacy route. Offers carry the device bearer.
+function resolveOfferUrl(value: unknown, serverOrigin: string): string | undefined | null {
+  if (value === undefined) return undefined;
+  if (typeof value !== "string" || !value.trim()) return null;
+  try {
+    const url = new URL(value, serverOrigin);
+    if ((url.protocol === "http:" || url.protocol === "https:") &&
+        url.origin === serverOrigin && !url.username && !url.password) return url.href;
+  } catch {
+    // A malformed advertisement is not a request for the legacy route.
+  }
+  return null;
+}
+
 const CONNECTED_STATES = [
   "connected",
   "listening",
@@ -136,6 +150,7 @@ function OwnerApp() {
     audio.stopCapture();
   };
   const [wsUrl, setWsUrl] = useState("");
+  const offerUrl = useRef<string | undefined | null>(undefined);
 
   const [deviceId, setDeviceId] = useState("");
   useEffect(() => { setPipelineChat([]); }, [deviceId]);
@@ -289,11 +304,14 @@ function OwnerApp() {
 
   // The SDK holds one handler object across renders; refresh its delegates with the current UI policy.
   wsOpts.onControl = (message) => {
-    if (message.type === "transcript.reply") {
+    if (message.type === "hello") {
+      offerUrl.current = resolveOfferUrl(message.realtime?.offer_url, window.location.origin);
+    } else if (message.type === "transcript.reply") {
       if (!isLive && typeof message.text === "string") appendPipelineChat("assistant", message.text);
     } else if (message.type === "realtime.followup") {
       realtime.followup(message, deviceId, credential.current, isLive && !micMutedRef.current &&
-        modeLoaded && !modeBusy && !chatOnly && !voiceConflict && availableVoiceModes.includes("live"));
+        modeLoaded && !modeBusy && !chatOnly && !voiceConflict && availableVoiceModes.includes("live") &&
+        offerUrl.current !== null, offerUrl.current ?? undefined);
     } else if (message.type === "device.control") {
       const volume = message.params?.volume;
       if (message.command === "mute") setMuted(true);
@@ -394,6 +412,7 @@ function OwnerApp() {
   const handleConnect = useCallback(
     (url: string, dev: string, token: string) => {
       credential.current = token;
+      offerUrl.current = undefined;
       setModeLoaded(false);
       setDeviceRoute("");
       setConnectionEpoch((epoch) => epoch + 1);
@@ -621,9 +640,13 @@ function OwnerApp() {
     client.disarmWake();
     if (usesRtc) {
       if (realtime.state === "standby" && !realtime.receiveOnly) realtime.resume();
-      else if (realtime.state === "stopped" || realtime.state === "standby")
-        await realtime.start(deviceId, credential.current, voice.mode);
-      else stopVoice();
+      else if (realtime.state === "stopped" || realtime.state === "standby") {
+        if (offerUrl.current === null) {
+          setModeError("The server advertised an invalid or cross-origin WebRTC offer URL.");
+          return;
+        }
+        await realtime.start(deviceId, credential.current, voice.mode, offerUrl.current);
+      } else stopVoice();
       return;
     }
     if (socketHandsFree) {
