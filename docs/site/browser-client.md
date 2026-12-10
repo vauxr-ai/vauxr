@@ -30,7 +30,21 @@ console instead.
 | Live | Negotiates WebRTC through `/device/webrtc/offer`; the device WebSocket still carries device controls. Action can resume a paused peer in Standby. | Call `setMode("live")` before Action. Enable server realtime support and make the advertised media route reachable. Server voice activity detection ends turns; `endUtterance()` is a no-op in Live. |
 
 Both modes report `LISTENING`; read `client.mode` for the selected mode.
-WebRTC Standard in the Voice Assistant still uses Standard turn behavior.
+
+### In the Voice Assistant
+
+**Pipeline + WebSocket** uses Standard voice with a choice of **Push-to-Talk**
+or **Hands-Free** (the browser detects utterance boundaries). **Pipeline +
+WebRTC** is hands-free: the gateway uses Silero to segment microphone RTP,
+sends the result through STT → Agent → TTS, and plays the reply on WebRTC.
+Use an agent supported by the WebRTC pipeline (OpenClaw integration or
+LangChain), with STT and TTS configured. Start speaking when it shows
+**Listening**. The optional Monitor observes the microphone but doesn't delay
+or shorten the audio; Pipeline does not use Live's adaptive pre-roll.
+
+**Live** automatically selects **WebRTC + Hands-Free**. To switch to
+WebSocket, select **Pipeline** first. If the WebRTC media route is unavailable,
+select WebSocket manually; Vauxr does not silently change the transport.
 
 Live captures once permission and Web Audio are active, before the peer is
 ready, and keeps up to the latest 10 seconds. The Voice Assistant header shows

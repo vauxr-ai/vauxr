@@ -306,7 +306,7 @@ text. With reduced motion, use steady channel colors and instant switch changes.
 local boot and gesture feedback through the same volume and output-mute
 controls as regular playback.
 
-In Standard or Live hands-free, Action wakes an idle device, cancels processing,
+In Pipeline or Live hands-free, Action wakes an idle device, cancels processing,
 or stops a reply. Thinking is Standard-only; Live shows its current listening,
 speaking, announcement, or standby state. In idle or standby, wait 250 ms after the last pointer tap
 to distinguish single, double, and triple presses; send a long press once
@@ -327,8 +327,15 @@ install button, visible progress, and Action as a fallback. Do not download
 automatically. Keep the locally saved phrase editor behind a disclosure.
 A receive-only Live announcement must not ask permission or claim to be
 listening; its Action is **Stop reply**. In Standby, show that voice input
-is paused. Keep the controls operable on narrow screens and preserve the
-separate legacy Standard push-to-talk mode.
+is paused. Keep the controls operable on narrow screens.
+
+In the expanded assistant, keep three compact, stationary two-choice rows:
+**Transport** (WebSocket | WebRTC), **Voice Mode** (Pipeline | Live), and
+**Interaction** (Push-to-Talk | Hands-Free). Keep the same slots and hit targets
+in both themes. Live selects WebRTC and disables WebSocket; both WebRTC modes
+select Hands-Free and disable Push-to-Talk. Returning to WebSocket restores its
+saved interaction. Show Pipeline's Standard wheel and thinking state over either
+transport. Keep Log and Monitor in their existing pane.
 
 Keep Chat collapsed by default. Use a themed disclosure heading with a small
 rotating chevron in place of the native marker. On expansion, place the

@@ -122,6 +122,7 @@ async def test_standard_webrtc_requires_streaming_startup_id(env, monkeypatch):
 @pytest.mark.parametrize("kind, message", [
     ("physical", {"startup_id": 1}),
     ("physical", {"mode": "live"}),
+    ("physical", {"mode": "standard", "startup_id": 1}),
     (None, {"startup_id": 1}),
     (None, {"mode": "live"}),
     ("browser", {"startup_id": 1}),
@@ -173,4 +174,25 @@ async def test_dropped_active_peer_allows_next_standard_speech(env):
     await send(ws, ctx, {"type": "voice.start"})
     assert ctx.state == server.ConnectionState.LISTENING
     assert not ctx.realtime_media
+    assert not manager.can_accept_offer("dev")
+
+
+@pytest.mark.parametrize("mode, message", [
+    ("realtime", {"type": "voice.start"}),
+    ("realtime", {"type": "realtime.start", "mode": "standard", "startup_id": 23}),
+    ("standard", {"type": "realtime.start", "mode": "live"}),
+])
+async def test_browser_transport_cannot_bypass_voice_mode_policy(env, monkeypatch, mode, message):
+    from vauxr.speech import store as speech_store
+
+    manager, ws, ctx = env
+    monkeypatch.setattr(server, "get_store", lambda: SimpleNamespace(
+        lifecycle={"bindings": {"dev": {"kind": "browser"}}}))
+    monkeypatch.setattr(server, "get_config", lambda: SimpleNamespace(
+        realtime=SimpleNamespace(enabled=True, host="vauxr.local")))
+    monkeypatch.setattr(speech_store, "get_store", lambda: SimpleNamespace(
+        managed=lambda _: True, chat_only=lambda _: False, conflict=lambda _: None,
+        devices={}, runtime_conflict=lambda *_: None, voice_settings=lambda _: {"mode": mode}))
+    await send(ws, ctx, message)
+    assert json.loads(ws.send_str.call_args.args[0])["code"] == "VOICE_CONFLICT"
     assert not manager.can_accept_offer("dev")

@@ -7,7 +7,7 @@ import VolumeSlider from "./VolumeSlider";
 import Icon from "./Icon";
 import type { ConnectionState } from "../hooks/useWebSocket";
 
-export type TalkMode = "hold" | "toggle" | "realtime";
+import type { BrowserVoice, BrowserVoiceChange } from "../browserVoice";
 
 interface Props extends EmulatorWakeProps {
   emulator?: boolean;
@@ -36,13 +36,13 @@ interface Props extends EmulatorWakeProps {
   inputLevel: number;
   outputVolume: number;
   outputMuted: boolean;
-  talkMode: TalkMode;
+  voice: BrowserVoice;
   latencyMs: number | null;
   onTalkStart: () => void;
   onTalkEnd: () => void;
   onSetVolume: (value: number) => void;
   onToggleMute: () => void;
-  onSetTalkMode: (mode: TalkMode) => void;
+  onVoiceChange: (change: BrowserVoiceChange) => void;
   onInterrupt: () => void;
 }
 
@@ -65,13 +65,13 @@ export default function TalkPanel(props: Props) {
     inputLevel,
     outputVolume,
     outputMuted,
-    talkMode,
+    voice,
     latencyMs,
     onTalkStart,
     onTalkEnd,
     onSetVolume,
     onToggleMute,
-    onSetTalkMode,
+    onVoiceChange,
     onInterrupt,
   } = props;
 
@@ -87,12 +87,17 @@ export default function TalkPanel(props: Props) {
     props.modeBusy === true ||
     props.voiceConflict === true;
 
+  const hold = voice.transport === "websocket" && voice.interaction === "hold";
+  const live = voice.mode === "realtime";
+  const settingsDisabled = !!props.modeBusy || !isConnected;
+  const modeUnavailable = (mode: BrowserVoice["mode"]) =>
+    props.availableModes != null && !props.availableModes.includes(mode);
   const helper = !isConnected
     ? STATE_HELPER.disconnected
     : props.status ||
       (connectionState === "processing" || connectionState === "speaking"
         ? STATE_HELPER[connectionState]
-        : talkMode !== "hold"
+        : !hold
           ? talking
             ? "Listening continuously — speak to interrupt."
             : "Click to start listening."
@@ -106,11 +111,11 @@ export default function TalkPanel(props: Props) {
       {props.emulator ? <DeviceEmulator
         state={props.deviceState ?? VauxrState.DISCONNECTED}
         bootAt={props.bootAt ?? null}
-        mode={talkMode === "realtime" ? "live" : "standard"}
+        mode={live ? "live" : "standard"}
         powered={isConnected}
         disabled={buttonDisabled || !!props.micMuted}
-        pushToTalk={talkMode === "hold"}
-        cancelable={talking && talkMode !== "hold" && props.deviceState !== VauxrState.STANDBY}
+        pushToTalk={hold}
+        cancelable={talking && !hold && props.deviceState !== VauxrState.STANDBY}
         micMuted={!!props.micMuted}
         soundEffects={props.soundEffects ?? true}
         onSoundEffects={props.onSoundEffects ?? (() => {})}
@@ -129,7 +134,7 @@ export default function TalkPanel(props: Props) {
       >
         <div className="flex flex-col items-center gap-5">
           <TalkButton
-            toggle={talkMode !== "hold"}
+            toggle={!hold}
             disabled={buttonDisabled}
             active={talking}
             playbackOnly={props.playbackOnly}
@@ -166,43 +171,25 @@ export default function TalkPanel(props: Props) {
       </div>}
 
       <div className="voice-settings space-y-5 border-t border-white/5 px-5 py-5">
-        <div className="space-y-2">
-          <span className="text-[10px] font-bold uppercase tracking-[0.2em] text-zinc-500">
-            Talk mode
-          </span>
-          <div
-            role="radiogroup"
-            aria-label="Talk mode"
-            className="flex flex-col rounded-lg bg-zinc-900/80 p-1 text-xs shadow-inner-border"
-          >
-            {(["hold", "toggle", "realtime"] as const).map((m) => (
-              <button
-                key={m}
-                role="radio"
-                disabled={
-                  props.modeBusy ||
-                  !isConnected ||
-                  (props.availableModes &&
-                    !props.availableModes.includes(
-                      m === "realtime" ? "realtime" : "standard",
-                    ))
-                }
-                aria-checked={talkMode === m}
-                onClick={() => onSetTalkMode(m)}
-                className={`focus-ring flex-1 rounded-md px-2 py-1.5 font-medium capitalize transition-colors ${
-                  talkMode === m
-                    ? "bg-indigo-500/20 text-indigo-200 shadow-inner-border"
-                    : "text-zinc-400 hover:text-zinc-200"
-                }`}
-              >
-                {m === "hold"
-                  ? "Standard push-to-talk"
-                  : m === "toggle"
-                    ? "Standard hands-free"
-                    : props.emulator ? "Live hands-free" : "Realtime"}
-              </button>
-            ))}
-          </div>
+        <div className="browser-voice-settings">
+          <VoiceChoice label="Transport" choices={[
+            { label: "WebSocket", checked: voice.transport === "websocket", disabled: live,
+              select: () => onVoiceChange({ transport: "websocket" }) },
+            { label: "WebRTC", checked: voice.transport === "webrtc",
+              select: () => onVoiceChange({ transport: "webrtc" }) },
+          ]} disabled={settingsDisabled} />
+          <VoiceChoice label="Voice Mode" choices={[
+            { label: "Pipeline", checked: !live, disabled: modeUnavailable("standard"),
+              select: () => onVoiceChange({ mode: "standard" }) },
+            { label: "Live", checked: live, disabled: modeUnavailable("realtime"),
+              select: () => onVoiceChange({ mode: "realtime" }) },
+          ]} disabled={settingsDisabled} />
+          <VoiceChoice label="Interaction" choices={[
+            { label: "Push-to-Talk", checked: hold, disabled: voice.transport === "webrtc",
+              select: () => onVoiceChange({ interaction: "hold" }) },
+            { label: "Hands-Free", checked: !hold,
+              select: () => onVoiceChange({ interaction: "toggle" }) },
+          ]} disabled={settingsDisabled} />
         </div>
 
         <MicLevelMeter level={inputLevel} active={talking} />
@@ -227,4 +214,20 @@ export default function TalkPanel(props: Props) {
       </div>
     </aside>
   );
+}
+
+
+function VoiceChoice({ label, choices, disabled }: {
+  label: string;
+  disabled: boolean;
+  choices: { label: string; checked: boolean; disabled?: boolean; select: () => void }[];
+}) {
+  return <div className="browser-voice-choice">
+    <span className="text-xs font-medium">{label}</span>
+    <div role="radiogroup" aria-label={label} className="browser-voice-segments">
+      {choices.map(choice => <button key={choice.label} type="button" role="radio" className="focus-ring"
+        aria-checked={choice.checked} disabled={disabled || choice.disabled}
+        onClick={choice.select}>{choice.label}</button>)}
+    </div>
+  </div>;
 }

@@ -70,9 +70,11 @@ promises separately.
 ## States
 
 Mode and state are independent: `LISTENING` is the same state in Standard and
-Live. In the Voice Assistant, a WebRTC Standard configuration is still
-Standard, not Live. The standalone SDK starts Standard turns over the device
-WebSocket and Live turns over WebRTC.
+Live. `VauxrClient.action()` starts Standard turns over the device WebSocket
+and Live turns over WebRTC. The Voice Assistant can also run Standard voice
+over WebRTC: a host that owns the device socket and turn lifecycle can call
+`createRealtime(send).start(deviceId, token, "standard")` and pass authenticated
+device control frames to the helper's `control()` method.
 
 | State | Meaning |
 | --- | --- |

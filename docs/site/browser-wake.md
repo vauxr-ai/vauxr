@@ -6,7 +6,7 @@ button available if wake is unsupported or microphone permission is denied.
 
 ## In the Vauxr Voice Assistant
 
-In supported Chrome, choose **Standard Hands-Free** or **Live Hands-Free**. If
+In supported Chrome, select **Hands-Free**. Both WebRTC modes select it automatically. If
 Chrome offers its on-device English speech pack, click **Install English speech
 pack**. Nothing downloads automatically. **Show Log** reports the install
 outcome; Action remains available while the download is running or if it fails.

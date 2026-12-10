@@ -1506,3 +1506,36 @@ button.icon-close {
 :is(button.icon-close, button.refresh-button, button.neutral-action, .companion .emulator-audio-toggle, .modal-actions > button:not(.button-primary), .agent-actions-list button):active:not(:disabled) { box-shadow: inset 0 2px 5px var(--line); }
 
 .agent-actions > summary:active { box-shadow: inset 0 2px 5px var(--line); }
+
+/* Keep the three browser voice choices in the same slots in every mode. */
+.browser-voice-settings { display:grid; gap:8px; }
+.browser-voice-choice {
+  display:grid;
+  grid-template-columns: 5.25rem minmax(0,1fr);
+  align-items:center;
+  gap:8px;
+  color:var(--muted);
+}
+.browser-voice-segments {
+  display:grid;
+  grid-template-columns:repeat(2,minmax(0,1fr));
+  padding:3px;
+  border:1px solid var(--line);
+  border-radius:var(--radius-control);
+  background:var(--panel);
+}
+.browser-voice-segments button {
+  min-height:44px;
+  padding:4px;
+  border-radius:7px;
+  color:var(--muted);
+  font-size:12px;
+  font-weight:550;
+}
+.browser-voice-segments button[aria-checked="true"] {
+  color:var(--accent);
+  background:var(--panel-raised);
+  box-shadow:inset 0 0 0 1px var(--accent);
+}
+.browser-voice-segments button:disabled:not([aria-checked="true"]) { opacity:.6; }
+.browser-voice-segments button:not(:disabled):hover { color:var(--text); }

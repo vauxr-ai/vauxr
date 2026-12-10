@@ -81,6 +81,13 @@ Standard microphone PCM is 16 kHz mono signed 16-bit; output rate is signalled
 and negotiated, not inferred from the type byte. `audio.end.follow_up` controls
 continued listening; it does not itself close a warm WebRTC session.
 
+The browser Voice Assistant can run the Standard pipeline over WebSocket PCM
+or full-duplex WebRTC. The browser-only `realtime.start` with `mode: "standard"`
+arms a peer tied to the authenticated socket and startup ID, without opening a
+WebSocket pre-roll buffer. Once the tracks and Standard pipeline are ready,
+native microphone RTP flows through Silero, STT, the selected agent, and TTS.
+Live uses the same control socket but a different media pipeline.
+
 Initial device messages carry scoped credentials (`hello`, `voice.start` or
 `realtime.start`). Later controls inherit the connection principal; supplying a
 different identity/credential does not transfer ownership. See `WS_OPERATIONS`

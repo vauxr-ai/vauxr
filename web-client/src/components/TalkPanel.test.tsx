@@ -10,7 +10,7 @@ function renderPanel(
     onTalkEnd: vi.fn(),
     onSetVolume: vi.fn(),
     onToggleMute: vi.fn(),
-    onSetTalkMode: vi.fn(),
+    onVoiceChange: vi.fn(),
     onInterrupt: vi.fn(),
   };
   const props: React.ComponentProps<typeof TalkPanel> = {
@@ -22,7 +22,7 @@ function renderPanel(
     inputLevel: 0,
     outputVolume: 0.5,
     outputMuted: false,
-    talkMode: "hold",
+    voice: { transport: "websocket", mode: "standard", interaction: "hold" },
     latencyMs: null,
     ...handlers,
     ...overrides,
@@ -66,14 +66,14 @@ describe("TalkPanel", () => {
 
   it("highlights the active talk mode and switches when clicked", async () => {
     const user = userEvent.setup();
-    const handlers = renderPanel({ talkMode: "hold" });
+    const handlers = renderPanel();
 
-    const radios = screen.getAllByRole("radio");
+    const radios = screen.getByRole("radiogroup", { name: "Interaction" }).querySelectorAll("button");
     expect(radios[0]).toHaveAttribute("aria-checked", "true");
     expect(radios[1]).toHaveAttribute("aria-checked", "false");
 
     await user.click(radios[1]);
-    expect(handlers.onSetTalkMode).toHaveBeenCalledWith("toggle");
+    expect(handlers.onVoiceChange).toHaveBeenCalledWith({ interaction: "toggle" });
   });
 
   it("renders the latency value when available", () => {
@@ -100,7 +100,9 @@ describe("TalkPanel", () => {
 it.each(["toggle", "realtime"] as const)(
   "%s starts once on click and supports a focused Space press",
   async (mode) => {
-    const handlers = renderPanel({ talkMode: mode });
+    const handlers = renderPanel({ voice: mode === "realtime"
+      ? { transport: "webrtc", mode: "realtime", interaction: "toggle" }
+      : { transport: "websocket", mode: "standard", interaction: "toggle" } });
     const button = screen.getByRole("button", { name: "Start listening" });
     await userEvent.click(button);
     expect(handlers.onTalkStart).toHaveBeenCalledTimes(1);
@@ -126,7 +128,7 @@ it.each([
   "shows %s during hands-free capture and keeps explicit stop available",
   async (state, helper) => {
     const handlers = renderPanel({
-      talkMode: "toggle",
+      voice: { transport: "websocket", mode: "standard", interaction: "toggle" },
       talking: true,
       connectionState: state,
     });
@@ -143,7 +145,7 @@ it.each([
   [false, "Stop listening"],
 ] as const)("labels the active Realtime control for playbackOnly=%s", async (playbackOnly, label) => {
   const handlers = renderPanel({
-    talkMode: "realtime",
+    voice: { transport: "webrtc", mode: "realtime", interaction: "toggle" },
     talking: true,
     playbackOnly,
     connectionState: "speaking",
@@ -155,7 +157,7 @@ it.each([
 
 it("offers cancellation while a Realtime microphone request is pending", async () => {
   const handlers = renderPanel({
-    talkMode: "realtime",
+    voice: { transport: "webrtc", mode: "realtime", interaction: "toggle" },
     talking: true,
     microphonePending: true,
   });

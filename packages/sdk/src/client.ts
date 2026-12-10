@@ -201,6 +201,7 @@ export class VauxrClient {
       case "follow-up": return VauxrState.FOLLOW_UP;
       case "playback": return VauxrState.ANNOUNCING;
       case "speaking": return VauxrState.SPEAKING;
+      case "processing": return VauxrState.PROCESSING;
       case "standby": return VauxrState.STANDBY;
       case "mic-permission": return VauxrState.CONNECTING;
     }
@@ -270,7 +271,7 @@ export class VauxrClient {
     this.audio.preparePlayback();
     this.audio.cue("wake");
     if (this.mode === "live") {
-      await this.realtime.start(this.identity.id, this.identity.token, undefined, undefined, this.offerUrl);
+      await this.realtime.start(this.identity.id, this.identity.token, "live", this.offerUrl);
       return;
     }
     const attempt = ++this.captureAttempt;

@@ -197,6 +197,7 @@ class RealtimeSession:
         self._device_wake = get_manager()._device_wakes.get(device_id)
         self._startup: Any = None
         self._control_ws = _device_ws(device_id)
+        self._browser_wake: tuple[web.WebSocketResponse, int] | None = None
         # VAD profile swapping: a snappy idle profile so quiet speech is heard,
         # and a stricter barge-in profile applied while the bot speaks so the
         # device's residual echo doesn't self-interrupt the reply. Populated when
@@ -758,6 +759,8 @@ class RealtimeSession:
         suppress for the whole bot-speaking / drain window so residual echo
         cannot cancel TTS.
         """
+        if self._browser_wake is not None and not self._owns_control():
+            return True
         if self._awaiting_reply or self._mic_paused:
             return True
         return (not self._barge_in_enabled()) and self._reply_active()
@@ -779,7 +782,7 @@ class RealtimeSession:
     async def _agent_turn_complete_callback(self) -> Callable[[bool, str], Awaitable[None]] | None:
         """Retain agent ownership through playback on this exact peer."""
         active = self._agent_server.get_active_agent(self.device_id)
-        if self._closed:
+        if self._closed or (self._browser_wake is not None and not self._owns_control()):
             return None
         if active is None or any(origin != active.id for origin in self._agent_media.values()):
             # Pipecat's output queue is shared by a peer. Retire it before a
@@ -833,6 +836,8 @@ class RealtimeSession:
         if has_audio and self._bot_speaking == 0:
             self._schedule_drain_timer()
         await self._drain_ends()
+        if self._browser_wake is not None and reply.strip():
+            await self._send_control({"type": "transcript.reply", "text": strip_follow_up_tag(reply)})
 
     def _on_turn_skipped(self) -> None:
         """A promoted turn was skipped (empty/duplicate transcript, VAD re-finalize).
@@ -964,6 +969,9 @@ class RealtimeSession:
         """Only the exact active peer may change shared device control state."""
         manager = get_manager()
         return (manager._sessions.get(self.device_id) is self
+                and (self._browser_wake is None or (
+                    manager._browser_wakes.get(self.device_id) is self._browser_wake
+                    and _device_ws(self.device_id) is self._control_ws))
                 and (self._device_wake is None or (
                     manager._device_wakes.get(self.device_id) is self._device_wake
                     and _device_ws(self.device_id) is self._control_ws))
@@ -1103,6 +1111,8 @@ class RealtimeSession:
         manager = get_manager()
         if manager._sessions.get(self.device_id) is self:
             manager.forget(self.device_id)
+        if self._browser_wake is not None and manager._browser_wakes.get(self.device_id) is self._browser_wake:
+            manager._browser_wakes.pop(self.device_id)
         # Retire only this peer's consumed/closed buffer. Keep wake admission
         # for a fresh SDP offer, but never reuse PCM or remove a newer wake.
         if self._startup is not None and manager._startups.get(self.device_id) is self._startup:
@@ -1117,6 +1127,7 @@ class RealtimeManager:
         self._live_devices: set[str] = set()
         self._startups: dict[str, Any] = {}
         self._device_wakes: dict[str, object] = {}
+        self._browser_wakes: dict[str, tuple[web.WebSocketResponse, int]] = {}
         self._agent_server: Any = None
         self._sessions: dict[str, RealtimeSession] = {}
         self._preroll: dict[str, bytearray] = {}
@@ -1411,6 +1422,7 @@ class RealtimeManager:
         self._startups.pop(device_id, None)
         self._wake_generations.pop(device_id, None)
         self._device_wakes.pop(device_id, None)
+        self._browser_wakes.pop(device_id, None)
         self._live_devices.discard(device_id)
         self._preroll.pop(device_id, None)
         self._speech_preroll.pop(device_id, None)
@@ -1425,7 +1437,7 @@ class RealtimeManager:
         """Retire media and armed wakes when their active integration is revoked."""
         device_ids = (
             set(self._sessions) | set(self._preroll)
-            | self._live_devices | set(self._device_wakes)
+            | self._live_devices | set(self._device_wakes) | set(self._browser_wakes)
         )
         results = await asyncio.gather(
             *(self.stop(device_id) for device_id in device_ids), return_exceptions=True,
@@ -1449,8 +1461,15 @@ class RealtimeManager:
         else:
             self._live_devices.discard(device_id)
 
+    def arm_browser_pipeline(self, device_id: str, ws: web.WebSocketResponse, startup_id: int) -> None:
+        """Arm Standard RTP for the exact authenticated browser socket and wake."""
+        self._wake_generations[device_id] = object()
+        self._browser_wakes[device_id] = (ws, startup_id)
+
     def can_accept_offer(self, device_id: str) -> bool:
-        """Whether an /device/webrtc/offer for this device_id is tied to a real wake."""
+        """Whether a /device/webrtc/offer for this device_id is tied to a real wake."""
+        if (browser := self._browser_wakes.get(device_id)) is not None:
+            return not browser[0].closed and browser[0] is _device_ws(device_id)
         return (device_id in self._preroll or device_id in self._sessions
                 or device_id in self._live_devices or device_id in self._device_wakes)
 
@@ -1478,6 +1497,11 @@ class RealtimeManager:
         """Build/refresh a session around an incoming SDP offer."""
         from pipecat.transports.smallwebrtc.request_handler import SmallWebRTCRequest
 
+        browser = self._browser_wakes.get(device_id)
+        if browser is not None and (
+            type(body.get("startup_id")) is not int or body["startup_id"] != browser[1]
+        ):
+            raise RealtimeOfferConflict("Offer does not belong to this browser wake")
         startup = self._startups.get(device_id)
         if startup is not None and (startup.closed or type(body.get("startup_id")) is not int
                                     or body["startup_id"] != startup.id):
@@ -1520,6 +1544,7 @@ class RealtimeManager:
                     raise RealtimeOfferConflict("Realtime wake superseded")
             session = RealtimeSession(device_id, self._agent_server)
             session._startup = self._startups.get(device_id)
+            session._browser_wake = browser
             if cold is not None:
                 session._cold_followup = True
                 # Keep the cold wake generation for ownership, but a browser
@@ -1545,6 +1570,7 @@ class RealtimeManager:
         async with lock:
             if (self._wake_generations.get(device_id) is not wake
                     or not self.can_accept_offer(device_id)
+                    or (browser is not None and device_id in self._sessions)
                     or (device_id in self._startups and device_id in self._sessions
                         and self._sessions[device_id]._startup is self._startups[device_id])):
                 raise RealtimeOfferConflict("Realtime wake superseded or already connected")
@@ -1556,8 +1582,9 @@ class RealtimeManager:
                 answer = await handler.handle_web_request(req, _on_connection)
             finally:
                 physical_device_offer.reset(policy)
-            if startup is not None and (startup_error is not None or startup.closed
-                    or self._wake_generations.get(device_id) is not wake):
+            if (startup is not None or browser is not None) and (
+                    startup_error is not None or (startup is not None and startup.closed)
+                    or self._wake_generations.get(device_id) is not wake or not self.can_accept_offer(device_id)):
                 # Pinned Pipecat logs callback failures and still registers an
                 # SDP answer. Retire that exact failed peer, never a new wake.
                 if answer:

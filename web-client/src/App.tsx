@@ -12,7 +12,10 @@ import OwnerGate from "./auth/OwnerGate";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import Layout from "./components/Layout";
 import Sidebar, { type SectionId } from "./components/Sidebar";
-import TalkPanel, { type TalkMode } from "./components/TalkPanel";
+import TalkPanel from "./components/TalkPanel";
+import {
+  DEFAULT_VOICE, changeBrowserVoice, readBrowserVoice, type BrowserVoiceChange,
+} from "./browserVoice";
 import { AppearanceProvider } from "./components/Appearance";
 import CompanionControls, { type ChatLine } from "./components/CompanionControls";
 import Companion from "./components/Companion";
@@ -139,9 +142,14 @@ function OwnerApp() {
   const [deviceId, setDeviceId] = useState("");
   useEffect(() => { setStandardChat([]); }, [deviceId]);
 
-  const [talkMode, setTalkMode] = useState<TalkMode>("toggle");
-  const talkModeRef = useRef(talkMode);
-  talkModeRef.current = talkMode;
+  const [voice, setVoice] = useState(DEFAULT_VOICE);
+  const voiceRef = useRef(voice);
+  voiceRef.current = voice;
+  const isLive = voice.mode === "realtime";
+  const usesRtc = voice.transport === "webrtc";
+  const pushToTalk = !usesRtc && voice.interaction === "hold";
+  const socketHandsFree = !usesRtc && !pushToTalk;
+  const modeRequestPending = useRef(false);
   const [micMuted, setMicMuted] = useState(false);
   const micMutedRef = useRef(false);
   const [soundEffects, setSoundEffects] = useState(loadSoundEffects);
@@ -171,7 +179,7 @@ function OwnerApp() {
       onControl: (_message: Parameters<ReturnType<typeof useRealtime>["control"]>[0]) => {},
       onTranscript: (text: string) => {
         setTranscript(text);
-        if (talkModeRef.current !== "realtime") appendStandardChat("user", text);
+        if (voiceRef.current.mode === "standard") appendStandardChat("user", text);
       },
       onAudioStart: (sampleRate: number) => {
         audio.setPlaybackRate(sampleRate);
@@ -211,7 +219,7 @@ function OwnerApp() {
     onPcmChunk: useCallback(
       (pcm: Int16Array) => {
         if (micMutedRef.current || !talkingRef.current || !captureReadyRef.current) return;
-        if (talkMode === "toggle") {
+        if (socketHandsFree) {
           segmenter.current.push(
             pcm,
             () => {
@@ -235,7 +243,7 @@ function OwnerApp() {
           );
         } else ws.sendAudioFrame(pcm);
       },
-      [ws, talkMode],
+      [ws, socketHandsFree],
     ),
     onInputLevel: useCallback((level: number) => {
       setInputLevel(level);
@@ -284,9 +292,9 @@ function OwnerApp() {
   // The SDK holds one handler object across renders; refresh its delegates with the current UI policy.
   wsOpts.onControl = (message) => {
     if (message.type === "transcript.reply") {
-      if (talkMode !== "realtime" && typeof message.text === "string") appendStandardChat("assistant", message.text);
+      if (!isLive && typeof message.text === "string") appendStandardChat("assistant", message.text);
     } else if (message.type === "realtime.followup") {
-      realtime.followup(message, deviceId, credential.current, talkMode === "realtime" && !micMutedRef.current &&
+      realtime.followup(message, deviceId, credential.current, isLive && !micMutedRef.current &&
         modeLoaded && !modeBusy && !chatOnly && !voiceConflict && availableVoiceModes.includes("realtime"));
     } else if (message.type === "device.control") {
       const volume = message.params?.volume;
@@ -307,7 +315,7 @@ function OwnerApp() {
   wsOpts.onError = (_code: string, message: string) => {
     // Failed Standard turns cannot retain capture or accept a late response.
     // Realtime owns its own error teardown through onControl.
-    if (talkMode !== "realtime") stopVoice();
+    if (!usesRtc) stopVoice();
     setModeError(message);
   };
   wsOpts.onAudioStart = (rate: number) => {
@@ -316,7 +324,7 @@ function OwnerApp() {
     // response frames while recording the replacement utterance.
     if (
       captureReadyRef.current &&
-      (talkMode === "hold" || segmenter.current.active)
+      (pushToTalk || segmenter.current.active)
     )
       return;
     acceptPlayback.current = true;
@@ -363,12 +371,12 @@ function OwnerApp() {
         pendingLatencyStart.current = null;
         if (playbackEnabled.current) audio.cue("goodbye");
       }
-      if (talkMode === "toggle" && !followUp) {
+      if (socketHandsFree && !followUp) {
         stopCapture();
         return;
       }
-      setFollowUpListening(followUp && talkMode === "toggle" && talkingRef.current);
-      if (followUp && talkMode === "toggle" && talkingRef.current) {
+      setFollowUpListening(followUp && socketHandsFree && talkingRef.current);
+      if (followUp && socketHandsFree && talkingRef.current) {
         // Follow-up is an opportunity, not permission to retain the mic forever.
         followUpTimer.current = setTimeout(() => {
           stopCapture();
@@ -462,17 +470,17 @@ function OwnerApp() {
           )?.name || (policy?.assigned ? "Assigned agent unavailable" : ""),
         );
         if (policy?.conflict) stopVoiceRef.current();
-        const current = talkModeRef.current;
-        const standard =
-          event && current !== "realtime"
-            ? current
-            : localStorage.getItem(`vauxr-talk-${deviceId}`) === "hold"
-              ? "hold"
-              : "toggle";
-        const next = data.voice?.mode === "realtime" ? "realtime" : standard;
-        if (!policy?.chat_only && next !== current) {
-          stopVoiceRef.current();
-          setTalkMode(next);
+        const current = voiceRef.current;
+        if (!policy?.chat_only) {
+          const saved = event ? current : readBrowserVoice(deviceId);
+          const next = changeBrowserVoice(saved, {
+            mode: data.voice?.mode === "realtime" ? "realtime" : "standard",
+          });
+          if (next.mode !== current.mode || next.transport !== current.transport ||
+              next.interaction !== current.interaction) {
+            stopVoiceRef.current();
+            setVoice(next);
+          }
         }
         setModeLoaded(true);
         setModeError("");
@@ -494,9 +502,23 @@ function OwnerApp() {
     };
   }, [deviceId, connectionEpoch]);
 
-  const changeMode = async (next: TalkMode) => {
-    if (chatOnly || modeBusy || next === talkMode) return;
+  const changeMode = async (change: BrowserVoiceChange) => {
+    if (chatOnly || modeBusy || modeRequestPending.current) return;
+    const next = changeBrowserVoice(voice, change);
+    if (next === voice || !availableVoiceModes.includes(next.mode)) return;
     stopVoice();
+    setModeError("");
+    const save = () => {
+      setVoice(next);
+      if (next.mode === "standard")
+        localStorage.setItem(`vauxr-transport-${deviceId}`, next.transport);
+      localStorage.setItem(`vauxr-talk-${deviceId}`, next.interaction);
+    };
+    if (voice.mode === next.mode) {
+      save();
+      return;
+    }
+    modeRequestPending.current = true;
     setModeBusy(true);
     setModeError("");
     const attempt = ++modeRequest.current;
@@ -507,7 +529,7 @@ function OwnerApp() {
           method: "PATCH",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
-            mode: next === "realtime" ? "realtime" : "standard",
+            mode: next.mode,
           }),
         },
       );
@@ -517,10 +539,8 @@ function OwnerApp() {
       }
       if (attempt !== modeRequest.current) return;
       setVoiceConflict("");
-      setTalkMode(next);
+      save();
       setModeLoaded(true);
-      if (next !== "realtime")
-        localStorage.setItem(`vauxr-talk-${deviceId}`, next);
       window.dispatchEvent(
         new CustomEvent("speech-settings-changed", {
           detail: { source: "talk", deviceId },
@@ -529,6 +549,7 @@ function OwnerApp() {
     } catch (error) {
       if (attempt === modeRequest.current) setModeError(String(error));
     } finally {
+      modeRequestPending.current = false;
       if (attempt === modeRequest.current) setModeBusy(false);
     }
   };
@@ -552,7 +573,7 @@ function OwnerApp() {
       await audio.startCapture();
       if (attempt !== captureGeneration.current) return;
       captureReadyRef.current = true;
-      if (talkMode === "hold") {
+      if (pushToTalk) {
         acceptPlayback.current = false;
         audio.stopPlayback();
         awaitingReady.current = true;
@@ -576,7 +597,7 @@ function OwnerApp() {
       setTalking(false);
       ws.setState("connected");
     }
-  }, [ws, audio, talkMode]);
+  }, [ws, audio, pushToTalk]);
 
   const stopActualTalking = useCallback(() => {
     if (!talkingRef.current) return;
@@ -593,25 +614,28 @@ function OwnerApp() {
   }, [ws, audio]);
 
   const handleTalkStart = useCallback(async () => {
-    if (micMutedRef.current || chatOnly || !availableVoiceModes.includes(talkMode === "realtime" ? "realtime" : "standard")
+    if (micMutedRef.current || chatOnly || !availableVoiceModes.includes(voice.mode)
       || voiceConflict || modeBusy || (deviceId && !modeLoaded)) return;
     stopCalibration();
     client.disarmWake();
-    if (talkMode === "realtime") {
+    if (usesRtc) {
       if (realtime.state === "standby" && !realtime.receiveOnly) realtime.resume();
       else if (realtime.state === "stopped" || realtime.state === "standby")
-        await realtime.start(deviceId, credential.current);
+        await realtime.start(deviceId, credential.current, isLive ? "live" : "standard");
       else stopVoice();
       return;
     }
-    if (talkMode === "toggle") {
+    if (socketHandsFree) {
       if (talkingRef.current) stopVoice();
       else await startActualTalking();
       return;
     }
     await startActualTalking();
   }, [
-    talkMode,
+    usesRtc,
+    socketHandsFree,
+    voice.mode,
+    isLive,
     client,
     startActualTalking,
     stopCalibration,
@@ -626,9 +650,9 @@ function OwnerApp() {
   ]);
 
   const handleTalkEnd = useCallback(() => {
-    if (talkMode !== "hold") return;
+    if (!pushToTalk) return;
     stopActualTalking();
-  }, [talkMode, stopActualTalking]);
+  }, [pushToTalk, stopActualTalking]);
 
   const handleInterrupt = useCallback(() => {
     clearVoiceTimers();
@@ -684,7 +708,7 @@ function OwnerApp() {
     if (muted) { stopCalibration(); stopVoice(); }
   };
   const handleAction = () => {
-    if ((talkMode !== "realtime" && (ws.state === "processing" || ws.state === "speaking")) ||
+    if ((!usesRtc && (ws.state === "processing" || ws.state === "speaking")) ||
         (realtime.state !== "stopped" && realtime.state !== "standby") ||
         talkingRef.current || followUpListening || acceptPush.current) {
       stopVoice();
@@ -696,7 +720,7 @@ function OwnerApp() {
   };
   const canArmWake = isConnected && modeLoaded && !modeBusy && !chatOnly && !voiceConflict &&
     !micMuted && ws.state === "connected" && !talking && !followUpListening && !acceptPush.current &&
-    talkMode !== "hold" &&
+    !pushToTalk &&
     (realtime.state === "stopped" || realtime.state === "standby");
   const wake = useBrowserWake(client, canArmWake, wakePhrase, () => {
     if (!micMutedRef.current && !acceptPush.current) handleAction();
@@ -710,10 +734,10 @@ function OwnerApp() {
   const capturing =
     talking ||
     followUpListening ||
-    (talkMode === "realtime" && !["stopped", "standby"].includes(realtime.state) && !realtime.receiveOnly);
+    (usesRtc && !["stopped", "standby"].includes(realtime.state) && !realtime.receiveOnly);
   const liveState = realtime.state;
-  // Talk mode selects turn policy; a configured WebRTC Standard route is not Live.
-  const standardTurn = talkMode !== "realtime" && liveState === "stopped";
+  // The WebSocket turn state is only relevant when there is no WebRTC peer.
+  const standardTurn = !usesRtc && liveState === "stopped";
   const deviceState = enrollingBrowser || ws.state === "connecting" ||
     (powerRequested && ws.state === "disconnected") || (bootPending.current && isConnected)
     ? VauxrState.CONNECTING
@@ -733,6 +757,7 @@ function OwnerApp() {
     realtime: liveState === "mic-permission" ? "connecting" : liveState,
     error: ws.connectionError,
     outputMuted,
+    canSpeakWhileConnecting: isLive,
   });
   const pageTitle =
     activeSection === "devices"
@@ -747,11 +772,11 @@ function OwnerApp() {
         ? "Voice defaults, actions and owner access."
         : "Manage the routes that connect your devices to an agent.";
 
-  const transcriptLines = talkMode === "realtime"
+  const transcriptLines = isLive
     ? realtime.transcriptTurns.map(turn => ({ id: turn.id, text: `${turn.role === "user" ? "You" : "Agent"}: ${turn.text}` }))
     : standardChat;
   const logPane = logOpen && companionOpen ? <LogPane entries={ws.log} state={ws.state}
-    transcript={talkMode === "realtime" ? realtime.transcript : transcript} micHistory={micHistory} onClear={ws.clearLog} onClose={closeLog} /> : null;
+    transcript={isLive ? realtime.transcript : transcript} micHistory={micHistory} onClear={ws.clearLog} onClose={closeLog} /> : null;
 
   return (
     <Layout
@@ -840,7 +865,7 @@ function OwnerApp() {
         >
           <CompanionControls browserId={deviceId} credential={browserCredential}
             connected={isConnected} transcript={transcriptLines}
-            onTextTurn={talkMode === "realtime" ? undefined : appendStandardChat}
+            onTextTurn={isLive ? undefined : appendStandardChat}
             epoch={connectionEpoch}
             onSwitch={stopVoice} />
           {micUnavailable && !chatOnly && <MicWarning />}
@@ -887,33 +912,34 @@ function OwnerApp() {
             voiceConflict={!!voiceConflict}
             modeBusy={modeBusy || (!!deviceId && !modeLoaded)}
             status={
-              talkMode === "realtime"
+              usesRtc
                 ? (realtime.state === "listening" || realtime.state === "follow-up")
-                  ? "Listening — speak naturally to interrupt."
+                  ? (isLive ? "Listening — speak naturally to interrupt." : "Listening")
                   : realtime.state === "playback" ? "Live reply · mic off"
                     : realtime.state === "mic-permission" ? "Waiting for microphone permission…"
-                      : realtime.state === "standby" ? "Standby · Voice input paused" : realtime.state
+                      : realtime.state === "standby" ? "Standby · Voice input paused"
+                        : realtime.state === "processing" ? "Thinking…" : realtime.state
                 : undefined
             }
             connectionState={ws.state}
             isConnected={isConnected}
             micUnavailable={micUnavailable}
             talking={
-              talkMode === "realtime" ? realtime.state !== "stopped" && realtime.state !== "standby" : talking
+              usesRtc ? realtime.state !== "stopped" && realtime.state !== "standby" : talking
             }
-            playbackOnly={talkMode === "realtime" && realtime.state === "playback"}
-            microphonePending={talkMode === "realtime" && realtime.state === "mic-permission"}
+            playbackOnly={usesRtc && realtime.state === "playback"}
+            microphonePending={usesRtc && realtime.state === "mic-permission"}
             followUpListening={followUpListening}
             inputLevel={inputLevel}
             outputVolume={outputVolume}
             outputMuted={outputMuted}
-            talkMode={talkMode}
+            voice={voice}
             latencyMs={latencyMs}
             onTalkStart={handleTalkStart}
             onTalkEnd={handleTalkEnd}
             onSetVolume={handleSetVolume}
             onToggleMute={handleToggleMute}
-            onSetTalkMode={changeMode}
+            onVoiceChange={changeMode}
             onInterrupt={handleInterrupt}
           />
           {companionOpen && <button type="button" className="companion-log-toggle focus-ring" ref={logToggle}

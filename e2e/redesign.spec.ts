@@ -48,9 +48,9 @@ test("B2 keeps administration independent, browser ownership stable, and microph
     .click();
   const talk = page.getByRole("complementary", { name: "Talk panel" });
   await expect(
-    talk.getByRole("radio", { name: "Standard push-to-talk" }),
+    talk.getByRole("radio", { name: "Push-to-Talk" }),
   ).toBeEnabled();
-  await talk.getByRole("radio", { name: "Standard push-to-talk" }).click();
+  await talk.getByRole("radio", { name: "Push-to-Talk" }).click();
   expect(sockets).toBe(1);
   expect(await page.evaluate(() => (window as any).micCalls)).toBe(0);
   for (const name of ["Devices", "Settings", "Agents"]) {
