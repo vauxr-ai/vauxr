@@ -808,7 +808,7 @@
 }
 .mic-monitor-values {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: minmax(42px, 1fr) minmax(59px, 1fr) minmax(78px, 1fr) minmax(148px, 2fr);
   gap: 4px;
   color: var(--muted);
   font-size: 11px;
@@ -817,17 +817,24 @@
 .mic-monitor-values dd { color: var(--text); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .mic-monitor-values [data-trace="micRms"] dt { color: var(--accent); }
 .mic-monitor-values [data-trace="quietThreshold"] dt { color: var(--monitor-gate); }
-.mic-monitor-plot {
+.mic-monitor-lag {
   display: grid;
-  grid-template-rows: 16px minmax(0, 1fr);
-  gap: 2px;
-  min-block-size: 0;
+  grid-template: "state speaking" "duration speaking" "track track" / minmax(0, 1fr) 72px;
+  column-gap: 4px;
+}
+.mic-monitor-lag dt { grid-area: state; white-space: nowrap; }
+.mic-monitor-lag dd { grid-area: duration; }
+.mic-monitor-lag-track { grid-area: track; }
+@media (max-width: 384px) {
+  .mic-monitor-values { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .mic-monitor-lag { grid-column: 1 / -1; }
 }
 .mic-monitor-speaking {
   visibility: hidden;
   display: grid;
   place-items: center;
-  justify-self: end;
+  grid-area: speaking;
+  place-self: center end;
   inline-size: 72px;
   block-size: 16px;
   border: 1px solid var(--accent);

@@ -651,6 +651,15 @@ test("Monitor reads local idle calibration only with permission and clears on mu
   await expect(pill).toHaveAttribute("aria-hidden", "true");
   const geometry = () => Promise.all([pill.boundingBox(), graph.boundingBox(), monitor.boundingBox()]);
   const quietGeometry = await geometry();
+  const lag = monitor.locator(".mic-monitor-lag");
+  const track = lag.locator(".mic-monitor-lag-track");
+  const lagBox = (await lag.boundingBox())!;
+  const trackBox = (await track.boundingBox())!;
+  const pillBox = (await pill.boundingBox())!;
+  expect(trackBox.x).toBeCloseTo(lagBox.x);
+  expect(trackBox.width).toBeCloseTo(lagBox.width);
+  expect(pillBox.x + pillBox.width).toBeCloseTo(lagBox.x + lagBox.width);
+  expect(pillBox.y + pillBox.height).toBeLessThanOrEqual(trackBox.y);
 
   await page.evaluate(() => { (window as any).voiceTest.gain.gain.value = Math.SQRT2 * 0.138; });
   await expect(pill).toBeVisible();

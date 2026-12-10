@@ -100,12 +100,10 @@ export default function MicMonitor({ history }: { history: MicHistory }) {
       {traces.map(([key, label]) => <div key={key} data-trace={key}><dt>{label}</dt><dd>—</dd></div>)}
       <div className="mic-monitor-lag">
         <dt>Lag · <span ref={lagState}>Idle</span></dt><dd>—</dd>
+        <span className="mic-monitor-speaking" ref={speaking} data-active="false" aria-hidden="true">SPEAKING</span>
         <span className="mic-monitor-lag-track" aria-hidden="true"><span ref={lagBar} /></span>
       </div>
     </dl>
-    <div className="mic-monitor-plot">
-      <span className="mic-monitor-speaking" ref={speaking} data-active="false" aria-hidden="true">SPEAKING</span>
-      <canvas ref={canvas} role="img" aria-label="Recent microphone level, calibrated noise floor and quiet threshold" />
-    </div>
+    <canvas ref={canvas} role="img" aria-label="Recent microphone level, calibrated noise floor and quiet threshold" />
   </div>;
 }

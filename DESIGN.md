@@ -348,8 +348,9 @@ surface, with theme-aware Mic, Noise Floor and Speaking Gate traces and
 tabular dBFS/lag readouts. Show a thin lag bar with a text state: green Filling, red Draining,
 and neutral Holding or Idle. Keep the short rolling trace across tab changes;
 leave gaps when the microphone is inactive. Reserve a fixed-size slot for a
-SPEAKING pill above the plot; show it only while fresh microphone RMS is above
-the quiet threshold. Keep the hidden pill out of the accessibility tree.
+SPEAKING pill beside the Lag readout, above its track. Let the Lag readout
+span the row on narrow screens. Show the pill only while fresh microphone RMS
+is above the quiet threshold. Keep the hidden pill out of the accessibility tree.
 Do not add diagnostics to the main voice controls. Support pointer and
 keyboard resizing at the top separator,
 clamped to 160 px–60% of the viewport (less on very short screens). Return focus

@@ -80,6 +80,7 @@ test("speaking requires a fresh active sample strictly above the gate", () => {
     render(<LogPane entries={[]} state="connected" transcript="" micHistory={history} onClear={vi.fn()} onClose={vi.fn()} />);
     fireEvent.click(screen.getByRole("tab", { name: "Monitor" }));
     const pill = screen.getByText("SPEAKING");
+    expect(pill.parentElement).toHaveClass("mic-monitor-lag");
     expect(pill.dataset.active).toBe("false");
     act(() => history.record(sample));
     expect(pill.dataset.active).toBe("false");
