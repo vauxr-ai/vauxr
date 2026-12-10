@@ -34,6 +34,8 @@ test("Monitor is a keyboard-accessible tab in the same resized pane, with scalar
     expect(screen.queryByRole("button", { name: "Copy" })).not.toBeInTheDocument();
     const canvas = screen.getByRole("img") as HTMLCanvasElement;
     expect(screen.getByText("Holding")).toBeVisible();
+    expect(screen.getByText("Noise Floor", { exact: true })).toBeVisible();
+    expect(screen.getByText("Speaking Gate", { exact: true })).toBeVisible();
     expect(context.lineTo).toHaveBeenCalledTimes(3);
     const bar = pane.querySelector<HTMLElement>(".mic-monitor-lag-track > span")!;
     for (const [state, label] of [["filling", "Filling"], ["draining", "Draining"]] as const) {
@@ -65,5 +67,41 @@ test("Monitor is a keyboard-accessible tab in the same resized pane, with scalar
     getContext.mockRestore();
     rect.mockRestore();
     dpr.mockRestore();
+  }
+});
+
+test("speaking requires a fresh active sample strictly above the gate", () => {
+  vi.useFakeTimers();
+  let time = 100;
+  const history = createMicHistory(() => time);
+  const ctx = vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
+  const sample = { micRms: 0.0125, noiseFloorRms: 0.005, quietThreshold: 0.0125, prerollMs: 0, prerollState: "idle" } as const;
+  try {
+    render(<LogPane entries={[]} state="connected" transcript="" micHistory={history} onClear={vi.fn()} onClose={vi.fn()} />);
+    fireEvent.click(screen.getByRole("tab", { name: "Monitor" }));
+    const pill = screen.getByText("SPEAKING");
+    expect(pill.dataset.active).toBe("false");
+    act(() => history.record(sample));
+    expect(pill.dataset.active).toBe("false");
+    act(() => history.record({ ...sample, micRms: 0.0124 }));
+    expect(pill.dataset.active).toBe("false");
+    act(() => history.record({ ...sample, micRms: 0.0126 }));
+    expect(pill.dataset.active).toBe("true");
+    act(() => history.record(undefined));
+    expect(pill.dataset.active).toBe("false");
+    act(() => history.record({ ...sample, micRms: 0.013 }));
+    fireEvent.click(screen.getByRole("tab", { name: "Log" }));
+    time += 300;
+    fireEvent.click(screen.getByRole("tab", { name: "Monitor" }));
+    const reopened = screen.getByText("SPEAKING");
+    expect(reopened.dataset.active).toBe("false");
+    act(() => history.record({ ...sample, micRms: 0.013 }));
+    expect(reopened.dataset.active).toBe("true");
+    time += 300;
+    act(() => vi.advanceTimersByTime(300));
+    expect(reopened.dataset.active).toBe("false");
+  } finally {
+    ctx.mockRestore();
+    vi.useRealTimers();
   }
 });

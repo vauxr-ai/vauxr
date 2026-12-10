@@ -817,6 +817,29 @@
 .mic-monitor-values dd { color: var(--text); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .mic-monitor-values [data-trace="micRms"] dt { color: var(--accent); }
 .mic-monitor-values [data-trace="quietThreshold"] dt { color: var(--monitor-gate); }
+.mic-monitor-plot {
+  display: grid;
+  grid-template-rows: 16px minmax(0, 1fr);
+  gap: 2px;
+  min-block-size: 0;
+}
+.mic-monitor-speaking {
+  visibility: hidden;
+  display: grid;
+  place-items: center;
+  justify-self: end;
+  inline-size: 72px;
+  block-size: 16px;
+  border: 1px solid var(--accent);
+  border-radius: 999px;
+  background: var(--panel-raised);
+  color: var(--accent);
+  font-size: 10px;
+  font-weight: 650;
+  line-height: 1;
+  white-space: nowrap;
+}
+.mic-monitor-speaking[data-active="true"] { visibility: visible; }
 .mic-monitor canvas {
   display: block;
   inline-size: 100%;

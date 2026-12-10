@@ -614,6 +614,12 @@ test("Log docks in the center on desktop and below Voice Assistant controls on m
   await capture(page, "log-390-open");
   await log.getByRole("tab", { name: "Monitor" }).click();
   await expect(graph).toHaveCSS("background-color", "rgb(36, 37, 43)");
+  for (const label of ["Noise Floor", "Speaking Gate"]) {
+    const term = log.getByText(label, { exact: true });
+    await expect(term).toBeVisible();
+    expect(await term.evaluate(el => el.getBoundingClientRect().height <= parseFloat(getComputedStyle(el).lineHeight) + 1)).toBe(true);
+  }
+  await expect(log.getByText(/^Lag ·/)).toBeVisible();
   expect(await log.boundingBox()).toEqual(phone);
   await resize.press("End");
   await expect(resize).toHaveAttribute("aria-valuenow", "506");
@@ -639,8 +645,26 @@ test("Monitor reads local idle calibration only with permission and clears on mu
   await page.evaluate(() => { (window as any).voiceTest.gain.gain.value = Math.SQRT2 * 0.005; });
   await expect(monitor.locator('[data-trace="micRms"] dd')).toHaveText("-46 dBFS");
   await expect(monitor.getByText("0 ms", { exact: true })).toBeVisible();
+  const pill = monitor.getByText("SPEAKING", { exact: true });
+  const graph = monitor.getByRole("img");
+  await expect(pill).toBeHidden();
+  await expect(pill).toHaveAttribute("aria-hidden", "true");
+  const geometry = () => Promise.all([pill.boundingBox(), graph.boundingBox(), monitor.boundingBox()]);
+  const quietGeometry = await geometry();
+
+  await page.evaluate(() => { (window as any).voiceTest.gain.gain.value = Math.SQRT2 * 0.138; });
+  await expect(pill).toBeVisible();
+  await expect(pill).toHaveAttribute("aria-hidden", "false");
+  expect(await geometry()).toEqual(quietGeometry);
+  await page.evaluate(() => { (window as any).voiceTest.gain.gain.value = Math.SQRT2 * 0.005; });
+  await expect(pill).toBeHidden();
+  expect(await geometry()).toEqual(quietGeometry);
+  await page.evaluate(() => { (window as any).voiceTest.gain.gain.value = Math.SQRT2 * 0.138; });
+  await expect(pill).toBeVisible();
 
   await page.getByRole("button", { name: "Mute microphone", exact: true }).click();
+  await expect(pill).toBeHidden();
+  await expect(pill).toHaveAttribute("aria-hidden", "true");
   await expect(monitor.getByText("—")).toHaveCount(4);
   expect(await page.evaluate(() => (window as any).voiceTest.tracks[0].readyState)).toBe("ended");
 });

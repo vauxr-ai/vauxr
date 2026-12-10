@@ -1,10 +1,12 @@
 import { useEffect, useRef } from "react";
 import { MIC_HISTORY_MS, type MicHistory } from "../hooks/micHistory";
+// A stopped or suspended meter must not leave the pill lit between captures.
+const SPEAKING_FRESH_MS = 250;
 const dbfs = (rms: number) => rms > 0 ? Math.max(-90, 20 * Math.log10(rms)) : -90;
 const traces = [
   ["micRms", "Mic", "--accent", []],
-  ["noiseFloorRms", "Floor", "--muted", [2, 3]],
-  ["quietThreshold", "Gate", "--monitor-gate", [6, 3]],
+  ["noiseFloorRms", "Noise Floor", "--muted", [2, 3]],
+  ["quietThreshold", "Speaking Gate", "--monitor-gate", [6, 3]],
 ] as const;
 
 const states = { filling: "Filling", draining: "Draining", holding: "Holding", idle: "Idle" };
@@ -14,6 +16,7 @@ export default function MicMonitor({ history }: { history: MicHistory }) {
   const values = useRef<HTMLDListElement>(null);
   const lagState = useRef<HTMLElement>(null);
   const lagBar = useRef<HTMLSpanElement>(null);
+  const speaking = useRef<HTMLSpanElement>(null);
 
   useEffect(() => {
     const el = canvas.current!;
@@ -51,6 +54,15 @@ export default function MicMonitor({ history }: { history: MicHistory }) {
       }
     };
 
+    const updateSpeaking = () => {
+      const { current, points, at } = history.snapshot();
+      const latest = points[points.length - 1];
+      const active = !!current && !!latest && at - latest.at < SPEAKING_FRESH_MS &&
+        current.micRms > current.quietThreshold;
+      const pill = speaking.current!;
+      pill.dataset.active = String(active);
+      pill.setAttribute("aria-hidden", String(!active));
+    };
     const update = () => {
       const { current: sample } = history.snapshot();
       traces.forEach(([key], i) => {
@@ -62,12 +74,13 @@ export default function MicMonitor({ history }: { history: MicHistory }) {
       lagState.current!.textContent = states[state];
       lagBar.current!.dataset.state = ms > 0 ? state : "idle";
       lagBar.current!.style.inlineSize = `${Math.min(100, ms / 100)}%`;
+      updateSpeaking();
       draw();
     };
     const unsubscribe = history.subscribe(update);
     update();
     // Advance the time axis through gaps without waking capture or the app.
-    const clock = window.setInterval(draw, 100);
+    const clock = window.setInterval(() => { updateSpeaking(); draw(); }, 100);
     const resize = typeof ResizeObserver === "function" ? new ResizeObserver(draw) : undefined;
     resize?.observe(el);
     const theme = new MutationObserver(draw);
@@ -90,6 +103,9 @@ export default function MicMonitor({ history }: { history: MicHistory }) {
         <span className="mic-monitor-lag-track" aria-hidden="true"><span ref={lagBar} /></span>
       </div>
     </dl>
-    <canvas ref={canvas} role="img" aria-label="Recent microphone level, calibrated noise floor and quiet threshold" />
+    <div className="mic-monitor-plot">
+      <span className="mic-monitor-speaking" ref={speaking} data-active="false" aria-hidden="true">SPEAKING</span>
+      <canvas ref={canvas} role="img" aria-label="Recent microphone level, calibrated noise floor and quiet threshold" />
+    </div>
   </div>;
 }
