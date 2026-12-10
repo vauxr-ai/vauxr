@@ -578,7 +578,7 @@ it("transfers only scalar ambient calibration into the Live worklet and stops it
   await act(async () => t.result.current.monitorMic(ambient.signal));
   expect(graphs[0].workletOptions?.processorOptions?.monitor).toBe(true);
   const onmessage = graphs[0].port.onmessage!;
-  const sample = { micRms: 0.005, noiseFloorRms: 0.005, quietThreshold: 0.0125, prerollMs: 0 };
+  const sample = { micRms: 0.005, noiseFloorRms: 0.005, quietThreshold: 0.0125, prerollMs: 0, prerollState: "idle" };
   onmessage({ data: sample });
   expect(report).toHaveBeenLastCalledWith(sample);
   await act(async () => { void t.result.current.start("browser", "scoped-token"); });

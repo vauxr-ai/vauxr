@@ -345,7 +345,10 @@ on mobile. Use Log and Monitor tabs without changing the pane size. Keep Copy
 and Clear on the Log tab and Close available on both. Auto-scroll only the
 monospace log stream. In Monitor, use a compact graph on the raised panel
 surface, with theme-aware mic, floor and gate traces and tabular dBFS/lag
-readouts. Do not add diagnostics to the main voice controls. Support pointer and keyboard resizing at the top separator,
+readouts. Show a thin lag bar with a text state: green Filling, red Draining,
+and neutral Holding or Idle. Keep the short rolling trace across tab changes;
+leave gaps when the microphone is inactive. Do not add diagnostics to the
+main voice controls. Support pointer and keyboard resizing at the top separator,
 clamped to 160 px–60% of the viewport (less on very short screens). Return focus
 to the toggle when closing.
 

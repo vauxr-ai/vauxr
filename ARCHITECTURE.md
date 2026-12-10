@@ -114,8 +114,11 @@ all-quiet hold or trims to 150 ms before the first retained activity. Buffered
 PCM drains in capture order at normal speed. The worklet detects quiet by RMS
 and peak against a local adaptive floor; it skips incoming quiet after roughly
 200 ms only while the FIFO drains. The browser can seed the worklet with the
-last idle calibration from already-granted local capture. Only scalar level,
-floor, gate and lag diagnostics go to the local Monitor tab. Standby discards
+last idle calibration from already-granted local capture. The worklet smooths
+approximately 55 ms nonzero room-level RMS windows, rising over about two
+seconds and falling faster; digital silence and speech-level windows do not
+train the floor. Only local scalar level, floor, gate and lag diagnostics
+(including FIFO state) reach the Monitor tab. Standby discards
 the backlog and resumes the same sender
 without the delay. Cold unsolicited replies do not open the mic. The browser
 does not use the physical device's WS PCM startup protocol.

@@ -95,19 +95,49 @@ test("speech resuming mid-drain is preserved and the quiet baseline splice is ra
   assert.deepEqual(played, float(retained.slice(0, played.length)));
 });
 
-test("monitor measures only scalars at 15–20 Hz and learns noise, not speech", () => {
+test("meter windows track varying room noise, ignore digital zero, and reject speech", () => {
   const pcm = processor(1000, { monitor: true });
-  assert.deepEqual(play(pcm, repeat(100, noise)), block(0, 1000));
+  const room = length => Array.from({ length }, (_, i) => block(i % 2 ? 0.0034 : 0.0065));
+  assert.deepEqual(play(pcm, room(100)), block(0, 1000));
   assert.ok(pcm.telemetry.length >= 15 && pcm.telemetry.length <= 20);
-  assert.deepEqual(Object.keys(pcm.telemetry.at(-1)), ["micRms", "noiseFloorRms", "quietThreshold", "prerollMs"]);
-  play(pcm, repeat(2402, noise));
-  const { noiseFloorRms, quietThreshold } = pcm.telemetry.at(-1);
-  assert.ok(noiseFloorRms > 0.0048 && noiseFloorRms < noise);
-  assert.ok(quietThreshold > noise && quietThreshold <= 0.03);
-  play(pcm, repeat(300, speech));
+  assert.deepEqual(Object.keys(pcm.telemetry.at(-1)), [
+    "micRms", "noiseFloorRms", "quietThreshold", "prerollMs", "prerollState",
+  ]);
+  play(pcm, room(104));
+  const settlingFloor = pcm.telemetry.at(-1).noiseFloorRms;
+  assert.ok(settlingFloor > 0.004 && settlingFloor < 0.0044);
+  play(pcm, room(396));
+  const { noiseFloorRms, quietThreshold, prerollState } = pcm.telemetry.at(-1);
+  assert.ok(noiseFloorRms > 0.005 && noiseFloorRms < 0.0053);
+  assert.ok(quietThreshold > 0.0065 && quietThreshold < 0.03);
+  assert.equal(prerollState, "idle");
+  play(pcm, repeat(300, 0.138));
+  play(pcm, repeat(300, 0));
+  play(pcm, repeat(300, 0.000009));
+  for (let i = 0; i < 300; i++) pcm.render(null, 10);
   assert.equal(pcm.telemetry.at(-1).noiseFloorRms, noiseFloorRms);
-  play(pcm, repeat(100, 0.001));
-  assert.ok(pcm.telemetry.at(-1).noiseFloorRms < 0.0027);
+  play(pcm, repeat(102, 0.0034));
+  assert.ok(pcm.telemetry.at(-1).noiseFloorRms < 0.0041);
+});
+
+test("reports filling, holding, draining and idle from the actual FIFO", () => {
+  const pcm = processor(1000, calibrated);
+  play(pcm, repeat(60, 0.138));
+  assert.equal(pcm.telemetry.at(-1).prerollState, "filling");
+  assert.equal(pcm.telemetry.at(-1).prerollMs, 600);
+  pcm.message("release");
+  play(pcm, repeat(6, 0.138));
+  assert.equal(pcm.telemetry.at(-1).prerollState, "holding");
+  assert.equal(pcm.telemetry.at(-1).prerollMs, 600);
+  play(pcm, repeat(24, 0.005));
+  assert.equal(pcm.telemetry.at(-1).prerollState, "draining");
+  assert.equal(pcm.telemetry.at(-1).prerollMs, 560);
+  play(pcm, repeat(6, 0.138));
+  assert.equal(pcm.telemetry.at(-1).prerollState, "holding");
+  assert.equal(pcm.telemetry.at(-1).prerollMs, 560);
+  play(pcm, repeat(78, 0.005));
+  assert.equal(pcm.telemetry.at(-1).prerollState, "idle");
+  assert.equal(pcm.telemetry.at(-1).prerollMs, 0);
 });
 
 test("standby discards queued audio and resume passes only fresh samples", () => {

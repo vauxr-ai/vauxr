@@ -5,6 +5,7 @@ export interface MicTelemetry {
   noiseFloorRms: number;
   quietThreshold: number;
   prerollMs: number;
+  prerollState: "filling" | "draining" | "holding" | "idle";
 }
 
 interface MicWorkletOptions {

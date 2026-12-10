@@ -5,6 +5,7 @@ import "./hooks/realtimeDiagnostics";
 import { ABORT_MESSAGE } from "./hooks/voiceProtocol";
 import { ownerFetch } from "./auth/api";
 import { SpeechSegmenter } from "./hooks/speechSegmenter";
+import { useMicHistory } from "./hooks/micHistory";
 import { useMicCalibration } from "./hooks/useMicCalibration";
 import { useRealtime } from "./hooks/useRealtime";
 import OwnerGate from "./auth/OwnerGate";
@@ -202,6 +203,7 @@ function OwnerApp() {
   }));
   const ws = useWebSocket(wsOpts, client.socket);
   const realtime = useRealtime(ws.sendJson, client.realtime);
+  const micHistory = useMicHistory(realtime.watchMic);
   const stopCalibration = useMicCalibration(powerRequested && modeLoaded && !micMuted && !chatOnly && !voiceConflict &&
     !talking && !followUpListening && (realtime.state === "stopped" || realtime.state === "standby"),
     realtime.monitorMic);
@@ -749,7 +751,7 @@ function OwnerApp() {
     ? realtime.transcriptTurns.map(turn => ({ id: turn.id, text: `${turn.role === "user" ? "You" : "Agent"}: ${turn.text}` }))
     : standardChat;
   const logPane = logOpen && companionOpen ? <LogPane entries={ws.log} state={ws.state}
-    transcript={talkMode === "realtime" ? realtime.transcript : transcript} watchMic={realtime.watchMic} onClear={ws.clearLog} onClose={closeLog} /> : null;
+    transcript={talkMode === "realtime" ? realtime.transcript : transcript} micHistory={micHistory} onClear={ws.clearLog} onClose={closeLog} /> : null;
 
   return (
     <Layout

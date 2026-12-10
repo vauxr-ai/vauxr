@@ -106,7 +106,8 @@ the backlog empties; continuous speech or background noise can keep it delayed.
 Standby discards the backlog, and resuming the same peer starts fresh. Cancel, disconnect, and mic mute discard pending audio.
 A cold unsolicited reply stays receive-only. Integrators can use
 `client.realtime.watchMic(listener)` for local scalar microphone level, noise
-floor, gate and queued duration; it does not enable capture.
+floor, gate, queued duration and buffer state (`filling`, `holding`, `draining`
+or `idle`); it does not enable capture.
 
 Live requires AudioWorklet support. Release waits for a negotiated, connected
 current peer and the gateway's existing `realtime.ready` control. Configure your

@@ -3,7 +3,8 @@ import CloseButton from "./CloseButton";
 import type { ConnectionState, LogEntry } from "../hooks/useWebSocket";
 import EventLog, { formatLogEntry } from "./EventLog";
 import StatusBar from "./StatusBar";
-import MicMonitor, { type WatchMic } from "./MicMonitor";
+import MicMonitor from "./MicMonitor";
+import type { MicHistory } from "../hooks/micHistory";
 
 const bounds = () => {
   const max = Math.floor(window.innerHeight * .6);
@@ -15,12 +16,12 @@ interface Props {
   entries: LogEntry[];
   state: ConnectionState;
   transcript: string;
-  watchMic: WatchMic;
+  micHistory: MicHistory;
   onClear: () => void;
   onClose: () => void;
 }
 
-export default function LogPane({ entries, state, transcript, watchMic, onClear, onClose }: Props) {
+export default function LogPane({ entries, state, transcript, micHistory, onClear, onClose }: Props) {
   const [tab, setTab] = useState<"log" | "monitor">("log");
   const [range, setRange] = useState(bounds);
   const [requested, setRequested] = useState(240);
@@ -102,7 +103,7 @@ export default function LogPane({ entries, state, transcript, watchMic, onClear,
     </div>
     <div className="log-pane-content" id="session-panel-monitor" role="tabpanel" aria-labelledby="session-tab-monitor"
       hidden={tab !== "monitor"} tabIndex={0}>
-      {tab === "monitor" && <MicMonitor watchMic={watchMic} />}
+      {tab === "monitor" && <MicMonitor history={micHistory} />}
     </div>
   </section>;
 }

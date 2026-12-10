@@ -15,7 +15,10 @@ an adaptive noise floor. It passes audio through directly once the backlog is
 empty.
 
 In the Voice Assistant, **Show Log → Monitor** displays local microphone RMS,
-noise floor, quiet threshold and queued duration. When voice is powered on
+noise floor, quiet threshold and queued duration. The lag indicator labels
+whether the buffer is Filling, Holding, Draining or Idle. Recent readings
+stay visible across tab switches; inactive microphone periods leave gaps.
+When voice is powered on
 and idle, calibration runs only if microphone permission is already granted.
 Muting the mic or powering off stops calibration. Opening the tab never
 requests permission, and its readings are not sent to the gateway.
