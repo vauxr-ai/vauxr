@@ -591,6 +591,9 @@ test("Log docks in the center on desktop and below Voice Assistant controls on m
   await log.getByRole("tab", { name: "Monitor" }).click();
   const graph = log.getByRole("img", { name: "Recent microphone level, calibrated noise floor and quiet threshold" });
   await expect(graph).toHaveCSS("background-color", "rgb(239, 237, 245)");
+  const lag = log.locator(".mic-monitor-lag");
+  const mic = log.locator('[data-trace="micRms"]');
+  expect((await lag.boundingBox())!.y).toBe((await mic.boundingBox())!.y);
   expect(await log.boundingBox()).toEqual(resized);
   await log.getByRole("tab", { name: "Monitor" }).press("ArrowLeft");
   await expect(log.getByRole("tab", { name: "Log" })).toBeFocused();
@@ -614,12 +617,25 @@ test("Log docks in the center on desktop and below Voice Assistant controls on m
   await capture(page, "log-390-open");
   await log.getByRole("tab", { name: "Monitor" }).click();
   await expect(graph).toHaveCSS("background-color", "rgb(36, 37, 43)");
+  // Exercise wider text metrics without depending on the runner's installed fonts.
+  await page.addStyleTag({ content: ".mic-monitor-values [data-trace] dt { letter-spacing: 1px; }" });
   for (const label of ["Noise Floor", "Speaking Gate"]) {
     const term = log.getByText(label, { exact: true });
     await expect(term).toBeVisible();
-    expect(await term.evaluate(el => el.getBoundingClientRect().height <= parseFloat(getComputedStyle(el).lineHeight) + 1)).toBe(true);
+    expect(await term.evaluate(el => {
+      const text = document.createRange();
+      text.selectNodeContents(el);
+      const box = el.getBoundingClientRect();
+      return [...text.getClientRects()].every(rect => rect.right <= box.right + 1)
+        && box.height <= parseFloat(getComputedStyle(el).lineHeight) + 1;
+    }), `${label} fits on one line`).toBe(true);
   }
   await expect(log.getByText(/^Lag ·/)).toBeVisible();
+  const mobileLag = (await lag.boundingBox())!;
+  const mobileMic = (await mic.boundingBox())!;
+  expect(mobileLag.y).toBeGreaterThan(mobileMic.y);
+  const readouts = (await log.locator(".mic-monitor-values").boundingBox())!;
+  expect(mobileLag.width).toBeCloseTo(readouts.width);
   expect(await log.boundingBox()).toEqual(phone);
   await resize.press("End");
   await expect(resize).toHaveAttribute("aria-valuenow", "506");

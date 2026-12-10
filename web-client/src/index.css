@@ -808,7 +808,7 @@
 }
 .mic-monitor-values {
   display: grid;
-  grid-template-columns: minmax(42px, 1fr) minmax(59px, 1fr) minmax(78px, 1fr) minmax(148px, 2fr);
+  grid-template-columns: repeat(3, minmax(max-content, 1fr)) minmax(148px, 2fr);
   gap: 4px;
   color: var(--muted);
   font-size: 11px;
@@ -825,8 +825,9 @@
 .mic-monitor-lag dt { grid-area: state; white-space: nowrap; }
 .mic-monitor-lag dd { grid-area: duration; }
 .mic-monitor-lag-track { grid-area: track; }
-@media (max-width: 384px) {
-  .mic-monitor-values { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+/* Give the readouts the full row before the fixed Lag controls compete for width. */
+@media (max-width: 420px) {
+  .mic-monitor-values { grid-template-columns: repeat(3, minmax(max-content, 1fr)); }
   .mic-monitor-lag { grid-column: 1 / -1; }
 }
 .mic-monitor-speaking {
