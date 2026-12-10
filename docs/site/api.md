@@ -1,6 +1,5 @@
 # API reference
 
-Reference for server source **25469df63362853a2a4daf18cc0a115c6626b6bf**.
 The portal HTTP authority (normally `http://localhost:8080`) serves these routes.
 This is not the device/agent WebSocket authority. IDs are opaque inventory IDs,
 not display names. Bodies and responses below are JSON unless stated otherwise.
@@ -10,7 +9,7 @@ not display names. Bodies and responses below are JSON unless stated otherwise.
 - [Devices, agents, webhooks and firmware](api-http-control.md)
 - [Owner authentication and provisioning](api-http-auth.md)
 - [Speech, settings and browser features](api-http-settings.md)
-- [Registered-route coverage ledger](https://github.com/vauxr-ai/vauxr/blob/docs/complete-api-reference/docs/site/api-http-coverage.json)
+- [Registered-route coverage ledger](https://github.com/vauxr-ai/vauxr/blob/develop/docs/site/api-http-coverage.json)
 
 ## Authentication and shared failures
 
@@ -71,11 +70,9 @@ API. aiohttp GET registrations implicitly accept HEAD except firmware capability
 download, which explicitly disables HEAD. WebSocket upgrades and configurable
 realtime offer/signaling are transport reference scope, not HTTP management.
 
-## Evidence
+## Finding the handlers
 
-Registration roots: `src/vauxr/web/server.py:attach_http_routes`,
-`src/vauxr/server.py`; delegated registrars and exact locations appear in the
-ledger. Source links use the pinned revision in the ledger. Tests and the portal
-consumer (`web-client/src`) were inspected alongside handlers; see the ledger for
-checks and explicit limitations. This reference describes implemented behavior,
-not a promise that optional providers or media services are available.
+`src/vauxr/web/server.py:attach_http_routes` and `src/vauxr/server.py` register
+the routes. The [coverage guide](api-coverage.md) links to ledgers that map routes
+to handlers, consumers, and tests. Routes that depend on optional providers or
+media services require those services to be configured.

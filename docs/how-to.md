@@ -96,7 +96,7 @@ are spoken individually. New pairing requests use these server-owned prompts.
 **Expected outcome:** the saved text remains after refresh. If validation fails,
 correct the placeholder/length instead of editing enrollment proofs. If audio is
 unavailable, inspect the selected global TTS deployment; do not publish pairing
-codes or audio to a public URL. [Architecture](../ARCHITECTURE.md#guided-physical-device-pairing)
+codes or audio to a public URL. [Architecture](site/architecture.md#guided-physical-device-pairing)
 owns the audio envelope and synthesis limits.
 
 ## Recover an owner-origin mismatch
@@ -150,7 +150,7 @@ Stop/abort before replacing a turn. Cancellation is cooperative and does not
 necessarily cancel remote agent/tool work. Check external action status before
 retrying an uncertain prompt. Persistent retry, bounded producer queues and
 terminal `audio.end` on every STT failure are not universal guarantees; known
-limits are collected in the [explanation](../ARCHITECTURE.md).
+limits are collected in the [explanation](site/architecture.md).
 
 ## Browser on another machine or address
 

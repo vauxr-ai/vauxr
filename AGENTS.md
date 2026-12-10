@@ -3,7 +3,7 @@
 ## Cursor Cloud specific instructions
 
 ### Environment notes
-- This repo is a **Python 3.12** project (aiohttp); see the [maintainer module map](ARCHITECTURE.md#runtime-boundaries).
+- This repo is a **Python 3.12** project (aiohttp); see the [maintainer module map](docs/site/architecture.md#runtime-boundaries).
 - The base VM has `python3` (no `python` alias) and no `python3-venv`, so dependencies are
   installed into system Python with `pip --break-system-packages` (handled by the update
   script). Use `python3`, not `python`.
@@ -44,7 +44,7 @@
 
 ## Shared contributor guidance
 
-Read [ARCHITECTURE.md](ARCHITECTURE.md) for system boundaries and protocols before
+Read [the architecture guide](docs/site/architecture.md) for system boundaries and protocols before
 coding. Vauxr is a self-hosted
 asyncio/aiohttp voice gateway connecting devices to STT, LLM and TTS backends.
 

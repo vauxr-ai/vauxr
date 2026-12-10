@@ -1,7 +1,6 @@
 # Owner authentication and provisioning
 
-[HTTP conventions](api.md). Source revision
-`25469df63362853a2a4daf18cc0a115c6626b6bf`. Provisioning routes are versioned,
+Follow the [HTTP conventions](api.md). Provisioning routes use versioned,
 strict object contracts: no query string, duplicate JSON keys or extra/missing
 fields. Requests use application/json, at most 4096 bytes within 10 seconds.
 All require the configured authority and transport; an Origin, if present, must
