@@ -1,16 +1,21 @@
 // Real Chromium Opus/RTP and the production hook, with a synthetic local sender.
-// No provider traffic, microphone, recordings, traces or screenshots.
+// Synthetic microphone and speaker tones; no provider traffic, recordings or traces.
 import { test, expect, login, seedRealtimeAgent } from "./auth-fixture";
 
 test("realtime playback survives transcript overlap and restart with bounded diagnostics", async ({ page, server }) => {
   test.setTimeout(60000);
   await page.addInitScript(() => {
-    const state = { peers: [] as RTCPeerConnection[], contexts: [] as AudioContext[] };
+    const state = { peers: [] as RTCPeerConnection[], contexts: [] as AudioContext[], mic: undefined as OscillatorNode | undefined, tap: undefined as AnalyserNode | undefined };
     (window as any).loopback = state;
     navigator.mediaDevices.getUserMedia = async () => {
       const ctx = new AudioContext(); state.contexts.push(ctx);
+      const destination = ctx.createMediaStreamDestination();
+      const tone = ctx.createOscillator(); tone.frequency.value = 660;
+      const gain = ctx.createGain(); gain.gain.value = .25;
+      tone.connect(gain).connect(destination); tone.start();
+      state.mic = tone;
       await ctx.resume();
-      return ctx.createMediaStreamDestination().stream;
+      return destination.stream;
     };
     (window as any).answerLoopback = async (offer: RTCSessionDescriptionInit) => {
       const pc = new RTCPeerConnection(); state.peers.push(pc);
@@ -19,6 +24,13 @@ test("realtime playback survives transcript overlap and restart with bounded dia
       const gain = ctx.createGain(); gain.gain.value = .1;
       const destination = ctx.createMediaStreamDestination();
       tone.connect(gain).connect(destination); tone.start(); await ctx.resume();
+      pc.ontrack = ({ track }) => {
+        const analyser = ctx.createAnalyser();
+        const sink = ctx.createGain();
+        sink.gain.value = 0;
+        ctx.createMediaStreamSource(new MediaStream([track])).connect(analyser).connect(sink).connect(ctx.destination);
+        state.tap = analyser;
+      };
       pc.addTrack(destination.stream.getAudioTracks()[0], destination.stream);
       pc.ondatachannel = e => { e.channel.onmessage = () => {}; };
       await pc.setRemoteDescription(offer);
@@ -43,7 +55,7 @@ test("realtime playback survives transcript overlap and restart with bounded dia
     const body = route.request().postDataJSON();
     const answer = await page.evaluate(offer => (window as any).answerLoopback(offer), { type: "offer", sdp: body.sdp });
     await route.fulfill({ json: answer });
-    socket.send(JSON.stringify({ type: "realtime.ready" }));
+    expect(Object.keys(body).sort()).toEqual(["device_id", "sdp", "type"]);
   });
   seedRealtimeAgent(server);
   await server.restart();
@@ -61,8 +73,41 @@ test("realtime playback survives transcript overlap and restart with bounded dia
     await expect.poll(async () => (await snapshot()).some((e: any) => e.event === "playback.playing")).toBe(true);
     await expect.poll(async () => (await snapshot()).filter((e: any) => e.event === "inbound-rtp").length).toBeGreaterThanOrEqual(2);
     const send = (message: Record<string, unknown>) => socket.send(JSON.stringify(message));
-    const deviceState = talk.locator(".emulator-state");
+    const micStats = () => page.evaluate(async () => {
+      const stats = await (window as any).loopback.peers.at(-1).getStats();
+      const inbound = [...stats.values()].find(s => s.type === "inbound-rtp" && s.kind === "audio");
+      const tap = (window as any).loopback.tap as AnalyserNode;
+      const pcm = new Float32Array(tap.fftSize);
+      tap.getFloatTimeDomainData(pcm);
+
+      return { packets: inbound?.packetsReceived ?? 0, peak: Math.max(...pcm.map(Math.abs)) };
+    });
+    await expect.poll(async () => (await micStats()).packets).toBeGreaterThan(5);
+    expect((await micStats()).peak).toBeLessThan(0.005);
+    // Stop the only tone source before ready; anything heard later was captured early.
+    await page.evaluate(() => (window as any).loopback.mic.stop());
+    await page.waitForTimeout(150);
+    expect((await micStats()).peak).toBeLessThan(0.005);
+    const stage = talk.locator(".emulator-stage");
+    const deviceState = stage.locator(".emulator-state");
     const header = page.locator(".companion-header [role=status]");
+    await expect(stage).toHaveAttribute("data-state", "listening");
+    await expect(deviceState).toHaveText("Live listening");
+    await expect(header).toHaveText("You can start speaking");
+    const geometry = () => Promise.all([header, deviceState, stage.locator(".emulator-face")].map(
+      locator => locator.evaluate(el => {
+        const { x, y, width, height } = el.getBoundingClientRect();
+        return { x, y, width, height, whiteSpace: getComputedStyle(el).whiteSpace };
+      }),
+    ));
+    const connecting = await geometry();
+    expect(connecting.slice(0, 2).map(line => line.whiteSpace)).toEqual(["nowrap", "nowrap"]);
+    send({ type: "realtime.ready" });
+    await expect.poll(async () => (await micStats()).peak).toBeGreaterThan(0.025);
+    await expect(deviceState).toHaveText("Live listening");
+    await expect(header).toHaveText("Listening");
+    await expect(stage).toHaveAttribute("data-state", "listening");
+    expect(await geometry()).toEqual(connecting);
     const transcript = page.locator(".chat-card");
     await expect(deviceState).toHaveText("Live listening");
     send({ type: "transcript", text: "Stale Standard transcript" });

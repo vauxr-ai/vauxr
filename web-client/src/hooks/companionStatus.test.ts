@@ -43,3 +43,9 @@ it("lets active Live media state take precedence over Standard WS state", () => 
   expect(companionStatus({ ...ready, realtime: "standby", state: "speaking" })).toMatch(/^Standby/);
   expect(companionStatus({ ...ready, realtime: "playback", state: "processing" })).toBe("Live reply · Mic off");
 });
+
+it("keeps the idle header brief and preserves the existing Live startup cue", () => {
+  expect(companionStatus(ready)).toBe("Idle");
+  expect(companionStatus({ ...ready, outputMuted: true })).toBe("Idle");
+  expect(companionStatus({ ...ready, realtime: "connecting", capturing: true })).toBe("You can start speaking");
+});

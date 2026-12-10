@@ -86,7 +86,7 @@ for (const width of [390, 1280]) {
     const off = await geometry();
     const power = page.getByRole("switch", { name: "Power" });
     await power.click();
-    await expect(header).toHaveText("Ready · On-device wake active");
+    await expect(header).toHaveText("Idle");
     await expect(panel.getByText(/On-device wake word ready/)).toBeVisible();
     expect(await geometry()).toEqual(off);
     const settingsTop = await top(panel.getByText("Wake phrase", { exact: true }));
@@ -586,6 +586,17 @@ test("Log docks in the center on desktop and below Voice Assistant controls on m
   await expect(resize).toHaveAttribute("aria-valuenow", "506");
   await resize.press("ArrowDown");
   await capture(page, "log-1280-resized");
+  await page.getByLabel("Appearance").selectOption("light");
+  const resized = await log.boundingBox();
+  await log.getByRole("tab", { name: "Monitor" }).click();
+  const graph = log.getByRole("img", { name: "Recent microphone level, calibrated noise floor and quiet threshold" });
+  await expect(graph).toHaveCSS("background-color", "rgb(239, 237, 245)");
+  const lag = log.locator(".mic-monitor-lag");
+  const mic = log.locator('[data-trace="micRms"]');
+  expect((await lag.boundingBox())!.y).toBe((await mic.boundingBox())!.y);
+  expect(await log.boundingBox()).toEqual(resized);
+  await log.getByRole("tab", { name: "Monitor" }).press("ArrowLeft");
+  await expect(log.getByRole("tab", { name: "Log" })).toBeFocused();
   await log.getByRole("button", { name: "Copy", exact: true }).click();
   await expect(log.getByText("Log copied.")).toBeVisible();
   expect(await page.evaluate(() => navigator.clipboard.readText())).toMatch(/TX|SYS|RX/);
@@ -604,12 +615,83 @@ test("Log docks in the center on desktop and below Voice Assistant controls on m
   expect(phone.x).toBeGreaterThanOrEqual(0);
   expect(phone.x + phone.width).toBeLessThanOrEqual(390);
   await capture(page, "log-390-open");
+  await log.getByRole("tab", { name: "Monitor" }).click();
+  await expect(graph).toHaveCSS("background-color", "rgb(36, 37, 43)");
+  // Exercise wider text metrics without depending on the runner's installed fonts.
+  await page.addStyleTag({ content: ".mic-monitor-values [data-trace] dt { letter-spacing: 1px; }" });
+  for (const label of ["Noise Floor", "Speaking Gate"]) {
+    const term = log.getByText(label, { exact: true });
+    await expect(term).toBeVisible();
+    expect(await term.evaluate(el => {
+      const text = document.createRange();
+      text.selectNodeContents(el);
+      const box = el.getBoundingClientRect();
+      return [...text.getClientRects()].every(rect => rect.right <= box.right + 1)
+        && box.height <= parseFloat(getComputedStyle(el).lineHeight) + 1;
+    }), `${label} fits on one line`).toBe(true);
+  }
+  await expect(log.getByText(/^Lag ·/)).toBeVisible();
+  const mobileLag = (await lag.boundingBox())!;
+  const mobileMic = (await mic.boundingBox())!;
+  expect(mobileLag.y).toBeGreaterThan(mobileMic.y);
+  const readouts = (await log.locator(".mic-monitor-values").boundingBox())!;
+  expect(mobileLag.width).toBeCloseTo(readouts.width);
+  expect(await log.boundingBox()).toEqual(phone);
   await resize.press("End");
   await expect(resize).toHaveAttribute("aria-valuenow", "506");
   await capture(page, "log-390-resized");
   await resize.press("Escape");
   await expect(log).toHaveCount(0);
   await expect(toggle).toBeFocused();
+});
+
+test("Monitor reads local idle calibration only with permission and clears on mute", async ({ page, server }) => {
+  await page.setViewportSize({ width: 1280, height: 844 });
+  await login(page, server);
+  await page.getByRole("switch", { name: "Power", checked: false }).click();
+  await expect(page.getByLabel("Conversation agent")).toBeEnabled();
+  await page.getByRole("button", { name: "Show Log" }).click();
+  await page.getByRole("tab", { name: "Monitor" }).click();
+  const monitor = page.getByRole("tabpanel", { name: "Monitor" });
+  await expect(monitor.getByText("—")).toHaveCount(4);
+  expect(await page.evaluate(() => (window as any).voiceTest.tracks.length)).toBe(0);
+
+  await page.context().grantPermissions(["microphone"], { origin: server.origin });
+  await expect.poll(() => page.evaluate(() => (window as any).voiceTest.tracks.length)).toBe(1);
+  await page.evaluate(() => { (window as any).voiceTest.gain.gain.value = Math.SQRT2 * 0.005; });
+  await expect(monitor.locator('[data-trace="micRms"] dd')).toHaveText("-46 dBFS");
+  await expect(monitor.getByText("0 ms", { exact: true })).toBeVisible();
+  const pill = monitor.getByText("SPEAKING", { exact: true });
+  const graph = monitor.getByRole("img");
+  await expect(pill).toBeHidden();
+  await expect(pill).toHaveAttribute("aria-hidden", "true");
+  const geometry = () => Promise.all([pill.boundingBox(), graph.boundingBox(), monitor.boundingBox()]);
+  const quietGeometry = await geometry();
+  const lag = monitor.locator(".mic-monitor-lag");
+  const track = lag.locator(".mic-monitor-lag-track");
+  const lagBox = (await lag.boundingBox())!;
+  const trackBox = (await track.boundingBox())!;
+  const pillBox = (await pill.boundingBox())!;
+  expect(trackBox.x).toBeCloseTo(lagBox.x);
+  expect(trackBox.width).toBeCloseTo(lagBox.width);
+  expect(pillBox.x + pillBox.width).toBeCloseTo(lagBox.x + lagBox.width);
+  expect(pillBox.y + pillBox.height).toBeLessThanOrEqual(trackBox.y);
+
+  await page.evaluate(() => { (window as any).voiceTest.gain.gain.value = Math.SQRT2 * 0.138; });
+  await expect(pill).toBeVisible();
+  await expect(pill).toHaveAttribute("aria-hidden", "false");
+  expect(await geometry()).toEqual(quietGeometry);
+  await page.evaluate(() => { (window as any).voiceTest.gain.gain.value = Math.SQRT2 * 0.005; });
+  await expect(pill).toBeHidden();
+  expect(await geometry()).toEqual(quietGeometry);
+  await page.evaluate(() => { (window as any).voiceTest.gain.gain.value = Math.SQRT2 * 0.138; });
+  await expect(pill).toBeVisible();
+
+  await page.getByRole("button", { name: "Mute microphone", exact: true }).click();
+  await expect(pill).toBeHidden();
+  await expect(pill).toHaveAttribute("aria-hidden", "true");
+  await expect(monitor.getByText("—")).toHaveCount(4);
+  expect(await page.evaluate(() => (window as any).voiceTest.tracks[0].readyState)).toBe("ended");
 });
 
 test("Chat opens at the latest message and follows only near the bottom", async ({ page, server }) => {
@@ -765,4 +847,66 @@ test("local sound effects stay off across reload without muting Standard voice",
   reply(true);
   await expect.poll(buffers).toEqual([1600]);
   await expect(page.getByRole("button",{name:"Mute output"})).toBeEnabled();
+});
+
+test("boot chime and ripple play once per explicit power cycle, not on automatic reconnect", async ({ page, server }) => {
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await page.addInitScript(() => {
+    const boot = { chimes: 0, rippleFrames: 0 };
+    Object.assign(window, { bootTest: boot });
+    const create = BaseAudioContext.prototype.createBuffer;
+    BaseAudioContext.prototype.createBuffer = function(channels, length, rate) {
+      if (channels === 1 && length === 24000 && rate === 16000) boot.chimes++;
+      return create.call(this, channels, length, rate);
+    };
+    const paint = CanvasRenderingContext2D.prototype.putImageData;
+    CanvasRenderingContext2D.prototype.putImageData = function(...args: Parameters<typeof paint>) {
+      // The base ring uses image data only for lake ripples, not its steady or connecting gradient.
+      if (this.canvas.matches(".emulator-ring > canvas:first-child")) boot.rippleFrames++;
+      return Reflect.apply(paint, this, args);
+    };
+  });
+
+  let hellos = 0;
+  let drop!: () => Promise<void>;
+  let authenticateRetry!: () => void;
+  await page.routeWebSocket(/\/device$/, ws => {
+    ws.onMessage(raw => {
+      if (typeof raw !== "string" || JSON.parse(raw).type !== "hello") return;
+      const authenticate = () => ws.send(JSON.stringify({ type: "hello" }));
+      hellos++;
+      if (hellos === 1) drop = () => ws.close({ code: 1012, reason: "test restart" });
+      if (hellos === 2) authenticateRetry = authenticate;
+      else authenticate();
+    });
+  });
+  await login(page, server);
+  const power = page.getByRole("switch", { name: "Power" });
+  const stage = page.locator(".emulator-stage");
+  const sampleBoot = () => page.evaluate(() => (window as unknown as {
+    bootTest: { chimes: number; rippleFrames: number };
+  }).bootTest);
+  await power.click();
+  await expect(stage).toHaveAttribute("data-state", "idle");
+  await expect.poll(async () => (await sampleBoot()).chimes).toBe(1);
+  await expect.poll(async () => (await sampleBoot()).rippleFrames).toBeGreaterThan(0);
+
+  await drop();
+  await expect.poll(() => hellos).toBe(2);
+  await expect(power).toHaveAttribute("aria-checked", "true");
+  await expect(stage).toHaveAttribute("data-state", "connecting");
+  const beforeRetry = await sampleBoot();
+  authenticateRetry();
+  await expect(stage).toHaveAttribute("data-state", "idle");
+  await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+  expect(await sampleBoot()).toEqual({ chimes: 1, rippleFrames: beforeRetry.rippleFrames });
+
+  await power.click();
+  await expect(power).toHaveAttribute("aria-checked", "false");
+  await expect(stage).toHaveAttribute("data-state", "disconnected");
+  await power.click();
+  await expect(stage).toHaveAttribute("data-state", "idle");
+  await expect.poll(() => hellos).toBe(3);
+  await expect.poll(async () => (await sampleBoot()).chimes).toBe(2);
+  await expect.poll(async () => (await sampleBoot()).rippleFrames).toBeGreaterThan(beforeRetry.rippleFrames);
 });

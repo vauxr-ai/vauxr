@@ -290,7 +290,9 @@ outer falloff. Keep the compact dock dimensions unchanged. Set twelve
 virtual LEDs behind one recessed smoked diffuser, with no
 individual dots or spill over the bezel. Keep the unlit channel visible in both
 themes and layouts. A red scan indicates connecting; the 1.5-second boot ripple
-starts with the local chime trigger even when Sound Effects are disabled.
+starts with the first authenticated connection after Power On, even when Sound
+Effects are disabled. Automatic reconnect keeps the connecting indication but
+does not replay the chime or ripple.
 Startup and standby launch damped, concentric lake crests from seeded points
 midway across the diffuser, shifting aqua → cerulean → violet → magenta.
 Standby leaves a quiet pause between impacts, about 3.55 seconds apart.
@@ -298,8 +300,8 @@ Retain the Standard rainbow sweep, organic Live wave, three purple processing
 lobes, blue speaking, orange follow-up, magenta announcement, steady red mute,
 and three red error blinks. Keep the state
 readable in text without relying on the LEDs. Reserve a single line for the
-header status and wheel state, and keep the wake status slot below the gestures
-when detection is disarmed. Truncate only visually; keep the full live status
+header status and wheel state. Show **Idle** in the idle header; show wake
+readiness separately below the wheel and keep its slot when detection is disarmed. Truncate only visually; keep the full live status
 text. With reduced motion, use steady channel colors and instant switch changes. Play
 local boot and gesture feedback through the same volume and output-mute
 controls as regular playback.
@@ -339,8 +341,18 @@ blank text or a disconnected browser.
 
 Use a compact Show Log toggle rather than inline browser diagnostics. Dock the
 Log at the bottom of the center workspace on desktop, below the voice controls
-on mobile. Keep Copy, Clear, and Close in the header and auto-scroll only the
-monospace stream. Support pointer and keyboard resizing at the top separator,
+on mobile. Use Log and Monitor tabs without changing the pane size. Keep Copy
+and Clear on the Log tab and Close available on both. Auto-scroll only the
+monospace log stream. In Monitor, use a compact graph on the raised panel
+surface, with theme-aware Mic, Noise Floor and Speaking Gate traces and
+tabular dBFS/lag readouts. Show a thin lag bar with a text state: green Filling, red Draining,
+and neutral Holding or Idle. Keep the short rolling trace across tab changes;
+leave gaps when the microphone is inactive. Reserve a fixed-size slot for a
+SPEAKING pill beside the Lag readout, above its track. Let the Lag readout
+span the row on narrow screens. Show the pill only while fresh microphone RMS
+is above the quiet threshold. Keep the hidden pill out of the accessibility tree.
+Do not add diagnostics to the main voice controls. Support pointer and
+keyboard resizing at the top separator,
 clamped to 160 px–60% of the viewport (less on very short screens). Return focus
 to the toggle when closing.
 

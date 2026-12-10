@@ -103,8 +103,25 @@ The current physical-device startup is **ordered PCM streaming**, not the old
 
 `StartupAudio` bounds retained audio to 15 seconds and setup to 20 seconds; paced
 drain has a separate calculated timeout. These are implementation bounds, not
-end-to-end latency promises. Browser/provider-specific live mode also exists in
-`realtime/live.py`; it must not be confused with the standard Wyoming/channel path.
+end-to-end latency promises.
+
+Browser Live uses a separate path: `createRealtime()` attaches the mic to the
+`live-preroll` AudioWorklet and sends its Web Audio destination track over WebRTC.
+The worklet holds the latest 10 seconds of PCM while the peer connects. Release
+requires an applied SDP answer, a connected current peer, and the existing
+`realtime.ready` control after that peer has sent its offer. Release drops an
+all-quiet hold or trims to 150 ms before the first retained activity. Buffered
+PCM drains in capture order at normal speed. The worklet detects quiet by RMS
+and peak against a local adaptive floor; it skips incoming quiet after roughly
+200 ms only while the FIFO drains. The browser can seed the worklet with the
+last idle calibration from already-granted local capture. The worklet smooths
+approximately 55 ms nonzero room-level RMS windows, rising over about two
+seconds and falling faster; digital silence and speech-level windows do not
+train the floor. Only local scalar level, floor, gate and lag diagnostics
+(including FIFO state) reach the Monitor tab. Standby discards
+the backlog and resumes the same sender
+without the delay. Cold unsolicited replies do not open the mic. The browser
+does not use the physical device's WS PCM startup protocol.
 
 ### Asynchronous voice follow-up
 
