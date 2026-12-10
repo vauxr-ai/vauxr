@@ -1500,3 +1500,9 @@ button.icon-close {
 .mic-monitor-lag-track > span { display: block; block-size: 100%; background: var(--muted); }
 .mic-monitor-lag-track > [data-state="filling"] { background: rgb(var(--status-ok-ink)); }
 .mic-monitor-lag-track > [data-state="draining"] { background: rgb(var(--status-error)); }
+
+/* Neutral controls share the Voice Assistant's border-hover and inset press. */
+:is(button.icon-close, button.refresh-button, button.neutral-action, .companion .emulator-audio-toggle, .modal-actions > button:not(.button-primary), .agent-actions-list button):hover:not(:disabled) { border-color: var(--accent); }
+:is(button.icon-close, button.refresh-button, button.neutral-action, .companion .emulator-audio-toggle, .modal-actions > button:not(.button-primary), .agent-actions-list button):active:not(:disabled) { box-shadow: inset 0 2px 5px var(--line); }
+
+.agent-actions > summary:active { box-shadow: inset 0 2px 5px var(--line); }
