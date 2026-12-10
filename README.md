@@ -20,7 +20,7 @@ synthesis services for Standard voice. OpenClaw is supported through the
 | Learn the system | [First control-plane success](docs/tutorial.md) |
 | Complete a task | [Setup, integration and recovery guides](docs/how-to.md) |
 | Look up a contract | [HTTP API](docs/http-api.md), [interface reference](docs/reference.md), [configuration](docs/configuration.md) |
-| Understand design decisions | [Architecture](ARCHITECTURE.md) |
+| Understand design decisions | [Architecture](docs/site/architecture.md) |
 
 Building a browser voice device with `@vauxr/sdk`? Start with the [browser client guide](docs/site/browser-client.md).
 
@@ -119,7 +119,7 @@ Shared device/channel tokens grant no access; legacy configuration is not
 migrated automatically. Verify compatible server, plugin and firmware revisions
 before upgrading.
 
-Other backends can implement the [agent protocol](ARCHITECTURE.md).
+Other backends can implement the [agent protocol](docs/site/api-transports.md#integration-websocket-agent).
 
 ## License
 

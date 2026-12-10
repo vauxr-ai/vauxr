@@ -1,4 +1,4 @@
-# Vauxr — system explanation
+# Vauxr architecture
 
 Vauxr is a Python 3.12 asyncio/aiohttp voice gateway. One application serves
 HTTP management, device WebSockets and integration WebSockets; optional in-process
@@ -10,8 +10,9 @@ can operate without cloud APIs; selecting a hosted provider requires its service
 
 ```mermaid
 flowchart LR
-    D[Device or browser] -->|/ws control and PCM| S[vauxr.server]
-    D -->|/api/offer and WebRTC| R[vauxr.realtime]
+    D[Device or browser] -->|/device WebSocket control and PCM| S[vauxr.server]
+    D -->|/api/offer SDP signaling when needed| R[vauxr.realtime]
+    D <-->|WebRTC RTP audio| R
     W[React owner portal] -->|same-origin /api| H[vauxr.web]
     S --> P[vauxr.pipeline]
     P --> A[vauxr.agents]
@@ -40,7 +41,7 @@ configuration, credentials, speech and routing before serving traffic.
 | `src/vauxr/speech/` | Server-owned deployments, immutable selections, Wyoming/OpenAI adapters |
 | `src/vauxr/devices/` | Device config, connected registry, metrics, firmware delivery |
 | `src/vauxr/settings/`, `src/vauxr/plugins/` | Provider secrets/settings and bundled integration distribution |
-| `packages/sdk/` | JavaScript/TypeScript platform SDK (browser device transport and media adapters); see the [browser client guide](docs/site/browser-client.md) |
+| `packages/sdk/` | JavaScript/TypeScript platform SDK (browser device transport and media adapters); see the [browser client guide](browser-client.md) |
 | `web-client/src/` | React management portal and separately enrolled browser voice identity |
 
 ## Authority and persistence
@@ -59,10 +60,9 @@ owner session, not a shared device token. Cookie-authenticated mutations require
 Origin and CSRF checks. Devices and integrations have separate scoped bearer
 credentials. Device operations bind to the authenticated device ID; display names
 are metadata, never routing identities. Current credential generation and live
-socket ownership are rechecked during use. Use [`auth/policy.py`](src/vauxr/auth/policy.py),
-[`web/owner.py`](src/vauxr/web/owner.py) and
-[`provisioning/`](src/vauxr/provisioning/) as the current implementation evidence. The [README](README.md#quick-start)
-owns owner setup; [configuration](docs/configuration.md) owns persistence rules.
+socket ownership are rechecked during use. Use [`auth/policy.py`](https://github.com/vauxr-ai/vauxr/blob/develop/src/vauxr/auth/policy.py),
+[`web/owner.py`](https://github.com/vauxr-ai/vauxr/blob/develop/src/vauxr/web/owner.py) and
+[`provisioning/`](https://github.com/vauxr-ai/vauxr/tree/develop/src/vauxr/provisioning) for implementation details. The [quick start](start.md) covers owner setup; [configuration](https://github.com/vauxr-ai/vauxr/blob/develop/docs/configuration.md) owns persistence rules.
 
 Browser voice persists its non-exportable Ed25519 private key and scoped device
 credential in IndexedDB. Durable save/readback precedes credential ACK. Management
@@ -108,13 +108,13 @@ end-to-end latency promises. Browser/provider-specific live mode also exists in
 
 ### Asynchronous voice follow-up
 
-An authenticated integration can send an [asynchronous follow-up](docs/site/api-transports.md#asynchronous-voice-follow-up)
+An authenticated integration can send an [asynchronous follow-up](api-transports.md#asynchronous-voice-follow-up)
 to its selected device without an outstanding voice turn. The server binds
 delivery and deduplication to that enrolled connection. A busy device can hold
 a reply briefly; a lost route, replacement connection or new prompt during a
 listening hold does not move the reply to another speaker.
 
-![Server follow-up flow: one addressed device, two playback paths](docs/diagrams/agent-followup.svg)
+![Server follow-up flow: one addressed device, two playback paths](https://raw.githubusercontent.com/vauxr-ai/vauxr/develop/docs/diagrams/agent-followup.svg)
 
 Standard and older Realtime devices receive WebSocket PCM. The server paces
 against a rolling estimate of buffered audio and waits for its estimated drain
@@ -126,7 +126,7 @@ the peer. The server waits for readiness and output drain rather than treating
 a wake or media connection as completed playback. Once attempted, native delivery
 does not fall back to WebSocket PCM. If the device later closes the peer after
 its warm idle timeout, it can report `warm_taper_expired` as a
-[stop diagnostic](docs/site/api-transports.md#realtime-stop-diagnostics).
+[stop diagnostic](api-transports.md#realtime-stop-diagnostics).
 That reason does not affect cleanup.
 
 If a Live consultation yields without a result, the orchestration gets a private,
@@ -137,7 +137,7 @@ delivery, if requested, is a separate follow-up addressed to the device.
 
 Standard turns resolve a speech selection at turn start. Deployments/endpoints
 are server-owned; management clients select IDs. See
-[speech configuration](docs/configuration.md) for inheritance and readiness limits.
+[speech configuration](https://github.com/vauxr-ai/vauxr/blob/develop/docs/configuration.md) for inheritance and readiness limits.
 Realtime segmentation settings in `devices/settings.py` currently return shared
 defaults despite accepting `device_id`: idle segmentation is 1000 ms, sentence
 segmentation takes precedence if enabled. The shared default taper is 8000 ms
@@ -160,7 +160,7 @@ not send backend cancellation (`AgentServer.realtime_request`). Do not assume
 media teardown means an agent/tool operation was cancelled remotely. Direct chat
 also lacks an overall response deadline and does not race device abort; output
 ownership suppresses stale writes but does not guarantee abandoned-work cleanup.
-A failed delayed direct reconnect can stop retries. See the [bounded findings](docs/maintainer-review-2026-11-09.md#additional-bounded-findings).
+A failed delayed direct reconnect can stop retries.
 
 ## Run, package and verify
 
@@ -174,7 +174,7 @@ installs using the optional extra pinned to Pipecat 1.9.0. The default Docker
 image installs WebRTC and ACME support, builds the UI, and runs as UID/GID
 100:101 to preserve older volume ownership. The optional Docker setup uses bridge networking
 with WebRTC explicitly disabled and connects to separately managed speech services.
-See [README](README.md) for installation and TLS setup.
+See the [quick start](start.md) for installation and the [repository README](https://github.com/vauxr-ai/vauxr/blob/develop/README.md#quick-start) for Docker and TLS setup.
 
 CI runs backend tests with realtime dependencies, requires non-skipped media-authority
 coverage, and runs web unit tests, container ownership smoke, design gates and
@@ -192,7 +192,7 @@ recovery from repeated lost replies. Physical pairing proves key possession and 
 matching-code ceremony, not hardware attestation or independent dual approval.
 Revocation tombstones survive credential-record restoration, not arbitrary full
 snapshot rollback. Generic LAN-mode integration APIs and provisioning differ in
-transport-boundary enforcement; see [authority distinctions](docs/maintainer-review-2026-11-09.md#authority-distinctions).
+transport-boundary enforcement; see [owner authentication and provisioning](api-http-auth.md).
 
 ### Guided physical-device pairing
 
@@ -271,5 +271,6 @@ text chat and conversation-agent selection require both a valid owner session
 and proof of the enrolled browser identity. Browsing Settings or selecting an
 agent to inspect does not send page content to the conversation agent.
 
-For guided practice see the [tutorial](docs/tutorial.md), for operational steps
-see [how-to guides](docs/how-to.md), and for exact limits see [reference](docs/reference.md).
+For guided practice, see the [tutorial](tutorial.md). For operational steps, see
+the [how-to guides](guides.md). For wire contracts, see the [API reference](api.md)
+and [transport reference](api-transports.md).

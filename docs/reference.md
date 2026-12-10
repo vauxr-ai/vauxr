@@ -55,7 +55,7 @@ a value. See [device inventory](http-api.md#devices) for the HTTP projection.
 
 For asynchronous replies, see the [follow-up frames and playback paths](site/api-transports.md#asynchronous-voice-follow-up).
 
-Names are display metadata, never identity keys. [Architecture](../ARCHITECTURE.md#realtime-cold-to-warm-handoff)
+Names are display metadata, never identity keys. [Architecture](site/architecture.md#realtime-cold-to-warm-handoff)
 explains WS-to-RTP ordering and why transport readiness differs from provider readiness.
 
 ## Resource and timing limits
