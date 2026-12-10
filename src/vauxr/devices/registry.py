@@ -85,7 +85,7 @@ def get_config_for(device_id: str) -> DeviceConfig:
     cfg = _configs.get(device_id, {})
     speech = get_store()
     mode = speech.voice_settings(device_id)["mode"]
-    if mode == "realtime" or "mode" in speech.devices.get(device_id, {}):
+    if mode == "live" or "mode" in speech.devices.get(device_id, {}):
         return {**cfg, "pipeline_mode": mode}
     return cfg
 

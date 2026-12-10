@@ -1,7 +1,7 @@
-"""OpenAI speech API adapter for Standard-mode TTS.
+"""OpenAI speech API adapter for Pipeline-mode TTS.
 
 Streams 24 kHz 16-bit mono PCM from ``/v1/audio/speech`` so a device can use
-the same ``marin``/``cedar`` voice in Standard mode and GPT-Live realtime mode.
+the same ``marin``/``cedar`` voice in Pipeline mode and GPT-Live realtime mode.
 The credential stays in the request header; it is never logged or returned.
 """
 
@@ -20,7 +20,7 @@ log = logging.getLogger("vauxr.openai_tts")
 ADAPTER = "openai"
 MODEL = "gpt-4o-mini-tts"
 SOURCE_RATE = 24000
-# Shared realtime voices first so the Standard default matches GPT-Live.
+# Shared realtime voices first so the Pipeline default matches GPT-Live.
 VOICES = ("marin", "cedar", "alloy", "ash", "ballad", "coral", "echo", "fable",
           "nova", "onyx", "sage", "shimmer", "verse")
 

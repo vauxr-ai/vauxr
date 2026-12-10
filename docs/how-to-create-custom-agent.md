@@ -25,7 +25,7 @@ uploader or arbitrary framework installer.
 
 The current local LangChain runtime executes Ollama profiles, not OpenAI
 profiles. A saved provider connection alone does not install or start a model.
-Local registered types currently support **Standard** voice mode, not Realtime.
+Local registered types currently support **Pipeline** voice mode, not Live.
 Voice also needs configured STT/TTS and an enrolled device; text setup is separate.
 
 ## 1. Create an instance
@@ -66,7 +66,7 @@ health check. [Runtime validation](../src/vauxr/agents/support.py) and
    browser/device's explicit assignment.
 2. Send a harmless text request, such as `Suggest three names for a kitchen herb
    garden`. Observe an actual reply before testing actions or voice.
-3. For voice, configure the agent's Standard pipeline and the device's speech
+3. For voice, configure the agent's Pipeline mode and the device's speech
    selection using [the speech task guide](how-to.md#change-speech-without-losing-the-working-selection).
    Start a new short turn and check transcript, reply and audible output separately.
 
@@ -120,7 +120,7 @@ outer `version: 1` object and existing entries:
   "name": "Garden assistant",
   "framework": "langchain",
   "implementation": "garden:build",
-  "supported_modes": ["standard"]
+  "supported_modes": ["pipeline"]
 }
 ```
 
@@ -129,7 +129,7 @@ letters, digits or hyphens (up to 64 characters). The implementation module uses
 letters, digits and underscores and exports callable `build`. Its return value
 must have exactly `system` (1–8000-character string) and `household` (boolean).
 The registry currently accepts exactly framework `langchain` and modes
-`["standard"]`. See the [registry validator](../src/vauxr/plugins/agents/__init__.py)
+`["pipeline"]`. See the [registry validator](../src/vauxr/plugins/agents/__init__.py)
 for all field constraints and the [shared runner](../src/vauxr/agents/langchain.py)
 for tool, cancellation and history behavior.
 
@@ -157,12 +157,12 @@ removing a definition leaves its instances unable to build that implementation.
 
 | Observation | Check / recovery |
 | --- | --- |
-| Type missing or registered definitions unavailable | Check the server build contains both module and catalog entry; validate ID, import, return shape and Standard-only modes; then refresh the dialog |
+| Type missing or registered definitions unavailable | Check the server build contains both module and catalog entry; validate ID, import, return shape and Pipeline-only modes; then refresh the dialog |
 | Create fails | Check nonempty name and current owner session; refresh inventory before retrying if the response was lost |
 | “Needs setup” or profile unavailable | Save a direct Ollama runtime or a valid Ollama profile on this instance; another instance's settings are not inherited |
 | Saved but no answer | Verify endpoint reachability from Vauxr, exact installed model, `/api/show` and `/api/chat` compatibility; configured status is not inference proof |
 | OpenAI unsupported | Choose Ollama; the shared runner does not execute OpenAI profiles |
-| Text works, voice does not | Check agent/device selection, Standard pipeline, STT/TTS and device playback independently |
+| Text works, voice does not | Check agent/device selection, Pipeline mode, STT/TTS and device playback independently |
 | Delete rejected | Select another default first; protected bundled agents cannot all be deleted |
 
 For route/auth details use [HTTP API](http-api.md#agents-not-legacy-channels)

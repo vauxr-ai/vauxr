@@ -92,7 +92,7 @@ export function ModelProviders({
         <p>
           Save a model connection once. Agent runtimes choose their own provider
           configuration in Agents. LangChain agents support Ollama profiles. OpenAI profiles can supply credentials
-          to Standard TTS without sharing voice or model selections.
+          to Pipeline TTS without sharing voice or model selections.
         </p>
       </div>
       <div className="settings-toolbar">
@@ -766,7 +766,7 @@ export function VoiceProviders({
                 ? "configured"
                 : "not configured"}
               . Realtime uses environment authentication; saved profiles
-              currently apply to Standard TTS and model connections.
+              currently apply to Pipeline TTS and model connections.
             </p>
           )}
           {dirty && <p role="status">Unsaved voice provider edits</p>}

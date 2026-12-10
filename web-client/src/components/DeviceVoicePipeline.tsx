@@ -1,3 +1,4 @@
+import { decodeSpeechView, encodeSpeechPatch } from "../browserVoice";
 import LoadingIndicator from "./LoadingIndicator";
 import VoiceSample, { type BrowserVoiceProps } from "./VoiceSample";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
@@ -11,7 +12,7 @@ type Selection = { mode?: string | null; stt_backend?: string; tts_backend?: str
 type View = {
   defaults: Selection; overrides: Selection; backends: Backend[];
   effective: { stt_backend: string; tts_backend: string; voice_id: string } | null;
-  voice?: { mode: "standard" | "realtime" | null; realtime_backend: string; realtime_voice: string };
+  voice?: { mode: "pipeline" | "live" | null; realtime_backend: string; realtime_voice: string };
   realtime?: { output_gain?: OutputGain };
   error?: string | null;
   policy: { assigned: boolean; agent_id: string; fallback_agent?: string; agents: { id: string; name: string }[]; available_modes: string[]; conflict?: string | null; chat_only?: boolean };
@@ -19,7 +20,7 @@ type View = {
 
 /** Device-only editor; writes are serialized and reads cannot replace newer edits. */
 export default function DeviceVoicePipeline({ deviceId, onModeChange, transport, ...browserVoice }: BrowserVoiceProps & {
-  deviceId: string; onModeChange: (mode: "standard" | "realtime" | null) => void; transport: ReactNode;
+  deviceId: string; onModeChange: (mode: "pipeline" | "live" | null) => void; transport: ReactNode;
 }) {
   const [data, setData] = useState<View | null>(null);
   const [error, setError] = useState("");
@@ -31,11 +32,11 @@ export default function DeviceVoicePipeline({ deviceId, onModeChange, transport,
   const mounted = useRef(true);
   const path = `/api/devices/${encodeURIComponent(deviceId)}/speech`;
   const request = useCallback(async (patch?: object) => {
-    const response = await ownerFetch(path, { method: patch ? "PATCH" : "GET", headers: { "Content-Type": "application/json" }, ...(patch ? { body: JSON.stringify(patch) } : {}) });
+    const response = await ownerFetch(path, { method: patch ? "PATCH" : "GET", headers: { "Content-Type": "application/json" }, ...(patch ? { body: JSON.stringify(encodeSpeechPatch(patch)) } : {}) });
     const body = await response.json();
     if (!response.ok) throw new Error(body.error || "Unable to save voice configuration");
     if (!body.defaults || !body.policy || !Array.isArray(body.backends)) throw new Error("Invalid voice configuration response");
-    return body as View;
+    return decodeSpeechView(body as View);
   }, [path]);
   const refresh = useCallback(async () => {
     const generation = ++version.current;
@@ -53,7 +54,7 @@ export default function DeviceVoicePipeline({ deviceId, onModeChange, transport,
     window.addEventListener("speech-settings-changed", changed);
     return () => window.removeEventListener("speech-settings-changed", changed);
   }, [deviceId, refresh]);
-  useEffect(() => { if (data) onModeChange(data.policy.chat_only ? null : data.voice?.mode || "standard"); }, [data, onModeChange]);
+  useEffect(() => { if (data) onModeChange(data.policy.chat_only ? null : data.voice?.mode || "pipeline"); }, [data, onModeChange]);
   function save(patch: object) {
     const generation = ++version.current;
     setBusy(true); setStatus("Saving…"); setError("");
@@ -66,7 +67,7 @@ export default function DeviceVoicePipeline({ deviceId, onModeChange, transport,
       finally { if (mounted.current && generation === version.current) setBusy(false); }
     });
   }
-  const mode = data?.voice?.mode || "standard";
+  const mode = data?.voice?.mode || "pipeline";
   const tts = data?.backends.find(b => b.id === data.effective?.tts_backend);
   const realtime = data?.backends.find(b => b.id === data.voice?.realtime_backend);
   const gain = data?.realtime?.output_gain;
@@ -94,11 +95,11 @@ export default function DeviceVoicePipeline({ deviceId, onModeChange, transport,
         {expanded && <fieldset disabled={busy} className="device-voice-overrides">
           {data.policy.chat_only ? <p>Chat-only agent. Select a voice-enabled agent to use this device’s microphone and speaker.</p> : <>
             <PipelineGraph ttsIcon={<VoiceSample {...browserVoice} backend={tts} voice={data.effective?.voice_id || ""} mode={mode}/>} mode={mode} agentName={agent?.name || data.policy.fallback_agent || "Agent"} stt={data.effective?.stt_backend} tts={data.effective?.tts_backend} realtime={data.voice?.realtime_backend} />
-            {data.effective && mode !== "realtime" && <p className="device-muted">Effective: {data.effective.stt_backend} / {data.effective.tts_backend} / {data.effective.voice_id}</p>}
+            {data.effective && mode !== "live" && <p className="device-muted">Effective: {data.effective.stt_backend} / {data.effective.tts_backend} / {data.effective.voice_id}</p>}
             {transport}
-            {select("Voice mode", data.overrides.mode || "", data.defaults.mode === "realtime" ? "Live" : "Standard", [...new Set([...data.policy.available_modes, ...(data.overrides.mode ? [data.overrides.mode] : [])])].map(value => ({value, label: value === "realtime" ? "Live / Realtime" : "Standard"})), value => save({ mode: value || null }))}
+            {select("Voice mode", data.overrides.mode || "", data.defaults.mode === "live" ? "Live" : "Pipeline", [...new Set([...data.policy.available_modes, ...(data.overrides.mode ? [data.overrides.mode] : [])])].map(value => ({value, label: value === "live" ? "Live" : "Pipeline"})), value => save({ mode: value || null }))}
             <div className="device-provider-grid">
-              {mode === "realtime" ? <>
+              {mode === "live" ? <>
                 {select("Realtime provider / model", data.overrides.realtime_backend || "", data.defaults.realtime_backend, backendOptions("realtime"), value => save({ realtime_backend: value || null, realtime_voice: value ? data.backends.find(b => b.id === value)?.voices[0] : null }))}
                 {select("Realtime voice", data.overrides.realtime_voice || "", data.defaults.realtime_voice, (realtime?.voices || []).map(value => ({value, label:value})), value => save({ realtime_voice:value || null }))}
               </> : <>
@@ -106,7 +107,7 @@ export default function DeviceVoicePipeline({ deviceId, onModeChange, transport,
                 {tts && select("Voice", data.overrides.voices?.[tts.id] || "", data.defaults.voices?.[tts.id] || tts.voices[0], tts.voices.map(value => ({value, label:value})), value => save({voices:{[tts.id]:value || null}}))}
               </>}
             </div>
-            {mode === "realtime" && gain && <LiveOutputGain
+            {mode === "live" && gain && <LiveOutputGain
               key={`${deviceId}:${gain.override_db}:${gain.effective_db}`}
               gain={gain} onSave={realtime_output_gain_db => save({ realtime_output_gain_db })} />}
           </>}

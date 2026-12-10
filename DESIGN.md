@@ -274,7 +274,7 @@ the upper right as a compact **Off | On** segmented switch. Center a microphone
 and music-note button side by side below the face in both layouts. Both icons
 use a 44 px touch target, a slash for their muted state, and an accessible
 action label and pressed state. Sound Effects default on and persist in the
-browser; they affect local cues only, not Standard or Live voice playback.
+browser; they affect local cues only, not Pipeline or Live voice playback.
 Power stays On while starting; switch
 it off to cancel the existing browser enrollment.
 
@@ -296,7 +296,7 @@ does not replay the chime or ripple.
 Startup and standby launch damped, concentric lake crests from seeded points
 midway across the diffuser, shifting aqua → cerulean → violet → magenta.
 Standby leaves a quiet pause between impacts, about 3.55 seconds apart.
-Retain the Standard rainbow sweep, organic Live wave, three purple processing
+Retain the Pipeline rainbow sweep, organic Live wave, three purple processing
 lobes, blue speaking, orange follow-up, magenta announcement, steady red mute,
 and three red error blinks. Keep the state
 readable in text without relying on the LEDs. Reserve a single line for the
@@ -306,8 +306,8 @@ text. With reduced motion, use steady channel colors and instant switch changes.
 local boot and gesture feedback through the same volume and output-mute
 controls as regular playback.
 
-In Standard or Live hands-free, Action wakes an idle device, cancels processing,
-or stops a reply. Thinking is Standard-only; Live shows its current listening,
+In Pipeline or Live hands-free, Action wakes an idle device, cancels processing,
+or stops a reply. Thinking is Pipeline-only; Live shows its current listening,
 speaking, announcement, or standby state. In idle or standby, wait 250 ms after the last pointer tap
 to distinguish single, double, and triple presses; send a long press once
 at 1 second while held. After 600 ms of an eligible hold, an amber arc shows
@@ -327,8 +327,16 @@ install button, visible progress, and Action as a fallback. Do not download
 automatically. Keep the locally saved phrase editor behind a disclosure.
 A receive-only Live announcement must not ask permission or claim to be
 listening; its Action is **Stop reply**. In Standby, show that voice input
-is paused. Keep the controls operable on narrow screens and preserve the
-separate legacy Standard push-to-talk mode.
+is paused. Keep the controls operable on narrow screens.
+
+In the expanded assistant, keep three compact, stationary two-choice groups:
+**Transport** (WebSocket | WebRTC), **Voice Mode** (Pipeline | Live), and
+**Interaction** (Push-to-Talk | Hands-Free). Keep the same slots and hit targets
+in both themes. Place groups side by side on standard phone widths so the
+collapsed Chat and voice controls fit without modal scrolling. Live selects WebRTC and disables WebSocket; both WebRTC modes
+select Hands-Free and disable Push-to-Talk. Returning to WebSocket restores its
+saved interaction. Show the Pipeline wheel and thinking state over either
+transport. Keep Log and Monitor in their existing pane.
 
 Keep Chat collapsed by default. Use a themed disclosure heading with a small
 rotating chevron in place of the native marker. On expansion, place the
@@ -420,7 +428,7 @@ and the surface’s focus-return behavior.
 Use explicit selected/enabled/default states with text/icons as well as color.
 Tabs support arrow-key navigation and Home/End; switches expose checked state and
 keyboard activation. Keep at least one voice mode enabled and exactly one valid,
-enabled default. Mark the default Standard/Live tab with a checkmark.
+enabled default. Mark the default Pipeline/Live tab with a checkmark.
 
 Small entity-local popovers contain labeled radio groups for provider, voice, or
 model selection. Anchor to the activating label, fit the viewport, support keyboard
@@ -432,7 +440,7 @@ not a new Radix dependency.
 
 Reuse [AgentPipeline](web-client/src/components/AgentPipeline.tsx) and its
 [styles](web-client/src/components/AgentPipeline.css) for Agents and Devices.
-Standard has **one Voice Device left and one actual named Agent right**, with STT
+Pipeline mode has **one Voice Device left and one actual named Agent right**, with STT
 and TTS stacked in the middle. Directed split/join paths are:
 
 - Voice Device → Speech To Text → Agent.

@@ -33,7 +33,7 @@ for (const width of [390, 1366])
     await expect(detail.getByRole("region", {name:"Agent voice", exact:true})).toHaveCount(0);
     await closeAgentDetail(page);
     await openAgentAction(page, "Voice pipeline for Household assistant");
-    await expect(detail.getByRole("tab", {name:"Live / Realtime", exact:true})).toHaveCount(0);
+    await expect(detail.getByRole("tab", {name:"Live", exact:true})).toHaveCount(0);
     await expect(detail.getByRole("region", { name: "Agent model runtime", exact: true })).toHaveCount(0);
     await expect(detail.getByRole("button", { name: "Remove agent", exact: true })).toHaveCount(0);
     await closeAgentDetail(page);
@@ -41,7 +41,7 @@ for (const width of [390, 1366])
     const diagnostics = page.getByRole("dialog", { name: "Agent runtime settings", exact: true });
     await expect(diagnostics.getByRole("region", { name: "Agent model runtime", exact: true })).toContainText("Setup needed");
     console.log(
-      `Registered agent ${width}: Standard enabled, Live unavailable`,
+      `Registered agent ${width}: Pipeline enabled, Live unavailable`,
     );
     await closeAgentDetail(page);
     await page

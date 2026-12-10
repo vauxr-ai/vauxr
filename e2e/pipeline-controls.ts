@@ -2,7 +2,7 @@ import {openAgentAction} from "./auth-fixture";
 import { expect, type Locator } from "@playwright/test";
 
 export async function pipelineMode(card: Locator, mode: string) {
-  await card.getByRole("tab", {name: mode === "Live" ? "Live / Realtime" : "Standard", exact: true}).click();
+  await card.getByRole("tab", {name: mode, exact: true}).click();
 }
 export async function pipelineEnabled(card: Locator, mode: string, enabled: boolean) {
   await pipelineMode(card, mode);
@@ -18,7 +18,7 @@ export async function pipelineDefault(card: Locator, mode: string) {
   await card.getByRole("button", {name: `Default ${mode}`, exact: true}).click();
 }
 export async function pipelineVoice(card: Locator, kind: "tts" | "realtime", voice: string, select = true) {
-  await pipelineMode(card, kind === "tts" ? "Standard" : "Live");
+  await pipelineMode(card, kind === "tts" ? "Pipeline" : "Live");
   await card.getByRole("button", {name: kind === "tts" ? "Edit Text To Speech" : "Edit Realtime Provider", exact: true}).click();
   const popover = card.page().getByRole("dialog", {name: kind === "tts" ? "Text To Speech settings" : "Realtime Provider settings", exact: true});
   const radio = popover.getByRole("radio", {name: voice, exact: true});

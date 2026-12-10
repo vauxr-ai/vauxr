@@ -8,7 +8,7 @@
 
 **An open-source, self-hosted voice assistant platform.** Connect microphones and
 speakers to your agent. Connect your own Wyoming speech recognition and speech
-synthesis services for Standard voice. OpenClaw is supported through the
+synthesis services for Pipeline voice. OpenClaw is supported through the
 [vauxr-openclaw plugin](https://github.com/vauxr-ai/vauxr-openclaw).
 
 `Microphone → Vauxr → speech recognition → agent → speech synthesis → speaker`
@@ -72,11 +72,13 @@ trusted origin is `http://localhost:8080`; its local IPv4 address is selected
 for ICE. For a physical device or remote browser, set `owner.origin` in
 [`config.json`](docs/configuration.md#server-settings-and-pairing) to the
 exact reachable HTTP or HTTPS origin. If it resolves to a local IPv4 interface,
-Vauxr uses that address for ICE. Otherwise set `realtime.host` explicitly; a client falls back to WebSocket when no usable ICE host is found.
+Vauxr uses that address for ICE. Otherwise set `realtime.host` explicitly; a native client can fall back to WebSocket when no usable ICE host is found.
+In the browser Voice Assistant, choose Pipeline with WebSocket or WebRTC;
+Live requires WebRTC. See [browser voice modes](docs/site/browser-client.md#in-the-voice-assistant).
 
 ### Speech and agents
 
-No speech model is downloaded or started by the native install. Standard voice
+No speech model is downloaded or started by the native install. Pipeline voice
 uses Wyoming endpoints, initially `tcp://127.0.0.1:10300` for STT and
 `tcp://127.0.0.1:10200` for TTS. Start compatible services yourself or configure
 their actual endpoints and voices in the owner portal. A listed provider does

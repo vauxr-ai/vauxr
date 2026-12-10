@@ -175,9 +175,9 @@ for (const width of [375, 390])
         await page.setViewportSize({ width, height: 844 });
         await expect(agent.locator(".pipeline-device .pipeline-entity")).toHaveCount(1);
         await expect(agent.locator(".pipeline-agent .pipeline-entity")).toHaveCount(1);
-        await capture(page, `${width}-${theme}-agent-standard`, agent);
+        await capture(page, `${width}-${theme}-agent-pipeline`, agent);
         await agent
-          .getByRole("tab", {name:"Live / Realtime",exact:true}).click();
+          .getByRole("tab", {name:"Live",exact:true}).click();
         await pipelineVoice(agent, "realtime", "coral");
         await savePipelineAndReopen(agent);
         await pipelineVoice(agent, "realtime", "coral", false);
@@ -212,7 +212,7 @@ for (const width of [375, 390])
         await capture(page, `${width}-${theme}-device-inherited`, card);
         await card
           .getByLabel("Voice mode", { exact: true })
-          .selectOption("realtime");
+          .selectOption("live");
         await card.getByLabel("Realtime voice", { exact: true }).selectOption("ash");
         await expect(card.getByLabel("Realtime voice", { exact: true })).toHaveValue("ash");
         await bounds(card);
@@ -239,7 +239,7 @@ for (const width of [375, 390])
         ).toHaveValue("");
         await card
           .getByLabel("Voice mode", { exact: true })
-          .selectOption("realtime");
+          .selectOption("live");
         await expect(card.getByLabel("Realtime voice", { exact: true })).toHaveValue("");
         await expect(
           card.getByLabel("Realtime voice", { exact: true }),
@@ -256,10 +256,10 @@ for (const width of [375, 390])
         await expectPipelineEnabled(agent, "Live", false);
         // Capability loss is learned on authenticated reconnect and cannot silently switch modes.
         await pipelineEnabled(agent, "Live", true);
-        await pipelineEnabled(agent, "Standard", false);
+        await pipelineEnabled(agent, "Pipeline", false);
         await pipelineDefault(agent, "Live");
         await agent
-          .getByRole("tab", {name:"Live / Realtime",exact:true}).click();
+          .getByRole("tab", {name:"Live",exact:true}).click();
         await pipelineVoice(agent, "realtime", "ash");
         const atomicSave = page.waitForResponse(
           (response) =>
@@ -274,7 +274,7 @@ for (const width of [375, 390])
           default_mode: "realtime",
           realtime_voice: "ash",
         });
-        await expectPipelineEnabled(agent, "Standard", false);
+        await expectPipelineEnabled(agent, "Pipeline", false);
         await capture(page, `${width}-${theme}-agent-live-only`, agent);
         await closeAgentDetail(page);
         await page
@@ -285,7 +285,7 @@ for (const width of [375, 390])
         await expect(
           card
             .getByLabel("Voice mode", { exact: true })
-            .getByRole("option", { name: "Standard", exact: true }),
+            .getByRole("option", { name: "Pipeline", exact: true }),
         ).toHaveCount(0);
         await expect(
           card.getByLabel("Voice mode", { exact: true }),
@@ -296,8 +296,8 @@ for (const width of [375, 390])
         await closeAgentDetail(page);
         await page.getByRole("button", { name: "Agents", exact: true }).click();
         await openAgentAction(page, "Voice pipeline for Household agent with a long populated display name");
-        await pipelineEnabled(agent, "Standard", true);
-        await pipelineDefault(agent, "Standard");
+        await pipelineEnabled(agent, "Pipeline", true);
+        await pipelineDefault(agent, "Pipeline");
         await savePipelineAndReopen(agent);
         await closeAgentDetail(page);
         await page
@@ -307,7 +307,7 @@ for (const width of [375, 390])
         await page.getByRole("button", {name:"Override agent voice pipeline defaults"}).click();
         await card
           .getByLabel("Voice mode", { exact: true })
-          .selectOption("realtime");
+          .selectOption("live");
         speaker.ws.close();
         speaker = await socket(server, "/ws", {
           type: "hello",

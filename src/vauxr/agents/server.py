@@ -72,7 +72,7 @@ class AgentServer:
         self._realtime_requests: dict[str, tuple[_Connection, str, asyncio.Future]] = {}
         self._connections: dict[str, _Connection] = {}
         # Bounded admission history survives listener removal / local cancellation.
-        # Standard run IDs are assigned by the peer; bind the first response to
+        # Pipeline run IDs are assigned by the peer; bind the first response to
         # an admitted transcript, then require its exact run ID for later frames.
         self._response_origins: deque[_ResponseOrigin] = deque(maxlen=256)
         self._realtime_origins: deque[tuple[str, _Connection, str]] = deque(maxlen=256)
@@ -100,7 +100,7 @@ class AgentServer:
             frame = {"type": "agent.realtime.request", "requestId": request_id,
                      "deviceId": device_id, "session": session, "operation": operation,
                      "payload": payload or {}}
-            # Match Standard: reread committed display metadata on every request,
+            # Match Pipeline: reread committed display metadata on every request,
             # never derive identity or titles from hello labels or caller payloads.
             name = load_device_display_name(get_config().data_dir, device_id)
             if name is not None:

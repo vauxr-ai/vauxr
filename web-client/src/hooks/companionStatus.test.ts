@@ -37,7 +37,7 @@ it("distinguishes pending connection, failures and output mute without claiming 
   expect(companionStatus({ ...ready, capturing: true })).toBe("Listening");
 });
 
-it("lets active Live media state take precedence over Standard WS state", () => {
+it("lets active Live media state take precedence over Pipeline WS state", () => {
   expect(companionStatus({ ...ready, realtime: "listening", state: "processing" })).toBe("Listening");
   expect(companionStatus({ ...ready, realtime: "speaking", state: "processing" })).toBe("Speaking");
   expect(companionStatus({ ...ready, realtime: "standby", state: "speaking" })).toMatch(/^Standby/);

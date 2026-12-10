@@ -401,8 +401,8 @@ async def test_run_text_turn_skips_stt(monkeypatch: pytest.MonkeyPatch) -> None:
     assert oc.calls and oc.calls[0][1] == "turn off the lights"
 
 
-async def test_registered_langchain_standard_dispatch_owns_listener(monkeypatch):
-    """Standard must admit the local runtime after binding its response owner."""
+async def test_registered_langchain_pipeline_dispatch_owns_listener(monkeypatch):
+    """Pipeline must admit the local runtime after binding its response owner."""
     from vauxr.agents import langchain
     agent_registry.register(agent_registry.Agent(
         "registered", "Registered", "langchain", False, "created", definition_id="household"))

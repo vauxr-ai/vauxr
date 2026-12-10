@@ -7,6 +7,7 @@ const mocks = vi.hoisted(() => ({
   audio: { startCapture: vi.fn(), stopCapture: vi.fn(), stopPlayback: vi.fn(), setOutputVolume: vi.fn(), setMuted: vi.fn(), queuePlayback: vi.fn(), setPlaybackRate: vi.fn(), resetPlayback: vi.fn() },
   ws: { state: "connected", connect: vi.fn(), disconnect: vi.fn(), sendVoiceStart: vi.fn(), sendAudioFrame: vi.fn(), sendJson: vi.fn(), setState: vi.fn(), addLog: vi.fn(), log: [] },
   request: vi.fn(),
+  startRealtime: vi.fn(async () => {}),
 }));
 vi.mock("./auth/OwnerGate", () => ({ default: ({ children }: any) => children }));
 vi.mock("./auth/api", async (importOriginal) => ({
@@ -15,6 +16,11 @@ vi.mock("./auth/api", async (importOriginal) => ({
 }));
 vi.mock("./hooks/useAudio", () => ({ browserAudio: () => mocks.audio, useAudio: (opts: any) => { mocks.pcm = opts.onPcmChunk; return mocks.audio; } }));
 vi.mock("./hooks/useWebSocket", () => ({ useWebSocket: (opts: any) => { mocks.control = opts; return mocks.ws; } }));
+vi.mock("./hooks/useRealtime", async (importOriginal) => {
+  const { useRealtime } = await importOriginal<typeof import("./hooks/useRealtime")>();
+  return { useRealtime: (...args: Parameters<typeof useRealtime>) =>
+    ({ ...useRealtime(...args), start: mocks.startRealtime }) };
+});
 vi.mock("./components/Layout", () => ({ default: ({ main, talk }: any) => <>{main}{talk}</> }));
 vi.mock("./components/ResizableSplit", () => ({ default: ({ top }: any) => top }));
 vi.mock("./components/AccessPanel", () => ({ default: () => null }));
@@ -35,8 +41,8 @@ beforeEach(() => {
 async function setup() {
   const view = render(<App />);
   fireEvent.click(screen.getByText("Connect"));
-  await waitFor(() => expect(screen.getByRole("radio", { name: "Standard hands-free" })).toBeEnabled());
-  fireEvent.click(screen.getByRole("radio", { name: "Standard hands-free" }));
+  await waitFor(() => expect(screen.getByRole("radio", { name: "Hands-Free" })).toBeEnabled());
+  fireEvent.click(screen.getByRole("radio", { name: "Hands-Free" }));
   await waitFor(() => expect(screen.getByRole("button", { name: "Action: Wake device" })).toBeEnabled());
   return view;
 }
@@ -74,7 +80,7 @@ it.each(["mode", "disconnect", "logout", "stop"])("cancels permission acquisitio
   mocks.audio.startCapture.mockImplementationOnce(() => new Promise<void>(yes => { resolve = yes; }));
   fireEvent.click(screen.getByRole("button", { name: "Action: Wake device" }));
   await act(async () => {
-    if (reason === "mode") fireEvent.click(screen.getByRole("radio", { name: "Live hands-free" }));
+    if (reason === "mode") fireEvent.click(screen.getByRole("radio", { name: "Live" }));
     if (reason === "disconnect") { mocks.ws.state = "disconnected"; view.rerender(<App />); }
     if (reason === "logout") window.dispatchEvent(new Event("voice-stop"));
     if (reason === "stop") fireEvent.click(screen.getByRole("button", { name: /Action: (Stop listening|Stop reply)/ }));
@@ -87,9 +93,9 @@ it.each(["mode", "disconnect", "logout", "stop"])("cancels permission acquisitio
 it("patches only mode and leaves the selected mode unchanged on API failure", async () => {
   await setup();
   mocks.request.mockResolvedValueOnce({ ok: false });
-  fireEvent.click(screen.getByRole("radio", { name: "Live hands-free" }));
+  fireEvent.click(screen.getByRole("radio", { name: "Live" }));
   await screen.findByRole("alert");
-  expect(screen.getByRole("radio", { name: "Standard hands-free" })).toHaveAttribute("aria-checked", "true");
+  expect(screen.getByRole("radio", { name: "Hands-Free" })).toHaveAttribute("aria-checked", "true");
   expect(JSON.parse(mocks.request.mock.calls.at(-1)![1].body)).toEqual({ mode: "realtime" });
 });
 
@@ -113,7 +119,7 @@ it.each(["stop", "mode", "interrupt"])("%s cancels a response and rejects stale 
   if (reason === "interrupt") { mocks.ws.state = "speaking"; view.rerender(<App />); }
   await act(async () => {
     if (reason === "stop") fireEvent.click(screen.getByRole("button", { name: /Action: (Stop listening|Stop reply)/ }));
-    if (reason === "mode") fireEvent.click(screen.getByRole("radio", { name: "Live hands-free" }));
+    if (reason === "mode") fireEvent.click(screen.getByRole("radio", { name: "Live" }));
     if (reason === "interrupt") fireEvent.click(screen.getByRole("button", { name: "Action: Stop reply" }));
   });
   expect(mocks.ws.sendJson).toHaveBeenLastCalledWith({ type: "abort" });
@@ -170,7 +176,7 @@ it("ignores unrelated device settings and preserves capture on unchanged effecti
   mocks.request.mockResolvedValueOnce({ ok: true, json: async () => ({ voice: { mode: "realtime" } }) });
   await act(async () => { changed({ scope: "global" }); });
   expect(mocks.audio.stopCapture).toHaveBeenCalledTimes(stops + 1);
-  expect(screen.getByRole("radio", { name: "Live hands-free" })).toHaveAttribute("aria-checked", "true");
+  expect(screen.getByRole("radio", { name: "Live" })).toHaveAttribute("aria-checked", "true");
 });
 
 it("chat-only policy removes microphone and output controls without starting capture or choosing a fallback mode", async () => {
@@ -183,7 +189,7 @@ it("chat-only policy removes microphone and output controls without starting cap
   await act(async () => { window.dispatchEvent(new CustomEvent("speech-settings-changed", { detail: { scope: "global" } })); });
   expect(screen.getByText("Chat-only · Voice unavailable")).toBeVisible();
   expect(screen.queryByRole("button", { name: /Hold to Talk|Action:/i })).not.toBeInTheDocument();
-  expect(screen.queryByRole("radio", { name: "Live hands-free" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("radio", { name: "Live" })).not.toBeInTheDocument();
   expect(screen.queryByRole("slider", { name: "Output volume" })).not.toBeInTheDocument();
   fireEvent.keyDown(window, { key: " ", code: "Space" });
   fireEvent.keyUp(window, { key: " ", code: "Space" });
@@ -212,7 +218,7 @@ it("plays idle announcements separately and applies remote volume and mute", asy
   expect(mocks.audio.setMuted).toHaveBeenLastCalledWith(false);
 });
 
-it("keeps consecutive Standard voice and typed turns in one bounded chronological Chat", async () => {
+it("keeps consecutive Pipeline voice and typed turns in one bounded chronological Chat", async () => {
   await setup();
   const typed = ["First typed", "Second typed"];
   const voiceTurn = (speech: string, reply: string) => act(() => {
@@ -241,4 +247,62 @@ it("keeps consecutive Standard voice and typed turns in one bounded chronologica
   ]);
   voiceTurn("More speech", "x".repeat(6000));
   expect(rows()).toEqual([`Agent: ${"x".repeat(5993)}`]);
+});
+
+it("coerces WebRTC and Live without changing the stored WebSocket interaction", async () => {
+  await setup();
+  const choice = (name: string) => screen.getByRole("radio", { name, exact: true });
+  const expectSelected = (...names: string[]) => names.forEach(name =>
+    expect(choice(name)).toHaveAttribute("aria-checked", "true"));
+  expectSelected("WebSocket", "Pipeline", "Hands-Free");
+  fireEvent.click(choice("Push-to-Talk"));
+  expectSelected("WebSocket", "Pipeline", "Push-to-Talk");
+
+  fireEvent.click(choice("WebRTC"));
+  expectSelected("WebRTC", "Pipeline", "Hands-Free");
+  expect(choice("Push-to-Talk")).toBeDisabled();
+  fireEvent.click(choice("WebSocket"));
+  expectSelected("WebSocket", "Pipeline", "Push-to-Talk");
+
+  fireEvent.click(choice("Live"));
+  await waitFor(() => expectSelected("WebRTC", "Live", "Hands-Free"));
+  expect(choice("WebSocket")).toBeDisabled();
+  expect(choice("Push-to-Talk")).toBeDisabled();
+  fireEvent.click(choice("WebSocket"));
+  expectSelected("WebRTC", "Live", "Hands-Free");
+  fireEvent.click(choice("Pipeline"));
+  await waitFor(() => expectSelected("WebRTC", "Pipeline", "Hands-Free"));
+  fireEvent.click(choice("WebSocket"));
+  expectSelected("WebSocket", "Pipeline", "Push-to-Talk");
+  const patches = mocks.request.mock.calls.filter(([, init]) => init?.method === "PATCH");
+  expect(patches.map(([, init]) => JSON.parse(init.body))).toEqual([{ mode: "realtime" }, { mode: "standard" }]);
+});
+
+
+it.each([
+  { name: "custom same-origin path", advertised: "/custom/rtc/offer?route=browser",
+    expected: () => `${location.origin}/custom/rtc/offer?route=browser` },
+  { name: "absolute same-origin URL", advertised: `${location.origin}/custom/rtc/offer`,
+    expected: () => `${location.origin}/custom/rtc/offer` },
+  { name: "legacy hello", advertised: undefined, expected: () => undefined },
+  { name: "external origin", advertised: "//elsewhere.example/offer" },
+  { name: "different port", advertised: "http://localhost:12345/offer" },
+  { name: "downgraded or upgraded scheme", advertised: location.origin.replace("http:", "https:") + "/offer" },
+  { name: "same-origin blob URL", advertised: `blob:${location.origin}/id` },
+  { name: "malformed URL", advertised: "https://[" },
+  { name: "empty advertisement", advertised: "" },
+  { name: "null advertisement", advertised: null },
+])("handles WebRTC signaling for $name", async ({ advertised, expected }) => {
+  await setup();
+  fireEvent.click(screen.getByRole("radio", { name: "WebRTC" }));
+  act(() => mocks.control.onControl({
+    type: "hello", realtime: advertised === undefined ? {} : { offer_url: advertised },
+  }));
+  await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Action: Wake device" })); });
+  if (expected) {
+    expect(mocks.startRealtime).toHaveBeenCalledExactlyOnceWith("opaque-id", "credential", "pipeline", expected());
+  } else {
+    expect(mocks.startRealtime).not.toHaveBeenCalled();
+    expect(screen.getByRole("alert")).toHaveTextContent("invalid or cross-origin WebRTC offer URL");
+  }
 });

@@ -244,7 +244,7 @@ def test_migration_preserves_identity_runtime_assignments_and_policy(tmp_path):
     assert langchain.settings("vauxr-support")["model"] == "support-local"
     restored = SpeechStore(tmp_path, ())
     assert restored.agent_id("device-a") == "old-household"
-    assert restored.available_modes("device-a") == ["standard"]
+    assert restored.available_modes("device-a") == ["pipeline"]
     assert restored.resolve("device-a").tts.id == "tts"
     migrated = (tmp_path / "agents.json").read_bytes()
     registry.load()
@@ -263,6 +263,7 @@ async def test_definition_discovery_and_support_instantiation_same_contract():
         assert (await client.delete("/api/local-agents/vauxr-support", headers=headers)).status == 409
         assert registry.get_by_id("vauxr-support") is not None
         for row in listing["definitions"]:
+            assert row["supported_modes"] == ["pipeline"]
             response = await client.post(
                 "/api/local-agents", headers=headers, json={"definition_id": row["id"], "name": row["name"]}
             )

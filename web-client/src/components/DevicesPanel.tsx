@@ -27,9 +27,8 @@ interface ButtonAction {
 
 interface DeviceConfig {
   name?: string;
-  pipeline_mode?: "standard" | "realtime" | null;
   transport_mode?: "websocket" | "webrtc";
-  voice_mode?: "websocket" | "webrtc" | "realtime" | null;
+  voice_mode?: "websocket" | "webrtc" | "live" | "realtime" | null;
   follow_up_mode?: FollowUpMode;
   output_sample_rate?: number | null;
   barge_in?: boolean;
@@ -323,7 +322,7 @@ function DeviceCard({
   webhooks,
   ...browserVoice
 }: DeviceCardProps) {
-  const [effectiveMode, setEffectiveMode] = useState<"standard" | "realtime" | null | "unknown">("unknown");
+  const [effectiveMode, setEffectiveMode] = useState<"pipeline" | "live" | null | "unknown">("unknown");
   const chatOnly = effectiveMode === null || (effectiveMode === "unknown" && device.chat_only === true);
   const pill = STATE_PILL[device.state] ?? STATE_PILL.offline;
   const dot = STATE_DOT[device.state] ?? STATE_DOT.offline;
@@ -477,12 +476,12 @@ function DeviceCard({
             {commandStatus && <p role="status">{commandStatus}</p>}
             {ctlError && !diagnosticsOpen && <p role="alert">{ctlError}</p>}
           </section>
-          <DeviceVoicePipeline {...browserVoice} deviceId={device.id} onModeChange={setEffectiveMode} transport={<label className="device-field">Voice transport<select aria-label="Voice transport" value={voiceMode === "websocket" ? "websocket" : "webrtc"} disabled={saving || chatOnly} onChange={event => onPatch(device.id, {transport_mode:event.target.value as "websocket" | "webrtc"}, `Voice transport → ${event.target.value}`)}><option value="websocket">WebSocket only · no barge-in</option><option value="webrtc">WebRTC · Standard or Live</option></select></label>} />
+          <DeviceVoicePipeline {...browserVoice} deviceId={device.id} onModeChange={setEffectiveMode} transport={<label className="device-field">Voice transport<select aria-label="Voice transport" value={voiceMode === "websocket" ? "websocket" : "webrtc"} disabled={saving || chatOnly} onChange={event => onPatch(device.id, {transport_mode:event.target.value as "websocket" | "webrtc"}, `Voice transport → ${event.target.value}`)}><option value="websocket">WebSocket only · no barge-in</option><option value="webrtc">WebRTC · Pipeline or Live</option></select></label>} />
           <section aria-label="Device features" className="device-section space-y-3">
             <h3>Device features</h3>
             <fieldset disabled={saving || chatOnly} className="device-follow-up"><legend>Follow-up</legend><div className="segmented-control" role="group" aria-label="Follow-up mode">{FOLLOW_UP_OPTIONS.map(value => <button key={value} type="button" className="segmented-option" aria-pressed={mode === value} onClick={() => onPatch(device.id, {follow_up_mode:value}, `follow_up_mode → ${value}`)}>{value === "auto" ? "Auto" : value === "always" ? "Always" : "Never"}</button>)}</div></fieldset>
-            {voiceMode === "webrtc" && effectiveMode !== "realtime" && <label className="device-switch"><input type="checkbox" role="switch" aria-label="Barge-in" checked={bargeIn} disabled={saving || chatOnly} onChange={event => onPatch(device.id, {barge_in:event.target.checked}, `barge_in → ${event.target.checked}`)}/> Barge-in</label>}
-            <p className="device-muted">{chatOnly ? "Chat-only: voice features are inactive." : voiceMode === "websocket" ? "WebSocket uses turn-based audio without barge-in." : effectiveMode === "realtime" ? "Realtime handles interruptions through the selected provider." : "Barge-in lets you interrupt a spoken response."} Changes apply when the device reconnects.</p>
+            {voiceMode === "webrtc" && effectiveMode !== "live" && <label className="device-switch"><input type="checkbox" role="switch" aria-label="Barge-in" checked={bargeIn} disabled={saving || chatOnly} onChange={event => onPatch(device.id, {barge_in:event.target.checked}, `barge_in → ${event.target.checked}`)}/> Barge-in</label>}
+            <p className="device-muted">{chatOnly ? "Chat-only: voice features are inactive." : voiceMode === "websocket" ? "WebSocket uses turn-based audio without barge-in." : effectiveMode === "live" ? "Realtime handles interruptions through the selected provider." : "Barge-in lets you interrupt a spoken response."} Changes apply when the device reconnects.</p>
             <h4>Button Actions</h4>
             {GESTURE_ROWS.map(row => <GestureRow key={row.id} label={row.label} action={device.config?.button_actions?.[row.id]} webhooks={webhooks} disabled={saving} onChange={next => {
               const merged = {...device.config?.button_actions};
@@ -504,7 +503,7 @@ function DeviceCard({
               <section><h3>Audio</h3><button disabled={commandBusy} type="button" onClick={() => void handleCommand("mute")}>Mute</button><button disabled={commandBusy} type="button" onClick={() => void handleCommand("unmute")}>Unmute</button></section>
               <section><h3>Restart</h3><button disabled={commandBusy} type="button" onClick={() => void handleCommand("reboot")}>Reboot device</button></section>
               <form onSubmit={event => { event.preventDefault(); void handleCommand("ota"); }}><h3>Firmware update</h3><label className="device-field">Firmware URL<input type="url" value={ctlOtaUrl} onChange={event => setCtlOtaUrl(event.target.value)} placeholder={otaPlaceholder}/></label><button disabled={commandBusy} type="submit">Install firmware</button></form>
-              <section><h3>Barge-in command</h3><label className="device-switch"><input role="switch" type="checkbox" aria-label="Command barge-in enabled" checked={ctlBargeIn === "true"} onChange={event => setCtlBargeIn(String(event.target.checked))}/> Enabled</label><button disabled={commandBusy || chatOnly || voiceMode !== "webrtc" || effectiveMode === "realtime"} type="button" onClick={() => void handleCommand("set_barge_in")}>Set barge-in</button></section>
+              <section><h3>Barge-in command</h3><label className="device-switch"><input role="switch" type="checkbox" aria-label="Command barge-in enabled" checked={ctlBargeIn === "true"} onChange={event => setCtlBargeIn(String(event.target.checked))}/> Enabled</label><button disabled={commandBusy || chatOnly || voiceMode !== "webrtc" || effectiveMode === "live"} type="button" onClick={() => void handleCommand("set_barge_in")}>Set barge-in</button></section>
               <section><h3>Audio output</h3><label className="device-field">Sample rate<select aria-label="Sample rate" value={sampleRate ?? ""} disabled={saving || chatOnly} onChange={event => onPatch(device.id, {output_sample_rate:event.target.value ? Number(event.target.value) : null}, `output_sample_rate → ${event.target.value || "default"}`)}><option value="">default</option>{[16000,22050,24000,44100].map(rate => <option key={rate} value={rate}>{rate}</option>)}</select></label></section>
             </div>
             {commandStatus && <p role="status">{commandStatus}</p>}

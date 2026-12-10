@@ -36,7 +36,7 @@ configuration, credentials, speech and routing before serving traffic.
 | `src/vauxr/auth/` | Credential verification/current generation, operation policy, retained connection teardown |
 | `src/vauxr/provisioning/` | Signed enrollment, integration pairing, durable credential lifecycle |
 | `src/vauxr/agents/` | Routing metadata, inbound plugin transport, outbound direct OpenClaw, local adapters |
-| `src/vauxr/pipeline.py` | Standard STT → agent/direct reply → segmented TTS and follow-up |
+| `src/vauxr/pipeline.py` | Pipeline STT → agent/direct reply → segmented TTS and follow-up |
 | `src/vauxr/announcements.py` | Shared HTTP and action-button announcement queue and playback |
 | `src/vauxr/realtime/` | Pipecat sessions, startup input ownership, output consumption, teardown and diagnostics |
 | `src/vauxr/speech/` | Server-owned deployments, immutable selections, Wyoming/OpenAI adapters |
@@ -77,9 +77,16 @@ serving is not an authenticated owner deployment.
 frames. The first-byte JSON heuristic is a utility, not the server dispatcher.
 Audio has a three-byte header: one type byte, two big-endian sequence bytes,
 then PCM. Types are `0x01` microphone, `0x02` reply, `0x03` proactive push.
-Standard microphone PCM is 16 kHz mono signed 16-bit; output rate is signalled
+Pipeline microphone PCM is 16 kHz mono signed 16-bit; output rate is signalled
 and negotiated, not inferred from the type byte. `audio.end.follow_up` controls
 continued listening; it does not itself close a warm WebRTC session.
+
+The browser Voice Assistant offers Pipeline mode over WebSocket PCM
+or full-duplex WebRTC. The browser-only `realtime.start` with `mode: "standard"`
+arms a peer tied to the authenticated socket and startup ID, without opening a
+WebSocket pre-roll buffer. Once the tracks and speech pipeline are ready,
+native microphone RTP flows through Silero, STT, the selected agent, and TTS.
+Live uses the same control socket but a different media pipeline.
 
 Initial device messages carry scoped credentials (`hello`, `voice.start` or
 `realtime.start`). Later controls inherit the connection principal; supplying a
@@ -134,7 +141,7 @@ listening hold does not move the reply to another speaker.
 
 ![Server follow-up flow: one addressed device, two playback paths](https://raw.githubusercontent.com/vauxr-ai/vauxr/develop/docs/diagrams/agent-followup.svg)
 
-Standard and older Realtime devices receive WebSocket PCM. The server paces
+Pipeline and older Realtime devices receive WebSocket PCM. The server paces
 against a rolling estimate of buffered audio and waits for its estimated drain
 before `audio.end(follow_up=true)`, which can resume a warm mic. Firmware does
 not acknowledge WS playback drain; short clips or tails below its buffering
@@ -153,7 +160,7 @@ delivery, if requested, is a separate follow-up addressed to the device.
 
 ### Segmentation and speech selection
 
-Standard turns resolve a speech selection at turn start. Deployments/endpoints
+Pipeline turns resolve a speech selection at turn start. Deployments/endpoints
 are server-owned; management clients select IDs. See
 [speech configuration](https://github.com/vauxr-ai/vauxr/blob/develop/docs/configuration.md) for inheritance and readiness limits.
 Realtime segmentation settings in `devices/settings.py` currently return shared
@@ -168,7 +175,7 @@ Two transports are distinct:
 - **Direct:** `agents/openclaw.py` connects outbound to the native OpenClaw gateway
   (`chat.send` / chat events), with gateway credentials and device session mapping.
 - **Plugin:** `vauxr-openclaw` connects inbound to **`/agent`**, sends `agent.auth`,
-  and waits for `agent.ready`. Standard traffic uses `agent.transcript` and
+  and waits for `agent.ready`. Pipeline traffic uses `agent.transcript` and
   `agent.response.delta/end/error` with device/run correlation. Realtime operations
   use `agent.realtime.request/result` with `requestId`. The server binds admission
   to the authenticated peer and routing identity, not just a client-provided ID.
@@ -198,7 +205,7 @@ CI runs backend tests with realtime dependencies, requires non-skipped media-aut
 coverage, and runs web unit tests, container ownership smoke, design gates and
 Playwright domain jobs. Run the full browser suite in CI.
 
-Standard text queues are unbounded; ordered synthesis is not producer backpressure.
+Pipeline text queues are unbounded; ordered synthesis is not producer backpressure.
 STT upload drain is outside its connection/transcript timeouts, and resampling uses
 stateful filtering with chunk-local interpolation rather than chunk-invariant rate
 conversion. STT failure does not always emit `audio.end`. These are current limits,
@@ -250,7 +257,7 @@ JSON proof response. All responses retain `Cache-Control: no-store`.
 Routing metadata answers *which agent*, speech configuration answers *which
 deployment*, and credentials answer *who may act*. They are separate stores and
 checks. This means a visible agent/provider can still be unavailable, and removing
-a display entry is not a substitute for credential retirement. Standard speech
+a display entry is not a substitute for credential retirement. Pipeline speech
 selections are frozen per turn: configuration changes affect later work rather
 than mutating a deployment halfway through its response. Device overrides layer
 on agent/global policy; they cannot enable voice for a chat-only agent.

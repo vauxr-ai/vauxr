@@ -173,7 +173,7 @@ async def _offer_handler(request: web.Request) -> web.Response:
     from vauxr.speech.store import get_store as speech_store
     voice = speech_store()
     conflict = voice.runtime_conflict(
-        device_id, "realtime" if device_id in manager._live_devices else "standard",
+        device_id, "live" if device_id in manager._live_devices else "pipeline",
     ) if voice.managed(device_id) else None
     if conflict:
         return web.json_response({"error": conflict}, status=409)

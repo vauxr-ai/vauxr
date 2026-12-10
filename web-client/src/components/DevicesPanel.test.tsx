@@ -109,7 +109,7 @@ it("previews the effective override voice only through the authenticated browser
   const {rerender} = panel({browserDeviceId:"browser-client",browserConnected:true,browserCredential:()=>"browser-proof"});
   await open();
   await userEvent.click(screen.getByRole("button",{name:"Override agent voice pipeline defaults"}));
-  const graph = screen.getByRole("group",{name:"Standard voice pipeline"});
+  const graph = screen.getByRole("group",{name:"Pipeline voice pipeline"});
   const sample = within(graph).getByRole("button",{name:"Test selected voice"});
   await userEvent.click(sample);
   expect(previewSignal?.aborted).toBe(false);

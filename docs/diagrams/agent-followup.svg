@@ -42,7 +42,7 @@
     <text x="219" y="474" font-family="monospace" font-size="15">session.commentary.append</text>
 
     <rect x="426" y="309" width="390" height="186" rx="10" fill="white" stroke="#7787ac"/>
-    <text x="621" y="337" font-weight="700">3b · Standard or older Realtime</text>
+    <text x="621" y="337" font-weight="700">3b · Pipeline or older Realtime</text>
     <text x="621" y="362">Pace PCM against the estimated buffer.</text>
     <text x="621" y="383" font-family="monospace" font-size="15">audio.start → 0x02 PCM</text>
     <text x="621" y="407">Wait for estimated audio drain.</text>

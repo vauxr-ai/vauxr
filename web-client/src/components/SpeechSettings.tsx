@@ -1,3 +1,4 @@
+import { decodeSpeechView, encodeSpeechPatch } from "../browserVoice";
 import LoadingIndicator from "./LoadingIndicator";
 import VoiceSample from "./VoiceSample";
 import AgentPipelineEditor from "./AgentPipelineEditor";
@@ -13,7 +14,7 @@ export type Backend = {
   readiness: string;
 };
 export type Defaults = {
-  mode?: "standard" | "realtime" | null;
+  mode?: "pipeline" | "live" | null;
   realtime_backend?: string;
   realtime_voice?: string;
   stt_backend: string;
@@ -37,7 +38,7 @@ export type Policy = {
 type View = {
   policy?: Policy;
   voice?: {
-    mode: "standard" | "realtime" | null;
+    mode: "pipeline" | "live" | null;
     realtime_backend: string;
     realtime_model: string;
     realtime_voice: string;
@@ -116,14 +117,14 @@ export default function SpeechSettings({
   browserCredential?: () => string | null;
   deviceId?: string;
   agentId?: string;
-  onModeChange?: (mode: "standard" | "realtime" | null) => void;
+  onModeChange?: (mode: "pipeline" | "live" | null) => void;
 }) {
   const [data, setData] = useState<View | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [saved, setSaved] = useState("");
   const [providerDraft, setProviderDraft] = useState<Partial<Defaults>>({});
-  const [editMode, setEditMode] = useState("standard");
+  const [editMode, setEditMode] = useState("pipeline");
   const [agentDraft, setAgentDraft] = useState("");
   const [resetAssignment, setResetAssignment] = useState(false);
   const path = agentId
@@ -137,7 +138,7 @@ export default function SpeechSettings({
         method: patch ? "PATCH" : "GET",
         signal,
         headers: { "Content-Type": "application/json" },
-        ...(patch ? { body: JSON.stringify(patch) } : {}),
+        ...(patch ? { body: JSON.stringify(encodeSpeechPatch(patch)) } : {}),
       });
       if (!response.ok) {
         const failure = await response.json().catch(() => ({}));
@@ -155,7 +156,7 @@ export default function SpeechSettings({
       ) {
         throw new Error("Invalid speech settings response");
       }
-      return body;
+      return decodeSpeechView(body);
     },
     [path],
   );
@@ -223,7 +224,7 @@ export default function SpeechSettings({
     }
   }
   useEffect(() => {
-    if (data) onModeChange?.(data.policy?.chat_only ? null : data.voice?.mode || "standard");
+    if (data) onModeChange?.(data.policy?.chat_only ? null : data.voice?.mode || "pipeline");
   }, [data, onModeChange]);
   useEffect(() => {
     setAgentDraft(data?.policy?.assigned ? data.policy.agent_id : "");
@@ -238,7 +239,7 @@ export default function SpeechSettings({
       : data?.defaults;
   const chatOnly = data?.policy?.chat_only === true;
   const effective = data?.effective;
-  const shownMode = agentId ? (data?.policy?.integration_modes.includes(editMode) ? editMode : data?.policy?.integration_modes[0] || "standard") : data?.voice?.mode || "standard";
+  const shownMode = agentId ? (data?.policy?.integration_modes.includes(editMode) ? editMode : data?.policy?.integration_modes[0] || "pipeline") : data?.voice?.mode || "pipeline";
   const liveBackend = agentId
     ? defaults?.realtime_backend
     : data?.voice?.realtime_backend;
@@ -253,7 +254,7 @@ export default function SpeechSettings({
     (deviceId && data?.policy?.assigned) ||
     (deviceId && data?.policy?.configured)
       ? data?.policy?.available_modes || []
-      : ["standard", "realtime"];
+      : ["pipeline", "live"];
   const selectedTts = data?.backends.find(
     (b) => b.id === (agentId ? defaults?.tts_backend : effective?.tts_backend),
   );
@@ -355,7 +356,7 @@ export default function SpeechSettings({
           <p>
             Available:{" "}
             {data.policy.available_modes
-              .map((mode) => (mode === "realtime" ? "Live" : "Standard"))
+              .map((mode) => (mode === "live" ? "Live" : "Pipeline"))
               .join(", ") || "none"}
             .{" "}
             {!data.policy.capabilities_known &&
@@ -374,7 +375,7 @@ export default function SpeechSettings({
             value={
               deviceId
                   ? data.overrides.mode || ""
-                  : data.voice?.mode || "standard"
+                  : data.voice?.mode || "pipeline"
             }
             describeSelection={false}
             options={[
@@ -382,7 +383,7 @@ export default function SpeechSettings({
                 ? [
                     {
                       value: "",
-                      label: `Inherit agent default (${chatOnly ? "Chat-only; no voice" : data.defaults.mode === "realtime" ? "Live" : "Standard"})`,
+                      label: `Inherit agent default (${chatOnly ? "Chat-only; no voice" : data.defaults.mode === "live" ? "Live" : "Pipeline"})`,
                     },
                   ]
                 : []),
@@ -395,14 +396,14 @@ export default function SpeechSettings({
               ).map((mode) => ({
                 value: mode,
                 label:
-                  mode === "realtime" ? "Live / Realtime" : "Standard",
+                  mode === "live" ? "Live" : "Pipeline",
               })),
             ]}
             onChange={(mode) =>
               void update({ mode: mode || null })
             }
           />
-          {shownMode === "realtime" ? (
+          {shownMode === "live" ? (
             <>
               <SpeechSelect
                 label="Realtime provider / model"
@@ -534,7 +535,7 @@ export default function SpeechSettings({
           </div>
         </fieldset>
       )}
-      {shownMode === "realtime" && data && !chatOnly && (
+      {shownMode === "live" && data && !chatOnly && (
         <p className="text-sm speech-selection">
           Effective Live:{" "}
           {liveBackend || "unconfigured"} /{" "}
@@ -542,7 +543,7 @@ export default function SpeechSettings({
           {liveVoice || "unconfigured"}
         </p>
       )}
-      {shownMode !== "realtime" && effective && !chatOnly && (
+      {shownMode !== "live" && effective && !chatOnly && (
         <p className="text-sm">
           Effective: {effective.stt_backend} / {effective.tts_backend} /{" "}
           {effective.voice_id}

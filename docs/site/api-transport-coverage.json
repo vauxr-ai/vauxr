@@ -209,7 +209,7 @@
   "limitations": [
     "The SDP answer shape comes from the SmallWebRTC interface; focused tests do not establish live ICE or playback.",
     "Agent display name updates do not control the browser.",
-    "No standard WS capture backpressure guarantee or external-agent cancellation protocol."
+    "No Pipeline WS capture backpressure guarantee or external-agent cancellation protocol."
   ],
   "excluded": [
     "Remaining REST handlers (see HTTP API reference)",

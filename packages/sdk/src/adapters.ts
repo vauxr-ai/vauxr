@@ -6,7 +6,7 @@ export interface AudioCaptureOptions {
   onInputLevel?: (rms: number) => void;
 }
 
-/** Standard PCM and cue surface. Live media uses its own WebRTC peer. */
+/** Pipeline PCM and cue surface. Live media uses its own WebRTC peer. */
 export interface AudioAdapter {
   configure(options: AudioCaptureOptions): void;
   startCapture(): Promise<void>;

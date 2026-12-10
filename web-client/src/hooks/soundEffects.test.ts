@@ -13,7 +13,7 @@ it("defaults on and persists either selection", () => {
   } finally { vi.unstubAllGlobals(); }
 });
 
-it("suppresses only cue dispatch and leaves Standard PCM and output controls untouched", () => {
+it("suppresses only cue dispatch and leaves Pipeline PCM and output controls untouched", () => {
   const base = { cue: vi.fn(), queuePlayback: vi.fn(), setMuted: vi.fn(), setOutputVolume: vi.fn() };
   let enabled = false;
   const port = withSoundEffects(base as unknown as AudioAdapter, () => enabled);

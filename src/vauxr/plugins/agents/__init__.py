@@ -38,7 +38,7 @@ def definitions() -> list[dict]:
             or not 1 <= len(row["name"]) <= 120
             or not isinstance(row["implementation"], str)
             or not re.fullmatch(r"[a-z][a-z0-9_]*:build", row["implementation"])
-            or row["supported_modes"] != ["standard"]
+            or row["supported_modes"] != ["pipeline"]
         ):
             raise ValueError("Invalid agent definition")
         seen.add(row["id"])

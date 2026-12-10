@@ -133,7 +133,7 @@ class Followups:
                         # Select once using this authenticated hello, never a
                         # remembered device capability or the native result.
                         if ("realtime.followup" in live.binding.capabilities
-                                and get_store().voice_settings(device_id)["mode"] == "realtime"):
+                                and get_store().voice_settings(device_id)["mode"] == "live"):
                             from vauxr.realtime.followup import play
 
                             status = await play(manager, live, text, valid, follow_up=follow_up)

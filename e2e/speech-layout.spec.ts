@@ -173,7 +173,7 @@ for (const width of [375, 390]) {
         .getByRole("switch", { name: "Power", checked: false })
         .click();
       await expect(
-        page.getByRole("radio", { name: "Standard push-to-talk" }),
+        page.getByRole("radio", { name: "Push-to-Talk" }),
       ).toBeEnabled();
       await page
         .getByRole("button", { name: "Collapse Voice Assistant" })
@@ -184,7 +184,7 @@ for (const width of [375, 390]) {
       await openSettings(page,"Text to speech");
       const global = page.locator(".settings-content");
       await expect(global.getByLabel("Default voice",{exact:true})).toHaveValue(voice);
-      await capture(page, `${width}-${theme}-global-standard`, global);
+      await capture(page, `${width}-${theme}-global-pipeline`, global);
       await global.getByLabel("Default voice",{exact:true}).scrollIntoViewIfNeeded();
       await capture(page, `${width}-${theme}-global-selected-voice`);
       await openSettings(page,"Realtime");
@@ -217,7 +217,7 @@ for (const width of [375, 390]) {
       await capture(page, `${width}-${theme}-device-overridden`, device);
       await device
         .getByLabel("Voice mode", { exact: true })
-        .selectOption("realtime");
+        .selectOption("live");
       await expect(device.getByRole("combobox", {name:"Realtime voice",exact:true})).toHaveValue("");
       await expect(
         device.getByRole("combobox", {name:"Realtime voice",exact:true}),
@@ -226,7 +226,7 @@ for (const width of [375, 390]) {
       await capture(page, `${width}-${theme}-device-realtime`, device);
       await device
         .getByLabel("Voice mode", { exact: true })
-        .selectOption("standard");
+        .selectOption("pipeline");
       await expect(device.getByLabel("TTS backend")).toBeEnabled();
       await page.getByRole("button", {name:"Device Diagnostics"}).click();
       const controls = page.getByRole("dialog", {name:"Device Diagnostics"});

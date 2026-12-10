@@ -591,3 +591,42 @@ it("transfers only scalar ambient calibration into the Live worklet and stops it
   ambient.abort();
   expect(ambientTrack.stop).toHaveBeenCalledOnce();
 });
+
+it.each([
+  ["pipeline", undefined],
+  ["pipeline", "https://voice.example/custom/rtc/offer"],
+  ["standard", undefined],
+] as const)("arms %s with offer URL %s and sends native audio only when ready", async (mode, offerUrl) => {
+  const t = nativeSetup();
+  await act(async () => { void t.result.current.start("browser", "scoped-token", mode, offerUrl); });
+  const [start] = t.send.mock.calls[0];
+  expect(start).toEqual({ type: "realtime.start", mode: "standard", startup_id: expect.any(Number) });
+  expect(t.peers[0].addTrack).toHaveBeenCalledWith(t.micTrack, t.stream);
+  expect(t.micTrack).toMatchObject({ enabled: false });
+  await t.control({ type: "realtime.armed" });
+  expect(t.fetchOffer).not.toHaveBeenCalled();
+  await t.control({ type: "realtime.armed", startup_id: start.startup_id });
+  expect(t.fetchOffer).toHaveBeenCalledOnce();
+  const [url, init] = t.fetchOffer.mock.calls[0];
+  expect(url).toBe(offerUrl ?? "/device/webrtc/offer");
+  expect(init).toMatchObject({ credentials: "omit", headers: { Authorization: "Bearer scoped-token" } });
+  expect(JSON.parse(init.body as string)).toMatchObject({ device_id: "browser", startup_id: start.startup_id });
+  expect(t.micTrack).toMatchObject({ enabled: false });
+  await t.senderReady();
+  expect(t.micTrack).toMatchObject({ enabled: true });
+  await t.control({ type: "transcript", text: "How are you?" });
+  expect(t.result.current.state).toBe("processing");
+  await t.control({ type: "audio.start" });
+  expect(t.result.current.state).toBe("speaking");
+  await t.control({ type: "speech.start" });
+  expect(t.result.current.state).toBe("listening");
+  await t.control({ type: "audio.end", follow_up: true });
+  expect(t.result.current.state).toBe("follow-up");
+  await t.control({ type: "audio.end", follow_up: false });
+  expect(t.micTrack).toMatchObject({ enabled: false });
+  act(() => t.result.current.resume());
+  expect(t.micTrack).toMatchObject({ enabled: true });
+  expect(t.peers).toHaveLength(1);
+  act(() => t.result.current.stop());
+  expect(t.micTrack.stop).toHaveBeenCalledOnce();
+});

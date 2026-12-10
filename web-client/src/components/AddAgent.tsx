@@ -1,3 +1,4 @@
+import { fromSpeechMode } from "../browserVoice";
 import LoadingIndicator from "./LoadingIndicator";
 import IntegrationEnrollment from "./IntegrationEnrollment";
 import RefreshButton from "./RefreshButton";
@@ -27,7 +28,9 @@ export default function AddAgent({
     try {
       const result = await jsonResponse(await ownerFetch("/api/local-agents"));
       if (!Array.isArray(result.definitions)) throw new Error();
-      setDefinitions(result.definitions);
+      setDefinitions(result.definitions.map((row: Definition) => ({
+        ...row, supported_modes: row.supported_modes.flatMap(mode => fromSpeechMode(mode) ?? []),
+      })));
       setSelected(result.definitions[0]?.id || "");
     } catch {
       setError(
@@ -79,7 +82,7 @@ export default function AddAgent({
             </button>
             {definitions?.map(d => <button type="button" key={d.id} className="agent-type-choice" aria-label={`Choose ${d.name}`} aria-pressed={selected === d.id} disabled={busy} onClick={() => setSelected(d.id)}>
               <span className="agent-type-art">{d.id === "vauxr-support" ? <img src="/agent-types/vauxr-support.png" alt=""/> : <svg aria-hidden="true" viewBox="0 0 64 64" fill="none" stroke="currentColor" strokeWidth="2"><path d="m32 5 24 14v26L32 59 8 45V19ZM8 19l24 14 24-14M32 33v26"/></svg>}</span>
-              <strong>{d.name}</strong><small>{d.supported_modes.includes("standard") ? "Voice & text" : "Text agent"}</small>
+              <strong>{d.name}</strong><small>{d.supported_modes.includes("pipeline") ? "Voice & text" : "Text agent"}</small>
             </button>)}
           </div>
           {selected === "@openclaw" ? <IntegrationEnrollment compact/> : !!definitions?.length && (

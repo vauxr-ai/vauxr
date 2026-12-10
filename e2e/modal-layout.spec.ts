@@ -123,7 +123,7 @@ for (const width of (designDir ? [390,768,1366] : [390,1366])) for (const theme 
     await designAudit(page,`${width}/${theme}/Voice pipeline-loading`);
     releaseLoading!();
   }
-  const voice=page.getByRole('dialog',{name:'Voice pipeline',exact:true});await expect(voice.locator('.pipeline-graph')).toBeVisible();await fits(voice,page);await shot('standard');
+  const voice=page.getByRole('dialog',{name:'Voice pipeline',exact:true});await expect(voice.locator('.pipeline-graph')).toBeVisible();await fits(voice,page);await shot('pipeline');
   if(designDir && loadingBox) {
     const box=await voice.boundingBox();
     writeFileSync(`${designDir}/${process.pid}-${sequence++}.json`,JSON.stringify([{rule:'overflow',status:box && Math.abs(box.height-loadingBox.height)<=1 && Math.abs(box.width-loadingBox.width)<=1?'PASS':'FAIL',detail:'Loading dialog footprint must match populated dialog',fixable:true,label:`${width}/${theme}/loading-footprint`}]));

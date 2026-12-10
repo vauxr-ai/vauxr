@@ -188,7 +188,7 @@ async def test_realtime_start_logs_paths_without_payload_changes(monkeypatch, ca
     ws = SimpleNamespace(close=AsyncMock())
     entry = SimpleNamespace(ws=ws)
     ctx = server.ConnectionCtx(device_id="private-device-id")
-    store = SimpleNamespace(managed=lambda _: False, voice_settings=lambda _: {"mode": "realtime"})
+    store = SimpleNamespace(managed=lambda _: False, voice_settings=lambda _: {"mode": "live"})
     manager = SimpleNamespace(stop=AsyncMock(), begin_startup=lambda *_args, **_kwargs: None,
                               arm_followup=lambda *_: False, has_live_session=lambda _: False)
 

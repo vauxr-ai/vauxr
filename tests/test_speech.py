@@ -434,6 +434,8 @@ async def test_realtime_rejected_turn_cannot_retry_resolution(store, monkeypatch
         processors.extend(items)
         raise PipelineCaptured
 
+    # Pipecat’s worker imports Pipeline by value; resolve it before replacing the constructor.
+    __import__("pipecat.pipeline.worker")
     monkeypatch.setattr(pipeline_module, "Pipeline", capture_pipeline)
     session = realtime_session.RealtimeSession("a", agent_server=object())
     connection = SmallWebRTCConnection()
@@ -555,7 +557,192 @@ async def test_speech_owner_transport_and_csrf_before_provider_io(store, monkeyp
         ready.assert_not_called()
 
 
-async def test_standard_webrtc_speech_start_uses_device_wire_contract(store, monkeypatch):
+@pytest.mark.parametrize("mode", ["pipeline", "standard"])
+async def test_enrolled_browser_webrtc_routes_rtp_to_pipeline(
+    store: SpeechStore, monkeypatch: pytest.MonkeyPatch, mode: str,
+) -> None:
+    """Exercise authenticated signaling and both RTP directions through the Pipeline chain."""
+    import math
+    import struct
+    from collections.abc import AsyncIterator, Callable
+
+    import aioice.ice
+    from aiortc import (
+        AudioStreamTrack,
+        MediaStreamTrack,
+        RTCConfiguration,
+        RTCPeerConnection,
+        RTCSessionDescription,
+    )
+    from av import AudioFrame
+    from pipecat.audio.vad.silero import SileroVADAnalyzer
+
+    from tests.auth_helpers import TRANSPORT_HEADERS
+    from vauxr.agents import langchain
+    from vauxr.agents import registry as agents
+    from vauxr.devices import registry
+    from vauxr.provisioning.lifecycle_schema import empty_state
+    from vauxr.realtime import app as realtime_app
+    from vauxr.realtime import session as realtime_session
+    from vauxr.realtime import wyoming
+    from vauxr.server import make_app
+
+    registry.reset()
+    manager = realtime_session.RealtimeManager()
+    monkeypatch.setattr(realtime_session, "_manager", manager)
+    agent = SimpleNamespace(id="agent", type="langchain")
+    monkeypatch.setattr(agents, "get_for_device", lambda _: agent)
+    monkeypatch.setattr(agents, "get_active", lambda: agent)
+    monkeypatch.setattr(agents, "get_by_id", lambda _: agent)
+    # Keep ICE local without applying the app's process-wide candidate filter.
+    monkeypatch.setattr(realtime_app, "restrict_aioice_host_candidates", lambda _: True)
+    monkeypatch.setenv("REALTIME_HOST", aioice.ice.get_host_addresses(use_ipv4=True, use_ipv6=False)[0])
+    monkeypatch.setenv("REALTIME_ENABLED", "1")
+    monkeypatch.setenv("REALTIME_STUN_URL", "")
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    config.reset_config()
+    seed("other-test", Role.DEVICE, "other")
+
+    authority = auth.get_store()
+    authority.lifecycle = empty_state()
+    authority.lifecycle["bindings"]["a"] = {"kind": "browser", "public_key": "01" * 32}
+    authority.replace(authority.records)
+
+    # Substitute acoustic scores, not VAD frames; Pipecat still segments decoded RTP.
+    def confidence(_analyzer: SileroVADAnalyzer, pcm: bytes) -> float:
+        return float(max(map(abs, memoryview(pcm).cast("h"))) > 500)
+
+    monkeypatch.setattr(SileroVADAnalyzer, "voice_confidence", confidence)
+    monkeypatch.setattr(SileroVADAnalyzer, "_get_smoothed_volume", confidence)
+    selection = store.resolve("a")
+    calls: list[str] = []
+
+    async def transcribe(audio: list[bytes], *, sample_rate: int, backend: Backend, device_id: str) -> str:
+        assert sample_rate == 16000 and backend == selection.stt and device_id == "a"
+        assert max(map(abs, memoryview(b"".join(audio)).cast("h"))) > 500
+        calls.append("STT")
+        return "Browser question"
+
+    async def answer(agent_id: str, device_id: str, text: str, *, is_current: Callable[[], bool]) -> str:
+        assert (agent_id, device_id, text) == ("agent", "a", "Browser question")
+        assert is_current()
+        calls.append("Agent")
+        return "Browser reply."
+
+    async def synthesize(text: str, *, selection: speech.Selection, **kwargs: object) -> AsyncIterator[bytes]:
+        assert text == "Browser reply." and selection.tts.id == "piper"
+        calls.append("TTS")
+        yield tone(22050, 8820)
+
+    def tone(rate: int, count: int) -> bytes:
+        return struct.pack(f"<{count}h", *(
+            int(9000 * math.sin(2 * math.pi * 440 * i / rate)) for i in range(count)
+        ))
+
+    monkeypatch.setattr(langchain, "answer", answer)
+    monkeypatch.setattr(wyoming, "transcribe", transcribe)
+    monkeypatch.setattr(wyoming, "synthesize", synthesize)
+    remote = RTCPeerConnection(RTCConfiguration(iceServers=[]))
+    heard = asyncio.Event()
+    receiver: asyncio.Task[None] | None = None
+
+    class Microphone(AudioStreamTrack):
+        remaining = 0
+
+        async def recv(self) -> AudioFrame:
+            frame = await super().recv()
+            if self.remaining:
+                self.remaining -= 1
+                frame.planes[0].update(tone(frame.sample_rate, frame.samples))
+            return frame
+
+    mic = Microphone()
+    remote.addTrack(mic)
+    channel = remote.createDataChannel("chat")
+
+    @channel.on("open")
+    def ping() -> None:
+        channel.send("ping")
+
+    @remote.on("track")
+    def on_track(track: MediaStreamTrack) -> None:
+        nonlocal receiver
+
+        async def consume() -> None:
+            while True:
+                pcm = (await track.recv()).to_ndarray().astype("int32")
+                if abs(pcm).max() > 100:
+                    heard.set()
+
+        receiver = asyncio.create_task(consume())
+
+    app = make_app()
+    manager._request_handler().update_ice_servers([])
+    try:
+        async with (
+            TestClient(TestServer(app)) as client,
+            client.ws_connect("/device", headers=TRANSPORT_HEADERS) as ws,
+        ):
+            await ws.send_json({"type": "hello", "device_id": "a", "token": "speech-test",
+                                "caps": ["ws", "webrtc"]})
+            assert (await ws.receive_json(timeout=2))["type"] == "hello"
+            await ws.send_json({"type": "realtime.start", "mode": mode, "startup_id": 23})
+            assert await ws.receive_json(timeout=2) == {"type": "realtime.armed", "startup_id": 23}
+            assert "a" not in manager._startups and "a" not in manager._live_devices
+            await remote.setLocalDescription(await remote.createOffer())
+            offer = {"device_id": "a", "sdp": remote.localDescription.sdp, "type": "offer", "startup_id": 23}
+            headers = {**TRANSPORT_HEADERS, "Authorization": "Bearer speech-test"}
+            stale = await client.post("/device/webrtc/offer", headers=headers, json={**offer, "startup_id": 22})
+            assert stale.status == 409
+            other = await client.post("/device/webrtc/offer", json=offer, headers={
+                **headers, "Authorization": "Bearer other-test",
+            })
+            assert other.status == 403
+            response = await client.post("/device/webrtc/offer", headers=headers, json=offer)
+            assert response.status == 200, await response.text()
+            answer = await response.json()
+            await remote.setRemoteDescription(RTCSessionDescription(sdp=answer["sdp"], type=answer["type"]))
+            assert (await ws.receive_json(timeout=5))["type"] == "realtime.ready"
+            # Keep Pipecat's WebRTC writer live across VAD's trailing quiet window.
+            async def keepalive() -> None:
+                while True:
+                    if channel.readyState == "open":
+                        channel.send("ping")
+                    await asyncio.sleep(.3)
+
+            keep = asyncio.create_task(keepalive())
+            try:
+                mic.remaining = 45
+                messages = {}
+                async with asyncio.timeout(10):
+                    while "audio.end" not in messages or "transcript.reply" not in messages:
+                        event = await ws.receive_json()
+                        messages[event["type"]] = event
+                    await heard.wait()
+                assert calls == ["STT", "Agent", "TTS"]
+                assert messages["transcript"]["text"] == "Browser question"
+                assert messages["transcript.reply"]["text"] == "Browser reply."
+                assert {"speech.start", "audio.start"} <= messages.keys()
+                # A fresh authenticated socket must not inherit the old SDP arm.
+                async with client.ws_connect("/device", headers=TRANSPORT_HEADERS) as replacement:
+                    await replacement.send_json({"type": "hello", "device_id": "a", "token": "speech-test"})
+                    assert (await replacement.receive_json(timeout=2))["type"] == "hello"
+                    denied = await client.post("/device/webrtc/offer", headers=headers, json=offer)
+                    assert denied.status == 403
+                    assert manager._sessions["a"]._turns_suppressed()
+            finally:
+                keep.cancel()
+                await asyncio.gather(keep, return_exceptions=True)
+    finally:
+        if receiver is not None:
+            receiver.cancel()
+            await asyncio.gather(receiver, return_exceptions=True)
+        await remote.close()
+        await manager.stop_all()
+        registry.reset()
+
+
+async def test_pipeline_webrtc_speech_start_uses_device_wire_contract(store, monkeypatch):
     import pipecat.pipeline.pipeline as pipeline_module
     from pipecat.frames.frames import VADUserStartedSpeakingFrame
     from pipecat.processors.frame_processor import FrameDirection
@@ -598,7 +785,7 @@ async def test_standard_webrtc_speech_start_uses_device_wire_contract(store, mon
 
 
 @pytest.mark.parametrize("mode", ["playing", "idle", "processing", "disabled", "paused"])
-async def test_standard_webrtc_audio_gate_precedes_snapshot_interrupt_and_transcript(
+async def test_pipeline_webrtc_audio_gate_precedes_snapshot_interrupt_and_transcript(
     store, monkeypatch, mode: str,
 ) -> None:
     pytest.importorskip("pipecat")

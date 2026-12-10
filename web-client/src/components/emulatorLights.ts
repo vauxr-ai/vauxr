@@ -28,7 +28,7 @@ export function samplePixel(state: VauxrState, i: number, t: number,
     case VauxrState.CONNECTING:
       return [0, .76 * Math.exp(-wrap(t / 2.2 * 12 - i, 12) / 1.6)];
     case VauxrState.LISTENING: {
-      if (mode === "standard") return [wrap(i * 30 - t * 90, 360), .7];
+      if (mode === "pipeline") return [wrap(i * 30 - t * 90, 360), .7];
       const angle = i * turn / 12;
       const wave = (Math.sin(angle - t * 4) + Math.sin(2 * angle + t * 5.6) + Math.sin(3 * angle - t * 7.3)) / 3;
       return [i * 30, (.6 + .4 * wave) * .7];

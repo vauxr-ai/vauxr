@@ -21,13 +21,13 @@ Omitted selection fields stay unchanged; IDs must come from registry GET.
 | stt_backend | String registry ID, kind stt |
 | tts_backend | String registry ID, kind tts |
 | voices | Object mapping TTS backend IDs to their registered voice strings |
-| mode | `standard` or `realtime` |
+| mode | `pipeline` or `live` (legacy `standard` or `realtime` also accepted on input) |
 | realtime_backend | String registry ID, kind realtime |
 | realtime_voice | String belonging to selected realtime backend |
 | realtime_output_gain_db | Device route only; finite JSON number from −24 through +12 dB, or null to inherit |
 | agent_id | Device route only; registered agent ID or null (clear assignment) |
 | reset | Boolean; true clears device overrides, not global/agent selections |
-| enabled_modes | Agent only; unique array of `standard`, `realtime`; [] means chat-only |
+| enabled_modes | Agent only; unique array of `pipeline`, `live` (same legacy aliases); [] means chat-only |
 | default_mode | Agent only; one of enabled_modes, or null for chat-only |
 
 Device selection fields and individual voices may be null to remove overrides.
@@ -38,7 +38,7 @@ The server default is `REALTIME_OUTPUT_GAIN_DB` (6 dB by default). For example,
 PATCH `{"realtime_output_gain_db": 0}` for unity or
 `{"realtime_output_gain_db": null}` to restore inheritance. Strings, booleans
 and non-finite or out-of-range numbers are invalid. The resolved gain applies
-at the next GPT-Live session start, not to Standard speech or device volume.
+at the next GPT-Live session start, not to Pipeline speech or device volume.
 Agent policy fields are not device/global fields. Unknown fields are rejected.
 Example device patch `{"agent_id":"<agent-id>","reset":true}`. Example agent
 chat-only patch `{"enabled_modes":[]}` automatically sets default_mode null if
@@ -111,7 +111,7 @@ Does not save a selection or run inference; unavailable discovery returns 400.
 
 ### PUT /api/settings/providers/speech-auth
 
-Exactly `{backend_id:string,profile_id:string|null}`. Only OpenAI Standard TTS
+Exactly `{backend_id:string,profile_id:string|null}`. Only OpenAI Pipeline TTS
 adapter accepts shared profile authentication. Null removes binding and uses
 environment authentication. Returns complete provider view. Example
 `{"backend_id":"openai-tts","profile_id":null}`. This is not realtime auth setup.
@@ -189,7 +189,7 @@ Owner, no queries. POST JSON max 4096 bytes/10 seconds, exact fields.
 | POST /api/support | Runtime body below | RuntimeView for built-in Support |
 
 Definition objects contain `id,name,framework,implementation,supported_modes`;
-strings except `supported_modes:string[]` (currently `["standard"]`).
+strings except `supported_modes:string[]` (currently `["pipeline"]`).
 Creation only supports definitions with framework langchain. Name is trimmed
 1–120 characters without display control characters. Returned Agent object is
 `{id,name,type:"langchain",active:false,createdAt,builtin:null,integration:false,definition_id}`

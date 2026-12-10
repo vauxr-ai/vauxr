@@ -13,12 +13,13 @@ def observe(kind: str, outcome: str, duration_ms: int, *, provider: str = 'custo
 
     Project inputs to allowlisted categories without storing raw provider, model, or endpoint values.
     """
-    from .contract import categories
+    from .contract import POLICY, categories
     if _current is None or not _current.enabled or len(_pending) >= 128:
         return
     p, m = categories(provider, model, endpoint)
+    kind = "realtime" if kind == "live" else kind  # The Live metric retains its v1 key.
     task = asyncio.create_task(_current.observe(
-        kind if kind in ('standard', 'realtime') else 'custom',
+        kind if kind in POLICY['session_categories'] else 'custom',
         outcome if outcome in ('success', 'failure', 'cancelled') else 'failure',
         max(0, int(duration_ms)), p, m, _current.generation))
     _pending.add(task)

@@ -291,7 +291,7 @@ test("owner setup, signed pairing, scoped browser lifecycle, tabs, reload and lo
       throw new DOMException("Permission denied", "NotAllowedError");
     };
   });
-  await page.getByRole("radio", { name: "Standard push-to-talk" }).click();
+  await page.getByRole("radio", { name: "Push-to-Talk" }).click();
   const talk = page.getByRole("button", { name: /hold to talk/i });
   await talk.dispatchEvent("mousedown");
   await expect(page.getByRole("alert").filter({ hasText: /Microphone capture failed/ })).toBeVisible();

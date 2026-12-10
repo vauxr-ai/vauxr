@@ -74,8 +74,8 @@ async def env(monkeypatch, tmp_path):
     get_store().update({"mode": "realtime"}, "startup-test")
     backend = AsyncMock(return_value={"instructions": "", "messages": []})
     manager.configure(SimpleNamespace(realtime_request=backend))
-    standard = AsyncMock(side_effect=AssertionError("cold realtime called Standard"))
-    monkeypatch.setattr(server, "run_voice_turn", standard)
+    pipeline = AsyncMock(side_effect=AssertionError("cold realtime called Pipeline"))
+    monkeypatch.setattr(server, "run_voice_turn", pipeline)
     async with TestClient(TestServer(app)) as http:
         async with http.ws_connect("/ws") as ws:
             await ws.send_json({"type": "hello", "device_id": "startup-test",
@@ -83,7 +83,7 @@ async def env(monkeypatch, tmp_path):
             hello = await ws.receive_json(timeout=2)
             assert hello["realtime"]["startup"] == "ws_pcm_v1"
             assert "handoff" not in hello["realtime"]
-            yield SimpleNamespace(manager=manager, http=http, ws=ws, backend=backend, standard=standard)
+            yield SimpleNamespace(manager=manager, http=http, ws=ws, backend=backend, pipeline=pipeline)
     await manager.stop_all()
     if manager._handler:
         await manager._handler.close()
@@ -192,7 +192,7 @@ async def test_cold_and_later_wake_exact_ws_then_rtp_provider_order(env, monkeyp
                 assert len(set(rtp)) >= 3
                 assert sum(c.kwargs.get("timeout", 0) >= 0 and c.args[3] == "bootstrap"
                            for c in env.backend.await_args_list) == number
-                env.standard.assert_not_called()
+                env.pipeline.assert_not_called()
             finally:
                 release.set()
                 await env.ws.send_json({"type": "realtime.stop"})
@@ -236,7 +236,7 @@ async def test_startup_failure_discards_and_next_wake_is_clean(env, monkeypatch,
     await pcm(env, 0, b"\x02\x00" * 512)
     await until(lambda: retry.next_seq == 1)
     assert not retry.complete and bytes(retry._ws) == b"\x02\x00" * 512
-    env.standard.assert_not_called()
+    env.pipeline.assert_not_called()
 
 
 @pytest.mark.parametrize("cancel_bootstrap", [False, True])

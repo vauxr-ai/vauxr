@@ -19,7 +19,7 @@ class Backend:
 
 @dataclass(frozen=True)
 class Selection:
-    """Freeze a Standard turn's STT/TTS deployments and selected TTS voice.
+    """Freeze a Pipeline turn's STT/TTS deployments and selected TTS voice.
 
     Later settings changes do not mutate a selection already held by a turn."""
     stt: Backend

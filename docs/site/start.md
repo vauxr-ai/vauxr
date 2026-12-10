@@ -20,7 +20,8 @@ sign in and choose **Disable telemetry** in **Privacy & telemetry**, the last
 section in Settings. Your choice survives restarts and upgrades. To start a
 server with reporting forced off, set `telemetry.enabled` to `false` in
 `config.json` or set `VAUXR_TELEMETRY_ENABLED=false` in its environment. When enabled, the server sends reports over HTTPS to
-`https://telemetry.vauxr.ai/v1/reports`. When a report is available, **Exact serialized payload**
+`https://telemetry.vauxr.ai/v1/reports`. Interval reports count Pipeline sessions under
+`metrics.sessions.pipeline`. When a report is available, **Exact serialized payload**
 shows its JSON. An IP address is not a report field, but the AWS collector can see
 the source IP address of a network request.
 

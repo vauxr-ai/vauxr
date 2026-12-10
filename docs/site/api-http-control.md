@@ -11,8 +11,8 @@ serves all paths on this page. Unless noted otherwise, success returns
 Owner or integration (`devices.list`). No request body. Returns an array of
 Device objects: `id`, `name`, `state`, `lastSeen` (UTC ISO timestamp), `config`;
 optional `platform`, `fw_version`, and `chat_only:true`. Config exposes
-`pipeline_mode` (`standard|realtime`, null for chat-only), `voice_mode`
-(`websocket|webrtc|realtime`, null for chat-only), and configured optional `name`,
+`pipeline_mode` (`pipeline|live`, null for chat-only), `voice_mode`
+(`websocket|webrtc|live`, null for chat-only), and configured optional `name`,
 `voice`, `follow_up_mode`, `barge_in`, `output_sample_rate`, `button_actions`.
 It is connected inventory, not a permanent enrollment catalog.
 
@@ -37,9 +37,9 @@ unknown fields are ignored. Returns the updated Device object. Fields:
 | --- | --- |
 | name | String (HTTP handler does not enforce display-name length/controls) |
 | voice | Boolean |
-| voice_mode | `websocket`, `webrtc`, `realtime` |
+| voice_mode | `websocket`, `webrtc`, `live` (legacy `realtime` also accepted) |
 | transport_mode | `websocket`, `webrtc` (legacy separate selector) |
-| pipeline_mode | `standard`, `realtime` (legacy separate selector) |
+| pipeline_mode | `pipeline`, `live` (legacy `standard`, `realtime` also accepted) |
 | follow_up_mode | `auto`, `always`, `never` |
 | barge_in | Boolean |
 | output_sample_rate | Integer 16000, 22050, 24000, 44100, or null |
@@ -50,9 +50,9 @@ Each gesture value is `{kind:"none"}` (remove), `{kind:"prompt"|"announce",text:
 `{kind:"command",command:"set_volume"|"mute"|"unmute"|"reboot"}`. `set_volume`
 also requires integer `volume:0..100`. `{}` clears all button actions.
 Combined voice_mode takes precedence over separate selectors: websocket forces
-standard pipeline and barge_in false; webrtc selects standard; realtime selects
-WebRTC/realtime. Any resulting websocket transport forces barge_in false.
-Fresh transport defaults to WebRTC; pipeline to standard; follow-up falls back to
+Pipeline and barge_in false; webrtc selects Pipeline; live selects
+WebRTC/Live (legacy input `realtime` is still accepted). Any resulting websocket transport forces barge_in false.
+Fresh transport defaults to WebRTC; voice mode to Pipeline; follow-up falls back to
 auto; barge-in defaults enabled unless websocket policy disables it.
 The display metadata loader separately expects ≤128 UTF-16 units without controls;
 the HTTP patch currently only checks that name is a string. Null sample rate

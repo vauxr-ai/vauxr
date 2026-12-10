@@ -112,7 +112,7 @@ async def _recv(ws):
 
 
 @pytest.mark.parametrize("first_reply_after_switch", [False, True])
-async def test_stale_standard_reply_drops_only_D1_and_preserves_shared_D2(
+async def test_stale_pipeline_reply_drops_only_D1_and_preserves_shared_D2(
     review_voice, first_reply_after_switch
 ):
     store, first, second = review_voice
@@ -241,7 +241,7 @@ async def test_stale_realtime_result_does_not_cancel_D2_or_close_A(review_voice,
 
 
 @pytest.mark.parametrize("assign_before_startup", [False, True])
-async def test_direct_client_lifetime_and_actual_standard_dispatch_with_global_integration(
+async def test_direct_client_lifetime_and_actual_pipeline_dispatch_with_global_integration(
     review_voice, monkeypatch, assign_before_startup
 ):
     store, first, _second = review_voice

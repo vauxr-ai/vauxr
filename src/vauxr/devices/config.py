@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Any, Literal, TypedDict
 
 from vauxr.config_files import invalid, read_json, write_json
+from vauxr.speech.modes import VoiceMode as PipelineMode, canonical_mode
 
 log = logging.getLogger("vauxr.device_config")
 
@@ -42,37 +43,35 @@ def load_device_display_name(data_dir: str, device_id: str) -> str | None:
     return (name.strip() or None) if units <= 128 else None
 
 
-PipelineMode = Literal["standard", "realtime"]
-VALID_PIPELINE_MODES = frozenset({"standard", "realtime"})
 
 TransportMode = Literal["websocket", "webrtc"]
 
-VoiceMode = Literal["websocket", "webrtc", "realtime"]
-VALID_VOICE_MODES = frozenset({"websocket", "webrtc", "realtime"})
+VoiceMode = Literal["websocket", "webrtc", "live"]
+VALID_VOICE_MODES = frozenset({"websocket", "webrtc", "live"})
 
 
 def pipeline_mode(cfg: DeviceConfig | None) -> PipelineMode:
-    return "realtime" if cfg and cfg.get("pipeline_mode") == "realtime" else "standard"
+    return "live" if cfg and canonical_mode(cfg.get("pipeline_mode")) == "live" else "pipeline"
 
 
 def transport_mode(cfg: DeviceConfig | None) -> TransportMode:
-    # WebRTC remains the default so existing Standard devices keep the behavior
-    # introduced by the Standard WebRTC rollout until an owner opts them out.
+    # WebRTC remains the default so existing Pipeline devices keep the behavior
+    # introduced by the Pipeline WebRTC rollout until an owner opts them out.
     return "websocket" if cfg and cfg.get("transport_mode") == "websocket" else "webrtc"
 
 
 def voice_mode(cfg: DeviceConfig | None) -> VoiceMode:
     if transport_mode(cfg) == "websocket":
         return "websocket"
-    return "realtime" if pipeline_mode(cfg) == "realtime" else "webrtc"
+    return "live" if pipeline_mode(cfg) == "live" else "webrtc"
 
 
 def voice_mode_patch(mode: VoiceMode) -> DeviceConfig:
     if mode == "websocket":
-        return {"transport_mode": "websocket", "pipeline_mode": "standard", "barge_in": False}
-    if mode == "realtime":
-        return {"transport_mode": "webrtc", "pipeline_mode": "realtime"}
-    return {"transport_mode": "webrtc", "pipeline_mode": "standard"}
+        return {"transport_mode": "websocket", "pipeline_mode": "pipeline", "barge_in": False}
+    if mode == "live":
+        return {"transport_mode": "webrtc", "pipeline_mode": "live"}
+    return {"transport_mode": "webrtc", "pipeline_mode": "pipeline"}
 
 
 FollowUpMode = Literal["auto", "always", "never"]
