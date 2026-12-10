@@ -101,7 +101,7 @@ All rows require the bound device identity. Fields below are in addition to `typ
 | `realtime.pause` | Pause realtime microphone admission (warm quiet), no acknowledgement. |
 | `realtime.resume` | Resume realtime microphone admission, no acknowledgement. |
 | `realtime.stop` | Optional `reason: string` for [stop diagnostics](#realtime-stop-diagnostics). Stops peer/startup and aborts the local turn regardless of reason; no acknowledgement. |
-| `device.status` | After an authenticated `hello`, [report volume](#report-speaker-volume) for this connection; no acknowledgement. |
+| `device.status` | After an authenticated `hello`, report speaker volume for this connection; no acknowledgement. |
 | `device.button` | Optional `button: string` (default `action`), `gesture: string` (default empty). Schedules configured button action using authenticated device identity; not an arbitrary webhook target. |
 
 Permissions map respectively to `device.connect`, `device.audio`,
@@ -111,8 +111,6 @@ integration credentials cannot impersonate a device here.
 Rate hints: positive numeric `output_sample_rate`, falling back to `sample_rate`,
 are converted to integer Hz; then persisted output rate, then platform defaults
 apply. These are playback hints, **not** microphone-format negotiation.
-
-### Report speaker volume
 
 Include `"volume": 40` in `hello` to report the current speaker level on
 connect. After that authenticated `hello`, report changes on the same socket:
