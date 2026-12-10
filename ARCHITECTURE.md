@@ -109,10 +109,14 @@ Browser Live uses a separate path: `createRealtime()` attaches the mic to the
 `live-preroll` AudioWorklet and sends its Web Audio destination track over WebRTC.
 The worklet holds the latest 10 seconds of PCM while the peer connects. Release
 requires an applied SDP answer, a connected current peer, and the existing
-`realtime.ready` control after that peer has sent its offer. Buffered PCM drains
-in capture order at normal speed. Only incoming blocks below both RMS and peak
-thresholds are omitted after roughly 200 ms of continuous quiet, and only until
-the FIFO empties. Standby discards the backlog and resumes the same sender
+`realtime.ready` control after that peer has sent its offer. Release drops an
+all-quiet hold or trims to 150 ms before the first retained activity. Buffered
+PCM drains in capture order at normal speed. The worklet detects quiet by RMS
+and peak against a local adaptive floor; it skips incoming quiet after roughly
+200 ms only while the FIFO drains. The browser can seed the worklet with the
+last idle calibration from already-granted local capture. Only scalar level,
+floor, gate and lag diagnostics go to the local Monitor tab. Standby discards
+the backlog and resumes the same sender
 without the delay. Cold unsolicited replies do not open the mic. The browser
 does not use the physical device's WS PCM startup protocol.
 

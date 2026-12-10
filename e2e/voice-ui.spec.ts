@@ -586,6 +586,14 @@ test("Log docks in the center on desktop and below Voice Assistant controls on m
   await expect(resize).toHaveAttribute("aria-valuenow", "506");
   await resize.press("ArrowDown");
   await capture(page, "log-1280-resized");
+  await page.getByLabel("Appearance").selectOption("light");
+  const resized = await log.boundingBox();
+  await log.getByRole("tab", { name: "Monitor" }).click();
+  const graph = log.getByRole("img", { name: "Recent microphone level, calibrated noise floor and quiet threshold" });
+  await expect(graph).toHaveCSS("background-color", "rgb(239, 237, 245)");
+  expect(await log.boundingBox()).toEqual(resized);
+  await log.getByRole("tab", { name: "Monitor" }).press("ArrowLeft");
+  await expect(log.getByRole("tab", { name: "Log" })).toBeFocused();
   await log.getByRole("button", { name: "Copy", exact: true }).click();
   await expect(log.getByText("Log copied.")).toBeVisible();
   expect(await page.evaluate(() => navigator.clipboard.readText())).toMatch(/TX|SYS|RX/);
@@ -604,12 +612,37 @@ test("Log docks in the center on desktop and below Voice Assistant controls on m
   expect(phone.x).toBeGreaterThanOrEqual(0);
   expect(phone.x + phone.width).toBeLessThanOrEqual(390);
   await capture(page, "log-390-open");
+  await log.getByRole("tab", { name: "Monitor" }).click();
+  await expect(graph).toHaveCSS("background-color", "rgb(36, 37, 43)");
+  expect(await log.boundingBox()).toEqual(phone);
   await resize.press("End");
   await expect(resize).toHaveAttribute("aria-valuenow", "506");
   await capture(page, "log-390-resized");
   await resize.press("Escape");
   await expect(log).toHaveCount(0);
   await expect(toggle).toBeFocused();
+});
+
+test("Monitor reads local idle calibration only with permission and clears on mute", async ({ page, server }) => {
+  await page.setViewportSize({ width: 1280, height: 844 });
+  await login(page, server);
+  await page.getByRole("switch", { name: "Power", checked: false }).click();
+  await expect(page.getByLabel("Conversation agent")).toBeEnabled();
+  await page.getByRole("button", { name: "Show Log" }).click();
+  await page.getByRole("tab", { name: "Monitor" }).click();
+  const monitor = page.getByRole("tabpanel", { name: "Monitor" });
+  await expect(monitor.getByText("—")).toHaveCount(4);
+  expect(await page.evaluate(() => (window as any).voiceTest.tracks.length)).toBe(0);
+
+  await page.context().grantPermissions(["microphone"], { origin: server.origin });
+  await expect.poll(() => page.evaluate(() => (window as any).voiceTest.tracks.length)).toBe(1);
+  await page.evaluate(() => { (window as any).voiceTest.gain.gain.value = Math.SQRT2 * 0.005; });
+  await expect(monitor.locator('[data-trace="micRms"] dd')).toHaveText("-46 dBFS");
+  await expect(monitor.getByText("0 ms", { exact: true })).toBeVisible();
+
+  await page.getByRole("button", { name: "Mute microphone", exact: true }).click();
+  await expect(monitor.getByText("—")).toHaveCount(4);
+  expect(await page.evaluate(() => (window as any).voiceTest.tracks[0].readyState)).toBe("ended");
 });
 
 test("Chat opens at the latest message and follows only near the bottom", async ({ page, server }) => {

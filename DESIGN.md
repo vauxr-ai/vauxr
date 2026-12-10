@@ -341,8 +341,11 @@ blank text or a disconnected browser.
 
 Use a compact Show Log toggle rather than inline browser diagnostics. Dock the
 Log at the bottom of the center workspace on desktop, below the voice controls
-on mobile. Keep Copy, Clear, and Close in the header and auto-scroll only the
-monospace stream. Support pointer and keyboard resizing at the top separator,
+on mobile. Use Log and Monitor tabs without changing the pane size. Keep Copy
+and Clear on the Log tab and Close available on both. Auto-scroll only the
+monospace log stream. In Monitor, use a compact graph on the raised panel
+surface, with theme-aware mic, floor and gate traces and tabular dBFS/lag
+readouts. Do not add diagnostics to the main voice controls. Support pointer and keyboard resizing at the top separator,
 clamped to 160 px–60% of the viewport (less on very short screens). Return focus
 to the toggle when closing.
 

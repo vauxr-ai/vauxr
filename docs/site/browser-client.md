@@ -33,12 +33,13 @@ Both modes report `LISTENING`; read `client.mode` for the selected mode.
 WebRTC Standard in the Voice Assistant still uses Standard turn behavior.
 
 Live captures once permission and Web Audio are active, before the peer is
-ready, and keeps the latest 10 seconds. Speak normally: retained speech and
-pauses are sent in order at normal speed once the gateway confirms readiness.
-The oldest audio can be lost on a slow connection. During catch-up, sustained
-incoming near-silence is shortened after roughly 200 ms. Speech and brief pauses
-are kept, so continuous speech or background noise can delay catch-up. Standby
-discards the backlog. Live needs AudioWorklet support.
+ready, and keeps up to the latest 10 seconds. Once the gateway confirms
+readiness, Live drops an all-quiet buffer or retains about 150 ms before the
+first detected speech. The remaining speech and pauses are sent in order at
+normal speed. During catch-up, incoming quiet is shortened after roughly 200 ms
+using an adaptive noise threshold. Continuous speech or noise above the
+threshold can keep the backlog from draining. Standby discards it. Live needs
+AudioWorklet support.
 
 Live derives the offer endpoint from the device URL's HTTP(S) authority;
 override it via `VauxrClientOptions.offerUrl` only when your deployment

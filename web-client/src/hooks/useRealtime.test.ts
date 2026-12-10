@@ -11,16 +11,20 @@ class FakeCapture {
   source = { connect: vi.fn((node: unknown) => node), disconnect: vi.fn() };
   createMediaStreamSource = vi.fn(() => this.source);
   createMediaStreamDestination = () => ({ stream: this.stream });
-  port!: { postMessage: ReturnType<typeof vi.fn>; close: ReturnType<typeof vi.fn> };
+  port!: { postMessage: ReturnType<typeof vi.fn>; close: ReturnType<typeof vi.fn>;
+    onmessage?: (event: { data: unknown }) => void };
+  workletOptions?: AudioWorkletNodeOptions;
+  createGain = () => ({ gain: { value: 1 }, connect: vi.fn(), disconnect: vi.fn() });
   constructor() { graphs.push(this); }
 }
 beforeEach(() => {
   graphs = [];
   vi.stubGlobal("AudioContext", FakeCapture);
   vi.stubGlobal("AudioWorkletNode", class {
-    connect = vi.fn();
+    connect = vi.fn((node: unknown) => node);
     disconnect = vi.fn();
-    constructor(context: FakeCapture) {
+    constructor(context: FakeCapture, _name: string, options: AudioWorkletNodeOptions) {
+      context.workletOptions = options;
       context.port = { postMessage: vi.fn(), close: vi.fn() };
       Object.assign(this, { port: context.port });
     }
@@ -557,4 +561,33 @@ it("stops a microphone grant received after cancellation without attaching it to
   expect(graphs[0].createMediaStreamSource).not.toHaveBeenCalled();
   expect(graphs[0].close).toHaveBeenCalledOnce();
   expect(t.fetchOffer).not.toHaveBeenCalled();
+});
+
+it("transfers only scalar ambient calibration into the Live worklet and stops its monitor", async () => {
+  const t = nativeSetup();
+  const ambientTrack = Object.assign(new EventTarget(), { stop: vi.fn() });
+  const ambientStream = { getTracks: () => [ambientTrack], getAudioTracks: () => [ambientTrack] };
+  t.getUserMedia.mockResolvedValueOnce(ambientStream as unknown as typeof t.stream);
+  vi.stubGlobal("navigator", {
+    permissions: { query: vi.fn(async () => ({ state: "granted" })) },
+    mediaDevices: { getUserMedia: t.getUserMedia },
+  });
+  const report = vi.fn();
+  const release = t.result.current.watchMic(report);
+  const ambient = new AbortController();
+  await act(async () => t.result.current.monitorMic(ambient.signal));
+  expect(graphs[0].workletOptions?.processorOptions?.monitor).toBe(true);
+  const onmessage = graphs[0].port.onmessage!;
+  const sample = { micRms: 0.005, noiseFloorRms: 0.005, quietThreshold: 0.0125, prerollMs: 0 };
+  onmessage({ data: sample });
+  expect(report).toHaveBeenLastCalledWith(sample);
+  await act(async () => { void t.result.current.start("browser", "scoped-token"); });
+  expect(ambientTrack.stop).toHaveBeenCalledOnce();
+  expect(graphs[1].workletOptions?.processorOptions?.noiseFloorRms).toBe(0.005);
+  onmessage({ data: { ...sample, noiseFloorRms: 0.009 } });
+  expect(report).toHaveBeenLastCalledWith(undefined);
+  release();
+  act(() => t.result.current.stop());
+  ambient.abort();
+  expect(ambientTrack.stop).toHaveBeenCalledOnce();
 });

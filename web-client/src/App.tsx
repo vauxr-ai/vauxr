@@ -5,6 +5,7 @@ import "./hooks/realtimeDiagnostics";
 import { ABORT_MESSAGE } from "./hooks/voiceProtocol";
 import { ownerFetch } from "./auth/api";
 import { SpeechSegmenter } from "./hooks/speechSegmenter";
+import { useMicCalibration } from "./hooks/useMicCalibration";
 import { useRealtime } from "./hooks/useRealtime";
 import OwnerGate from "./auth/OwnerGate";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
@@ -201,6 +202,9 @@ function OwnerApp() {
   }));
   const ws = useWebSocket(wsOpts, client.socket);
   const realtime = useRealtime(ws.sendJson, client.realtime);
+  const stopCalibration = useMicCalibration(powerRequested && modeLoaded && !micMuted && !chatOnly && !voiceConflict &&
+    !talking && !followUpListening && (realtime.state === "stopped" || realtime.state === "standby"),
+    realtime.monitorMic);
   const audio = useAudio({
     onPcmChunk: useCallback(
       (pcm: Int16Array) => {
@@ -589,6 +593,7 @@ function OwnerApp() {
   const handleTalkStart = useCallback(async () => {
     if (micMutedRef.current || chatOnly || !availableVoiceModes.includes(talkMode === "realtime" ? "realtime" : "standard")
       || voiceConflict || modeBusy || (deviceId && !modeLoaded)) return;
+    stopCalibration();
     client.disarmWake();
     if (talkMode === "realtime") {
       if (realtime.state === "standby" && !realtime.receiveOnly) realtime.resume();
@@ -607,6 +612,7 @@ function OwnerApp() {
     talkMode,
     client,
     startActualTalking,
+    stopCalibration,
     stopVoice,
     realtime,
     deviceId,
@@ -673,7 +679,7 @@ function OwnerApp() {
     const muted = !micMutedRef.current;
     micMutedRef.current = muted; // Block callbacks before React commits the new UI.
     setMicMuted(muted);
-    if (muted) stopVoice();
+    if (muted) { stopCalibration(); stopVoice(); }
   };
   const handleAction = () => {
     if ((talkMode !== "realtime" && (ws.state === "processing" || ws.state === "speaking")) ||
@@ -743,7 +749,7 @@ function OwnerApp() {
     ? realtime.transcriptTurns.map(turn => ({ id: turn.id, text: `${turn.role === "user" ? "You" : "Agent"}: ${turn.text}` }))
     : standardChat;
   const logPane = logOpen && companionOpen ? <LogPane entries={ws.log} state={ws.state}
-    transcript={talkMode === "realtime" ? realtime.transcript : transcript} onClear={ws.clearLog} onClose={closeLog} /> : null;
+    transcript={talkMode === "realtime" ? realtime.transcript : transcript} watchMic={realtime.watchMic} onClear={ws.clearLog} onClose={closeLog} /> : null;
 
   return (
     <Layout
@@ -811,6 +817,7 @@ function OwnerApp() {
               onEnrollmentChange={setEnrollingBrowser}
               onPowerChange={(on) => {
                 if (!on) {
+                  stopCalibration();
                   bootPending.current = false;
                   setBootAt(null);
                 }

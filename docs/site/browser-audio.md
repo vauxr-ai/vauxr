@@ -8,9 +8,17 @@ before sending audio over WebRTC. Keep that file next to the module when
 serving it directly, or let your bundler include it via the module-relative URL.
 
 The Live worklet holds up to 10 seconds of microphone audio while WebRTC
-connects. After the peer is ready, the worklet sends buffered audio in order at
-normal speed and catches up by shortening sustained incoming near-silence. It
-passes audio through directly once the backlog is empty.
+connects. After the peer is ready, the worklet drops an all-quiet buffer or
+keeps about 150 ms before the first detected speech. It sends the remaining
+audio in order and catches up by shortening sustained incoming quiet, based on
+an adaptive noise floor. It passes audio through directly once the backlog is
+empty.
+
+In the Voice Assistant, **Show Log → Monitor** displays local microphone RMS,
+noise floor, quiet threshold and queued duration. When voice is powered on
+and idle, calibration runs only if microphone permission is already granted.
+Muting the mic or powering off stops calibration. Opening the tab never
+requests permission, and its readings are not sent to the gateway.
 
 The Web Audio adapter includes the canonical Vauxr startup chime. It does not need a separate URL or bundler configuration.
 

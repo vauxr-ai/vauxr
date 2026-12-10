@@ -3,6 +3,7 @@ import CloseButton from "./CloseButton";
 import type { ConnectionState, LogEntry } from "../hooks/useWebSocket";
 import EventLog, { formatLogEntry } from "./EventLog";
 import StatusBar from "./StatusBar";
+import MicMonitor, { type WatchMic } from "./MicMonitor";
 
 const bounds = () => {
   const max = Math.floor(window.innerHeight * .6);
@@ -14,11 +15,13 @@ interface Props {
   entries: LogEntry[];
   state: ConnectionState;
   transcript: string;
+  watchMic: WatchMic;
   onClear: () => void;
   onClose: () => void;
 }
 
-export default function LogPane({ entries, state, transcript, onClear, onClose }: Props) {
+export default function LogPane({ entries, state, transcript, watchMic, onClear, onClose }: Props) {
+  const [tab, setTab] = useState<"log" | "monitor">("log");
   const [range, setRange] = useState(bounds);
   const [requested, setRequested] = useState(240);
   const [copyMessage, setCopyMessage] = useState("");
@@ -71,14 +74,35 @@ export default function LogPane({ entries, state, transcript, onClear, onClose }
         if (drag.current?.pointer === event.pointerId) drag.current = undefined;
       }} />
     <header className="log-pane-header">
-      <h2 id="browser-session-log-title">Log</h2>
-      <button type="button" className="focus-ring" disabled={!entries.length} onClick={() => void copy()}>Copy</button>
-      <button type="button" className="focus-ring" disabled={!entries.length}
-        onClick={() => { setCopyMessage(""); onClear(); }}>Clear</button>
+      <h2 id="browser-session-log-title" className="sr-only">Log</h2>
+      <div role="tablist" aria-label="Session diagnostics" onKeyDown={event => {
+        const next = event.key === "Home" ? "log" : event.key === "End" ? "monitor"
+          : ["ArrowLeft", "ArrowRight"].includes(event.key) ? (tab === "log" ? "monitor" : "log") : undefined;
+        if (!next) return;
+        event.preventDefault();
+        setTab(next);
+        event.currentTarget.querySelector<HTMLButtonElement>(`#session-tab-${next}`)?.focus();
+      }}>
+        {(["log", "monitor"] as const).map(id =>
+          <button key={id} type="button" role="tab" className="focus-ring" id={`session-tab-${id}`}
+            aria-controls={`session-panel-${id}`} aria-selected={tab === id} tabIndex={tab === id ? 0 : -1}
+            onClick={() => setTab(id)}>{id === "log" ? "Log" : "Monitor"}</button>)}
+      </div>
+      <div className="log-pane-actions" style={{ visibility: tab === "log" ? undefined : "hidden" }}>
+        <button type="button" className="focus-ring" disabled={!entries.length} onClick={() => void copy()}>Copy</button>
+        <button type="button" className="focus-ring" disabled={!entries.length}
+          onClick={() => { setCopyMessage(""); onClear(); }}>Clear</button>
+      </div>
       <CloseButton ref={close} label="Close Log" onClick={onClose} />
     </header>
-    <div className="log-pane-status"><StatusBar state={state} transcript={transcript} /></div>
-    {copyMessage && <p role="status" className="log-copy-status">{copyMessage}</p>}
-    <EventLog entries={entries} />
+    <div className="log-pane-content" id="session-panel-log" role="tabpanel" aria-labelledby="session-tab-log" hidden={tab !== "log"}>
+      <div className="log-pane-status"><StatusBar state={state} transcript={transcript} /></div>
+      {copyMessage && <p role="status" className="log-copy-status">{copyMessage}</p>}
+      <EventLog entries={entries} />
+    </div>
+    <div className="log-pane-content" id="session-panel-monitor" role="tabpanel" aria-labelledby="session-tab-monitor"
+      hidden={tab !== "monitor"} tabIndex={0}>
+      {tab === "monitor" && <MicMonitor watchMic={watchMic} />}
+    </div>
   </section>;
 }

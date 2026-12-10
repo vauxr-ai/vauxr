@@ -1,5 +1,5 @@
 import { ref, observable } from "./observable.js";
-import { createLivePreroll } from "./livePreroll.js";
+import { createLivePreroll, type MicTelemetry } from "./livePreroll.js";
 import { observePlayback } from "./realtimeDiagnostics.js";
 
 export type Control = { type: string; code?: string; message?: string; role?: string; text?: string; turn_id?: string; final?: boolean;
@@ -23,6 +23,16 @@ export function createRealtime(send: (message: Record<string, unknown>) => void)
   const peer = ref<RTCPeerConnection>();
   const mic = ref<MediaStream>();
   const preroll = ref<ReturnType<typeof createLivePreroll>>();
+  let micTelemetry: MicTelemetry | undefined;
+  let noiseFloorRms: number | undefined;
+  const micListeners = new Set<(sample: MicTelemetry | undefined) => void>();
+  const publishMic = (sample: MicTelemetry | undefined) => {
+    micTelemetry = sample;
+    if (sample) noiseFloorRms = sample.noiseFloorRms;
+    micListeners.forEach(listener => listener(sample));
+  };
+  let stopMonitor: (() => void) | undefined;
+  const ambientAllowed = () => state() === "stopped" || state() === "standby";
   const offeredPeer = ref<RTCPeerConnection>();
   const output = ref<HTMLAudioElement>();
   const diagnostics = ref<ReturnType<typeof observePlayback>>();
@@ -57,7 +67,10 @@ export function createRealtime(send: (message: Record<string, unknown>) => void)
     clearTimeout(standbyTimer.current);
     request.current?.abort();
     offeredPeer.current = undefined;
-    preroll.current?.dispose(); preroll.current = undefined;
+    if (preroll.current) {
+      preroll.current.dispose(); preroll.current = undefined;
+      publishMic(undefined);
+    }
     diagnostics.current?.stop(); diagnostics.current = undefined;
     peer.current?.close(); peer.current = undefined;
     mic.current?.getTracks().forEach(t => t.stop()); mic.current = undefined;
@@ -90,6 +103,7 @@ export function createRealtime(send: (message: Record<string, unknown>) => void)
     sendRef.current({ type: "realtime.followup.ready", request_id: pending.id });
   };
   const start = async (deviceId: string, token: string, cold?: Wake, captured?: MediaStream, offerUrl = "/api/offer") => {
+    stopMonitor?.();
     stop();
     if (!captured) { turns.current = []; setTranscript(""); }
     if (captured) mic.current = captured;
@@ -112,7 +126,12 @@ export function createRealtime(send: (message: Record<string, unknown>) => void)
       if (cold) {
         pc.addTransceiver("audio", { direction: "recvonly" });
       } else {
-        const capture = createLivePreroll();
+        const capture = createLivePreroll({
+          noiseFloorRms,
+          onTelemetry: sample => {
+            if (preroll.current === capture) publishMic(sample);
+          },
+        });
         preroll.current = capture;
         const permission = captured ? Promise.resolve(captured) : captureMic().then(stream => {
           if (attempt !== generation.current) {
@@ -124,7 +143,8 @@ export function createRealtime(send: (message: Record<string, unknown>) => void)
         });
         const [stream] = await Promise.all([permission, capture.ready]);
         if (!stream || attempt !== generation.current) return;
-        const sender = capture.attach(stream);
+        capture.attach(stream);
+        const sender = capture.sender();
         pc.addTrack(sender.getAudioTracks()[0], sender);
       }
       pc.ontrack = event => {
@@ -232,10 +252,11 @@ export function createRealtime(send: (message: Record<string, unknown>) => void)
   // Standby with a sending peer can reuse its tracks; a receive-only peer cannot.
   const resume = () => {
     if (state() !== "standby" || !mic.current) return;
+    stopMonitor?.();
     clearTimeout(standbyTimer.current);
     sendRef.current({ type: "realtime.resume" });
     mic.current.getAudioTracks().forEach(track => { track.enabled = true; });
-    preroll.current?.resume();
+    preroll.current?.resume(noiseFloorRms);
     setState("listening");
   };
 
@@ -249,6 +270,7 @@ export function createRealtime(send: (message: Record<string, unknown>) => void)
     if (!mic.current) return;
     // Drop delayed samples, and silence/detach capture without replacing the warm sender.
     preroll.current?.pause();
+    publishMic(undefined);
     mic.current.getAudioTracks().forEach(track => { track.enabled = false; });
     sendRef.current({ type: "realtime.pause" });
     enterStandby();
@@ -365,6 +387,56 @@ export function createRealtime(send: (message: Record<string, unknown>) => void)
   };
   return { get state() { return state(); }, get receiveOnly() { return receiveOnly(); },
     get error() { return error(); }, get transcript() { return transcript(); }, get transcriptTurns() { return turns.current.slice(); }, subscribe, start, stop, control, followup, volume, resume,
+    watchMic(listener: (sample: MicTelemetry | undefined) => void) {
+      micListeners.add(listener);
+      listener(micTelemetry);
+      return () => { micListeners.delete(listener); };
+    },
+    // Local calibration only. The caller owns permission and the power/mute lifetime.
+    async monitorMic(signal: AbortSignal) {
+      if (signal.aborted || !ambientAllowed()) return;
+      const permissionStatus = await navigator.permissions?.query({ name: "microphone" }).catch(() => undefined);
+      if (permissionStatus?.state !== "granted" || signal.aborted || !ambientAllowed()) return;
+      stopMonitor?.();
+      let stream: MediaStream | undefined;
+      let disposed = false;
+      const capture = createLivePreroll({
+        monitor: true, noiseFloorRms,
+        onTelemetry: sample => {
+          if (!signal.aborted && ambientAllowed()) publishMic(sample);
+        },
+      });
+      const dispose = () => {
+        if (disposed) return;
+        disposed = true;
+        if (stopMonitor === dispose) stopMonitor = undefined;
+        signal.removeEventListener("abort", dispose);
+        capture.dispose();
+        stream?.getTracks().forEach(track => track.stop());
+        if (ambientAllowed()) publishMic(undefined);
+      };
+      stopMonitor = dispose;
+      signal.addEventListener("abort", dispose, { once: true });
+      try {
+        const permission = captureMic().then(granted => {
+          if (disposed || signal.aborted || !ambientAllowed()) {
+            granted.getTracks().forEach(track => track.stop());
+            return;
+          }
+          stream = granted;
+        });
+        await Promise.all([permission, capture.ready]);
+        if (signal.aborted || !stream || !ambientAllowed()) {
+          dispose();
+          return;
+        }
+        stream.getAudioTracks().forEach(track => track.addEventListener("ended", dispose, { once: true }));
+        capture.attach(stream);
+        capture.monitor();
+      } catch {
+        dispose(); // Calibration is optional; do not interrupt the session.
+      }
+    },
     setStandbyDuration(value: unknown) {
       standbyMs = typeof value === "number" && Number.isInteger(value) && value > 0 && value <= 2_147_483_647
         ? value : DEFAULT_STANDBY_MS;

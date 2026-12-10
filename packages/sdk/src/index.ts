@@ -7,3 +7,4 @@ export type { ConnectionState, LogEntry, UseWebSocketOpts } from "./createSocket
 export { createRealtime } from "./createRealtime.js";
 export type { Control } from "./createRealtime.js";
 export { observePlayback, realtimeDiagnostics } from "./realtimeDiagnostics.js";
+export type { MicTelemetry } from "./livePreroll.js";
