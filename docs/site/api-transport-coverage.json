@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
   "server_repository": "https://github.com/vauxr-ai/vauxr",
-  "server_revision": "e43fc3f4fe64bfc822fdf6deded3e5765731d5e2",
-  "scope": "All client-facing WebSocket upgrades, WebRTC signaling registrations and audio/SSE transport existence; remaining REST belongs to api.md coverage. Not a claim of whole-repository route coverage.",
+  "server_revision": "963ccff4b7b2ae1d07772452e9176988dbb2d0ee",
+  "scope": "All client-facing WebSocket upgrades, WebRTC signaling registrations and audio/SSE transport existence; remaining REST belongs to api.md coverage. Baseline is develop at server_revision, plus the route migration in this change. Not a claim of whole-repository route coverage.",
   "denominator": {
     "explicit_registration_calls": 5,
     "always_registered": 3,
@@ -105,79 +105,79 @@
   "evidence": [
     {
       "path": "src/vauxr/server.py",
-      "url": "https://github.com/vauxr-ai/vauxr/blob/e43fc3f4fe64bfc822fdf6deded3e5765731d5e2/src/vauxr/server.py"
+      "url": "https://github.com/vauxr-ai/vauxr/blob/963ccff4b7b2ae1d07772452e9176988dbb2d0ee/src/vauxr/server.py"
     },
     {
       "path": "src/vauxr/protocol.py",
-      "url": "https://github.com/vauxr-ai/vauxr/blob/e43fc3f4fe64bfc822fdf6deded3e5765731d5e2/src/vauxr/protocol.py"
+      "url": "https://github.com/vauxr-ai/vauxr/blob/963ccff4b7b2ae1d07772452e9176988dbb2d0ee/src/vauxr/protocol.py"
     },
     {
       "path": "src/vauxr/agents/server.py",
-      "url": "https://github.com/vauxr-ai/vauxr/blob/e43fc3f4fe64bfc822fdf6deded3e5765731d5e2/src/vauxr/agents/server.py"
+      "url": "https://github.com/vauxr-ai/vauxr/blob/963ccff4b7b2ae1d07772452e9176988dbb2d0ee/src/vauxr/agents/server.py"
     },
     {
       "path": "src/vauxr/auth/policy.py",
-      "url": "https://github.com/vauxr-ai/vauxr/blob/e43fc3f4fe64bfc822fdf6deded3e5765731d5e2/src/vauxr/auth/policy.py"
+      "url": "https://github.com/vauxr-ai/vauxr/blob/963ccff4b7b2ae1d07772452e9176988dbb2d0ee/src/vauxr/auth/policy.py"
     },
     {
       "path": "src/vauxr/auth/connections.py",
-      "url": "https://github.com/vauxr-ai/vauxr/blob/e43fc3f4fe64bfc822fdf6deded3e5765731d5e2/src/vauxr/auth/connections.py"
+      "url": "https://github.com/vauxr-ai/vauxr/blob/963ccff4b7b2ae1d07772452e9176988dbb2d0ee/src/vauxr/auth/connections.py"
     },
     {
       "path": "src/vauxr/web/owner.py",
-      "url": "https://github.com/vauxr-ai/vauxr/blob/e43fc3f4fe64bfc822fdf6deded3e5765731d5e2/src/vauxr/web/owner.py"
+      "url": "https://github.com/vauxr-ai/vauxr/blob/963ccff4b7b2ae1d07772452e9176988dbb2d0ee/src/vauxr/web/owner.py"
     },
     {
       "path": "src/vauxr/web/server.py",
-      "url": "https://github.com/vauxr-ai/vauxr/blob/e43fc3f4fe64bfc822fdf6deded3e5765731d5e2/src/vauxr/web/server.py"
+      "url": "https://github.com/vauxr-ai/vauxr/blob/963ccff4b7b2ae1d07772452e9176988dbb2d0ee/src/vauxr/web/server.py"
     },
     {
       "path": "src/vauxr/config.py",
-      "url": "https://github.com/vauxr-ai/vauxr/blob/e43fc3f4fe64bfc822fdf6deded3e5765731d5e2/src/vauxr/config.py"
+      "url": "https://github.com/vauxr-ai/vauxr/blob/963ccff4b7b2ae1d07772452e9176988dbb2d0ee/src/vauxr/config.py"
     },
     {
       "path": "src/vauxr/devices/registry.py",
-      "url": "https://github.com/vauxr-ai/vauxr/blob/e43fc3f4fe64bfc822fdf6deded3e5765731d5e2/src/vauxr/devices/registry.py"
+      "url": "https://github.com/vauxr-ai/vauxr/blob/963ccff4b7b2ae1d07772452e9176988dbb2d0ee/src/vauxr/devices/registry.py"
     },
     {
       "path": "src/vauxr/devices/settings.py",
-      "url": "https://github.com/vauxr-ai/vauxr/blob/e43fc3f4fe64bfc822fdf6deded3e5765731d5e2/src/vauxr/devices/settings.py"
+      "url": "https://github.com/vauxr-ai/vauxr/blob/963ccff4b7b2ae1d07772452e9176988dbb2d0ee/src/vauxr/devices/settings.py"
     },
     {
       "path": "src/vauxr/realtime/app.py",
-      "url": "https://github.com/vauxr-ai/vauxr/blob/e43fc3f4fe64bfc822fdf6deded3e5765731d5e2/src/vauxr/realtime/app.py"
+      "url": "https://github.com/vauxr-ai/vauxr/blob/963ccff4b7b2ae1d07772452e9176988dbb2d0ee/src/vauxr/realtime/app.py"
     },
     {
       "path": "src/vauxr/realtime/session.py",
-      "url": "https://github.com/vauxr-ai/vauxr/blob/e43fc3f4fe64bfc822fdf6deded3e5765731d5e2/src/vauxr/realtime/session.py"
+      "url": "https://github.com/vauxr-ai/vauxr/blob/963ccff4b7b2ae1d07772452e9176988dbb2d0ee/src/vauxr/realtime/session.py"
     },
     {
       "path": "src/vauxr/realtime/startup.py",
-      "url": "https://github.com/vauxr-ai/vauxr/blob/e43fc3f4fe64bfc822fdf6deded3e5765731d5e2/src/vauxr/realtime/startup.py"
+      "url": "https://github.com/vauxr-ai/vauxr/blob/963ccff4b7b2ae1d07772452e9176988dbb2d0ee/src/vauxr/realtime/startup.py"
     },
     {
       "path": "src/vauxr/realtime/live.py",
-      "url": "https://github.com/vauxr-ai/vauxr/blob/e43fc3f4fe64bfc822fdf6deded3e5765731d5e2/src/vauxr/realtime/live.py"
+      "url": "https://github.com/vauxr-ai/vauxr/blob/963ccff4b7b2ae1d07772452e9176988dbb2d0ee/src/vauxr/realtime/live.py"
     },
     {
       "path": "src/vauxr/buttons.py",
-      "url": "https://github.com/vauxr-ai/vauxr/blob/e43fc3f4fe64bfc822fdf6deded3e5765731d5e2/src/vauxr/buttons.py"
+      "url": "https://github.com/vauxr-ai/vauxr/blob/963ccff4b7b2ae1d07772452e9176988dbb2d0ee/src/vauxr/buttons.py"
     },
     {
       "path": "src/vauxr/pipeline.py",
-      "url": "https://github.com/vauxr-ai/vauxr/blob/e43fc3f4fe64bfc822fdf6deded3e5765731d5e2/src/vauxr/pipeline.py"
+      "url": "https://github.com/vauxr-ai/vauxr/blob/963ccff4b7b2ae1d07772452e9176988dbb2d0ee/src/vauxr/pipeline.py"
     },
     {
       "path": "pyproject.toml",
-      "url": "https://github.com/vauxr-ai/vauxr/blob/e43fc3f4fe64bfc822fdf6deded3e5765731d5e2/pyproject.toml"
+      "url": "https://github.com/vauxr-ai/vauxr/blob/963ccff4b7b2ae1d07772452e9176988dbb2d0ee/pyproject.toml"
     },
     {
       "path": "src/vauxr/agents/followup.py",
-      "url": "https://github.com/vauxr-ai/vauxr/blob/e43fc3f4fe64bfc822fdf6deded3e5765731d5e2/src/vauxr/agents/followup.py"
+      "url": "https://github.com/vauxr-ai/vauxr/blob/963ccff4b7b2ae1d07772452e9176988dbb2d0ee/src/vauxr/agents/followup.py"
     },
     {
       "path": "src/vauxr/realtime/followup.py",
-      "url": "https://github.com/vauxr-ai/vauxr/blob/e43fc3f4fe64bfc822fdf6deded3e5765731d5e2/src/vauxr/realtime/followup.py"
+      "url": "https://github.com/vauxr-ai/vauxr/blob/963ccff4b7b2ae1d07772452e9176988dbb2d0ee/src/vauxr/realtime/followup.py"
     }
   ],
   "consumers": [
