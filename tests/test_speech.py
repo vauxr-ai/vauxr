@@ -564,16 +564,24 @@ async def test_enrolled_browser_pipeline_webrtc_routes_rtp_to_standard_voice(
     from collections.abc import AsyncIterator, Callable
 
     import aioice.ice
-    from aiortc import AudioStreamTrack, MediaStreamTrack, RTCConfiguration, RTCPeerConnection
-    from aiortc import RTCSessionDescription
+    from aiortc import (
+        AudioStreamTrack,
+        MediaStreamTrack,
+        RTCConfiguration,
+        RTCPeerConnection,
+        RTCSessionDescription,
+    )
     from av import AudioFrame
     from pipecat.audio.vad.silero import SileroVADAnalyzer
 
     from tests.auth_helpers import TRANSPORT_HEADERS
-    from vauxr.agents import langchain, registry as agents
+    from vauxr.agents import langchain
+    from vauxr.agents import registry as agents
     from vauxr.devices import registry
     from vauxr.provisioning.lifecycle_schema import empty_state
-    from vauxr.realtime import app as realtime_app, session as realtime_session, wyoming
+    from vauxr.realtime import app as realtime_app
+    from vauxr.realtime import session as realtime_session
+    from vauxr.realtime import wyoming
     from vauxr.server import make_app
 
     registry.reset()
@@ -668,58 +676,60 @@ async def test_enrolled_browser_pipeline_webrtc_routes_rtp_to_standard_voice(
     app = make_app()
     manager._request_handler().update_ice_servers([])
     try:
-        async with TestClient(TestServer(app)) as client:
-            async with client.ws_connect("/device", headers=TRANSPORT_HEADERS) as ws:
-                await ws.send_json({"type": "hello", "device_id": "a", "token": "speech-test",
-                                    "caps": ["ws", "webrtc"]})
-                assert (await ws.receive_json(timeout=2))["type"] == "hello"
-                await ws.send_json({"type": "realtime.start", "mode": "standard", "startup_id": 23})
-                assert await ws.receive_json(timeout=2) == {"type": "realtime.armed", "startup_id": 23}
-                assert "a" not in manager._startups and "a" not in manager._live_devices
-                await remote.setLocalDescription(await remote.createOffer())
-                offer = {"device_id": "a", "sdp": remote.localDescription.sdp, "type": "offer", "startup_id": 23}
-                headers = {**TRANSPORT_HEADERS, "Authorization": "Bearer speech-test"}
-                stale = await client.post("/api/offer", headers=headers, json={**offer, "startup_id": 22})
-                assert stale.status == 409
-                other = await client.post("/api/offer", json=offer, headers={
-                    **headers, "Authorization": "Bearer other-test",
-                })
-                assert other.status == 403
-                response = await client.post("/api/offer", headers=headers, json=offer)
-                assert response.status == 200, await response.text()
-                answer = await response.json()
-                await remote.setRemoteDescription(RTCSessionDescription(sdp=answer["sdp"], type=answer["type"]))
-                assert (await ws.receive_json(timeout=5))["type"] == "realtime.ready"
-                # Keep Pipecat's WebRTC writer live across VAD's trailing quiet window.
-                async def keepalive() -> None:
-                    while True:
-                        if channel.readyState == "open":
-                            channel.send("ping")
-                        await asyncio.sleep(.3)
+        async with (
+            TestClient(TestServer(app)) as client,
+            client.ws_connect("/device", headers=TRANSPORT_HEADERS) as ws,
+        ):
+            await ws.send_json({"type": "hello", "device_id": "a", "token": "speech-test",
+                                "caps": ["ws", "webrtc"]})
+            assert (await ws.receive_json(timeout=2))["type"] == "hello"
+            await ws.send_json({"type": "realtime.start", "mode": "standard", "startup_id": 23})
+            assert await ws.receive_json(timeout=2) == {"type": "realtime.armed", "startup_id": 23}
+            assert "a" not in manager._startups and "a" not in manager._live_devices
+            await remote.setLocalDescription(await remote.createOffer())
+            offer = {"device_id": "a", "sdp": remote.localDescription.sdp, "type": "offer", "startup_id": 23}
+            headers = {**TRANSPORT_HEADERS, "Authorization": "Bearer speech-test"}
+            stale = await client.post("/api/offer", headers=headers, json={**offer, "startup_id": 22})
+            assert stale.status == 409
+            other = await client.post("/api/offer", json=offer, headers={
+                **headers, "Authorization": "Bearer other-test",
+            })
+            assert other.status == 403
+            response = await client.post("/api/offer", headers=headers, json=offer)
+            assert response.status == 200, await response.text()
+            answer = await response.json()
+            await remote.setRemoteDescription(RTCSessionDescription(sdp=answer["sdp"], type=answer["type"]))
+            assert (await ws.receive_json(timeout=5))["type"] == "realtime.ready"
+            # Keep Pipecat's WebRTC writer live across VAD's trailing quiet window.
+            async def keepalive() -> None:
+                while True:
+                    if channel.readyState == "open":
+                        channel.send("ping")
+                    await asyncio.sleep(.3)
 
-                keep = asyncio.create_task(keepalive())
-                try:
-                    mic.remaining = 45
-                    messages = {}
-                    async with asyncio.timeout(10):
-                        while "audio.end" not in messages or "transcript.reply" not in messages:
-                            event = await ws.receive_json()
-                            messages[event["type"]] = event
-                        await heard.wait()
-                    assert calls == ["STT", "Agent", "TTS"]
-                    assert messages["transcript"]["text"] == "Browser question"
-                    assert messages["transcript.reply"]["text"] == "Browser reply."
-                    assert {"speech.start", "audio.start"} <= messages.keys()
-                    # A fresh authenticated socket must not inherit the old SDP arm.
-                    async with client.ws_connect("/device", headers=TRANSPORT_HEADERS) as replacement:
-                        await replacement.send_json({"type": "hello", "device_id": "a", "token": "speech-test"})
-                        assert (await replacement.receive_json(timeout=2))["type"] == "hello"
-                        denied = await client.post("/api/offer", headers=headers, json=offer)
-                        assert denied.status == 403
-                        assert manager._sessions["a"]._turns_suppressed()
-                finally:
-                    keep.cancel()
-                    await asyncio.gather(keep, return_exceptions=True)
+            keep = asyncio.create_task(keepalive())
+            try:
+                mic.remaining = 45
+                messages = {}
+                async with asyncio.timeout(10):
+                    while "audio.end" not in messages or "transcript.reply" not in messages:
+                        event = await ws.receive_json()
+                        messages[event["type"]] = event
+                    await heard.wait()
+                assert calls == ["STT", "Agent", "TTS"]
+                assert messages["transcript"]["text"] == "Browser question"
+                assert messages["transcript.reply"]["text"] == "Browser reply."
+                assert {"speech.start", "audio.start"} <= messages.keys()
+                # A fresh authenticated socket must not inherit the old SDP arm.
+                async with client.ws_connect("/device", headers=TRANSPORT_HEADERS) as replacement:
+                    await replacement.send_json({"type": "hello", "device_id": "a", "token": "speech-test"})
+                    assert (await replacement.receive_json(timeout=2))["type"] == "hello"
+                    denied = await client.post("/api/offer", headers=headers, json=offer)
+                    assert denied.status == 403
+                    assert manager._sessions["a"]._turns_suppressed()
+            finally:
+                keep.cancel()
+                await asyncio.gather(keep, return_exceptions=True)
     finally:
         if receiver is not None:
             receiver.cancel()
