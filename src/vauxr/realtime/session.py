@@ -1584,7 +1584,8 @@ class RealtimeManager:
                 physical_device_offer.reset(policy)
             if (startup is not None or browser is not None) and (
                     startup_error is not None or (startup is not None and startup.closed)
-                    or self._wake_generations.get(device_id) is not wake or not self.can_accept_offer(device_id)):
+                    or self._wake_generations.get(device_id) is not wake
+                    or (browser is not None and not self.can_accept_offer(device_id))):
                 # Pinned Pipecat logs callback failures and still registers an
                 # SDP answer. Retire that exact failed peer, never a new wake.
                 if answer:

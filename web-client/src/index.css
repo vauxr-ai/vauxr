@@ -1539,3 +1539,15 @@ button.icon-close {
 }
 .browser-voice-segments button:disabled:not([aria-checked="true"]) { opacity:.6; }
 .browser-voice-segments button:not(:disabled):hover { color:var(--text); }
+@media (min-width:370px) and (max-width:760px) {
+  .companion.is-open .browser-voice-settings {
+    grid-template-columns:minmax(0,1.15fr) minmax(0,.9fr) minmax(0,1.1fr);
+    gap:6px;
+  }
+  .companion.is-open .browser-voice-choice {
+    grid-template-columns:minmax(0,1fr);
+    gap:4px;
+    text-align:center;
+  }
+  .companion.is-open .browser-voice-segments button { padding:2px; }
+}

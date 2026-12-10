@@ -739,7 +739,8 @@ function OwnerApp() {
   // The WebSocket turn state is only relevant when there is no WebRTC peer.
   const standardTurn = !usesRtc && liveState === "stopped";
   const deviceState = enrollingBrowser || ws.state === "connecting" ||
-    (powerRequested && ws.state === "disconnected") || (bootPending.current && isConnected)
+    (powerRequested && ws.state === "disconnected") || (bootPending.current && isConnected) ||
+    (usesRtc && !isLive && liveState === "connecting")
     ? VauxrState.CONNECTING
     : voiceConflict || modeError ? VauxrState.ERROR
       : liveState !== "stopped" ? client.state

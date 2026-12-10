@@ -493,13 +493,15 @@ async def _realtime_start(
     rt = get_config().realtime
     selected_transport = transport_mode(registry.get_config_for(device_id))
     explicit_live = msg.get("mode") == "live"
-    browser_pipeline = msg.get("mode") == "standard"
-    if browser_pipeline and (
-        get_store().lifecycle.get("bindings", {}).get(device_id, {}).get("kind") != "browser"
-        or "followup_request_id" in msg
-    ):
+    # Only a durable browser enrollment can opt out of physical startup and
+    # transport policy. Native starts still use their configured pipeline.
+    browser_pipeline = (
+        msg.get("mode") == "standard"
+        and get_store().lifecycle.get("bindings", {}).get(device_id, {}).get("kind") == "browser"
+    )
+    if browser_pipeline and "followup_request_id" in msg:
         await send_json(ws, {"type": "error", "code": "REALTIME_UNAVAILABLE",
-                             "message": "This start mode requires a browser enrollment"})
+                             "message": "Browser Pipeline does not accept Live follow-up wakes"})
         return
     from vauxr.speech.store import get_store as voice_store
     store = voice_store()
@@ -609,7 +611,8 @@ async def _realtime_start(
         log.info("realtime.start rejected reason=invalid_startup_id")
         await _realtime_stop(ctx)
         await send_json(ws, {"type": "error", "code": "REALTIME_STARTUP_REQUIRED",
-                             "message": "Device requires the streaming startup protocol"})
+                             "message": ("Browser Pipeline requires a startup ID" if browser_pipeline
+                                         else "Device requires the streaming startup protocol")})
         return
     if browser_pipeline:
         # Browser microphone audio lives entirely on RTP. The ID binds SDP to

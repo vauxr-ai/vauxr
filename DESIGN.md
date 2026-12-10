@@ -329,10 +329,11 @@ A receive-only Live announcement must not ask permission or claim to be
 listening; its Action is **Stop reply**. In Standby, show that voice input
 is paused. Keep the controls operable on narrow screens.
 
-In the expanded assistant, keep three compact, stationary two-choice rows:
+In the expanded assistant, keep three compact, stationary two-choice groups:
 **Transport** (WebSocket | WebRTC), **Voice Mode** (Pipeline | Live), and
 **Interaction** (Push-to-Talk | Hands-Free). Keep the same slots and hit targets
-in both themes. Live selects WebRTC and disables WebSocket; both WebRTC modes
+in both themes. Place groups side by side on standard phone widths so the
+collapsed Chat and voice controls fit without modal scrolling. Live selects WebRTC and disables WebSocket; both WebRTC modes
 select Hands-Free and disable Push-to-Talk. Returning to WebSocket restores its
 saved interaction. Show Pipeline's Standard wheel and thinking state over either
 transport. Keep Log and Monitor in their existing pane.
