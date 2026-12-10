@@ -42,7 +42,7 @@ existing entry; add the separating comma required by JSON.
   "name": "Garden assistant",
   "framework": "langchain",
   "implementation": "garden:build",
-  "supported_modes": ["standard"]
+  "supported_modes": ["pipeline"]
 }
 ```
 

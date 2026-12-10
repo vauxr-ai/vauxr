@@ -33,7 +33,7 @@ for (const width of [390, 1366])
     await expect(detail.getByRole("region", {name:"Agent voice", exact:true})).toHaveCount(0);
     await closeAgentDetail(page);
     await openAgentAction(page, "Voice pipeline for Household assistant");
-    await expect(detail.getByRole("tab", {name:"Live / Realtime", exact:true})).toHaveCount(0);
+    await expect(detail.getByRole("tab", {name:"Live", exact:true})).toHaveCount(0);
     await expect(detail.getByRole("region", { name: "Agent model runtime", exact: true })).toHaveCount(0);
     await expect(detail.getByRole("button", { name: "Remove agent", exact: true })).toHaveCount(0);
     await closeAgentDetail(page);

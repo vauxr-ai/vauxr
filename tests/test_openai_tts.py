@@ -1,4 +1,4 @@
-"""OpenAI Standard-mode TTS adapter against a local fake speech API; no paid calls."""
+"""OpenAI Pipeline-mode TTS adapter against a local fake speech API; no paid calls."""
 
 import asyncio
 import struct

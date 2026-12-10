@@ -26,7 +26,7 @@ for (const width of [375, 1366]) {
     const save = () => pipeline.getByRole("button", { name: "Save gain override" });
     const inherit = () => pipeline.getByRole("button", { name: "Inherit server gain (6 dB)" });
     await expect(gainInput()).toHaveCount(0);
-    await pipeline.getByLabel("Voice mode", { exact: true }).selectOption("realtime");
+    await pipeline.getByLabel("Voice mode", { exact: true }).selectOption("live");
     await expect(gainInput()).toHaveValue("6");
     await expect(inherit()).toBeDisabled();
     const inputBox = (await gainInput().boundingBox())!;

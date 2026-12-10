@@ -197,7 +197,7 @@ def test_realtime_uses_registry_id_model_and_voice(tmp_path):
     restarted = speech.SpeechStore(tmp_path, backends)
     restarted.update({"mode": "realtime", "realtime_backend": "custom-live"})
     assert restarted.voice_settings() == {
-        "mode": "realtime",
+        "mode": "live",
         "realtime_backend": "custom-live",
         "realtime_model": "configured-live-model",
         "realtime_voice": "custom-voice",
@@ -262,14 +262,14 @@ def test_pipeline_mode_has_one_persisted_home_and_inherits_global_default(tmp_pa
     devices.reset()
     store = speech.get_store()
     store.update({"mode": "realtime"})
-    assert devices.get_config_for("new")["pipeline_mode"] == "realtime"
+    assert devices.get_config_for("new")["pipeline_mode"] == "live"
     devices.update_config("fixed", {"pipeline_mode": "standard", "name": "Kitchen"})
-    assert devices.get_config_for("fixed").get("pipeline_mode", "standard") == "standard"
+    assert devices.get_config_for("fixed").get("pipeline_mode", "pipeline") == "pipeline"
     assert json.loads((tmp_path / "data" / "devices.json").read_text())["fixed"] == {"name": "Kitchen"}
     assert json.loads(store.path.read_text())["devices"]["fixed"]["mode"] == "standard"
     restarted = speech.SpeechStore(tmp_path / "data", ())
-    assert restarted.voice_settings("new")["mode"] == "realtime"
-    assert restarted.voice_settings("fixed")["mode"] == "standard"
+    assert restarted.voice_settings("new")["mode"] == "live"
+    assert restarted.voice_settings("fixed")["mode"] == "pipeline"
     devices.reset()
 
 

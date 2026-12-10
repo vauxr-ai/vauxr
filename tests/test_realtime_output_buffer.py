@@ -137,7 +137,7 @@ async def test_cleanup_drops_pending_audio(probe):
     assert buffer._timer is None
 
 
-async def test_standard_onset_does_not_reprime_between_sentences_and_resets_after_interrupt(probe):
+async def test_pipeline_onset_does_not_reprime_between_sentences_and_resets_after_interrupt(probe):
     buffer, events, send = probe
     buffer._smooth_onset = True
     await send(LLMFullResponseStartFrame())

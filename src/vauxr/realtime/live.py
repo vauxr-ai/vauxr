@@ -412,7 +412,7 @@ class LiveService(OpenAILiveLLMService):
 
 
 class OutputGain(FrameProcessor):
-    """Scale spoken PCM leaving the Live service so it matches Standard-mode loudness."""
+    """Scale spoken PCM leaving the Live service so it matches Pipeline-mode loudness."""
 
     def __init__(self, gain_db: float) -> None:
         super().__init__()

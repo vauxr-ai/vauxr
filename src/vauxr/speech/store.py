@@ -16,6 +16,7 @@ from typing import TypedDict
 from vauxr.config import Config, EnvVars, get_config
 from vauxr.config_files import invalid, read_json, update_json
 from vauxr.speech.catalog import load_backends, parse_backends, validate_backend
+from vauxr.speech.modes import canonical_mode, legacy_mode, translate_mode_fields, translate_speech_document
 from vauxr.speech.models import Backend, Selection
 
 
@@ -53,7 +54,7 @@ class SpeechStore:
             "version": 1,
             "providers": [asdict(b) for b in backends],
             "defaults": {
-                "mode": "standard",
+                "mode": "pipeline",
                 "stt_backend": initial["stt"],
                 "tts_backend": initial["tts"],
                 "voices": {b.id: b.voices[0] for b in backends if b.kind == "tts"},
@@ -68,7 +69,7 @@ class SpeechStore:
         # JSON conversion normalizes dataclass tuples to the persisted array schema.
         data = json.loads(json.dumps(data))
         self._load(data)
-        self._load(update_json(self.path, lambda existing: existing or data))
+        self._load(update_json(self.path, lambda existing: existing or translate_speech_document(data, legacy_mode)))
 
     def _load(self, data: object) -> None:
         if (
@@ -80,6 +81,7 @@ class SpeechStore:
             or data["version"] not in (1, 2)
         ):
             raise invalid(self.path, "$", "expected version 1 or 2, providers, defaults and devices")
+        data = translate_speech_document(data, canonical_mode)
         self.backends = {b.id: b for b in parse_backends(data["providers"], self.path)}
         self.defaults, self.devices = data["defaults"], data["devices"]
         self.agents = data.get("agents", {})
@@ -141,8 +143,8 @@ class SpeechStore:
                     raise invalid(
                         self.path, field + "." + key, "must reference a provider ID of the matching kind"
                     )
-        if "mode" in settings and settings["mode"] not in ("standard", "realtime"):
-            raise invalid(self.path, field + ".mode", "expected standard or realtime")
+        if "mode" in settings and settings["mode"] not in ("pipeline", "live"):
+            raise invalid(self.path, field + ".mode", "expected pipeline or live")
         voices = settings.get("voices", {})
         if not isinstance(voices, dict):
             raise invalid(self.path, field + ".voices", "expected a map of TTS provider IDs to voices")
@@ -157,7 +159,7 @@ class SpeechStore:
 
     def _validate_effective(self, settings: dict, field: str) -> None:
         provider = settings.get("realtime_backend")
-        if settings.get("mode") == "realtime" and not provider:
+        if settings.get("mode") == "live" and not provider:
             raise invalid(
                 self.path, field + ".realtime_backend", "realtime mode requires a registry provider ID"
             )
@@ -174,7 +176,7 @@ class SpeechStore:
         modes = policy["enabled_modes"]
         if (
             not isinstance(modes, list)
-            or any(not isinstance(mode, str) or mode not in ("standard", "realtime") for mode in modes)
+            or any(not isinstance(mode, str) or mode not in ("pipeline", "live") for mode in modes)
             or len(set(modes)) != len(modes)
         ):
             raise ValueError("Choose supported voice modes, or disable both for chat-only")
@@ -186,16 +188,16 @@ class SpeechStore:
         for mode in modes:
             try:
                 settings = {**self.defaults, **policy["selection"], "mode": mode}
-                if mode == "standard":
+                if mode == "pipeline":
                     self._validate_settings(
                         {key: value for key, value in settings.items() if not key.startswith("realtime_")},
-                        "agents.*.standard",
+                        "agents.*.pipeline",
                         False,
                     )
                 else:
                     self._validate_effective(settings, "agents.*.realtime")
             except (KeyError, ValueError) as error:
-                label = "Live" if mode == "realtime" else "Standard"
+                label = "Live" if mode == "live" else "Pipeline"
                 raise ValueError(
                     f"Configure a registered {label} provider and matching voice before enabling {label}. {error}"
                 ) from error
@@ -218,7 +220,7 @@ class SpeechStore:
         from vauxr.agents import registry
 
         agent = registry.get_by_id(agent_id)
-        return ["standard", "realtime"] if agent and agent.type == "openclaw" else ["standard"]
+        return ["pipeline", "live"] if agent and agent.type == "openclaw" else ["pipeline"]
 
     def chat_only_agent(self, agent_id: str) -> bool:
         return self.agents.get(agent_id, {}).get("enabled_modes") == []
@@ -231,7 +233,7 @@ class SpeechStore:
         return "Chat-only agent: no voice modes enabled. Browser text is available; choose a voice-enabled agent for physical voice devices."
 
     @staticmethod
-    def _local_standard(agent_id: str) -> bool:
+    def _local_pipeline(agent_id: str) -> bool:
         from vauxr.agents import registry
         agent = registry.get_by_id(agent_id)
         return agent is not None and agent.type == "langchain"
@@ -239,7 +241,7 @@ class SpeechStore:
     def agent_defaults(self, agent_id: str) -> dict:
         policy = self.agents.get(agent_id)
         if not policy:
-            return {**self.defaults, "mode": "standard"} if self._local_standard(agent_id) else dict(self.defaults)
+            return {**self.defaults, "mode": "pipeline"} if self._local_pipeline(agent_id) else dict(self.defaults)
         selection = policy["selection"]
         return {
             **self.defaults,
@@ -254,7 +256,7 @@ class SpeechStore:
     def managed(self, device_id: str) -> bool:
         return (
             device_id in self.assignments
-            or self._local_standard(self.agent_id(device_id))
+            or self._local_pipeline(self.agent_id(device_id))
             or self.agent_id(device_id) in self.agents
             or (bool(self.agents) and not self.agent_id(device_id))
         )
@@ -264,7 +266,7 @@ class SpeechStore:
         integration = self.integration_modes(agent_id)
         enabled = self.agents.get(agent_id, {}).get("enabled_modes", integration)
         supported = (
-            ["standard", "realtime"] if "webrtc" in self.capabilities.get(device_id, []) else ["standard"]
+            ["pipeline", "live"] if "webrtc" in self.capabilities.get(device_id, []) else ["pipeline"]
         )
         return [mode for mode in integration if mode in enabled and mode in supported]
 
@@ -304,8 +306,8 @@ class SpeechStore:
             transport = (
                 load_device_configs(str(self.path.parent)).get(device_id, {}).get("transport_mode", "webrtc")
             )
-        if mode == "realtime" and transport == "websocket":
-            return "Live requires WebRTC. Select WebRTC transport or a Standard override."
+        if mode == "live" and transport == "websocket":
+            return "Live requires WebRTC. Select WebRTC transport or a Pipeline override."
         return None
 
     def policy_view(self, device_id: str | None, agent_id: str | None) -> dict:
@@ -347,7 +349,7 @@ class SpeechStore:
     def _selection_signature(self, device_id: str) -> tuple:
         settings = self.voice_settings(device_id)
         selected = None if self.chat_only(device_id) else (
-            settings if settings["mode"] == "realtime" else self.resolve(device_id)
+            settings if settings["mode"] == "live" else self.resolve(device_id)
         )
         return self.agent_id(device_id), settings["mode"], selected
 
@@ -415,9 +417,10 @@ class SpeechStore:
                 if active:
                     raise VoiceConflict(f"{identity}: {active}")
             candidate.agents.pop(agent_id, None)
-            return {**data, "version": 2, "assignments": candidate.assignments,
-                    "devices": candidate.devices, "agents": candidate.agents,
-                    "capabilities": candidate.capabilities}
+            return translate_speech_document({
+                **data, "version": 2, "assignments": candidate.assignments,
+                "devices": candidate.devices, "agents": candidate.agents, "capabilities": candidate.capabilities,
+            }, legacy_mode)
         self._load(update_json(self.path, change))
 
     def record_capabilities(self, device_id: str, caps: list[str]) -> None:
@@ -436,7 +439,7 @@ class SpeechStore:
         )
 
     def resolve(self, device_id: str = "", agent_id: str | None = None) -> Selection:
-        """Snapshot Standard deployments after agent/global then device inheritance.
+        """Snapshot Pipeline deployments after agent/global then device inheritance.
 
         Device voices override only their selected provider's voice. This checks
         configured compatibility, not network readiness, and never falls back to
@@ -485,7 +488,7 @@ class SpeechStore:
             candidate = object.__new__(SpeechStore)
             candidate.path = self.path
             candidate._load(json.loads(json.dumps(data)))
-            managed_patch = dict(patch)
+            managed_patch = translate_mode_fields(patch, canonical_mode)
             if "reset" in managed_patch and type(managed_patch["reset"]) is not bool:
                 raise ValueError("reset must be a boolean")
             if agent_id is not None:
@@ -615,7 +618,7 @@ class SpeechStore:
                     conflicts.append(f"{identity}: {conflict}")
             if conflicts:
                 raise VoiceConflict("; ".join(conflicts))
-            return result
+            return translate_speech_document(result, legacy_mode)
 
         try:
             data = update_json(self.path, change)
@@ -647,7 +650,7 @@ class SpeechStore:
                 "max_db": LIVE_GAIN_MAX_DB,
             }
         return {
-            "voice": self.voice_settings(device_id or "", agent_id),
+            "voice": translate_mode_fields(self.voice_settings(device_id or "", agent_id), legacy_mode),
             "realtime": {
                 **output_gain,
                 "voices": list(
@@ -658,9 +661,11 @@ class SpeechStore:
                 "configured": bool(get_config().realtime.enabled and EnvVars.OPENAI_API_KEY.read()
                                    and not self.policy_view(device_id, agent_id)["chat_only"]),
             },
-            "defaults": self.agent_defaults(agent_id) if agent_id else self.inherited(device_id or ""),
-            "overrides": self.devices.get(device_id, {}),
-            "policy": self.policy_view(device_id, agent_id),
+            "defaults": translate_mode_fields(
+                self.agent_defaults(agent_id) if agent_id else self.inherited(device_id or ""), legacy_mode,
+            ),
+            "overrides": translate_mode_fields(self.devices.get(device_id, {}), legacy_mode),
+            "policy": translate_mode_fields(self.policy_view(device_id, agent_id), legacy_mode),
             "effective": effective,
             "error": error,
             "backends": [

@@ -94,16 +94,16 @@ def test_voice_mode_derives_the_three_supported_device_modes() -> None:
 def test_voice_mode_patch_is_atomic_and_websocket_disables_barge_in() -> None:
     assert voice_mode_patch("websocket") == {
         "transport_mode": "websocket",
-        "pipeline_mode": "standard",
+        "pipeline_mode": "pipeline",
         "barge_in": False,
     }
     assert voice_mode_patch("webrtc") == {
         "transport_mode": "webrtc",
-        "pipeline_mode": "standard",
+        "pipeline_mode": "pipeline",
     }
     assert voice_mode_patch("realtime") == {
         "transport_mode": "webrtc",
-        "pipeline_mode": "realtime",
+        "pipeline_mode": "live",
     }
 
 

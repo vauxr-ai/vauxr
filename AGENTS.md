@@ -25,7 +25,7 @@
   verified HTTPS/WSS. There is no shared-token connection form.
 
 ### STT/TTS and realtime (not needed for control-plane work)
-- Standard voice turns need Wyoming STT/TTS services; the native defaults are
+- Pipeline voice turns need Wyoming STT/TTS services; the native defaults are
   `tcp://127.0.0.1:10300` / `:10200`. Run Wyoming services separately (Docker is **not**
   preinstalled in the base VM). The WS + HTTP
   control plane runs without speech services; voice turns fail if they're absent.

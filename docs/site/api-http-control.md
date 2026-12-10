@@ -39,7 +39,7 @@ unknown fields are ignored. Returns the updated Device object. Fields:
 | voice | Boolean |
 | voice_mode | `websocket`, `webrtc`, `realtime` |
 | transport_mode | `websocket`, `webrtc` (legacy separate selector) |
-| pipeline_mode | `standard`, `realtime` (legacy separate selector) |
+| pipeline_mode | `pipeline`, `live` (legacy `standard`, `realtime` also accepted) |
 | follow_up_mode | `auto`, `always`, `never` |
 | barge_in | Boolean |
 | output_sample_rate | Integer 16000, 22050, 24000, 44100, or null |
@@ -50,9 +50,9 @@ Each gesture value is `{kind:"none"}` (remove), `{kind:"prompt"|"announce",text:
 `{kind:"command",command:"set_volume"|"mute"|"unmute"|"reboot"}`. `set_volume`
 also requires integer `volume:0..100`. `{}` clears all button actions.
 Combined voice_mode takes precedence over separate selectors: websocket forces
-standard pipeline and barge_in false; webrtc selects standard; realtime selects
+Pipeline and barge_in false; webrtc selects Pipeline; realtime selects
 WebRTC/realtime. Any resulting websocket transport forces barge_in false.
-Fresh transport defaults to WebRTC; pipeline to standard; follow-up falls back to
+Fresh transport defaults to WebRTC; voice mode to Pipeline; follow-up falls back to
 auto; barge-in defaults enabled unless websocket policy disables it.
 The display metadata loader separately expects ≤128 UTF-16 units without controls;
 the HTTP patch currently only checks that name is a string. Null sample rate

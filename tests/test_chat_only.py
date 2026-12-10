@@ -86,7 +86,7 @@ async def test_empty_modes_api_persistence_and_explicit_default_no_fallback(port
     with pytest.raises(ValueError, match="Default mode"):
         store.update({"enabled_modes": ["standard"]}, agent_id=second.id)
     store.update({"enabled_modes": ["standard"], "default_mode": "standard"}, agent_id=second.id)
-    assert store.agent_defaults(second.id)["mode"] == "standard"
+    assert store.agent_defaults(second.id)["mode"] == "pipeline"
 
 
 async def test_physical_conflict_and_browser_voice_rejected_before_media(portal, monkeypatch):

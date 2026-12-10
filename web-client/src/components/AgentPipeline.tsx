@@ -43,8 +43,8 @@ function Connections({side, live}: {side: "left" | "right"; live: boolean}) {
 
 /** A single connected graph; endpoint identity is preserved at every viewport size. */
 export function PipelineGraph({mode, deviceLabel = "Voice Device", deviceDetail = "Audio input & output", agentName, stt, tts, realtime, onEdit, onEditDevice, onEditAgent, ttsIcon}: PipelineGraphProps) {
-  const live = mode === "realtime";
-  return <div className={`pipeline-graph ${live ? "pipeline-graph-realtime" : "pipeline-graph-standard"}`} role="group" aria-label={live ? "Realtime voice pipeline" : "Pipeline voice pipeline"}>
+  const live = mode === "live";
+  return <div className={`pipeline-graph ${live ? "pipeline-graph-realtime" : "pipeline-graph-pipeline"}`} role="group" aria-label={live ? "Realtime voice pipeline" : "Pipeline voice pipeline"}>
     <p className="pipeline-flow-description">{live ? `${deviceLabel} ↔ Realtime Provider ↔ ${agentName}` : `${deviceLabel} → Speech To Text → ${agentName} → Text To Speech → ${deviceLabel}`}</p>
     <div className="pipeline-endpoint pipeline-device"><Entity kind="device" title={deviceLabel} detail={deviceDetail} onEdit={onEditDevice}/></div>
     <Connections side="left" live={live}/>
@@ -56,7 +56,7 @@ export function PipelineGraph({mode, deviceLabel = "Voice Device", deviceDetail 
 }
 
 export default function AgentPipeline({enabled, isDefault, onToggleEnabled, onSetDefault, ...graph}: PipelineGraphProps & {enabled: boolean; isDefault: boolean; onToggleEnabled: () => void; onSetDefault: () => void}) {
-  const label = graph.mode === "realtime" ? "Live" : "Pipeline";
+  const label = graph.mode === "live" ? "Live" : "Pipeline";
   return <div className="agent-pipeline">
     <div className="pipeline-state">
       <button type="button" aria-label={`Enable ${label}`} aria-pressed={enabled} className={enabled ? "enabled" : ""} onClick={onToggleEnabled}>{enabled ? "Enabled" : "Disabled"}</button>

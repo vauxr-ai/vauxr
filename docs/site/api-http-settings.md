@@ -21,13 +21,13 @@ Omitted selection fields stay unchanged; IDs must come from registry GET.
 | stt_backend | String registry ID, kind stt |
 | tts_backend | String registry ID, kind tts |
 | voices | Object mapping TTS backend IDs to their registered voice strings |
-| mode | `standard` or `realtime` |
+| mode | `pipeline` or `live` (legacy `standard` or `realtime` also accepted and still returned) |
 | realtime_backend | String registry ID, kind realtime |
 | realtime_voice | String belonging to selected realtime backend |
 | realtime_output_gain_db | Device route only; finite JSON number from −24 through +12 dB, or null to inherit |
 | agent_id | Device route only; registered agent ID or null (clear assignment) |
 | reset | Boolean; true clears device overrides, not global/agent selections |
-| enabled_modes | Agent only; unique array of `standard`, `realtime`; [] means chat-only |
+| enabled_modes | Agent only; unique array of `pipeline`, `live` (same legacy aliases); [] means chat-only |
 | default_mode | Agent only; one of enabled_modes, or null for chat-only |
 
 Device selection fields and individual voices may be null to remove overrides.

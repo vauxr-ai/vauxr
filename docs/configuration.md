@@ -132,7 +132,7 @@ adapter uses the environment key.
 | Field | What it controls |
 | --- | --- |
 | `providers` | Registry entries with unique `id`, `kind` (`stt`, `tts`, `realtime`), `adapter`, `model`, `host`, `port`, and `voices` for TTS/realtime. No credentials. |
-| `defaults` | `mode` (`standard` or `realtime`), `stt_backend`, `tts_backend`, and `voices` (TTS provider ID → voice). For realtime, `realtime_backend` selects the provider and model; `realtime_voice` must belong to it. |
+| `defaults` | `mode` (legacy `standard` for Pipeline or `realtime` for Live; canonical names are also accepted), `stt_backend`, `tts_backend`, and `voices` (TTS provider ID → voice). For realtime, `realtime_backend` selects the provider and model; `realtime_voice` must belong to it. |
 | `agents` | Per-agent policy: `enabled_modes`, `default_mode`, and partial `selection`. |
 | `assignments` / `capabilities` | Device-to-agent assignments and device capabilities. |
 | `devices` | Partial overrides by stable device ID. Send `null` through the API to remove an override. |
@@ -140,14 +140,14 @@ adapter uses the environment key.
 New installs list Whisper, Piper, Parakeet v3, Kokoro, OpenAI TTS and OpenAI
 Live. Whisper and Piper are initially selected. Use the generic Wyoming adapter
 for other Wyoming services; OpenAI Live requires `api.openai.com:443`. A
-Standard-only registry can omit realtime. Selecting a provider does not start a
+Pipeline-only registry can omit realtime. Selecting a provider does not start a
 service or install models, and an unavailable service does not trigger fallback.
 
 ### Which settings does a device use?
 
 ![Voice settings flow from global defaults through agent policy to device overrides. Mode availability is checked separately.](diagrams/speech-selection.svg)
 
-- A local LangChain agent without a policy uses Standard mode. An empty
+- A local LangChain agent without a policy uses Pipeline mode. An empty
   `enabled_modes` list makes an agent chat-only; device overrides cannot enable voice.
 - The device API's `pipeline_mode` and `voice_mode` controls write the speech
   `mode` override. Transport remains in `devices.json`.

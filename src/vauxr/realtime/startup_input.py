@@ -1,4 +1,4 @@
-"""Ordered cold-wake input for the Standard STT/LLM/TTS WebRTC pipeline."""
+"""Ordered cold-wake input for the Pipeline STT/LLM/TTS WebRTC pipeline."""
 from pipecat.frames.frames import CancelFrame, EndFrame, InputAudioRawFrame, StartFrame
 from pipecat.processors.frame_processor import FrameDirection, FrameProcessor
 

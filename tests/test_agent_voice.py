@@ -57,8 +57,8 @@ async def test_version_one_migration_preserves_all_effective_values(voice):
     legacy = {key: legacy[key] for key in ("providers", "defaults", "devices")}
     store.path.write_text(json.dumps({"version": 1, **legacy}))
     restored = SpeechStore(store.path.parent, ())
-    assert restored.voice_settings("unseen")["mode"] == "realtime"
-    assert restored.voice_settings("fixed")["mode"] == "standard"
+    assert restored.voice_settings("unseen")["mode"] == "live"
+    assert restored.voice_settings("fixed")["mode"] == "pipeline"
     assert restored.resolve("fixed").voice_id == "sam"
     before = restored.voice_settings("unseen")
     restored.record_capabilities("fixed", ["ws"])
@@ -92,12 +92,12 @@ async def test_assignment_modes_distinct_providers_reset_and_restart(voice):
     store.update({"reset": True}, "speaker")
     assert store.devices.get("speaker", {}) == {}
     assert store.assignments["speaker"] == second.id
-    assert store.voice_settings("speaker")["mode"] == "standard"
+    assert store.voice_settings("speaker")["mode"] == "pipeline"
     assert store.voice_settings("speaker")["realtime_voice"] == "sage"
     assert store.resolve("speaker").voice_id == "sam"
     restored = SpeechStore(store.path.parent, ())
     assert restored.view("speaker") == store.view("speaker")
-    assert restored.available_modes("speaker") == ["standard", "realtime"]
+    assert restored.available_modes("speaker") == ["pipeline", "live"]
 
 
 async def test_conflicts_reject_atomically_and_name_device(voice):
@@ -114,7 +114,7 @@ async def test_conflicts_reject_atomically_and_name_device(voice):
         store.update({"agent_id": second.id}, "speaker")
     assert store.path.read_bytes() == before
     store.update({"agent_id": second.id, "reset": True}, "speaker")
-    assert store.voice_settings("speaker")["mode"] == "standard"
+    assert store.voice_settings("speaker")["mode"] == "pipeline"
     with pytest.raises(VoiceConflict):
         store.update({"mode": "realtime"}, "speaker")
     with pytest.raises(VoiceConflict, match="speaker: Chat-only"):
@@ -124,13 +124,13 @@ async def test_conflicts_reject_atomically_and_name_device(voice):
 async def test_caps_intersection_and_no_fallback_on_reconnect_or_missing_agent(voice):
     store, first, _ = voice
     store.update({"agent_id": first.id}, "ws-only")
-    assert store.available_modes("ws-only") == ["standard"]
+    assert store.available_modes("ws-only") == ["pipeline"]
     with pytest.raises(VoiceConflict):
         store.update({"mode": "realtime"}, "ws-only")
     store.record_capabilities("ws-only", ["webrtc"])
     store.update({"mode": "realtime"}, "ws-only")
     store.record_capabilities("ws-only", ["ws"])
-    assert store.voice_settings("ws-only")["mode"] == "realtime"
+    assert store.voice_settings("ws-only")["mode"] == "live"
     assert store.view("ws-only")["policy"]["conflict"]
     agents.remove(first.id)
     assert agents.get_for_device("ws-only") is None
@@ -274,7 +274,7 @@ async def test_direct_integration_cannot_enable_live(voice, monkeypatch):
     reset_config()
     agents._reset_for_tests()
     agents.load()
-    assert store.integration_modes("openclaw-direct") == ["standard"]
+    assert store.integration_modes("openclaw-direct") == ["pipeline"]
     with pytest.raises(ValueError, match="integration does not support"):
         store.update({"enabled_modes": ["realtime"], "default_mode": "realtime"}, agent_id="openclaw-direct")
 

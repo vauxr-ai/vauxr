@@ -54,7 +54,7 @@ only this confirmation, not the outer dialog.
 4. Select the intended mode and provider/voice for the agent or device. Only
    supported and enabled modes are usable; a chat-only agent cannot be made
    voice-enabled by a device override.
-5. Start a **new** short turn. Standard turns hold immutable selections, so an
+5. Start a **new** short turn. Pipeline turns hold immutable selections, so an
    already-running turn is not a valid check of the new setting.
 
 **Expected outcome:** new turns use the selected deployment; unavailable speech

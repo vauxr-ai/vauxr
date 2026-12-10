@@ -37,7 +37,7 @@ function fixture(options) {
   };
 }
 
-test("scoped hello, authenticated ready gate, Standard PCM, follow-up and announcement", async () => {
+test("scoped hello, authenticated ready gate, Pipeline PCM, follow-up and announcement", async () => {
   const t = fixture();
   assert.deepEqual(t.sent[0], { type: "hello", device_id: "test-device", token: "scoped-token",
     caps: ["ws", "webrtc", "realtime.followup"] });
@@ -52,7 +52,7 @@ test("scoped hello, authenticated ready gate, Standard PCM, follow-up and announ
   assert.deepEqual(t.sent.at(-1), [1, 0, 0, 0x34, 0x12]);
   t.client.endUtterance();
   assert.equal(t.client.state, VauxrState.PROCESSING);
-  t.transport.json({ type: "transcript", text: "Standard transcript" });
+  t.transport.json({ type: "transcript", text: "Pipeline transcript" });
   assert.equal(t.client.state, VauxrState.PROCESSING);
   t.transport.pcm(2); // Drop stale PCM until the response starts.
   assert.deepEqual(t.output, []);
@@ -105,7 +105,7 @@ test("transport errors reach onError and socket close releases active media", as
   t.client.disconnect();
 });
 
-test("Action stops receive-only Standard playback even with microphone muted", async () => {
+test("Action stops receive-only Pipeline playback even with microphone muted", async () => {
   const t = fixture();
   t.client.setMicrophoneMuted(true);
   t.transport.pcm(3);

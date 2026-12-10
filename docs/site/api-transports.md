@@ -94,10 +94,10 @@ All rows require the bound device identity. Fields below are in addition to `typ
 | Type | Fields, defaults and effect |
 | --- | --- |
 | `hello` | First-frame credential/identity as above; optional `caps: string[]` (non-strings ignored, default empty), `platform: string`, `fw_version: string`, output-rate hints below, and optional `volume`. Registers an idle device and returns server policy. The exact `realtime.followup` capability applies only to this authenticated connection. |
-| `voice.start` | Optional `name` (registration metadata), output-rate hints. Aborts old standard turn, clears capture, resolves speech settings, enters listening and returns `ready`. Ignored during active realtime. |
-| `voice.end` | No fields. Ends standard capture and starts asynchronous processing; without listening returns `INVALID_STATE` / `Not in listening state`. Ignored during realtime. |
-| `abort` | No fields. Clears standard capture/active output or stops realtime; no success acknowledgement. |
-| `realtime.start` | Optional `name`, rate hints; physical cold wake requires `startup_id: integer` in 1…4294967295. Browser `mode: "standard"` starts Pipeline on WebRTC without WebSocket pre-roll; it requires durable browser enrollment, Pipeline voice policy, and a startup ID. Browser `mode: "live"` starts Live subject to voice policy. Native starts without an explicit browser mode use the selected pipeline. Returns `ready` (native) or `realtime.armed` (browser). Native cold follow-up also supplies `followup_request_id: string`. |
+| `voice.start` | Optional `name` (registration metadata), output-rate hints. Aborts old Pipeline turn, clears capture, resolves speech settings, enters listening and returns `ready`. Ignored during active realtime. |
+| `voice.end` | No fields. Ends Pipeline capture and starts asynchronous processing; without listening returns `INVALID_STATE` / `Not in listening state`. Ignored during realtime. |
+| `abort` | No fields. Clears Pipeline capture/active output or stops realtime; no success acknowledgement. |
+| `realtime.start` | Optional `name`, rate hints; physical cold wake requires `startup_id: integer` in 1…4294967295. Browser `mode: "pipeline"` (legacy `"standard"` also accepted) starts Pipeline on WebRTC without WebSocket pre-roll; it requires durable browser enrollment, Pipeline voice policy, and a startup ID. Browser `mode: "live"` starts Live subject to voice policy. Native starts without an explicit browser mode use the selected pipeline. Returns `ready` (native) or `realtime.armed` (browser). Native cold follow-up also supplies `followup_request_id: string`. |
 | `realtime.media_ready` | `startup_id: integer`, `next_seq: integer`; closes the WS pre-roll segment only when startup ID matches and next sequence is exact. Invalid types/stale IDs do not complete startup. |
 | `realtime.followup.ready` | `request_id: string`; signals media readiness for the matching native wake on this socket, after arming on the cold path. Not a playback receipt. |
 | `realtime.followup.rejected` | `request_id: string`, optional `reason: string`; fails the matching wake before ready. Unknown reasons are logged as `unknown`. |
@@ -186,7 +186,7 @@ three bytes or non-`0x01` device binary types are silently discarded; binary
 before valid registration/current socket ownership closes the connection.
 Pipeline capture buffers payloads only while listening, does not enforce input
 sequence continuity and does not expose a transport-level backpressure protocol.
-Do not describe the bounded realtime startup queue as a bound on standard capture.
+Do not describe the bounded realtime startup queue as a bound on Pipeline capture.
 
 Physical cold realtime startup sends ordered WS PCM starting at sequence zero
 while constructing WebRTC. POST the offer with the same startup ID. Only after
@@ -214,7 +214,7 @@ it is not an assertion that an external agent's action was cancelled.
 Button actions can also emit configured control frames. See HTTP reference for
 administrative request authority; a queued command is not a device execution receipt.
 
-### Minimal standard capture example
+### Minimal Pipeline capture example
 
 Replace placeholders locally; do not paste credentials into shared logs. These
 are source-checked frame examples, not executed live-device instructions.
@@ -227,7 +227,7 @@ After hello policy, send `{"type":"voice.start"}`, await `{"type":"ready"}`,
 send binary frames such as header bytes `01 00 00` followed by valid PCM, then
 `{"type":"voice.end"}`. Read transcript, output audio and `audio.end`. Send
 `{"type":"abort"}` to stop local capture/output. There is no client-supplied
-standard device turn ID in this wire contract.
+Pipeline device turn ID in this wire contract.
 
 ## Integration WebSocket: `/agent`
 

@@ -209,7 +209,7 @@ class ProviderStore:
 
         backend = get_store().backends.get(backend_id)
         if backend is None or backend.adapter != "openai":
-            raise ValueError("Shared authentication is supported for OpenAI Standard TTS only")
+            raise ValueError("Shared authentication is supported for OpenAI Pipeline TTS only")
         if profile_id is not None and not isinstance(profile_id, str):
             raise ValueError("Choose a profile or null for environment authentication")
 

@@ -175,9 +175,9 @@ for (const width of [375, 390])
         await page.setViewportSize({ width, height: 844 });
         await expect(agent.locator(".pipeline-device .pipeline-entity")).toHaveCount(1);
         await expect(agent.locator(".pipeline-agent .pipeline-entity")).toHaveCount(1);
-        await capture(page, `${width}-${theme}-agent-standard`, agent);
+        await capture(page, `${width}-${theme}-agent-pipeline`, agent);
         await agent
-          .getByRole("tab", {name:"Live / Realtime",exact:true}).click();
+          .getByRole("tab", {name:"Live",exact:true}).click();
         await pipelineVoice(agent, "realtime", "coral");
         await savePipelineAndReopen(agent);
         await pipelineVoice(agent, "realtime", "coral", false);
@@ -212,7 +212,7 @@ for (const width of [375, 390])
         await capture(page, `${width}-${theme}-device-inherited`, card);
         await card
           .getByLabel("Voice mode", { exact: true })
-          .selectOption("realtime");
+          .selectOption("live");
         await card.getByLabel("Realtime voice", { exact: true }).selectOption("ash");
         await expect(card.getByLabel("Realtime voice", { exact: true })).toHaveValue("ash");
         await bounds(card);
@@ -239,7 +239,7 @@ for (const width of [375, 390])
         ).toHaveValue("");
         await card
           .getByLabel("Voice mode", { exact: true })
-          .selectOption("realtime");
+          .selectOption("live");
         await expect(card.getByLabel("Realtime voice", { exact: true })).toHaveValue("");
         await expect(
           card.getByLabel("Realtime voice", { exact: true }),
@@ -259,7 +259,7 @@ for (const width of [375, 390])
         await pipelineEnabled(agent, "Pipeline", false);
         await pipelineDefault(agent, "Live");
         await agent
-          .getByRole("tab", {name:"Live / Realtime",exact:true}).click();
+          .getByRole("tab", {name:"Live",exact:true}).click();
         await pipelineVoice(agent, "realtime", "ash");
         const atomicSave = page.waitForResponse(
           (response) =>
@@ -307,7 +307,7 @@ for (const width of [375, 390])
         await page.getByRole("button", {name:"Override agent voice pipeline defaults"}).click();
         await card
           .getByLabel("Voice mode", { exact: true })
-          .selectOption("realtime");
+          .selectOption("live");
         speaker.ws.close();
         speaker = await socket(server, "/ws", {
           type: "hello",

@@ -1,4 +1,4 @@
-"""Standard WebRTC uses the same ordered admission without selecting Live."""
+"""Pipeline WebRTC uses the same ordered admission without selecting Live."""
 import asyncio
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
@@ -22,7 +22,7 @@ async def until(predicate):
             await asyncio.sleep(.005)
 
 
-async def test_standard_gate_replays_ws_before_early_rtp_at_16k():
+async def test_pipeline_gate_replays_ws_before_early_rtp_at_16k():
     failed = AsyncMock()
     startup = StartupAudio(1, failed, input_rate=16000)
     ws = b"\x01\x02" * 640
@@ -64,7 +64,7 @@ async def test_standard_gate_replays_ws_before_early_rtp_at_16k():
     assert startup.closed
 
 
-async def test_standard_wake_cleanup_and_retry_admission(monkeypatch):
+async def test_pipeline_wake_cleanup_and_retry_admission(monkeypatch):
     manager = sessions.RealtimeManager()
     monkeypatch.setattr(sessions, "_manager", manager)
     startup = StartupAudio(1, AsyncMock(), input_rate=16000)
@@ -80,7 +80,7 @@ async def test_standard_wake_cleanup_and_retry_admission(monkeypatch):
     assert not manager.can_accept_offer("standard")
 
 
-async def test_stop_all_closes_standard_startup_without_a_peer(monkeypatch):
+async def test_stop_all_closes_pipeline_startup_without_a_peer(monkeypatch):
     manager = sessions.RealtimeManager()
     monkeypatch.setattr(sessions, "_manager", manager)
     startup = StartupAudio(1, AsyncMock(), input_rate=16000)
@@ -89,7 +89,7 @@ async def test_stop_all_closes_standard_startup_without_a_peer(monkeypatch):
     assert startup.closed and not manager.can_accept_offer("standard")
 
 
-async def test_standard_pipeline_receives_startup_and_mic_during_playback(monkeypatch):
+async def test_pipeline_pipeline_receives_startup_and_mic_during_playback(monkeypatch):
     import vauxr.config as config
     import vauxr.devices.registry as registry
     import vauxr.realtime.live as live
@@ -100,7 +100,7 @@ async def test_standard_pipeline_receives_startup_and_mic_during_playback(monkey
     config.reset_config()
     manager = sessions.RealtimeManager()
     monkeypatch.setattr(sessions, "_manager", manager)
-    live_start = AsyncMock(side_effect=AssertionError("Standard must not select Live"))
+    live_start = AsyncMock(side_effect=AssertionError("Pipeline must not select Live"))
     monkeypatch.setattr(live, "start_live", live_start)
     received, ready = [], asyncio.Event()
 
@@ -139,11 +139,11 @@ async def test_standard_pipeline_receives_startup_and_mic_during_playback(monkey
     monkeypatch.setattr(wyoming, "WyomingSTTService", STT)
     monkeypatch.setattr(wyoming, "WyomingTTSService", Pass)
     ws = SimpleNamespace(closed=False, send_str=AsyncMock())
-    registry.register("standard-pipeline", ws=ws)
+    registry.register("pipeline-peer", ws=ws)
     startup = StartupAudio(1, AsyncMock(), input_rate=16000)
     startup.append_ws(0, b"\x01\x00" * 320)
-    manager.begin_startup("standard-pipeline", startup, live=False)
-    session = sessions.RealtimeSession("standard-pipeline", SimpleNamespace())
+    manager.begin_startup("pipeline-peer", startup, live=False)
+    session = sessions.RealtimeSession("pipeline-peer", SimpleNamespace())
     session._startup = startup
     manager._sessions[session.device_id] = session
     try:
@@ -168,7 +168,7 @@ async def test_standard_pipeline_receives_startup_and_mic_during_playback(monkey
         config.reset_config()
 
 
-async def test_cold_standard_routes_ordered_pcm_and_consumes_reply_before_end(monkeypatch):
+async def test_cold_pipeline_routes_ordered_pcm_and_consumes_reply_before_end(monkeypatch):
     import json
     import struct
 
@@ -294,11 +294,11 @@ async def test_cold_standard_routes_ordered_pcm_and_consumes_reply_before_end(mo
     monkeypatch.setattr(wyoming, "transcribe", transcribe)
     monkeypatch.setattr(wyoming, "synthesize", synthesize)
     ws = SimpleNamespace(closed=False, send_str=send_str)
-    registry.register("standard-cold", ws=ws)
+    registry.register("pipeline-cold", ws=ws)
     startup = StartupAudio(1, AsyncMock(), input_rate=16000)
     startup.append_ws(0, ws_pcm)
-    manager.begin_startup("standard-cold", startup, live=False)
-    session = sessions.RealtimeSession("standard-cold", Agent())
+    manager.begin_startup("pipeline-cold", startup, live=False)
+    session = sessions.RealtimeSession("pipeline-cold", Agent())
     session._startup = startup
     manager._sessions[session.device_id] = session
     try:

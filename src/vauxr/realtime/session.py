@@ -7,7 +7,7 @@ and follow_up handling work unchanged.
 
 Physical cold wake streams PCM over WS while WebRTC connects. A bounded
 startup buffer joins that finite segment to RTP at the selected pipeline input
-rate. Standard uses STT/LLM/TTS; Live uses the provider-owned speech pipeline.
+rate. Pipeline uses STT/LLM/TTS; Live uses the provider-owned speech pipeline.
 """
 
 from __future__ import annotations
@@ -1078,7 +1078,7 @@ class RealtimeSession:
     async def close(self) -> None:
         if self._close_attempts is None:
             from vauxr.telemetry import finish
-            finish(self._telemetry_marker, 'realtime' if self._live_service is not None else 'standard',
+            finish(self._telemetry_marker, 'live' if self._live_service is not None else 'pipeline',
                    'success' if self._pipeline_ready.is_set() else 'failure')
             self._closed = True
             if self._startup is not None:
@@ -1462,7 +1462,7 @@ class RealtimeManager:
             self._live_devices.discard(device_id)
 
     def arm_browser_pipeline(self, device_id: str, ws: web.WebSocketResponse, startup_id: int) -> None:
-        """Arm Standard RTP for the exact authenticated browser socket and wake."""
+        """Arm Pipeline RTP for the exact authenticated browser socket and wake."""
         self._wake_generations[device_id] = object()
         self._browser_wakes[device_id] = (ws, startup_id)
 

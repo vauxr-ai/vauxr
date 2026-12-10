@@ -300,7 +300,7 @@ async def test_pr38_production_bridge_session_contract(wire: TestClient, tmp_pat
             await process.wait()
 
 
-async def test_realtime_metadata_matches_standard_across_rename_reconnect_and_bad_store(
+async def test_realtime_metadata_matches_pipeline_across_rename_reconnect_and_bad_store(
     wire: TestClient, tmp_path: Path,
 ) -> None:
     agent = await connect_agent(wire)
@@ -318,7 +318,7 @@ async def test_realtime_metadata_matches_standard_across_rename_reconnect_and_ba
         assert frame["deviceId"] == device_id
         assert frame.get("deviceDisplayName") == name
         assert frame["session"] == "connection-scope"
-        assert "sessionKey" not in frame  # Plugin derives the Standard key from deviceId.
+        assert "sessionKey" not in frame  # Plugin derives the Pipeline key from deviceId.
         # A response for a duplicate name's other identity cannot complete it.
         await agent.send_json({"type": "agent.realtime.result", "requestId": frame["requestId"],
                                "deviceId": B if device_id == A else A, "result": {"wrong": True}})

@@ -37,7 +37,7 @@ _DEFAULT_VAD_STOP_SECS = 2.0
 # against echo while the bot is speaking.)
 _DEFAULT_VAD_MIN_VOLUME = 0.1
 
-# Standard WebRTC playback needs more sustained speech evidence than idle:
+# Pipeline WebRTC playback needs more sustained speech evidence than idle:
 # clicks and residual speaker echo can otherwise stop a reply before STT.
 # These are conservative starting values; validate them with real microphones.
 _BARGE_IN_VAD_CONFIDENCE = 0.85

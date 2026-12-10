@@ -223,8 +223,8 @@ async def test_unauth_message_returns_unauthorized(setup) -> None:
     "scenario,initial,expected",
     [
         ("no_prior_voice", "idle", "played"),
-        ("standard_capable", "idle", "played"),
-        ("standard_capable_warm", "idle", "played"),
+        ("pipeline_capable", "idle", "played"),
+        ("pipeline_capable_warm", "idle", "played"),
         ("realtime_legacy_warm", "idle", "played"),
         ("realtime_lookalike", "idle", "played"),
         ("realtime_capable", "idle", "played"),
@@ -291,15 +291,15 @@ async def test_agent_followup(setup, monkeypatch, scenario, initial, expected) -
         seed("other-followup-token", Role.DEVICE, "other-speaker")
         principal = authenticate("other-followup-token")
     device_ws = DeviceWs()
-    follow_up = scenario in {"standard_capable", "realtime_legacy_warm", "realtime_capable"}
+    follow_up = scenario in {"pipeline_capable", "realtime_legacy_warm", "realtime_capable"}
     native_requested = scenario in {"realtime_capable", "realtime_native_failure"}
     native_play = AsyncMock(return_value=expected)
     monkeypatch.setattr(native_followup, "play", native_play)
     if scenario.startswith("realtime_"):
-        monkeypatch.setattr(get_store(), "voice_settings", lambda *_: {"mode": "realtime"})
-    elif scenario.startswith("standard_"):
-        monkeypatch.setattr(get_store(), "voice_settings", lambda *_: {"mode": "standard"})
-    if scenario in {"realtime_legacy_warm", "standard_capable_warm"}:
+        monkeypatch.setattr(get_store(), "voice_settings", lambda *_: {"mode": "live"})
+    elif scenario.startswith("pipeline_"):
+        monkeypatch.setattr(get_store(), "voice_settings", lambda *_: {"mode": "pipeline"})
+    if scenario in {"realtime_legacy_warm", "pipeline_capable_warm"}:
         manager = RealtimeManager()
         monkeypatch.setattr("vauxr.realtime.session.get_manager", lambda: manager)
         context = Mock()
@@ -328,7 +328,7 @@ async def test_agent_followup(setup, monkeypatch, scenario, initial, expected) -
                 entry = registry.register(
                     device, device_ws, principal=None if scenario == "unauthenticated_device" else principal,
                 )
-                if native_requested or scenario in {"standard_capable", "standard_capable_warm"}:
+                if native_requested or scenario in {"pipeline_capable", "pipeline_capable_warm"}:
                     entry.binding.capabilities = frozenset({"realtime.followup"})
                 elif scenario == "realtime_lookalike":
                     entry.binding.capabilities = frozenset({"realtime.followup.v2"})

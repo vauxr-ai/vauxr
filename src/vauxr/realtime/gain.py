@@ -1,6 +1,6 @@
 """Output gain for the GPT-Live pipeline.
 
-GPT-Live's spoken PCM lands noticeably quieter than the Standard-mode TTS
+GPT-Live's spoken PCM lands noticeably quieter than the Pipeline-mode TTS
 backends at the same device volume. Devices apply one hardware volume to both
 paths, so the level is equalised here: 16-bit PCM leaving the Live service is
 scaled by a configurable gain before it reaches the WebRTC output track. A

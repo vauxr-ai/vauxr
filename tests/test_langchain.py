@@ -244,7 +244,7 @@ def test_migration_preserves_identity_runtime_assignments_and_policy(tmp_path):
     assert langchain.settings("vauxr-support")["model"] == "support-local"
     restored = SpeechStore(tmp_path, ())
     assert restored.agent_id("device-a") == "old-household"
-    assert restored.available_modes("device-a") == ["standard"]
+    assert restored.available_modes("device-a") == ["pipeline"]
     assert restored.resolve("device-a").tts.id == "tts"
     migrated = (tmp_path / "agents.json").read_bytes()
     registry.load()

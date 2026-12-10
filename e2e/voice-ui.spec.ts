@@ -194,7 +194,7 @@ test("Talk segments real worklet PCM, barges in, persists modes and keeps button
   await expect.poll(() => messages.includes("realtime.stop")).toBe(true);
   await expect.poll(() => page.evaluate(() => (window as any).voiceTest.tracks[1].readyState)).toBe("ended");
   // Persist distinct per-mode voices through the real owner API.
-  const standardVoice = await page.evaluate(async id => {
+  const pipelineVoice = await page.evaluate(async id => {
     const settings = await (await fetch(`/api/devices/${id}/speech`)).json();
     const voice = settings.backends.find((backend: any) => backend.id === "piper").voices[0];
     const session = await (await fetch("/api/auth/session")).json();
@@ -213,7 +213,7 @@ test("Talk segments real worklet PCM, barges in, persists modes and keeps button
   const saved = await page.evaluate(async id => (await fetch(`/api/devices/${id}/speech`)).json(), deviceId);
   expect(saved.voice.mode).toBe("standard");
   expect(saved.voice.realtime_voice).toBe("cedar");
-  expect(saved.overrides.voices.piper).toBe(standardVoice);
+  expect(saved.overrides.voices.piper).toBe(pipelineVoice);
   await page.route("**/api/devices", route => route.fulfill({ json: [{
     id: deviceId, name: "Saved browser display name", state: "idle", lastSeen: new Date().toISOString(), config: {},
   }] }));
@@ -221,12 +221,12 @@ test("Talk segments real worklet PCM, barges in, persists modes and keeps button
   await page.getByText("Saved browser display name", { exact: true }).click();
   const settings = page.getByRole("region", { name: "Assigned agent", exact: true });
   await settings.getByRole("button", { name: "Override agent voice pipeline defaults", exact: true }).click();
-  await expect(settings.getByRole("combobox", { name: "Voice", exact: true })).toHaveValue(standardVoice);
+  await expect(settings.getByRole("combobox", { name: "Voice", exact: true })).toHaveValue(pipelineVoice);
   await talk.getByRole("radio", { name: "Live", exact: true }).click();
   await expect(settings.getByRole("combobox", { name: "Realtime voice", exact: true })).toHaveValue("cedar");
-  await settings.getByLabel("Voice mode").selectOption("standard");
+  await settings.getByLabel("Voice mode").selectOption("pipeline");
   await expect(talk.getByRole("radio", { name: "Pipeline" })).toHaveAttribute("aria-checked", "true");
-  await expect(settings.getByRole("combobox", { name: "Voice", exact: true })).toHaveValue(standardVoice);
+  await expect(settings.getByRole("combobox", { name: "Voice", exact: true })).toHaveValue(pipelineVoice);
   await start.click();
   await expect.poll(() => page.evaluate(() => (window as any).voiceTest.tracks.length)).toBe(1);
   await page.getByRole("button", { name: "Settings", exact: true }).click();

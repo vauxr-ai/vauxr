@@ -131,7 +131,7 @@ class RealtimeConfig:
     host: str
     stun_url: str
     offer_path: str
-    # dB applied to GPT-Live spoken audio so it matches Standard-mode TTS loudness.
+    # dB applied to GPT-Live spoken audio so it matches Pipeline-mode TTS loudness.
     output_gain_db: float
     audio_diagnostics: bool = False
     record_dir: str = ""

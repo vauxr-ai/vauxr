@@ -1,4 +1,4 @@
-"""Standard compatibility outside the realtime startup path."""
+"""Pipeline compatibility outside the realtime startup path."""
 import asyncio
 import json
 from types import SimpleNamespace
@@ -21,9 +21,9 @@ def test_mode_persistence_and_default(tmp_path):
     assert "pipeline_mode" not in loaded["a"]
     store = get_store()
     restored = SpeechStore(tmp_path, tuple(store.backends.values()))
-    assert restored.voice_settings("a")["mode"] == "realtime"
-    assert pipeline_mode(registry.get_config_for("a")) == "realtime"
-    assert pipeline_mode(registry.get_config_for("b")) == pipeline_mode(None) == "standard"
+    assert restored.voice_settings("a")["mode"] == "live"
+    assert pipeline_mode(registry.get_config_for("a")) == "live"
+    assert pipeline_mode(registry.get_config_for("b")) == pipeline_mode(None) == "pipeline"
     before = store.path.read_bytes()
     with pytest.raises(ValueError, match="mode"):
         registry.update_config("b", {"pipeline_mode": []})
@@ -49,7 +49,7 @@ async def send(ws, ctx, message):
     await server.handle_text(server.AppState(), ws, ctx, json.dumps(message))
 
 
-async def test_interrupted_standard_cleanup_does_not_reset_new_capture(env, monkeypatch):
+async def test_interrupted_pipeline_cleanup_does_not_reset_new_capture(env, monkeypatch):
     _, ws, ctx = env
     finish = asyncio.Event()
 
@@ -70,7 +70,7 @@ async def test_interrupted_standard_cleanup_does_not_reset_new_capture(env, monk
     (False, "vauxr.local", ["webrtc"], False),
     (True, "vauxr.local", ["ws"], False),
 ])
-async def test_standard_transport_policy(env, monkeypatch, enabled, host, caps, webrtc):
+async def test_pipeline_transport_policy(env, monkeypatch, enabled, host, caps, webrtc):
     from vauxr.auth import owner
     _, ws, ctx = env
     monkeypatch.setattr(owner, "configured_origin", lambda: "https://vauxr.test")
@@ -83,7 +83,7 @@ async def test_standard_transport_policy(env, monkeypatch, enabled, host, caps, 
     assert hello["realtime"]["transport"] == ("webrtc" if webrtc else "ws")
 
 
-async def test_standard_transport_falls_back_when_origin_has_no_local_ice_address(env, monkeypatch):
+async def test_pipeline_transport_falls_back_when_origin_has_no_local_ice_address(env, monkeypatch):
     from vauxr.realtime import host as ice_host
 
     _, ws, ctx = env
@@ -108,7 +108,7 @@ async def test_websocket_device_policy_opts_out_of_available_webrtc(env, monkeyp
     assert hello["realtime"] == {"enabled": False, "transport": "ws"}
 
 
-async def test_standard_webrtc_requires_streaming_startup_id(env, monkeypatch):
+async def test_pipeline_webrtc_requires_streaming_startup_id(env, monkeypatch):
     manager, ws, ctx = env
     monkeypatch.setattr(server, "current", lambda _: True)
     monkeypatch.setattr(server, "get_config", lambda: SimpleNamespace(
@@ -138,7 +138,7 @@ async def test_websocket_policy_rejects_device_realtime_start(env, monkeypatch, 
     monkeypatch.setenv("OPENAI_API_KEY", "test-key-not-used")
     from vauxr.speech import store as speech_store
     monkeypatch.setattr(speech_store, "get_store", lambda: SimpleNamespace(
-        managed=lambda _: False, voice_settings=lambda _: {"mode": "realtime"}))
+        managed=lambda _: False, voice_settings=lambda _: {"mode": "live"}))
     await server._realtime_start(server.AppState(), ws, ctx, message)
     assert json.loads(ws.send_str.call_args.args[0])["code"] == "REALTIME_UNAVAILABLE"
     assert not ctx.realtime and ctx.startup is None
@@ -159,7 +159,7 @@ async def test_explicit_browser_live_still_arms_without_a_startup_id(env, monkey
         realtime=SimpleNamespace(enabled=True, host="vauxr.local")))
     monkeypatch.setenv("OPENAI_API_KEY", "test-key-not-used")
     monkeypatch.setattr(speech_store, "get_store", lambda: SimpleNamespace(
-        managed=lambda _: False, voice_settings=lambda _: {"mode": "realtime"}))
+        managed=lambda _: False, voice_settings=lambda _: {"mode": "live"}))
     await server._realtime_start(server.AppState(), ws, ctx, {"mode": "live"})
     assert json.loads(ws.send_str.call_args.args[0]) == {"type": "realtime.armed"}
     assert ctx.realtime and ctx.realtime_media and ctx.startup is None
@@ -167,7 +167,7 @@ async def test_explicit_browser_live_still_arms_without_a_startup_id(env, monkey
     await manager.stop_all()
 
 
-async def test_dropped_active_peer_allows_next_standard_speech(env):
+async def test_dropped_active_peer_allows_next_pipeline_speech(env):
     manager, ws, ctx = env
     manager._live_devices.add("dev")
     ctx.realtime = ctx.realtime_media = True
@@ -178,9 +178,9 @@ async def test_dropped_active_peer_allows_next_standard_speech(env):
 
 
 @pytest.mark.parametrize("mode, message", [
-    ("realtime", {"type": "voice.start"}),
-    ("realtime", {"type": "realtime.start", "mode": "standard", "startup_id": 23}),
-    ("standard", {"type": "realtime.start", "mode": "live"}),
+    ("live", {"type": "voice.start"}),
+    ("live", {"type": "realtime.start", "mode": "standard", "startup_id": 23}),
+    ("pipeline", {"type": "realtime.start", "mode": "live"}),
 ])
 async def test_browser_transport_cannot_bypass_voice_mode_policy(env, monkeypatch, mode, message):
     from vauxr.speech import store as speech_store

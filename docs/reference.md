@@ -40,7 +40,7 @@ lost mutation response is not proof that nothing committed.
 | --- | --- | --- |
 | Device `/device` control | JSON object in a text frame; initial scoped authentication | [protocol.py](../src/vauxr/protocol.py), [server.py](../src/vauxr/server.py) |
 | Device binary audio | Type byte + unsigned 16-bit big-endian sequence + PCM; sequence wraps at 65536 | [protocol.py](../src/vauxr/protocol.py) |
-| Standard mic | 16 kHz mono signed 16-bit PCM; `voice.start` / `voice.end` capture | [server.py](../src/vauxr/server.py) |
+| Pipeline mic | 16 kHz mono signed 16-bit PCM; `voice.start` / `voice.end` capture | [server.py](../src/vauxr/server.py) |
 | Reply / announcement | Types `0x02` / `0x03`; output rate signalled separately | [pipeline.py](../src/vauxr/pipeline.py), [announcements.py](../src/vauxr/announcements.py) |
 | Physical realtime startup | Nonzero 32-bit `startup_id`; `next_seq` is next 16-bit WS sequence | [startup.py](../src/vauxr/realtime/startup.py) |
 | Plugin `/agent` | `agent.auth` → `agent.ready`; device/run or `requestId` correlation | [agents/server.py](../src/vauxr/agents/server.py) |
@@ -63,7 +63,7 @@ explains WS-to-RTP ordering and why transport readiness differs from provider re
 | Resource | Current implementation limit / semantics |
 | --- | --- |
 | Startup audio | 15 s retained audio; 20 s setup; separately calculated paced-drain deadline |
-| Standard segment queue | Unbounded pending text; serial synthesis; cooperative abort between callbacks |
+| Pipeline segment queue | Unbounded pending text; serial synthesis; cooperative abort between callbacks |
 | Retired connection close | 2 s observation deadline; failed/noncooperative attempts remain retained |
 | Realtime prefill | 120 ms default, constructor accepts `(0, 500]` ms; not sustained backpressure |
 | Browser text turn | 120 s deadline; 32,000-character response cap; uncertain actions must not be blindly retried |

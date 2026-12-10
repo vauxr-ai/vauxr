@@ -2,7 +2,7 @@ import {openAgentAction} from "./auth-fixture";
 import { expect, type Locator } from "@playwright/test";
 
 export async function pipelineMode(card: Locator, mode: string) {
-  await card.getByRole("tab", {name: mode === "Live" ? "Live / Realtime" : "Pipeline", exact: true}).click();
+  await card.getByRole("tab", {name: mode, exact: true}).click();
 }
 export async function pipelineEnabled(card: Locator, mode: string, enabled: boolean) {
   await pipelineMode(card, mode);

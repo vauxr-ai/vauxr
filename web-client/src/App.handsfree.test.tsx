@@ -212,7 +212,7 @@ it("plays idle announcements separately and applies remote volume and mute", asy
   expect(mocks.audio.setMuted).toHaveBeenLastCalledWith(false);
 });
 
-it("keeps consecutive Standard voice and typed turns in one bounded chronological Chat", async () => {
+it("keeps consecutive Pipeline voice and typed turns in one bounded chronological Chat", async () => {
   await setup();
   const typed = ["First typed", "Second typed"];
   const voiceTurn = (speech: string, reply: string) => act(() => {

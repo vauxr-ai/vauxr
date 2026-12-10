@@ -12,9 +12,9 @@ from vauxr.config import get_config
 
 WINDOWS = {"1h": (3600, 60), "24h": (86400, 3600), "7d": (604800, 21600), "30d": (2592000, 86400)}
 METRICS = [
-    {"key": "stt_transcriptions", "label": "STT transcriptions", "definition": "Successful nonempty standard speech transcriptions (WebSocket and WebRTC)."},
-    {"key": "tts_syntheses", "label": "TTS syntheses", "definition": "Completed nonempty standard speech synthesis segments, including announcements; not playback confirmations or whole replies."},
-    {"key": "realtime_user_turns", "label": "Realtime user turns", "definition": "Nonempty user transcript turns finalized by the realtime provider quiet-gap boundary; not standard STT calls."},
+    {"key": "stt_transcriptions", "label": "STT transcriptions", "definition": "Successful nonempty Pipeline speech transcriptions (WebSocket and WebRTC)."},
+    {"key": "tts_syntheses", "label": "TTS syntheses", "definition": "Completed nonempty Pipeline speech synthesis segments, including announcements; not playback confirmations or whole replies."},
+    {"key": "realtime_user_turns", "label": "Realtime user turns", "definition": "Nonempty user transcript turns finalized by the realtime provider quiet-gap boundary; not Pipeline STT calls."},
     {"key": "realtime_assistant_turns", "label": "Realtime assistant turns", "definition": "Nonempty assistant transcript turns finalized by the realtime provider quiet-gap boundary; not TTS calls or playback confirmations."},
 ]
 KEYS = tuple(m["key"] for m in METRICS)

@@ -358,7 +358,7 @@ async def test_hello_offer_url_uses_trusted_owner_origin_not_realtime_host(clien
     """offer_url must be same-origin with the device's trusted signaling origin
     (owner_auth.configured_origin), not REALTIME_HOST — firmware's applyHelloPolicy
     same-origin credential guard rejects any other authority and silently keeps
-    the device on the Standard pipeline forever.
+    the device on the Pipeline pipeline forever.
     """
     dev_reg.update_config("dev1", {"pipeline_mode": "realtime"})
     async with client.ws_connect("/ws") as ws:
@@ -385,7 +385,7 @@ async def test_realtime_start_without_mode_field_routes_persisted_realtime_to_li
     """Firmware's sendRealtimeStart() never sends a `mode` field (see
     vauxr_client.cpp) — a device persisted as pipeline_mode realtime must still
     route into GPT-Live on its own, not silently fall through to the legacy
-    Standard-then-AgentLLM WebRTC path.
+    Pipeline-then-AgentLLM WebRTC path.
     """
     monkeypatch.setenv("OPENAI_API_KEY", "test-key-not-used")
     dev_reg.update_config("dev1", {"pipeline_mode": "realtime"})
@@ -606,7 +606,7 @@ async def test_empty_barge_in_completion_releases_processing_before_old_audio_dr
 
 
 @pytest.mark.parametrize("caps,enabled", [(["ws", "webrtc"], True), (["ws"], False)])
-async def test_standard_transport_depends_on_capability_not_pipeline(client, monkeypatch, caps, enabled):
+async def test_pipeline_transport_depends_on_capability_not_pipeline(client, monkeypatch, caps, enabled):
     monkeypatch.delenv("OPENAI_API_KEY", raising=False)
     dev_reg.update_config("dev1", {"pipeline_mode": "standard"})
     async with client.ws_connect("/ws") as ws:
@@ -639,7 +639,7 @@ async def test_standard_transport_depends_on_capability_not_pipeline(client, mon
 
 
 @pytest.mark.parametrize("event", ["silence", "speech", "pause", "replacement"])
-async def test_physical_standard_followup_deadline_is_owner_scoped(monkeypatch, event):
+async def test_physical_pipeline_followup_deadline_is_owner_scoped(monkeypatch, event):
     from types import SimpleNamespace
 
     import vauxr.realtime.session as realtime_session

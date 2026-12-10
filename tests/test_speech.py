@@ -555,10 +555,11 @@ async def test_speech_owner_transport_and_csrf_before_provider_io(store, monkeyp
         ready.assert_not_called()
 
 
-async def test_enrolled_browser_pipeline_webrtc_routes_rtp_to_standard_voice(
-    store: SpeechStore, monkeypatch: pytest.MonkeyPatch,
+@pytest.mark.parametrize("mode", ["pipeline", "standard"])
+async def test_enrolled_browser_webrtc_routes_rtp_to_pipeline(
+    store: SpeechStore, monkeypatch: pytest.MonkeyPatch, mode: str,
 ) -> None:
-    """Exercise authenticated signaling and both RTP directions through the Standard chain."""
+    """Exercise authenticated signaling and both RTP directions through the Pipeline chain."""
     import math
     import struct
     from collections.abc import AsyncIterator, Callable
@@ -683,7 +684,7 @@ async def test_enrolled_browser_pipeline_webrtc_routes_rtp_to_standard_voice(
             await ws.send_json({"type": "hello", "device_id": "a", "token": "speech-test",
                                 "caps": ["ws", "webrtc"]})
             assert (await ws.receive_json(timeout=2))["type"] == "hello"
-            await ws.send_json({"type": "realtime.start", "mode": "standard", "startup_id": 23})
+            await ws.send_json({"type": "realtime.start", "mode": mode, "startup_id": 23})
             assert await ws.receive_json(timeout=2) == {"type": "realtime.armed", "startup_id": 23}
             assert "a" not in manager._startups and "a" not in manager._live_devices
             await remote.setLocalDescription(await remote.createOffer())
@@ -739,7 +740,7 @@ async def test_enrolled_browser_pipeline_webrtc_routes_rtp_to_standard_voice(
         registry.reset()
 
 
-async def test_standard_webrtc_speech_start_uses_device_wire_contract(store, monkeypatch):
+async def test_pipeline_webrtc_speech_start_uses_device_wire_contract(store, monkeypatch):
     import pipecat.pipeline.pipeline as pipeline_module
     from pipecat.frames.frames import VADUserStartedSpeakingFrame
     from pipecat.processors.frame_processor import FrameDirection
@@ -782,7 +783,7 @@ async def test_standard_webrtc_speech_start_uses_device_wire_contract(store, mon
 
 
 @pytest.mark.parametrize("mode", ["playing", "idle", "processing", "disabled", "paused"])
-async def test_standard_webrtc_audio_gate_precedes_snapshot_interrupt_and_transcript(
+async def test_pipeline_webrtc_audio_gate_precedes_snapshot_interrupt_and_transcript(
     store, monkeypatch, mode: str,
 ) -> None:
     pytest.importorskip("pipecat")

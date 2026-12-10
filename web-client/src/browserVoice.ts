@@ -7,6 +7,7 @@ export function toSpeechMode(mode: VauxrMode) {
 }
 
 export function fromSpeechMode(mode: unknown): VauxrMode | undefined {
+  if (mode === "pipeline" || mode === "live") return mode;
   return mode === speechMode.pipeline ? "pipeline" : mode === speechMode.live ? "live" : undefined;
 }
 
@@ -35,4 +36,38 @@ export function changeBrowserVoice(current: BrowserVoice, change: BrowserVoiceCh
   if (next.mode === "live") next.transport = "webrtc";
   return next.mode === current.mode && next.transport === current.transport &&
     next.interaction === current.interaction ? current : next;
+}
+
+// The management API retains older clients' mode values. Normalize only mode
+// fields; "realtime" can also be a provider kind or a transport field.
+function translateSpeechFields<T extends object>(fields: T, convert: (mode: unknown) => unknown): T {
+  const next = { ...fields } as Record<string, unknown>;
+  for (const key of ["mode", "default_mode"]) {
+    if (key in next) next[key] = convert(next[key]);
+  }
+  for (const key of ["integration_modes", "available_modes", "enabled_modes"]) {
+    if (Array.isArray(next[key])) next[key] = next[key].map(convert);
+  }
+  return next as T;
+}
+
+export function encodeSpeechPatch(patch: object): object {
+  return translateSpeechFields(patch, mode =>
+    mode === "pipeline" || mode === "live" ? toSpeechMode(mode) : mode);
+}
+
+export function decodeSpeechView<T extends {
+  defaults: object;
+  overrides: object;
+  policy?: object;
+  voice?: object;
+}>(view: T): T {
+  const decode = (mode: unknown) => fromSpeechMode(mode) ?? mode;
+  return {
+    ...view,
+    defaults: translateSpeechFields(view.defaults, decode),
+    overrides: translateSpeechFields(view.overrides, decode),
+    ...(view.policy && { policy: translateSpeechFields(view.policy, decode) }),
+    ...(view.voice && { voice: translateSpeechFields(view.voice, decode) }),
+  };
 }

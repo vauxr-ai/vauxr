@@ -127,8 +127,8 @@ for (const width of [390, 1366]) for (const theme of ['light', 'dark']) {
       await page.keyboard.press('Escape');
       mkdirSync(artifactDir,{recursive:true});
       await voice.getByRole('tab',{name:'Pipeline',exact:true}).scrollIntoViewIfNeeded();
-      await page.screenshot({path:resolve(artifactDir,`agent-pipeline-${width}-${theme}-standard.png`)});
-      await voice.locator('.agent-pipeline').screenshot({path:resolve(artifactDir,`agent-graph-${width}-${theme}-standard.png`)});
+      await page.screenshot({path:resolve(artifactDir,`agent-pipeline-${width}-${theme}-pipeline.png`)});
+      await voice.locator('.agent-pipeline').screenshot({path:resolve(artifactDir,`agent-graph-${width}-${theme}-pipeline.png`)});
       await expect(voice.locator('.pipeline-device .pipeline-entity')).toHaveCount(1);
       await expect(voice.locator('.pipeline-agent .pipeline-entity')).toHaveCount(1);
       await expect(voice.locator('.pipeline-provider')).toHaveCount(2);
@@ -152,12 +152,12 @@ for (const width of [390, 1366]) for (const theme of ['light', 'dark']) {
       await page.screenshot({path:resolve(artifactDir,`agent-popover-${width}-${theme}-stt.png`)});
       await page.keyboard.press('Escape');
       await expect(voice.getByRole('button',{name:'Edit Speech To Text',exact:true})).toBeFocused();
-      const standard = voice.getByRole('tab',{name:'Pipeline',exact:true});
-      await standard.focus(); await page.keyboard.press('ArrowRight');
-      await expect(voice.getByRole('tab',{name:'Live / Realtime',exact:true})).toBeFocused();
+      const pipeline = voice.getByRole('tab',{name:'Pipeline',exact:true});
+      await pipeline.focus(); await page.keyboard.press('ArrowRight');
+      await expect(voice.getByRole('tab',{name:'Live',exact:true})).toBeFocused();
       await page.screenshot({path:resolve(artifactDir,`agent-pipeline-${width}-${theme}-live.png`)});
       await voice.locator('.agent-pipeline').screenshot({path:resolve(artifactDir,`agent-graph-${width}-${theme}-live.png`)});
-      await page.keyboard.press('ArrowLeft'); await expect(standard).toBeFocused();
+      await page.keyboard.press('ArrowLeft'); await expect(pipeline).toBeFocused();
       await pipelineEnabled(voice, 'Live', false);
       await pipelineEnabled(voice, 'Pipeline', true);
       await voice.getByRole('button',{name:'Default Pipeline',exact:true}).click();

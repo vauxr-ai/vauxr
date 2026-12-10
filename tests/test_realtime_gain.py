@@ -1,4 +1,4 @@
-"""Output gain applied to GPT-Live speech so it matches Standard-mode loudness."""
+"""Output gain applied to GPT-Live speech so it matches Pipeline-mode loudness."""
 from array import array
 
 import pytest

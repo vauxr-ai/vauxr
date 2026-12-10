@@ -93,9 +93,9 @@ function OwnerApp() {
   const responseExpected = useRef(false);
   const credential = useRef("");
   const [transcript, setTranscript] = useState("");
-  const [standardChat, setStandardChat] = useState<ChatLine[]>([]);
+  const [pipelineChat, setPipelineChat] = useState<ChatLine[]>([]);
   const nextChatId = useRef(0);
-  const appendStandardChat = useCallback((role: "user" | "assistant", text: string, typed = false) => {
+  const appendPipelineChat = useCallback((role: "user" | "assistant", text: string, typed = false) => {
     const content = text.trim();
     if (!content) return;
     const prefix = role === "user" ? "You: " : "Agent: ";
@@ -106,7 +106,7 @@ function OwnerApp() {
       text: prefix + content.slice(-(limit - prefix.length)),
       label: typed && role === "assistant" ? "Agent text response" : undefined,
     };
-    setStandardChat(previous => {
+    setPipelineChat(previous => {
       let remaining = limit - line.text.length;
       let first = previous.length;
       while (first > 0 && previous[first - 1].text.length <= remaining) {
@@ -138,7 +138,7 @@ function OwnerApp() {
   const [wsUrl, setWsUrl] = useState("");
 
   const [deviceId, setDeviceId] = useState("");
-  useEffect(() => { setStandardChat([]); }, [deviceId]);
+  useEffect(() => { setPipelineChat([]); }, [deviceId]);
 
   const [voice, setVoice] = useState(DEFAULT_VOICE);
   const voiceRef = useRef(voice);
@@ -177,7 +177,7 @@ function OwnerApp() {
       onControl: (_message: Parameters<ReturnType<typeof useRealtime>["control"]>[0]) => {},
       onTranscript: (text: string) => {
         setTranscript(text);
-        if (voiceRef.current.mode === "pipeline") appendStandardChat("user", text);
+        if (voiceRef.current.mode === "pipeline") appendPipelineChat("user", text);
       },
       onAudioStart: (sampleRate: number) => {
         audio.setPlaybackRate(sampleRate);
@@ -290,7 +290,7 @@ function OwnerApp() {
   // The SDK holds one handler object across renders; refresh its delegates with the current UI policy.
   wsOpts.onControl = (message) => {
     if (message.type === "transcript.reply") {
-      if (!isLive && typeof message.text === "string") appendStandardChat("assistant", message.text);
+      if (!isLive && typeof message.text === "string") appendPipelineChat("assistant", message.text);
     } else if (message.type === "realtime.followup") {
       realtime.followup(message, deviceId, credential.current, isLive && !micMutedRef.current &&
         modeLoaded && !modeBusy && !chatOnly && !voiceConflict && availableVoiceModes.includes("live"));
@@ -311,7 +311,7 @@ function OwnerApp() {
     if (captureReadyRef.current && talkingRef.current) ws.setState("listening");
   };
   wsOpts.onError = (_code: string, message: string) => {
-    // Failed Standard turns cannot retain capture or accept a late response.
+    // Failed Pipeline turns cannot retain capture or accept a late response.
     // Realtime owns its own error teardown through onControl.
     if (!usesRtc) stopVoice();
     setModeError(message);
@@ -738,7 +738,7 @@ function OwnerApp() {
     (usesRtc && !["stopped", "standby"].includes(realtime.state) && !realtime.receiveOnly);
   const liveState = realtime.state;
   // The WebSocket turn state is only relevant when there is no WebRTC peer.
-  const standardTurn = !usesRtc && liveState === "stopped";
+  const pipelineTurn = !usesRtc && liveState === "stopped";
   const deviceState = enrollingBrowser || ws.state === "connecting" ||
     (powerRequested && ws.state === "disconnected") || (bootPending.current && isConnected) ||
     (usesRtc && !isLive && liveState === "connecting")
@@ -746,16 +746,16 @@ function OwnerApp() {
     : voiceConflict || modeError ? VauxrState.ERROR
       : liveState !== "stopped" ? client.state
         : acceptPush.current ? VauxrState.ANNOUNCING
-          : standardTurn && followUpListening && ws.state === "connected" ? VauxrState.FOLLOW_UP
-            : standardTurn && ws.state === "speaking" ? VauxrState.SPEAKING
-              : standardTurn && ws.state === "processing" ? VauxrState.PROCESSING
-                : standardTurn && talking ? VauxrState.LISTENING
+          : pipelineTurn && followUpListening && ws.state === "connected" ? VauxrState.FOLLOW_UP
+            : pipelineTurn && ws.state === "speaking" ? VauxrState.SPEAKING
+              : pipelineTurn && ws.state === "processing" ? VauxrState.PROCESSING
+                : pipelineTurn && talking ? VauxrState.LISTENING
                   : isConnected ? VauxrState.IDLE : client.state;
   const voiceStatus = companionStatus({
     connected: isConnected,
     capturing,
     enrolling: enrollingBrowser,
-    state: !standardTurn && isConnected ? "connected" : ws.state,
+    state: !pipelineTurn && isConnected ? "connected" : ws.state,
     realtime: liveState === "mic-permission" ? "connecting" : liveState,
     error: ws.connectionError,
     outputMuted,
@@ -776,7 +776,7 @@ function OwnerApp() {
 
   const transcriptLines = isLive
     ? realtime.transcriptTurns.map(turn => ({ id: turn.id, text: `${turn.role === "user" ? "You" : "Agent"}: ${turn.text}` }))
-    : standardChat;
+    : pipelineChat;
   const logPane = logOpen && companionOpen ? <LogPane entries={ws.log} state={ws.state}
     transcript={isLive ? realtime.transcript : transcript} micHistory={micHistory} onClear={ws.clearLog} onClose={closeLog} /> : null;
 
@@ -867,7 +867,7 @@ function OwnerApp() {
         >
           <CompanionControls browserId={deviceId} credential={browserCredential}
             connected={isConnected} transcript={transcriptLines}
-            onTextTurn={isLive ? undefined : appendStandardChat}
+            onTextTurn={isLive ? undefined : appendPipelineChat}
             epoch={connectionEpoch}
             onSwitch={stopVoice} />
           {micUnavailable && !chatOnly && <MicWarning />}

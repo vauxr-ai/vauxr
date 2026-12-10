@@ -46,8 +46,8 @@ export class VauxrClient {
 
   // Fence late permission grants separately from the server-ready and reply gates.
   private captureAttempt = 0;
-  private awaitingStandardReady = false;
-  private acceptingStandardPcm = false;
+  private awaitingPipelineReady = false;
+  private acceptingPipelinePcm = false;
   private awaitingReply = false;
   private acceptingReply = false;
   private playbackTimer?: ReturnType<typeof setTimeout>;
@@ -57,7 +57,7 @@ export class VauxrClient {
   private currentMode: VauxrMode = "pipeline";
   private volume = 85;
   private outputMuted = false;
-  private standardState?: VauxrState;
+  private pipelineState?: VauxrState;
   private lastState = VauxrState.DISCONNECTED;
   private lastLiveTranscript = "";
   private lastSocketError = "";
@@ -83,9 +83,9 @@ export class VauxrClient {
         this.resumeWake = wake;
       },
       onReady: () => {
-        if (this.awaitingStandardReady) {
-          this.awaitingStandardReady = false;
-          this.acceptingStandardPcm = true;
+        if (this.awaitingPipelineReady) {
+          this.awaitingPipelineReady = false;
+          this.acceptingPipelinePcm = true;
           this.socket.setState("listening");
         }
         const wake = this.resumeWake;
@@ -122,27 +122,27 @@ export class VauxrClient {
       onAudioFrame: pcm => {
         if (events?.onAudioFrame) { events.onAudioFrame(pcm); return; }
         if (!this.acceptingReply) return;
-        this.standardState = VauxrState.SPEAKING;
+        this.pipelineState = VauxrState.SPEAKING;
         this.notifyState();
         this.audio.queuePlayback(pcm);
       },
       onPushAudio: (pcm, rate) => {
         if (events?.onPushAudio) { events.onPushAudio(pcm, rate); return; }
         if (this.state !== VauxrState.IDLE && this.state !== VauxrState.ANNOUNCING) return;
-        this.standardState = VauxrState.ANNOUNCING;
+        this.pipelineState = VauxrState.ANNOUNCING;
         this.notifyState();
         this.audio.setPlaybackRate(rate);
         this.audio.queuePlayback(pcm);
       },
       onAudioEnd: followUp => {
         if (events?.onAudioEnd) { events.onAudioEnd(followUp); return; }
-        const announced = this.standardState === VauxrState.ANNOUNCING;
+        const announced = this.pipelineState === VauxrState.ANNOUNCING;
         if (!this.acceptingReply && !announced) return;
         this.acceptingReply = this.awaitingReply = false;
         const finish = () => {
           this.audio.resetPlayback();
-          // Standalone Standard capture has ended; only an open mic is FOLLOW_UP.
-          this.standardState = undefined;
+          // Standalone Pipeline capture has ended; only an open mic is FOLLOW_UP.
+          this.pipelineState = undefined;
           this.notifyState();
         };
         const wait = this.audio.playbackRemainingMs?.() ?? 0;
@@ -205,8 +205,8 @@ export class VauxrClient {
       case "standby": return VauxrState.STANDBY;
       case "mic-permission": return VauxrState.CONNECTING;
     }
-    if (this.mode === "live") return this.standardState ?? VauxrState.IDLE;
-    return this.standardState ?? ({
+    if (this.mode === "live") return this.pipelineState ?? VauxrState.IDLE;
+    return this.pipelineState ?? ({
       connected: VauxrState.IDLE, listening: VauxrState.LISTENING,
       processing: VauxrState.PROCESSING, speaking: VauxrState.SPEAKING,
     }[socket]);
@@ -243,10 +243,10 @@ export class VauxrClient {
 
   private clearMedia() {
     this.captureAttempt++;
-    this.awaitingStandardReady = this.acceptingStandardPcm = this.awaitingReply = this.acceptingReply = false;
+    this.awaitingPipelineReady = this.acceptingPipelinePcm = this.awaitingReply = this.acceptingReply = false;
     if (this.playbackTimer !== undefined) clearTimeout(this.playbackTimer);
     this.disarmWake();
-    this.standardState = undefined;
+    this.pipelineState = undefined;
     this.audio.stopCapture();
     this.audio.stopPlayback();
     this.realtime.stop();
@@ -279,13 +279,13 @@ export class VauxrClient {
     const attempt = ++this.captureAttempt;
     this.socket.setState("listening");
     this.audio.configure({ onPcmChunk: pcm => {
-      if (this.acceptingStandardPcm && attempt === this.captureAttempt && !this.micMuted) this.socket.sendAudioFrame(pcm);
+      if (this.acceptingPipelinePcm && attempt === this.captureAttempt && !this.micMuted) this.socket.sendAudioFrame(pcm);
     } });
     try {
       await this.audio.startCapture();
       if (attempt !== this.captureAttempt) return;
-      this.standardState = undefined;
-      this.awaitingStandardReady = true;
+      this.pipelineState = undefined;
+      this.awaitingPipelineReady = true;
       this.socket.sendVoiceStart();
     } catch (error) {
       if (attempt !== this.captureAttempt) return;
@@ -296,11 +296,11 @@ export class VauxrClient {
 
   /** Finish a Pipeline utterance. Live uses server VAD, so it never sends voice.end here. */
   endUtterance() {
-    // Live negotiation projects LISTENING but is not a Standard capture.
+    // Live negotiation projects LISTENING but is not a Pipeline capture.
     if (this.mode !== "pipeline" || this.realtime.state === "connecting" || this.state !== VauxrState.LISTENING) return;
-    if (!this.awaitingStandardReady && !this.acceptingStandardPcm) { this.cancel(); return; }
+    if (!this.awaitingPipelineReady && !this.acceptingPipelinePcm) { this.cancel(); return; }
     this.captureAttempt++;
-    this.awaitingStandardReady = this.acceptingStandardPcm = false;
+    this.awaitingPipelineReady = this.acceptingPipelinePcm = false;
     this.awaitingReply = true;
     this.audio.stopCapture();
     this.socket.sendJson({ type: "voice.end" });

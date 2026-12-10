@@ -14,9 +14,11 @@ def observe(kind: str, outcome: str, duration_ms: int, *, provider: str = 'custo
     Project inputs to allowlisted categories without storing raw provider, model, or endpoint values.
     """
     from .contract import categories
+    from vauxr.speech.modes import legacy_mode
     if _current is None or not _current.enabled or len(_pending) >= 128:
         return
     p, m = categories(provider, model, endpoint)
+    kind = legacy_mode(kind)  # Telemetry v1 keeps its published metric-family names.
     task = asyncio.create_task(_current.observe(
         kind if kind in ('standard', 'realtime') else 'custom',
         outcome if outcome in ('success', 'failure', 'cancelled') else 'failure',

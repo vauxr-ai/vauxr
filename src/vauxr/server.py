@@ -27,6 +27,7 @@ from vauxr.devices.config import pipeline_mode, transport_mode
 from vauxr.devices.settings import realtime_policy_extras
 from vauxr.pipeline import run_voice_turn
 from vauxr.protocol import encode_text_message, parse_text_message
+from vauxr.speech.modes import canonical_mode, legacy_mode
 from vauxr.speech.store import Selection, resolve
 from vauxr.speech.store import get_store as get_speech_store
 from vauxr.web.owner import owner_middleware
@@ -119,7 +120,7 @@ async def handle_text(
         if not ctx.realtime:
             await _voice_end(state, ws, ctx)
     elif msg_type == "abort":
-        # End both the Standard turn and any initializing or active peer.
+        # End both the Pipeline turn and any initializing or active peer.
         if ctx.realtime:
             await _realtime_stop(ctx)
         else:
@@ -273,7 +274,7 @@ async def _hello(ws: web.WebSocketResponse, ctx: ConnectionCtx, msg: dict[str, A
             "offer_url": offer_url,
             "stun": rt.stun_url,
             "startup": "ws_pcm_v1",
-            "voice_source": "live_voice_settings" if mode == "realtime" else "speech_settings",
+            "voice_source": "live_voice_settings" if mode == "live" else "speech_settings",
             **realtime_policy_extras(device_key),
         }
 
@@ -285,7 +286,7 @@ async def _hello(ws: web.WebSocketResponse, ctx: ConnectionCtx, msg: dict[str, A
         realtime_policy.get("transport"),
     )
     chat_only = store.chat_only(device_key)
-    await send_json(ws, {"type": "hello", "pipeline_mode": None if chat_only else mode,
+    await send_json(ws, {"type": "hello", "pipeline_mode": None if chat_only else legacy_mode(mode),
                          "chat_only": chat_only, "voice_enabled": not chat_only, "realtime": realtime_policy})
     if conflict:
         await send_json(ws, {"type": "error", "code": "VOICE_CONFLICT", "message": conflict})
@@ -326,9 +327,9 @@ async def _voice_start(
     from vauxr.speech.store import get_store as voice_store
     store = voice_store()
     if store.managed(device_id):
-        conflict = store.runtime_conflict(device_id, "standard")
-        if not conflict and store.voice_settings(device_id)["mode"] != "standard":
-            conflict = "Live requires WebRTC; start Live or choose a Standard override."
+        conflict = store.runtime_conflict(device_id, "pipeline")
+        if not conflict and store.voice_settings(device_id)["mode"] != "pipeline":
+            conflict = "Live requires WebRTC; start Live or choose a Pipeline override."
         if conflict:
             await send_json(ws, {"type": "error", "code": "VOICE_CONFLICT", "message": conflict})
             return
@@ -448,7 +449,7 @@ async def _voice_end(state: AppState, ws: web.WebSocketResponse, ctx: Connection
                 )
         finally:
             backend = selection.tts if selection else None
-            finish(marker, 'standard',
+            finish(marker, 'pipeline',
                    'cancelled' if abort.is_set() or asyncio.current_task().cancelling() else
                    'success' if output.completed else 'failure',
                     provider=backend.adapter if backend else 'custom', model=backend.model if backend else 'custom',
@@ -496,7 +497,7 @@ async def _realtime_start(
     # Only a durable browser enrollment can opt out of physical startup and
     # transport policy. Native starts still use their configured pipeline.
     browser_pipeline = (
-        msg.get("mode") == "standard"
+        canonical_mode(msg.get("mode")) == "pipeline"
         and get_store().lifecycle.get("bindings", {}).get(device_id, {}).get("kind") == "browser"
     )
     if browser_pipeline and "followup_request_id" in msg:
@@ -507,15 +508,15 @@ async def _realtime_start(
     store = voice_store()
     if store.managed(device_id):
         conflict = store.no_voice_message() if store.chat_only(device_id) else store.conflict(device_id)
-        if not conflict and explicit_live and store.voice_settings(device_id)["mode"] != "realtime":
+        if not conflict and explicit_live and store.voice_settings(device_id)["mode"] != "live":
             conflict = "Live is not selected. Select an enabled Live override or agent default."
         if conflict:
             log.info("realtime.start rejected reason=voice_policy_conflict")
             await send_json(ws, {"type": "error", "code": "VOICE_CONFLICT", "message": conflict})
             return
-    if browser_pipeline and store.voice_settings(device_id)["mode"] != "standard":
+    if browser_pipeline and store.voice_settings(device_id)["mode"] != "pipeline":
         await send_json(ws, {"type": "error", "code": "VOICE_CONFLICT",
-                             "message": "Select an enabled Standard voice mode for Pipeline."})
+                             "message": "Select Pipeline mode before starting Pipeline over WebRTC."})
         return
     # The Live flag is client-controlled. Only a durable browser enrollment
     # may use it to override the selected physical-device transport policy.
@@ -542,7 +543,7 @@ async def _realtime_start(
     if "followup_request_id" in msg:
         from vauxr.realtime.session import get_manager
 
-        if store.voice_settings(device_id)["mode"] != "realtime":
+        if store.voice_settings(device_id)["mode"] != "live":
             log.info("realtime.start rejected reason=followup_mode_not_realtime")
             return
         if not get_manager().arm_followup(device_id, ws, msg["followup_request_id"], msg.get("startup_id")):
@@ -579,15 +580,15 @@ async def _realtime_start(
         log.info("realtime.start accepted path=warm")
         return
 
-    persisted_live = pipeline_mode(registry.get_config_for(device_id)) == "realtime"
+    persisted_live = pipeline_mode(registry.get_config_for(device_id)) == "live"
     if explicit_live or (persisted_live and not browser_pipeline):
         from vauxr.speech.store import get_store as speech_store
-        live_selected = speech_store().voice_settings(device_id)["mode"] == "realtime"
+        live_selected = speech_store().voice_settings(device_id)["mode"] == "live"
         if not live_selected or not EnvVars.OPENAI_API_KEY.read():
             log.info("realtime.start rejected reason=live_provider_unavailable")
             ctx.realtime = False
             await send_json(ws, {"type": "error", "code": "REALTIME_UNAVAILABLE",
-                                "message": "Select Realtime in speech settings and configure the server OpenAI key"})
+                                "message": "Select Live in speech settings and configure the server OpenAI key"})
             return
     ctx.startup = None  # Retire old failure callbacks before teardown yields.
     await manager.stop(device_id)
