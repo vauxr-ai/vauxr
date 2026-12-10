@@ -9,7 +9,6 @@ configure and select. OpenClaw is an optional external agent, not a prerequisite
 
 - Learn by making something: [Build your first custom agent](tutorial.md).
 - Understand selection and ownership: [Agent concepts](concepts.md).
-- Get a local model working: [Ollama setup and troubleshooting](guides.md).
 - Add device voice to a browser app: [Build a browser voice client](browser-client.md).
 - Automate one management task: [HTTP API example](api.md).
 - Connect an existing OpenClaw agent: [OpenClaw connection guide](/openclaw/docs/connect).

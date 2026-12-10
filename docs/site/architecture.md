@@ -289,6 +289,5 @@ text chat and conversation-agent selection require both a valid owner session
 and proof of the enrolled browser identity. Browsing Settings or selecting an
 agent to inspect does not send page content to the conversation agent.
 
-For guided practice, see the [tutorial](tutorial.md). For operational steps, see
-the [how-to guides](guides.md). For wire contracts, see the [API reference](api.md)
+For guided practice, see the [tutorial](tutorial.md). For wire contracts, see the [API reference](api.md)
 and [transport reference](api-transports.md).

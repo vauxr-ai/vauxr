@@ -6,7 +6,7 @@ instance. You will learn what registration changes and what creation does not.
 ## Before you begin
 
 Use an isolated source checkout and the Python environment and owner login from
-[Start with Vauxr](start.md). Install a local model using [the Ollama guide](guides.md).
+[Start with Vauxr](start.md). Install and start Ollama separately, then pull a model with `ollama pull llama3.2`.
 Run commands at the checkout root. This exercise changes your source build, not
 an installed live container. Keep all existing type definitions.
 
@@ -81,7 +81,9 @@ then **Save agent runtime**. Loopback is relative to the server process.
 Alternatively select an existing Ollama model profile, not an OpenAI profile.
 
 Expected: configuration persists on refresh. Saved/configured is validation, not
-an inference health check. See [Ollama troubleshooting](guides.md) if no reply arrives.
+an inference health check. If no reply arrives, verify the endpoint is reachable from
+the server and the model name appears in `ollama list`. Do not expose an
+unauthenticated Ollama listener to the public Internet.
 
 ## 6. Select it and try a conversation
 
