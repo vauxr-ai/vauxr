@@ -7,6 +7,11 @@ a separate `live-preroll.worklet.js` next to the SDK module to buffer briefly
 before sending audio over WebRTC. Keep that file next to the module when
 serving it directly, or let your bundler include it via the module-relative URL.
 
+The Live worklet holds up to 10 seconds of microphone audio while WebRTC
+connects. After the peer is ready, the worklet sends buffered audio in order at
+normal speed and catches up by shortening sustained incoming near-silence. It
+passes audio through directly once the backlog is empty.
+
 The Web Audio adapter includes the canonical Vauxr startup chime. It does not need a separate URL or bundler configuration.
 
 ## Vite

@@ -98,9 +98,11 @@ A new Live Action (including the default wake-word callback) captures as soon as
 the browser grants the microphone and starts Web Audio. It keeps up to the
 newest 10 seconds in memory while the peer connects. Earlier audio is lost if
 startup exceeds that window. After the gateway confirms this peer is ready, the
-SDK sends the retained audio and new speech in order at normal speed, preserving
-pauses. That startup delay persists until Standby; resuming the same peer starts
-fresh without replay. Cancel, disconnect, and mic mute discard pending audio.
+SDK sends retained audio and new speech in order at normal speed. To catch up,
+it omits only incoming near-silence after about 200 ms of continuous quiet,
+keeping buffered pauses and the onset of new speech. Direct audio resumes once
+the backlog empties; continuous speech or background noise can keep it delayed.
+Standby discards the backlog, and resuming the same peer starts fresh. Cancel, disconnect, and mic mute discard pending audio.
 A cold unsolicited reply stays receive-only.
 
 Live requires AudioWorklet support. Release waits for a negotiated, connected
