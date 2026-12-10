@@ -650,7 +650,7 @@ class SpeechStore:
                 "max_db": LIVE_GAIN_MAX_DB,
             }
         return {
-            "voice": translate_mode_fields(self.voice_settings(device_id or "", agent_id), legacy_mode),
+            "voice": self.voice_settings(device_id or "", agent_id),
             "realtime": {
                 **output_gain,
                 "voices": list(
@@ -661,11 +661,9 @@ class SpeechStore:
                 "configured": bool(get_config().realtime.enabled and EnvVars.OPENAI_API_KEY.read()
                                    and not self.policy_view(device_id, agent_id)["chat_only"]),
             },
-            "defaults": translate_mode_fields(
-                self.agent_defaults(agent_id) if agent_id else self.inherited(device_id or ""), legacy_mode,
-            ),
-            "overrides": translate_mode_fields(self.devices.get(device_id, {}), legacy_mode),
-            "policy": translate_mode_fields(self.policy_view(device_id, agent_id), legacy_mode),
+            "defaults": self.agent_defaults(agent_id) if agent_id else self.inherited(device_id or ""),
+            "overrides": self.devices.get(device_id, {}),
+            "policy": self.policy_view(device_id, agent_id),
             "effective": effective,
             "error": error,
             "backends": [

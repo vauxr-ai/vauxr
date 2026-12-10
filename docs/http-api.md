@@ -56,7 +56,7 @@ persisted configuration. Sending a command does not update this field.
 Device patches accept `name` (string), `voice` (boolean), `follow_up_mode`
 (`auto`, `always`, `never`), `barge_in` (boolean), `output_sample_rate`
 (16000, 22050, 24000, 44100 Hz, or null), and validated `button_actions`.
-`voice_mode` accepts `websocket`, `webrtc`, `realtime`; its derived fields take
+`voice_mode` accepts `websocket`, `webrtc`, `live` (legacy `realtime` is also accepted); its derived fields take
 precedence over legacy `transport_mode` (`websocket`, `webrtc`) and
 `pipeline_mode` (`pipeline`, `live`; legacy `standard`, `realtime` also accepted) in the same patch. WebSocket transport
 forces barge-in off. See [device validators](../src/vauxr/devices/config.py)

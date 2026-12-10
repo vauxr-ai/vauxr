@@ -46,8 +46,8 @@ def load_device_display_name(data_dir: str, device_id: str) -> str | None:
 
 TransportMode = Literal["websocket", "webrtc"]
 
-VoiceMode = Literal["websocket", "webrtc", "realtime"]
-VALID_VOICE_MODES = frozenset({"websocket", "webrtc", "realtime"})
+VoiceMode = Literal["websocket", "webrtc", "live"]
+VALID_VOICE_MODES = frozenset({"websocket", "webrtc", "live"})
 
 
 def pipeline_mode(cfg: DeviceConfig | None) -> PipelineMode:
@@ -63,13 +63,13 @@ def transport_mode(cfg: DeviceConfig | None) -> TransportMode:
 def voice_mode(cfg: DeviceConfig | None) -> VoiceMode:
     if transport_mode(cfg) == "websocket":
         return "websocket"
-    return "realtime" if pipeline_mode(cfg) == "live" else "webrtc"
+    return "live" if pipeline_mode(cfg) == "live" else "webrtc"
 
 
 def voice_mode_patch(mode: VoiceMode) -> DeviceConfig:
     if mode == "websocket":
         return {"transport_mode": "websocket", "pipeline_mode": "pipeline", "barge_in": False}
-    if mode == "realtime":
+    if mode == "live":
         return {"transport_mode": "webrtc", "pipeline_mode": "live"}
     return {"transport_mode": "webrtc", "pipeline_mode": "pipeline"}
 

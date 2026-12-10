@@ -263,6 +263,7 @@ async def test_definition_discovery_and_support_instantiation_same_contract():
         assert (await client.delete("/api/local-agents/vauxr-support", headers=headers)).status == 409
         assert registry.get_by_id("vauxr-support") is not None
         for row in listing["definitions"]:
+            assert row["supported_modes"] == ["pipeline"]
             response = await client.post(
                 "/api/local-agents", headers=headers, json={"definition_id": row["id"], "name": row["name"]}
             )

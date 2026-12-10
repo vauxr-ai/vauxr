@@ -21,7 +21,7 @@ Omitted selection fields stay unchanged; IDs must come from registry GET.
 | stt_backend | String registry ID, kind stt |
 | tts_backend | String registry ID, kind tts |
 | voices | Object mapping TTS backend IDs to their registered voice strings |
-| mode | `pipeline` or `live` (legacy `standard` or `realtime` also accepted and still returned) |
+| mode | `pipeline` or `live` (legacy `standard` or `realtime` also accepted on input) |
 | realtime_backend | String registry ID, kind realtime |
 | realtime_voice | String belonging to selected realtime backend |
 | realtime_output_gain_db | Device route only; finite JSON number from −24 through +12 dB, or null to inherit |
@@ -189,7 +189,7 @@ Owner, no queries. POST JSON max 4096 bytes/10 seconds, exact fields.
 | POST /api/support | Runtime body below | RuntimeView for built-in Support |
 
 Definition objects contain `id,name,framework,implementation,supported_modes`;
-strings except `supported_modes:string[]` (currently `["standard"]`).
+strings except `supported_modes:string[]` (currently `["pipeline"]`).
 Creation only supports definitions with framework langchain. Name is trimmed
 1–120 characters without display control characters. Returned Agent object is
 `{id,name,type:"langchain",active:false,createdAt,builtin:null,integration:false,definition_id}`

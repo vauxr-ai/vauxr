@@ -211,7 +211,7 @@ test("Talk segments real worklet PCM, barges in, persists modes and keeps button
   await talk.getByRole("radio", { name: "Pipeline", exact: true }).click();
   await expect(start).toBeEnabled();
   const saved = await page.evaluate(async id => (await fetch(`/api/devices/${id}/speech`)).json(), deviceId);
-  expect(saved.voice.mode).toBe("standard");
+  expect(saved.voice.mode).toBe("pipeline");
   expect(saved.voice.realtime_voice).toBe("cedar");
   expect(saved.overrides.voices.piper).toBe(pipelineVoice);
   await page.route("**/api/devices", route => route.fulfill({ json: [{

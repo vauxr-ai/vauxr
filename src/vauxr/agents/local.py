@@ -18,7 +18,6 @@ from vauxr.agents.support import runtime_view, validate
 from vauxr.config import get_config
 from vauxr.config_files import unique_object, update_json
 from vauxr.plugins.agents import definition, definitions
-from vauxr.speech.modes import legacy_mode
 from vauxr.web.owner import session_principal
 
 
@@ -55,10 +54,7 @@ def attach_local_agents(
             if agent_id is None:
                 if request.method == "GET":
                     return web.json_response(
-                        {"definitions": [
-                            {**row, "supported_modes": [legacy_mode(mode) for mode in row["supported_modes"]]}
-                            for row in definitions()
-                        ]}, headers={"Cache-Control": "no-store"}
+                        {"definitions": definitions()}, headers={"Cache-Control": "no-store"}
                     )
                 if set(body) != {"definition_id", "name"}:
                     raise ValueError()

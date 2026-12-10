@@ -63,6 +63,11 @@ class Telemetry:
             row = db.execute('SELECT value FROM state WHERE id=1').fetchone()
             s = json.loads(row[0]) if row else {'enabled': True, 'acknowledged': False, 'high': 0,
                                                'month_high': '', 'identity': None, 'active': None}
+            # Upgrade only mutable counters. Queued reports retain their exact retry bytes.
+            if active := s.get('active'):
+                sessions = active['metrics']['sessions']
+                if 'standard' in sessions:
+                    sessions['pipeline'] = sessions.pop('standard')
             result = change(db, s)
             db.execute('INSERT OR REPLACE INTO state VALUES (1,?)', (json.dumps(s),))
             return result

@@ -29,6 +29,7 @@
     "2026.4.26-0",
     "2026.4.12-0"
   ],
+  "session_categories": ["pipeline", "realtime", "custom"],
   "provider_categories": [
     "openai",
     "ollama",

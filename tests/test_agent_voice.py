@@ -150,7 +150,10 @@ async def test_authenticated_agent_api_and_runtime_admission(voice):
             path, headers=headers, json={"enabled_modes": ["realtime"], "default_mode": "realtime"}
         )
         assert response.status == 200
-        assert (await response.json())["policy"]["enabled_modes"] == ["realtime"]
+        policy = (await response.json())["policy"]
+        assert policy["enabled_modes"] == ["live"]
+        assert policy["default_mode"] == "live"
+        assert policy["integration_modes"] == ["pipeline", "live"]
         store.record_capabilities("speaker", ["webrtc"])
         store.update({"agent_id": first.id}, "speaker")
         response = await client.patch(

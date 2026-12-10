@@ -21,7 +21,10 @@ For a server-wide override, set `telemetry.enabled` to `false` in `config.json`
 or set `VAUXR_TELEMETRY_ENABLED=false` in the server's environment and restart.
 Either setting takes precedence over the saved choice.
 When enabled, the server sends reports over HTTPS to
-`https://telemetry.vauxr.ai/v1/reports`.
+`https://telemetry.vauxr.ai/v1/reports`. Interval reports count Pipeline
+sessions in `metrics.sessions.pipeline`; the other v1 keys in that group
+are `realtime` (Live) and `custom`. Collectors that still require the old
+`standard` key must be updated before they accept these interval reports.
 
 Use **Exact serialized payload** to inspect the JSON when a report is available.
 An IP address is not a report field, but the AWS collector can see the source IP

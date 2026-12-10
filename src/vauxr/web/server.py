@@ -35,7 +35,7 @@ from vauxr.protocol import encode_text_message
 from vauxr.provisioning.enrollment_http import attach_enrollment
 from vauxr.provisioning.integration_http import attach_integration
 from vauxr.provisioning.lifecycle_http import attach_lifecycle
-from vauxr.speech.modes import VOICE_MODES, canonical_mode, legacy_mode
+from vauxr.speech.modes import VOICE_MODES, canonical_mode
 from vauxr.web.owner import (
     ORIGIN,
     attach_owner,
@@ -145,7 +145,7 @@ def _device_dict(d: registry.DeviceEntry) -> dict[str, Any]:
         "state": d.state,
         "volume": d.volume,
         "lastSeen": d.last_seen.isoformat().replace("+00:00", "Z"),
-        "config": {"pipeline_mode": None if chat_only else legacy_mode(pipeline_mode(registry.get_config_for(d.id))), "voice_mode": None if chat_only else voice_mode(registry.get_config_for(d.id)),
+        "config": {"pipeline_mode": None if chat_only else pipeline_mode(registry.get_config_for(d.id)), "voice_mode": None if chat_only else voice_mode(registry.get_config_for(d.id)),
                    **{k: v for k, v in d.config.items()
                    if k in {"name", "voice", "follow_up_mode", "barge_in", "output_sample_rate",
                             "button_actions"}}},
@@ -195,11 +195,12 @@ async def update_device(request: web.Request) -> web.Response:
         return web.json_response({"error": "invalid JSON"}, status=400)
 
     patch: dict[str, Any] = {}
+    combined_mode = None
     if "voice_mode" in body:
-        mode = body["voice_mode"]
-        if not isinstance(mode, str) or mode not in VALID_VOICE_MODES:
+        combined_mode = "live" if body["voice_mode"] == "realtime" else body["voice_mode"]
+        if not isinstance(combined_mode, str) or combined_mode not in VALID_VOICE_MODES:
             return web.json_response(
-                {"error": "voice_mode must be websocket | webrtc | realtime"}, status=400
+                {"error": "voice_mode must be websocket | webrtc | live"}, status=400
             )
     if "transport_mode" in body:
         if body["transport_mode"] not in ("websocket", "webrtc"):
@@ -208,7 +209,7 @@ async def update_device(request: web.Request) -> web.Response:
     if "pipeline_mode" in body:
         mode = canonical_mode(body["pipeline_mode"])
         if not isinstance(mode, str) or mode not in VOICE_MODES:
-            return web.json_response({"error": "pipeline_mode must be standard | realtime"}, status=400)
+            return web.json_response({"error": "pipeline_mode must be pipeline | live"}, status=400)
         patch["pipeline_mode"] = mode
     if "name" in body:
         if not isinstance(body["name"], str):
@@ -240,10 +241,10 @@ async def update_device(request: web.Request) -> web.Response:
             return web.json_response({"error": err}, status=400)
         patch["button_actions"] = actions
 
-    if "voice_mode" in body:
+    if combined_mode is not None:
         # The combined selector owns its policy fields; legacy fields in the
         # same request must not undo its transport/pipeline/barge-in invariants.
-        patch.update(voice_mode_patch(body["voice_mode"]))
+        patch.update(voice_mode_patch(combined_mode))
     if patch.get("transport_mode") == "websocket":
         patch["barge_in"] = False
 

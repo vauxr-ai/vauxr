@@ -78,7 +78,7 @@ async def test_devices_lists_registered(client: TestClient) -> None:
             "state": "listening",
             "volume": None,
             "lastSeen": "2026-05-17T12:00:00Z",
-            "config": {"pipeline_mode": "standard", "voice_mode": "webrtc"},
+            "config": {"pipeline_mode": "pipeline", "voice_mode": "webrtc"},
         }
     ]
 
@@ -112,16 +112,16 @@ async def test_pipeline_mode_strict_validation(client, value):
     assert "pipeline_mode" not in registry.get_config_for("mode-test")
 
 
-@pytest.mark.parametrize("mode, canonical, legacy", [
-    ("realtime", "live", "realtime"), ("live", "live", "realtime"),
-    ("standard", "pipeline", "standard"), ("pipeline", "pipeline", "standard"),
+@pytest.mark.parametrize("mode, canonical", [
+    ("realtime", "live"), ("live", "live"),
+    ("standard", "pipeline"), ("pipeline", "pipeline"),
 ])
-async def test_pipeline_mode_patch_persists(client, mode, canonical, legacy):
+async def test_pipeline_mode_patch_persists(client, mode, canonical):
     registry.register("mode-test", ws=None)
     response = await client.patch("/api/devices/mode-test", json={"pipeline_mode": mode},
                                   headers=owner_headers(client))
     assert response.status == 200
-    assert (await response.json())["config"]["pipeline_mode"] == legacy
+    assert (await response.json())["config"]["pipeline_mode"] == canonical
     registry.load_configs()
     assert registry.get_config_for("mode-test")["pipeline_mode"] == canonical
 
@@ -150,7 +150,7 @@ async def test_voice_mode_patch_persists_atomic_device_policy(client, mode, expe
         "/api/devices/mode-test", json={"voice_mode": mode}, headers=owner_headers(client)
     )
     assert response.status == 200
-    assert (await response.json())["config"]["voice_mode"] == mode
+    assert (await response.json())["config"]["voice_mode"] == ("live" if mode == "realtime" else mode)
     registry.load_configs()
     assert registry.get_config_for("mode-test") == expected
 
@@ -158,9 +158,10 @@ async def test_voice_mode_patch_persists_atomic_device_policy(client, mode, expe
 @pytest.mark.parametrize(
     "mode, legacy_pipeline, expected_pipeline, expected_barge_in",
     [
-        ("websocket", "realtime", "standard", False),
-        ("webrtc", "realtime", "standard", True),
-        ("realtime", "standard", "realtime", True),
+        ("websocket", "realtime", "pipeline", False),
+        ("webrtc", "realtime", "pipeline", True),
+        ("realtime", "standard", "live", True),
+        ("live", "standard", "live", True),
     ],
 )
 async def test_voice_mode_takes_precedence_over_overlapping_fields(
@@ -174,12 +175,12 @@ async def test_voice_mode_takes_precedence_over_overlapping_fields(
     )
     assert response.status == 200
     config = (await response.json())["config"]
-    assert config["voice_mode"] == mode
+    assert config["voice_mode"] == ("live" if mode == "realtime" else mode)
     assert config["pipeline_mode"] == expected_pipeline
     assert config["barge_in"] is expected_barge_in
     registry.load_configs()
     assert registry.get_config_for("mode-test") == {
         "transport_mode": "websocket" if mode == "websocket" else "webrtc",
-        "pipeline_mode": {"standard": "pipeline", "realtime": "live"}[expected_pipeline],
+        "pipeline_mode": expected_pipeline,
         "barge_in": expected_barge_in,
     }

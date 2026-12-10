@@ -38,4 +38,4 @@ def test_speech_file_mode_compatibility(tmp_path: Path, name: str, canonical: st
     assert store.voice_settings("browser")["mode"] == canonical
     store.update({"mode": canonical}, "browser")
     assert json.loads(store.path.read_text())["devices"]["browser"]["mode"] == legacy
-    assert store.view("browser")["voice"]["mode"] == legacy
+    assert store.view("browser")["voice"]["mode"] == canonical

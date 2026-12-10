@@ -88,7 +88,7 @@ async def test_restart_hour_midnight_month_accounting_and_identity(tmp_path):
     await t.start()
     await t.decide(True)
     old_identity = (await state(t))['identity']
-    await t.observe('standard', 'success', 250, 'custom', 'custom')
+    await t.observe('pipeline', 'success', 250, 'custom', 'custom')
     c.move(5)
     await t.tick()
     await t.close()
@@ -122,9 +122,9 @@ async def test_rollback_and_saturation_preserve_accounting(tmp_path):
     t = runtime(tmp_path, c)
     await t.start()
     await t.decide(True)
-    await t.observe('standard', 'success', 20, 'custom', 'custom')
+    await t.observe('pipeline', 'success', 20, 'custom', 'custom')
     c.move(-30, monotonic=30)
-    await t.observe('standard', 'failure', 30, 'custom', 'custom')
+    await t.observe('pipeline', 'failure', 30, 'custom', 'custom')
     assert (await state(t))['active']['metrics']['outcomes']['failure'] == 0
     c.move(40)
     await t.tick()
@@ -132,7 +132,7 @@ async def test_rollback_and_saturation_preserve_accounting(tmp_path):
         s['active']['metrics']['outcomes']['success'] = 1000000
         s['active']['metrics']['latency_ms']['lt_250'] = 1000000
     await t._db(saturate)
-    await t.observe('standard', 'cancelled', 5000, 'custom', 'custom')
+    await t.observe('pipeline', 'cancelled', 5000, 'custom', 'custom')
     m = (await state(t))['active']['metrics']
     assert sum(m['outcomes'].values()) == sum(m['latency_ms'].values()) == 1000000
     old = (await state(t))['identity']
@@ -216,7 +216,7 @@ async def test_disable_cancels_inflight_and_fences_scheduled_observations(tmp_pa
     assert not await rows(restarted)
     await restarted.close()
     await t.decide(True)
-    await t.observe('standard', 'success', 100, 'custom', 'custom', old_generation)
+    await t.observe('pipeline', 'success', 100, 'custom', 'custom', old_generation)
     assert sum((await state(t))['active']['metrics']['outcomes'].values()) == 0
     await t.close()
 
@@ -269,7 +269,7 @@ async def test_production_https_emission_forbidden_sentinels_and_exact_fixtures(
         preview = (await t.view())['payload'].encode()
         assert await t.send_once()
         assert captured[0] == preview
-        telemetry.observe('standard', 'success', 1250, provider='openai', model=sentinel,
+        telemetry.observe('pipeline', 'success', 1250, provider='openai', model=sentinel,
                           endpoint='https://' + sentinel)
         await asyncio.gather(*list(telemetry._pending))
         c.move(3600)
@@ -372,7 +372,7 @@ async def test_real_voice_session_hook_emits_no_content_or_identifiers(tmp_path,
     reports = await rows(t)
     assert all(sentinel.encode() not in r for r in reports)
     interval = next(json.loads(r) for r in reports if json.loads(r)['kind'] == 'interval')
-    assert interval['metrics']['sessions']['standard'] == 1
+    assert interval['metrics']['sessions']['pipeline'] == 1
     assert interval['metrics']['outcomes']['success'] == 1
     await t.close()
 
@@ -426,7 +426,7 @@ async def test_session_preference_generation_fence(tmp_path):
     await t.decide(False)
     assert telemetry.begin() is None
     await t.decide(True)
-    telemetry.finish(marker, 'standard', 'success')
+    telemetry.finish(marker, 'pipeline', 'success')
     assert not telemetry._pending
     await t.close()
 
@@ -451,3 +451,34 @@ async def test_deployment_opt_out_overrides_owner_enable(
         assert view["environment_disabled"] and not view["enabled"]
         assert view["queued"] == 0 and view["payload"] is None
         assert not await client.app[KEY].send_once()
+
+
+async def test_v1_pipeline_migrates_active_counters_without_rewriting_queue(tmp_path):
+    c = Clock('2026-11-30T12:00:00Z')
+    t = runtime(tmp_path, c)
+    await t.start()
+    await t.observe('pipeline', 'success', 60, 'custom', 'custom')
+    legacy_bytes = b'{"metrics":{"sessions":{"standard":1}}}'
+
+    def seed_legacy(db, snapshot):
+        sessions = snapshot['active']['metrics']['sessions']
+        sessions['standard'] = sessions.pop('pipeline')
+        db.execute('INSERT INTO queue VALUES (?,?,?)', ('legacy-test', legacy_bytes, int(c.wall)))
+
+    await t._db(seed_legacy)
+    await t.observe('pipeline', 'success', 60, 'custom', 'custom')
+    assert (await state(t))['active']['metrics']['sessions'] == {'pipeline': 2, 'realtime': 0, 'custom': 0}
+    assert legacy_bytes in await rows(t)
+    await t.close()
+
+
+def test_v1_pipeline_session_keys_match_policy_and_reject_old_wire_key():
+    from vauxr.telemetry.contract import POLICY
+
+    payload = json.loads((Path(__file__).parent / 'fixtures/telemetry/interval-v1.json').read_bytes())
+    sessions = payload['metrics']['sessions']
+    assert set(sessions) == set(POLICY['session_categories'])
+    serialize(payload)
+    sessions['standard'] = sessions.pop('pipeline')
+    with pytest.raises(ValueError, match='Invalid telemetry fields'):
+        serialize(payload)

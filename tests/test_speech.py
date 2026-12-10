@@ -434,6 +434,8 @@ async def test_realtime_rejected_turn_cannot_retry_resolution(store, monkeypatch
         processors.extend(items)
         raise PipelineCaptured
 
+    # Pipecat’s worker imports Pipeline by value; resolve it before replacing the constructor.
+    __import__("pipecat.pipeline.worker")
     monkeypatch.setattr(pipeline_module, "Pipeline", capture_pipeline)
     session = realtime_session.RealtimeSession("a", agent_server=object())
     connection = SmallWebRTCConnection()

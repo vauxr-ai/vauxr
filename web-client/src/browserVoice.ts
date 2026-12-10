@@ -38,7 +38,7 @@ export function changeBrowserVoice(current: BrowserVoice, change: BrowserVoiceCh
     next.interaction === current.interaction ? current : next;
 }
 
-// The management API retains older clients' mode values. Normalize only mode
+// Accept older management servers' mode values. Normalize only mode
 // fields; "realtime" can also be a provider kind or a transport field.
 function translateSpeechFields<T extends object>(fields: T, convert: (mode: unknown) => unknown): T {
   const next = { ...fields } as Record<string, unknown>;

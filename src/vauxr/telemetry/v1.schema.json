@@ -229,12 +229,12 @@
               "type": "object",
               "additionalProperties": false,
               "required": [
-                "standard",
+                "pipeline",
                 "realtime",
                 "custom"
               ],
               "properties": {
-                "standard": {
+                "pipeline": {
                   "type": "integer",
                   "minimum": 0,
                   "maximum": 1000000

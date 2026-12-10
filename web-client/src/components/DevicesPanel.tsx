@@ -28,7 +28,7 @@ interface ButtonAction {
 interface DeviceConfig {
   name?: string;
   transport_mode?: "websocket" | "webrtc";
-  voice_mode?: "websocket" | "webrtc" | "realtime" | null;
+  voice_mode?: "websocket" | "webrtc" | "live" | "realtime" | null;
   follow_up_mode?: FollowUpMode;
   output_sample_rate?: number | null;
   barge_in?: boolean;
