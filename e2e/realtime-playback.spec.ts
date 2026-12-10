@@ -93,7 +93,7 @@ test("realtime playback survives transcript overlap and restart with bounded dia
     const header = page.locator(".companion-header [role=status]");
     await expect(stage).toHaveAttribute("data-state", "listening");
     await expect(deviceState).toHaveText("Live listening");
-    await expect(header).toHaveText("Starting live voice");
+    await expect(header).toHaveText("You can start speaking");
     const geometry = () => Promise.all([header, deviceState, stage.locator(".emulator-face")].map(
       locator => locator.evaluate(el => {
         const { x, y, width, height } = el.getBoundingClientRect();
