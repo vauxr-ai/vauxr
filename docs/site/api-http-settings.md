@@ -25,10 +25,18 @@ Omitted selection fields stay unchanged; IDs must come from registry GET.
 | realtime_backend | String registry ID, kind realtime |
 | realtime_voice | String belonging to selected realtime backend |
 | realtime_output_gain_db | Device route only; finite JSON number from −24 through +12 dB, or null to inherit |
-| agent_id | Device route only; registered agent ID or null (clear assignment) |
+| agent_id | Device route only; the default agent, or null to clear a legacy assignment |
+| available_agent_ids | Device route only; ordered array of registered agent IDs, or [] to clear selection |
 | reset | Boolean; true clears device overrides, not global/agent selections |
 | enabled_modes | Agent only; unique array of `pipeline`, `live` (same legacy aliases); [] means chat-only |
 | default_mode | Agent only; one of enabled_modes, or null for chat-only |
+
+When replacing the available-agent list, include `agent_id` to choose its
+default explicitly. Otherwise the previous default is kept if still selected,
+or the first remaining agent becomes the default. With no selection the device
+follows the server default. A legacy PATCH with only a non-null `agent_id` adds
+that agent if needed and makes it the default; a legacy null clears the list
+and assignment. The list does not enable runtime routing to multiple agents.
 
 Device selection fields and individual voices may be null to remove overrides.
 
@@ -53,7 +61,7 @@ SpeechView shape:
   provider reachability or successful media.
 - `defaults`: inherited selection; `overrides`: device selection object.
 - `effective:{stt_backend,tts_backend,voice_id}|null`, `error:string|null`.
-- `policy:{agents:[{id,name}],fallback_agent,agent_id,assigned,configured,
+- `policy:{agents:[{id,name,avatar_url?,avatar_revision?}],available_agent_ids,fallback_agent,agent_id,assigned,configured,
   chat_only,integration_modes,enabled_modes,default_mode,available_modes,
   capabilities_known,conflict}`. Flags are boolean, modes arrays, conflict nullable.
 - `backends:[{id,kind,adapter,model,voices,readiness}]`; host/port are withheld here.

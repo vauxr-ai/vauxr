@@ -76,7 +76,7 @@ class SpeechStore:
             not isinstance(data, dict)
             or not {"version", "providers", "defaults", "devices"} <= data.keys()
             or data.keys()
-            - {"version", "providers", "defaults", "devices", "agents", "assignments", "capabilities"}
+            - {"version", "providers", "defaults", "devices", "agents", "assignments", "capabilities", "available_agent_ids"}
             or type(data["version"]) is not int
             or data["version"] not in (1, 2)
         ):
@@ -87,6 +87,11 @@ class SpeechStore:
         self.agents = data.get("agents", {})
         self.assignments = data.get("assignments", {})
         self.capabilities = data.get("capabilities", {})
+        self.available_agent_ids = data.get("available_agent_ids", {})
+        if not isinstance(self.available_agent_ids, dict) or any(
+            not self._valid_agent_list(ids) for ids in self.available_agent_ids.values()
+        ):
+            raise invalid(self.path, "available_agent_ids", "expected device IDs mapped to agent ID lists")
         if not all(isinstance(value, dict) for value in (self.agents, self.assignments, self.capabilities)):
             raise invalid(self.path, "agents/assignments/capabilities", "expected objects")
         for policy in self.agents.values():
@@ -208,6 +213,23 @@ class SpeechStore:
             {**self.defaults, **policy["selection"], "mode": policy["default_mode"]}, "agents.*"
         )
 
+    @staticmethod
+    def _valid_agent_list(ids: object) -> bool:
+        return isinstance(ids, list) and all(isinstance(item, str) and item for item in ids)
+
+    def available_agents(self, device_id: str) -> list[str]:
+        ids = self.available_agent_ids.get(device_id, [])
+        default = self.assignments.get(device_id)
+        return list(dict.fromkeys([*ids, *([default] if default else [])]))
+
+    def _set_available_agents(self, device_id: str, ids: list[str], default: str | None) -> None:
+        if ids:
+            self.available_agent_ids[device_id] = ids
+            self.assignments[device_id] = default if default in ids else ids[0]
+        else:
+            self.available_agent_ids.pop(device_id, None)
+            self.assignments.pop(device_id, None)
+
     def agent_id(self, device_id: str) -> str:
         from vauxr.agents import registry
 
@@ -313,12 +335,15 @@ class SpeechStore:
     def policy_view(self, device_id: str | None, agent_id: str | None) -> dict:
         from vauxr.agents import registry
 
+        from vauxr.agents.avatars import metadata
+
         active = registry.get_active()
         identity = agent_id or self.agent_id(device_id or "")
         integration = self.integration_modes(identity)
         policy = self.agents.get(identity, {})
         return {
-            "agents": [{"id": agent.id, "name": agent.name} for agent in registry.get_all()],
+            "agents": [{"id": agent.id, "name": agent.name, **metadata(agent.id)} for agent in registry.get_all()],
+            "available_agent_ids": self.available_agents(device_id) if device_id else [],
             "fallback_agent": active.name if active else "none",
             "agent_id": identity,
             "assigned": (device_id or "") in self.assignments,
@@ -398,14 +423,20 @@ class SpeechStore:
                 raise VoiceConflict(f"{device_id}: {conflict}")
 
     def detach_agent(self, agent_id: str) -> None:
-        """Return assigned devices to the default, preserving compatible voice overrides."""
+        """Remove the agent from device choices and promote the next compatible route."""
         def change(data: dict) -> dict:
             candidate = object.__new__(SpeechStore)
             candidate.path = self.path
             candidate._load(json.loads(json.dumps(data)))
             affected = [identity for identity, selected in candidate.assignments.items() if selected == agent_id]
+            from vauxr.agents import registry
+
+            selected_on = {identity for identity, ids in candidate.available_agent_ids.items() if agent_id in ids}
+            for identity in selected_on | set(affected):
+                ids = [item for item in candidate.available_agents(identity)
+                       if item != agent_id and registry.get_by_id(item) is not None]
+                candidate._set_available_agents(identity, ids, candidate.assignments.get(identity))
             for identity in affected:
-                candidate.assignments.pop(identity)
                 try:
                     candidate._validate_device_effective(identity)
                     conflict = candidate.conflict(identity)
@@ -420,6 +451,7 @@ class SpeechStore:
             return translate_speech_document({
                 **data, "version": 2, "assignments": candidate.assignments,
                 "devices": candidate.devices, "agents": candidate.agents, "capabilities": candidate.capabilities,
+                "available_agent_ids": candidate.available_agent_ids,
             }, legacy_mode)
         self._load(update_json(self.path, change))
 
@@ -514,19 +546,30 @@ class SpeechStore:
                 target = (
                     candidate.defaults if device_id is None else candidate.devices.setdefault(device_id, {})
                 )
-            if "agent_id" in managed_patch:
+            if {"agent_id", "available_agent_ids"} & managed_patch.keys():
                 from vauxr.agents import registry
 
-                assigned = managed_patch.pop("agent_id")
-                if device_id is None or (
-                    assigned is not None
-                    and (not isinstance(assigned, str) or registry.get_by_id(assigned) is None)
+                if device_id is None or agent_id is not None:
+                    raise ValueError("Available agents can only be configured for a device")
+                requested_default = "agent_id" in managed_patch
+                assigned = managed_patch.pop("agent_id", candidate.assignments.get(device_id))
+                if requested_default and assigned is not None and (
+                    not isinstance(assigned, str) or registry.get_by_id(assigned) is None
                 ):
                     raise ValueError("Choose an available agent for this device")
-                if assigned is None:
-                    candidate.assignments.pop(device_id, None)
+                if "available_agent_ids" in managed_patch:
+                    ids = managed_patch.pop("available_agent_ids")
+                    if not self._valid_agent_list(ids) or any(registry.get_by_id(item) is None for item in ids):
+                        raise ValueError("Choose available agents for this device")
+                    if requested_default and assigned is not None and assigned not in ids:
+                        raise ValueError("The default must be one of the available agents")
+                elif assigned is None:
+                    # Legacy clients use null to return the device to the server default.
+                    ids = []
                 else:
-                    candidate.assignments[device_id] = assigned
+                    ids = [item for item in candidate.available_agents(device_id)
+                           if registry.get_by_id(item) is not None] + [assigned]
+                candidate._set_available_agents(device_id, list(dict.fromkeys(ids)), assigned)
             if managed_patch.pop("reset", False):
                 if device_id is None:
                     raise ValueError("Reset is only available for device overrides")
@@ -572,6 +615,7 @@ class SpeechStore:
                 "devices": candidate.devices,
                 "agents": candidate.agents,
                 "assignments": candidate.assignments,
+                "available_agent_ids": candidate.available_agent_ids,
                 "capabilities": candidate.capabilities,
             }
             candidate._load(result)
@@ -579,7 +623,7 @@ class SpeechStore:
             if set(patch) == {LIVE_GAIN_KEY}:
                 return result
             if device_id and candidate.chat_only(device_id) and (
-                set(patch) - {"agent_id", "reset"}
+                set(patch) - {"agent_id", "available_agent_ids", "reset"}
             ):
                 raise VoiceConflict(candidate.no_voice_message())
             if agent_id:
@@ -607,7 +651,7 @@ class SpeechStore:
                     agent_id
                     or candidate.managed(identity)
                     or self.managed(identity)
-                    or (identity == device_id and "agent_id" in patch)
+                    or (identity == device_id and {"agent_id", "available_agent_ids"} & patch.keys())
                 ):
                     continue
                 conflict = candidate.conflict(
