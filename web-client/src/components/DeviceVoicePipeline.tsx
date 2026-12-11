@@ -107,14 +107,16 @@ export default function DeviceVoicePipeline({ deviceId, onModeChange, transport,
       {!selected.length && !data.policy.assigned && <p className="device-muted">Using server default ({data.policy.fallback_agent || "none"}).</p>}
       {selections.some(id => !selected.includes(id)) && <button className="neutral-action" type="button" disabled={busy}
         onClick={() => saveAgents(selected)}>Remove unavailable agents</button>}
-      {data.policy.conflict && <p role="alert">{data.policy.conflict}</p>}
-      {data.error && <p role="alert">{data.error}</p>}
+      {!expanded && data.policy.conflict && <p role="alert">{data.policy.conflict}</p>}
+      {!expanded && data.error && <p role="alert">{data.error}</p>}
       <div className="device-pipeline-subsection">
         <h4>Voice pipeline</h4>
         <p className="device-muted">{Object.keys(data.overrides).length ? "This device has custom voice settings." : "Using the assigned agent’s voice defaults."}</p>
         <button ref={pipelineTrigger} type="button" aria-haspopup="dialog" onClick={() => setExpanded(true)}>Override agent voice pipeline defaults</button>
         {expanded && <Modal title="Voice pipeline" className="device-pipeline-modal" returnFocus={pipelineTrigger} onClose={() => setExpanded(false)}>
           {error && <p role="alert">{error}</p>}
+          {data.policy.conflict && <p role="alert">{data.policy.conflict}</p>}
+          {data.error && <p role="alert">{data.error}</p>}
           <fieldset disabled={busy} className="device-voice-overrides">
           {data.policy.chat_only ? <p>Chat-only agent. Select a voice-enabled agent to use this device’s microphone and speaker.</p> : <>
             <PipelineGraph ttsIcon={<VoiceSample {...browserVoice} backend={tts} voice={data.effective?.voice_id || ""} mode={mode}/>} mode={mode} agentName={agent?.name || data.policy.fallback_agent || "Agent"} stt={data.effective?.stt_backend} tts={data.effective?.tts_backend} realtime={data.voice?.realtime_backend} />

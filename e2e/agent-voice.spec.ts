@@ -316,7 +316,9 @@ for (const width of [375, 390])
             ),
           )
           .toBe(true);
-        await card.getByRole("button", { name: "Refresh device voice configuration" }).click();
+        await closeAgentDetail(page);
+        await page.getByRole("button", { name: "Refresh device voice configuration" }).click();
+        await page.getByRole("button", { name: "Override agent voice pipeline defaults" }).click();
         await expect(card.getByRole("alert")).toContainText("unavailable");
         await capture(page, `${width}-${theme}-capability-conflict`, card);
         await card.getByRole("button", { name: "Reset voice overrides" }).click();
@@ -365,6 +367,7 @@ for (const width of [375, 390])
         await page
           .getByRole("button", { name: "Expand Voice Assistant" })
           .click();
+        await page.getByRole("button", { name: "Override agent voice pipeline defaults" }).click();
         await bounds(card);
         await capture(page, `${width}-${theme}-desktop-expanded`, card);
         expect(await page.evaluate(() => (window as any).micCalls)).toBe(0);
