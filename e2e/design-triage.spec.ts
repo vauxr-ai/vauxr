@@ -47,8 +47,7 @@ test('collect phone Webhooks and dark expanded companion evidence',async({page,s
  await page.getByLabel('Appearance').selectOption('dark');
  await page.getByRole("switch", { name: "Power", checked: false }).click();
  await expect(page.getByRole("switch", {name: "Power", checked: true})).toBeVisible();
- const expand=page.getByRole('button',{name:"Expand Voice Assistant"});
- if(await expand.count()) await expand.click();
+ await expect(page.getByRole('button',{name:"Collapse Voice Assistant"})).toBeVisible();
  await expect(page.getByRole('dialog',{name:"Voice Assistant"})).toHaveCount(1);
  rows.push(...await auditPage(page,tokens,'390/dark/Voice Assistant'));
  await page.waitForTimeout(200);
