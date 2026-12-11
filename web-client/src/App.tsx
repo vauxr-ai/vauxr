@@ -957,7 +957,6 @@ function OwnerApp() {
             />
           )}
         >
-          {talkTarget && !isConnected && <p role="status">Power on Voice Assistant to talk with {talkTarget.name}.</p>}
           {talkError && <p role="alert">{talkError}</p>}
           <CompanionControls key={`${connectionEpoch}:${route.id}:${talkTarget?.id ?? ""}`}
             browserId={deviceId} credential={browserCredential}
