@@ -303,8 +303,9 @@ test("device Action cancels a turn and microphone mute stops capture without mut
   await login(page, server);
   await page.getByRole("switch", { name: "Power", checked: false }).click();
   const panel = page.getByRole("complementary", {name: "Talk panel"});
-  await expect(panel.getByText("On-device wake word is not supported here. Use Action.")).toBeVisible();
   const wake = panel.getByRole("button", {name: "Action: Wake device"});
+  await expect(wake).toBeEnabled();
+  await expect(panel.getByText(/On-device wake word/)).toHaveCount(0);
   await wake.click();
   await expect.poll(() => page.evaluate(() => Boolean((window as any).voiceTest.gain))).toBe(true);
   await page.evaluate(() => { (window as any).voiceTest.gain.gain.value = 0.2; });
@@ -537,8 +538,8 @@ test("local speech pack requires an explicit install and respects mute while dow
   await expect(panel.getByText(/wake word ready/)).toHaveCount(0);
   expect(await stats()).toMatchObject({ installs: 3, starts: 0 });
   await mute.click();
-  await expect(panel.getByText(/wake word ready · Say “hello computer”/)).toBeVisible();
-  expect(await stats()).toMatchObject({ installs: 3, starts: 1, remoteStarts: 0 });
+  await expect.poll(() => stats()).toMatchObject({ installs: 3, starts: 1, remoteStarts: 0 });
+  await expect(panel.getByText(/wake word ready/)).toHaveCount(0);
   await page.setViewportSize({ width: 1280, height: 844 });
   await page.getByRole("button", { name: "Show log" }).click();
   const log = page.getByRole("region", { name: "Log", exact: true });

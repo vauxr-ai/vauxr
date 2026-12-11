@@ -250,10 +250,13 @@ for (const width of [375, 390]) {
       await page.getByRole("switch", { name: "Power", checked: true }).click();
       // Desktop retains useful columns rather than stretching long options across the page.
       await page.setViewportSize({ width: 1366, height: 900 });
+      await page.getByRole("button", { name: "Override agent voice pipeline defaults" }).click();
       await device.scrollIntoViewIfNeeded();
       await expectInsideSpeechCard(device);
       const columns = await device
-        .locator(".device-provider-grid .speech-field")
+        .locator(".device-provider-grid")
+        .last()
+        .locator(".speech-field")
         .evaluateAll((fields) =>
           fields.slice(0, 2).map((field) => ({
             top: field.getBoundingClientRect().top,
@@ -263,12 +266,16 @@ for (const width of [375, 390]) {
       expect(Math.abs(columns[0].top - columns[1].top)).toBeLessThan(1);
       expect(columns[0].width).toBeGreaterThanOrEqual(200);
       await capture(page, `${width}-${theme}-desktop-device`, device);
+      await device.getByRole("button", { name: "Close dialog" }).click();
       await page
         .getByRole("button", { name: "Expand Voice Assistant" })
         .click();
+      await page.getByRole("button", { name: "Override agent voice pipeline defaults" }).click();
       await expectInsideSpeechCard(device);
       const expandedColumns = await device
-        .locator(".device-provider-grid .speech-field")
+        .locator(".device-provider-grid")
+        .last()
+        .locator(".speech-field")
         .evaluateAll((fields) =>
           fields.slice(0, 2).map((field) => ({
             top: field.getBoundingClientRect().top,
@@ -280,6 +287,7 @@ for (const width of [375, 390]) {
       ).toBeLessThan(1);
       expect(expandedColumns[0].width).toBeGreaterThanOrEqual(200);
       await capture(page, `${width}-${theme}-desktop-device-expanded`, device);
+      await device.getByRole("button", { name: "Close dialog" }).click();
       await page.getByRole("button", { name: "Settings", exact: true }).click();
       await openSettings(page,"Text to speech");
       await expect(global.getByLabel("Default deployment",{exact:true})).toHaveValue(tts);
