@@ -78,7 +78,7 @@
 
 .modal.device-pipeline-modal .modal-heading,
 .modal.device-pipeline-modal .modal-body { padding:12px 16px; }
-.device-pipeline-modal .device-voice-overrides { gap:10px; }
+.device-pipeline-modal .device-voice-overrides { gap:8px; }
 .device-pipeline-modal .pipeline-graph-pipeline { grid-template-rows:repeat(2,minmax(110px,auto)); }
 .device-pipeline-modal .pipeline-graph-realtime { grid-template-rows:minmax(130px,auto); }
 .device-pipeline-modal .pipeline-provider { padding:0; }
@@ -91,3 +91,5 @@
 @media(max-width:600px) {
  .device-pipeline-modal .device-provider-grid { grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; }
 }
+.device-agent-tile button.neutral-action { padding:3px 8px; border:1px solid var(--line); border-radius:var(--radius-control); }
+.device-pipeline-modal .device-field { gap:4px; }

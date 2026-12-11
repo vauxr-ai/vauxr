@@ -191,7 +191,8 @@ for (const width of [375, 390])
         await page.getByText(device.device_id, { exact: true }).first().click();
         const availability = page.getByRole("region", {name:"Available agents"});
         const assignedAgent = availability.getByRole("checkbox", {name:"Household agent with a long populated display name"});
-        await assignedAgent.check();
+        await assignedAgent.click();
+        await expect(assignedAgent).toBeChecked();
         await expect(availability.getByRole("status")).toHaveText("Saved");
         await expect(availability.getByText("Using the assigned agent’s voice defaults.")).toBeVisible();
         await page.getByRole("button", {name:"Override agent voice pipeline defaults"}).click();
