@@ -13,7 +13,7 @@ export interface AudioAdapter {
   stopCapture(): void;
   preparePlayback(cue?: "boot"): void;
   /** Schedule the prewarmed cue and return its start in performance.now() time. */
-  scheduleBoot?(canPlay: () => boolean): Promise<number | null>;
+  scheduleStartupChime?(canPlay: () => boolean): Promise<number | null>;
   queuePlayback(pcm: ArrayBuffer): void;
   resetPlayback(): void;
   playbackRemainingMs?(): number;

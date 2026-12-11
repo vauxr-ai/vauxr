@@ -761,7 +761,7 @@ function OwnerApp() {
       if (canPlay()) setBootAt(scheduled ?? performance.now());
     };
     // Follow the audio output clock; with SFX off or audio unavailable, animate silently.
-    const scheduled = playbackEnabled.current ? audio.scheduleBoot?.(canPlay) : undefined;
+    const scheduled = playbackEnabled.current ? audio.scheduleStartupChime?.(canPlay) : undefined;
     if (scheduled) void scheduled.then(startRipple, () => startRipple(null));
     else startRipple(null);
     return () => attempt.abort();

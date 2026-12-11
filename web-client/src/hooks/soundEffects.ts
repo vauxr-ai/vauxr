@@ -16,6 +16,6 @@ export function withSoundEffects(audio: AudioAdapter, enabled: () => boolean): A
     ...audio,
     preparePlayback: kind => audio.preparePlayback(enabled() ? kind : undefined),
     cue: kind => { if (enabled()) audio.cue(kind); },
-    scheduleBoot: canPlay => audio.scheduleBoot?.(() => enabled() && canPlay()) ?? Promise.resolve(null),
+    scheduleStartupChime: canPlay => audio.scheduleStartupChime?.(() => enabled() && canPlay()) ?? Promise.resolve(null),
   };
 }

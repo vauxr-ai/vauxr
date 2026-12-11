@@ -42,7 +42,7 @@ test("boot plays the exact canonical 1.5-second startup PCM at its native rate",
   assert.equal(start.mock.callCount(), 0);
   assert.deepEqual(createBuffer.mock.calls[0].arguments, [1, 24000, 16000]);
   const before = performance.now();
-  const at = await audio.scheduleBoot(() => true);
+  const at = await audio.scheduleStartupChime(() => true);
   assert.ok(at >= before + 40 && at <= performance.now() + 40);
   assert.deepEqual(start.mock.calls[0].arguments, [3.04]);
   assert.equal(createBuffer.mock.callCount(), 1);
@@ -78,7 +78,7 @@ test("boot waits for resume, shares the Power gesture's resume, and uses the out
   };
   const audio = createWebAudioAdapter();
   audio.preparePlayback("boot");
-  const pending = audio.scheduleBoot(() => true);
+  const pending = audio.scheduleStartupChime(() => true);
   assert.equal(resume.mock.callCount(), 1);
   assert.equal(start.mock.callCount(), 0);
   context.state = "running";
@@ -88,7 +88,7 @@ test("boot waits for resume, shares the Power gesture's resume, and uses the out
 
   context.state = "suspended";
   let wanted = true;
-  const cancelled = audio.scheduleBoot(() => wanted);
+  const cancelled = audio.scheduleStartupChime(() => wanted);
   wanted = false;
   context.state = "running";
   unlock();
@@ -96,7 +96,7 @@ test("boot waits for resume, shares the Power gesture's resume, and uses the out
   assert.equal(start.mock.callCount(), 1);
 
   context.state = "suspended";
-  const blocked = audio.scheduleBoot(() => true);
+  const blocked = audio.scheduleStartupChime(() => true);
   assert.equal(await blocked, null);
   context.state = "running";
   unlock();

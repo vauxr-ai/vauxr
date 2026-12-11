@@ -216,7 +216,7 @@ export function createWebAudioAdapter(arg: ((pcm: Int16Array) => void) | AudioCa
     source.start(start);
   }
 
-  async function scheduleBoot(canPlay: () => boolean): Promise<number | null> {
+  async function scheduleStartupChime(canPlay: () => boolean): Promise<number | null> {
     if (!canPlay()) return null;
     const ctx = ensurePlayCtx();
     const buffer = getBootBuffer(ctx);
@@ -244,7 +244,7 @@ export function createWebAudioAdapter(arg: ((pcm: Int16Array) => void) | AudioCa
   }
 
   function cue(kind: AudioCue) {
-    if (kind === "boot") { void scheduleBoot(() => true).catch(() => {}); return; }
+    if (kind === "boot") { void scheduleStartupChime(() => true).catch(() => {}); return; }
     const ctx = ensurePlayCtx();
     const play = () => {
       if (playCtxRef.current !== ctx || ctx.state !== "running") return;
@@ -260,7 +260,7 @@ export function createWebAudioAdapter(arg: ((pcm: Int16Array) => void) | AudioCa
   return {
     configure(next) { callbacks = next; },
     preparePlayback,
-    scheduleBoot,
+    scheduleStartupChime,
     cue,
     startCapture,
     stopCapture,
