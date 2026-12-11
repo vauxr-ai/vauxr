@@ -414,7 +414,7 @@ function DeviceCard({
               : undefined;
       await api.command(device.id, ctlCommand, params);
       addLog("sys", `Command ${ctlCommand} sent to ${device.id}`, device.id);
-      setCommandStatus(`${ctlCommand.replace(/_/g, " ")} command sent`);
+      if (ctlCommand !== "set_volume") setCommandStatus(`${ctlCommand.replace(/_/g, " ")} command sent`);
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       setCtlError(msg);
@@ -521,7 +521,6 @@ function DeviceCard({
                   )}
                 </div>
               </div>
-              <small className="device-muted">Sends on release. Device volume readback is unavailable.</small>
             </div>
             {annError && <p role="alert">{annError}</p>}
             {commandStatus && <p role="status">{commandStatus}</p>}

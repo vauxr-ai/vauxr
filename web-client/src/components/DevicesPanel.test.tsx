@@ -126,6 +126,18 @@ it("shares the saved message between Settings and the device editor, even after 
 it("sends slider volume on release rather than every input change", async () => {
   panel(); await open(); const range=screen.getByRole("slider",{name:"Output volume"}); fireEvent.change(range,{target:{value:"72"}}); expect(command).not.toHaveBeenCalled(); fireEvent.pointerUp(range); await waitFor(() => expect(command).toHaveBeenCalledWith("d1","set_volume",{volume:72}));
 });
+it("keeps volume success quiet but shows command errors", async () => {
+  panel(); await open();
+  const range = screen.getByRole("slider", {name:"Output volume"});
+  expect(screen.queryByText(/Sends on release/)).not.toBeInTheDocument();
+  fireEvent.pointerUp(range);
+  await waitFor(() => expect(command).toHaveBeenCalled());
+  await waitFor(() => expect(range).toBeEnabled());
+  expect(screen.queryByText("set volume command sent")).not.toBeInTheDocument();
+  command.mockRejectedValueOnce(new Error("Volume failed"));
+  fireEvent.pointerUp(range);
+  expect(await screen.findByRole("alert")).toHaveTextContent("Volume failed");
+});
 it("exposes all diagnostics simultaneously in a separate modal and sends validated controls", async () => {
   panel(); await open(); expect(screen.queryByRole("button",{name:"Reboot device"})).toBeNull(); await userEvent.click(screen.getByRole("button",{name:"Device Diagnostics"})); const dialog=screen.getByRole("dialog",{name:"Device Diagnostics"});
   for (const name of ["Set volume","Mute","Unmute","Reboot device","Install firmware","Set barge-in"]) expect(within(dialog).getByRole("button",{name,exact:true})).toBeVisible();
