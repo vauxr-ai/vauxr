@@ -239,10 +239,6 @@ export default function AgentsPanel({
                   </p>
                 </div>
                 {agent.chat_only && <span className="pill">Chat-only · no voice</span>}
-                {onTalk && <button type="button" className="agent-talk focus-ring" aria-label={`Talk with ${agent.name}`}
-                  title={`Talk with ${agent.name}`} disabled={talkBusy} onClick={() => onTalk(agent)}>
-                  <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="currentColor" d="M8 4v16l13-8z" /></svg>
-                </button>}
                 {agent.active && <span className="pill">Default</span>}
                 {!agent.active && <button
                   className="agent-route-action agent-default-action"
@@ -250,6 +246,10 @@ export default function AgentsPanel({
                   onClick={event => requestActivation(agent, event.currentTarget)}
                 >
                   Set as default
+                </button>}
+                {onTalk && <button type="button" className="agent-talk focus-ring" aria-label={`Talk with ${agent.name}`}
+                  title={`Talk with ${agent.name}`} disabled={talkBusy} onClick={() => onTalk(agent)}>
+                  <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="currentColor" d="M8 4v16l13-8z" /></svg>
                 </button>}
                 <details className="agent-actions" onToggle={event => {
                   const actions = event.currentTarget.querySelector<HTMLElement>(".agent-actions-list");
