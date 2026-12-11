@@ -151,3 +151,16 @@ test("standby discards queued audio and resume passes only fresh samples", () =>
   pcm.message("release");
   assert.deepEqual(pcm.render([8, 0, 9]), [8, 0, 9]);
 });
+
+test("Pipeline RTP preserves startup silence and pauses in order without adaptive catch-up", () => {
+  const pcm = processor(1000, { preserveTiming: true, reportInput: true });
+  assert.deepEqual(pcm.render(null, 10), block(0));
+  assert.equal(pcm.telemetry.includes("input"), false);
+  const held = [...block(0, 40), ...block(speech, 40), ...block(0, 250), ...block(-speech, 40)];
+  assert.deepEqual(pcm.render(held), block(0, held.length));
+  assert.equal(pcm.telemetry.filter(value => value === "input").length, 1);
+  pcm.message("release");
+  const next = block(0, 500);
+  assert.deepEqual(pcm.render(next), float([...block(0), ...held, ...next.slice(0, 120)]));
+  assert.equal(pcm.telemetry.at(-1).prerollMs, held.length + 10);
+});

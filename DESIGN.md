@@ -302,7 +302,10 @@ authenticated connection, or starts silently when Sound Effects or the
 browser-local Startup chime preference is off, or playback is unavailable.
 Keep Startup chime under the current browser’s Devices → Device features, separate from the
 companion's Sound Effects control. Automatic reconnect keeps the red connecting scan
-but does not replay the chime or ripple. Connection errors retain their error
+but does not replay the chime or ripple. Reserve the red scan for the device
+socket. During WebRTC media setup, say **You can start speaking** once the
+microphone is buffering audio; don't show a listening ring before input.
+Connection errors retain their error
 indication during startup.
 Startup and standby launch damped, concentric lake crests from seeded points
 midway across the diffuser, shifting aqua → cerulean → violet → magenta.

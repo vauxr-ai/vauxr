@@ -42,9 +42,10 @@ or **Hands-Free** (the browser detects utterance boundaries). **Pipeline +
 WebRTC** is hands-free: the gateway uses Silero to segment microphone RTP,
 sends the result through STT → Agent → TTS, and plays the reply on WebRTC.
 Use an agent supported by the WebRTC pipeline (OpenClaw integration or
-LangChain), with STT and TTS configured. Start speaking when it shows
-**Listening**. The optional Monitor observes the microphone but doesn't delay
-or shorten the audio; Pipeline does not use Live's adaptive pre-roll.
+LangChain), with STT and TTS configured. Pipeline keeps up to 10 seconds of
+startup microphone input and sends it in order over RTP once the gateway's
+Pipeline input is ready. It preserves pauses for Silero and does not use
+Live's adaptive catch-up; the retained audio adds that much delay until standby.
 
 **Live** automatically selects **WebRTC + Hands-Free**. To switch to
 WebSocket, select **Pipeline** first. If the WebRTC media route is unavailable,
@@ -55,15 +56,15 @@ in the authenticated device hello (`realtime.offer_url`). It must resolve to the
 console's HTTP(S) origin. Older servers that omit it use `/device/webrtc/offer`;
 an invalid or cross-origin advertisement is rejected, not replaced with the default.
 
-Live captures once permission and Web Audio are active, before the peer is
-ready, and keeps up to the latest 10 seconds. The Voice Assistant header shows
-**You can start speaking** during connection setup and **Listening** when ready. Once the gateway confirms
-readiness, Live drops an all-quiet buffer or retains about 150 ms before the
+For either WebRTC mode, the Voice Assistant shows **You can start speaking**
+after microphone samples reach the browser buffer, even before the peer is
+ready, and **Listening** once the gateway can receive the audio. Both modes
+need AudioWorklet support. Live keeps up to the latest 10 seconds. Once the
+gateway confirms readiness, Live drops an all-quiet buffer or retains about 150 ms before the
 first detected speech. The remaining speech and pauses are sent in order at
 normal speed. During catch-up, incoming quiet is shortened after roughly 200 ms
 using an adaptive noise threshold. Continuous speech or noise above the
-threshold can keep the backlog from draining. Standby discards it. Live needs
-AudioWorklet support.
+threshold can keep the backlog from draining. Standby discards it.
 
 The standalone SDK derives the Live offer endpoint from the device URL's HTTP(S) authority;
 override it via `VauxrClientOptions.offerUrl` only when your deployment

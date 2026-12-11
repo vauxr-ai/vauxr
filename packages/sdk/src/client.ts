@@ -196,7 +196,7 @@ export class VauxrClient {
     if (socket === "connecting") return VauxrState.CONNECTING;
     // Device WebSocket controls still arrive during Live; peer state wins while media is active.
     switch (this.realtime.state) {
-      case "connecting": return VauxrState.LISTENING;
+      case "connecting": return this.realtime.captureReady ? VauxrState.LISTENING : VauxrState.CONNECTING;
       case "listening": return VauxrState.LISTENING;
       case "follow-up": return VauxrState.FOLLOW_UP;
       case "playback": return VauxrState.ANNOUNCING;

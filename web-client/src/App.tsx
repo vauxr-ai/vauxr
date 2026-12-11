@@ -806,18 +806,21 @@ function OwnerApp() {
     (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia);
 
   // These are observed browser states, not capability claims for physical devices.
+  const liveState = realtime.state;
+  const rtcStarting = usesRtc && (liveState === "connecting" || liveState === "mic-permission");
   const capturing =
     talking ||
     followUpListening ||
-    (usesRtc && !["stopped", "standby"].includes(realtime.state) && !realtime.receiveOnly);
-  const liveState = realtime.state;
+    (usesRtc && realtime.captureReady && !["stopped", "standby"].includes(liveState) && !realtime.receiveOnly);
   // The WebSocket turn state is only relevant when there is no WebRTC peer.
   const pipelineTurn = !usesRtc && liveState === "stopped";
   const deviceError = voiceConflict || modeError || realtime.error || ws.connectionError;
   const deviceConnecting = enrollingBrowser || ws.state === "connecting" ||
-    (powerRequested && ws.state === "disconnected") || (usesRtc && !isLive && liveState === "connecting");
+    (powerRequested && ws.state === "disconnected");
   const deviceState = deviceError ? VauxrState.ERROR
     : deviceConnecting ? VauxrState.CONNECTING
+      // Reserve the red scan for connecting the device socket, not a media peer.
+      : rtcStarting ? (capturing ? VauxrState.LISTENING : VauxrState.IDLE)
       : liveState !== "stopped" ? client.state
         : acceptPush.current ? VauxrState.ANNOUNCING
           : pipelineTurn && followUpListening && ws.state === "connected" ? VauxrState.FOLLOW_UP
@@ -830,10 +833,10 @@ function OwnerApp() {
     capturing,
     enrolling: enrollingBrowser,
     state: !pipelineTurn && isConnected ? "connected" : ws.state,
-    realtime: liveState === "mic-permission" ? "connecting" : liveState,
+    realtime: liveState,
     error: ws.connectionError,
     outputMuted,
-    canSpeakWhileConnecting: isLive,
+    receiveOnly: realtime.receiveOnly,
   });
   const pageTitle =
     activeSection === "devices"
@@ -999,7 +1002,7 @@ function OwnerApp() {
                 ? (realtime.state === "listening" || realtime.state === "follow-up")
                   ? (isLive ? "Listening — speak naturally to interrupt." : "Listening")
                   : realtime.state === "playback" ? "Live reply · mic off"
-                    : realtime.state === "mic-permission" ? "Waiting for microphone permission…"
+                    : rtcStarting ? voiceStatus
                       : realtime.state === "standby" ? "Standby · Voice input paused"
                         : realtime.state === "processing" ? "Thinking…" : realtime.state
                 : undefined
@@ -1011,7 +1014,8 @@ function OwnerApp() {
               usesRtc ? realtime.state !== "stopped" && realtime.state !== "standby" : talking
             }
             playbackOnly={usesRtc && realtime.state === "playback"}
-            microphonePending={usesRtc && realtime.state === "mic-permission"}
+            rtcStarting={rtcStarting}
+            microphonePending={rtcStarting && liveState === "mic-permission"}
             followUpListening={followUpListening}
             inputLevel={inputLevel}
             outputVolume={outputVolume}

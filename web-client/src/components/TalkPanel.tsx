@@ -33,6 +33,7 @@ interface Props extends EmulatorWakeProps {
   talking: boolean;
   playbackOnly?: boolean;
   microphonePending?: boolean;
+  rtcStarting?: boolean;
   followUpListening: boolean;
   inputLevel: number;
   outputVolume: number;
@@ -114,6 +115,7 @@ export default function TalkPanel(props: Props) {
         bootAt={props.bootAt ?? null}
         coldStart={props.coldStart}
         mode={voice.mode}
+        rtcStarting={props.rtcStarting}
         powered={isConnected}
         disabled={buttonDisabled || !!props.micMuted}
         pushToTalk={hold}

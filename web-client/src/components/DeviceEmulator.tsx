@@ -25,6 +25,7 @@ interface Props extends EmulatorWakeProps {
   state: VauxrState;
   bootAt: number | null;
   coldStart?: boolean;
+  rtcStarting?: boolean;
   mode: VauxrMode;
   disabled: boolean;
   powered: boolean;
@@ -109,7 +110,7 @@ export default function DeviceEmulator(props: Props) {
   const cancelPress = (event: PointerEvent<HTMLButtonElement>) => {
     if (pending.current.pointer === event.pointerId) reset();
   };
-  const label = props.state === VauxrState.CONNECTING && stopping ? "Cancel startup"
+  const label = (props.rtcStarting || props.state === VauxrState.CONNECTING) && stopping ? "Cancel startup"
     : props.state === VauxrState.PROCESSING ? "Cancel processing" :
     [VauxrState.SPEAKING, VauxrState.ANNOUNCING].includes(props.state) ? "Stop reply" :
     stopping ? "Stop listening" : "Wake device";
