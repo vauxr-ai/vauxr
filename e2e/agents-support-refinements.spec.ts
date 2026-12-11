@@ -45,6 +45,7 @@ for (const width of [390, 1366]) test(`Default Support wire identity and header 
  const protectedRow = page.locator(`[data-agent-id="${protectedAgent.id}"]`);
  await protectedRow.locator('details.agent-actions summary').click();
  await expect(protectedRow.getByRole('button',{name:'Delete agent',exact:true})).toBeDisabled();
+ await page.keyboard.press('Escape');
  const row = page.locator(`[data-agent-id="${support.id}"]`);
  await expect(row.locator(".agent-avatar img")).toBeVisible();
  await row.locator('details.agent-actions summary').click();
