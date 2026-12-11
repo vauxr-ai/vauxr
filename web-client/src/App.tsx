@@ -872,7 +872,6 @@ function OwnerApp() {
       main={
         <div className="resource-page">
           <header className="page-heading">
-            <p className="eyebrow">Workspace</p>
             <div className="page-title-row">
               <h1>{pageTitle}</h1>
               {activeSection === "agents" && <div className="agents-toolbar"><AddAgent onCreated={async () => { setAgentsRefreshVersion(value => value + 1); }} /></div>}
