@@ -19,6 +19,7 @@ for (const width of [390, 1366]) test(`built-in Support is independent and hones
   await page.getByRole("switch", { name: "Power", checked: false }).click();
   const companion = page.locator("#voice-companion");
   await expect(page.getByRole("switch", {name: "Power", checked: true})).toBeVisible();
+  await expect(page.getByRole("button", { name: "Collapse Voice Assistant" })).toBeVisible();
   await talkWithAgent(page, "vauxr-support");
   const input = companion.getByRole("textbox", { name: "Message" });
   const send = companion.getByRole("button", { name: "Send text", exact: true });

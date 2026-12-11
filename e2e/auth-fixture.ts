@@ -189,11 +189,13 @@ export async function openAgentAction(page: Page, label: string) {
 /** The browser-only route is selected from the agent row, never the device settings. */
 export async function talkWithAgent(page: Page, agentId: string) {
   const collapse = page.getByRole("button", {name: "Collapse Voice Assistant"});
-  if (await collapse.isVisible()) await collapse.click();
   const talk = page.locator(`[data-agent-id="${agentId}"]`).getByRole("button", { name: /^Talk with / });
   const name = (await talk.getAttribute("aria-label"))!.slice("Talk with ".length);
   const selected = page.waitForResponse(response => response.url().endsWith("/api/companion/select"));
-  await talk.click();
+  await expect(async () => {
+    if (await collapse.isVisible()) await collapse.click();
+    await talk.click({ timeout: 2000 });
+  }).toPass();
   expect((await selected).ok()).toBeTruthy();
   await expect(page.locator("#voice-companion").getByRole("heading", {name, exact:true})).toBeVisible();
 }
