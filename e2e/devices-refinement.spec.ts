@@ -108,7 +108,7 @@ for (const width of [390,1366]) for (const theme of ["light","dark"]) {
     await expect(page.getByRole("heading",{name:/^Studio Speaker/})).toBeVisible();
     await expect(page.getByRole("img",{name:/STT transcriptions: 1 across/})).toBeVisible();
     await page.getByRole("button", {name:"Settings", exact:true}).click();
-    await page.getByRole("button", {name:/Speaker test/}).click();
+    await page.getByRole("button", {name:/^Text to speech/}).click();
     await expect(page.getByRole("textbox", {name:"Announcement message"})).toHaveValue("Saved speaker test");
   });
 }

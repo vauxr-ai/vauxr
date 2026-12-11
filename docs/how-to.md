@@ -92,7 +92,7 @@ matching versions must be verified before treating plugin-assisted pairing as ac
 ## Test a device speaker
 
 Open **Devices**, expand the device, and select **Test** beside **Output volume**.
-Use the pencil next to **Test**, or open **Settings → Speaker test**, to edit and
+Use the pencil next to **Test**, or open **Settings → Text to speech**, to edit and
 save the announcement message. This browser uses the saved message for all
 device speaker tests. Save a blank message to restore the default.
 

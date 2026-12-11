@@ -235,7 +235,8 @@ Speaker controls keep the neutral **Test** and edit actions beside the Output
 volume slider. The editor opens an anchored, non-modal popover without moving the
 card. Focus the message on open, dismiss with Escape or the shared close control,
 and restore focus to the edit action on save or explicit dismissal. Settings →
-Speaker test edits the same saved browser preference.
+Text to speech contains the Announcement message field for the same saved
+browser preference.
 
 ### Dialogs and loading
 

@@ -67,7 +67,7 @@ it("shares the saved message between Settings and the device editor, even after 
   });
   const user = userEvent.setup();
   const settings = () => render(<SettingsPanel wsUrl="" token="" wsState="connected" addLog={vi.fn()} />);
-  const openTestSettings = () => user.click(screen.getByRole("button", {name:/Speaker test/}));
+  const openTtsSettings = () => user.click(screen.getByRole("button", {name:/^Text to speech/}));
   const message = () => screen.getByRole("textbox", {name:"Announcement message"});
   const replaceMessage = async (text: string) => {
     await user.clear(message());
@@ -84,11 +84,11 @@ it("shares the saved message between Settings and the device editor, even after 
   view.unmount();
 
   view = settings();
-  await openTestSettings();
+  await openTtsSettings();
   expect(message()).toHaveValue(DEFAULT_ANNOUNCEMENT);
   await replaceMessage("From Settings");
   await user.click(screen.getByRole("button", {name:"Save message"}));
-  expect(screen.getByRole("status")).toHaveTextContent("Message saved");
+  expect(screen.getByText("Message saved")).toHaveAttribute("role", "status");
   view.unmount();
 
   view = panel();
@@ -117,7 +117,7 @@ it("shares the saved message between Settings and the device editor, even after 
   view.unmount();
 
   view = settings();
-  await openTestSettings();
+  await openTtsSettings();
   expect(message()).toHaveValue("From device");
   await user.clear(message());
   await user.click(screen.getByRole("button", {name:"Save message"}));

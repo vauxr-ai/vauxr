@@ -76,9 +76,8 @@ test.describe("server-disabled telemetry", () => {
       await page.getByRole("button", { name: "Settings", exact: true }).click();
       const nav = page.getByRole("navigation", { name: "Settings sections" });
       const sections = nav.getByRole("button");
-      await expect(sections).toHaveCount(10);
-      await expect(nav.getByRole("button", { name: /^Speaker test/ }).locator("small"))
-        .toHaveText("Shared announcement message");
+      await expect(sections).toHaveCount(9);
+      await expect(nav.getByRole("button", { name: /^(Speaker test|Announcements)\b/i })).toHaveCount(0);
       const heights = await sections.evaluateAll(buttons =>
         buttons.map(button => button.getBoundingClientRect().height),
       );

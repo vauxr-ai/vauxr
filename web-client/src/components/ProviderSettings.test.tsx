@@ -212,9 +212,9 @@ it("keeps the Settings section taglines when selection changes", async () => {
   const nav = screen.getByRole("navigation", { name: "Settings sections" });
   const buttons = within(nav).getAllByRole("button");
   const taglines = buttons.map(button => button.querySelector("small")?.textContent);
-  expect(taglines).toHaveLength(10);
-  expect(within(nav).getByRole("button", { name: /^Speaker test/ }).querySelector("small"))
-    .toHaveTextContent(/^Shared announcement message$/);
+  expect(taglines).toHaveLength(9);
+  expect(within(nav).queryByRole("button", { name: /^(Speaker test|Announcements)\b/i })).not.toBeInTheDocument();
+  expect(screen.queryByRole("textbox", { name: "Announcement message" })).not.toBeInTheDocument();
   expect(within(nav).queryByRole("button", { name: /^Interfaces\b/i })).not.toBeInTheDocument();
   for (const tagline of taglines) expect(tagline).toMatch(/\S/);
 
@@ -223,4 +223,29 @@ it("keeps the Settings section taglines when selection changes", async () => {
   expect(tts).toHaveAttribute("aria-current", "page");
   expect(buttons.map(button => button.querySelector("small")?.textContent)).toEqual(taglines);
   await screen.findByText("Global TTS default");
+  expect(screen.getByRole("textbox", { name: "Announcement message" })).toBeVisible();
+});
+
+it("keeps the TTS provider draft protected after saving the announcement message", async () => {
+  vi.stubGlobal("fetch", vi.fn(async (path: string) => response(
+    path === "/api/settings/speech" ? { providers: [] } : { defaults: {} },
+  )));
+  vi.stubGlobal("localStorage", { getItem: () => null, setItem: vi.fn() });
+  const confirmDiscard = vi.spyOn(window, "confirm").mockReturnValue(false);
+  const user = userEvent.setup();
+  render(<SettingsPanel wsUrl="" token="" wsState="disconnected" addLog={vi.fn()} />);
+  await user.click(screen.getByRole("button", { name: /^Text to speech/ }));
+  await screen.findByText("Global TTS default");
+  await user.click(screen.getByRole("button", { name: /Add voice provider/ }));
+  await user.type(screen.getByRole("textbox", { name: "Deployment ID", exact: true }), "draft-model");
+
+  const message = screen.getByRole("textbox", { name: "Announcement message" });
+  await user.clear(message);
+  await user.type(message, "New test message");
+  await user.click(screen.getByRole("button", { name: "Save message" }));
+  expect(screen.getByText("Message saved")).toHaveAttribute("role", "status");
+
+  await user.click(screen.getByRole("button", { name: /^Speech to text/ }));
+  expect(confirmDiscard).toHaveBeenCalledWith("Discard unsaved Settings edits?");
+  expect(screen.getByRole("textbox", { name: "Deployment ID", exact: true })).toHaveValue("draft-model");
 });

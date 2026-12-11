@@ -1,3 +1,4 @@
+import AnnouncementMessage from "./AnnouncementMessage";
 import RefreshButton from "./RefreshButton";
 import { useEffect, useRef, useState } from "react";
 import { jsonResponse, ownerFetch } from "../auth/api";
@@ -389,12 +390,13 @@ export function VoiceProviders({
     message?: string;
   } | null>(null);
   const [defaults, setDefaults] = useState<Record<string, unknown>>({});
+  const [messageDirty, setMessageDirty] = useState(false);
   const dirty =
     !!draft && (JSON.stringify(draft) !== original || auth !== originalAuth);
   useEffect(() => {
-    onDirtyChange(dirty);
+    onDirtyChange(dirty || messageDirty);
     return () => onDirtyChange(false);
-  }, [dirty, onDirtyChange]);
+  }, [dirty, messageDirty, onDirtyChange]);
   async function load() {
     setError("");
     try {
@@ -574,6 +576,11 @@ export function VoiceProviders({
               </select>
             </label>
           )}
+        </section>
+      )}
+      {kind === "tts" && (
+        <section className="card settings-form">
+          <AnnouncementMessage onDirtyChange={setMessageDirty} />
         </section>
       )}
       <div className="provider-grid">
