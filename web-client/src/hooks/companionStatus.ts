@@ -26,9 +26,11 @@ export function companionStatus({
   else if (enrolling || state === "connecting")
     label = `Connecting · Mic ${capturing ? "active" : "off"}`;
   else if (!connected) return "";
-  else if (realtime === "mic-permission") label = "Waiting for microphone permission…";
-  else if (realtime === "connecting") label = capturing ? "You can start speaking"
-    : receiveOnly ? "Preparing reply · Mic off" : "Waiting for microphone…";
+  else if (realtime === "mic-permission") return "";
+  else if (realtime === "connecting") {
+    if (!capturing && !receiveOnly) return "";
+    label = capturing ? "You can start speaking" : "Preparing reply · Mic off";
+  }
   else if (realtime === "playback") label = "Live reply · Mic off";
   else if (realtime === "standby") label = "Standby · Voice input paused";
   else if (realtime === "processing") label = "Thinking";

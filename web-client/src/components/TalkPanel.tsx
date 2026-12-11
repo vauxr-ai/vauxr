@@ -96,7 +96,7 @@ export default function TalkPanel(props: Props) {
     props.availableModes != null && !props.availableModes.includes(mode);
   const helper = !isConnected
     ? STATE_HELPER.disconnected
-    : props.status ||
+    : props.status ??
       (connectionState === "processing" || connectionState === "speaking"
         ? STATE_HELPER[connectionState]
         : !hold

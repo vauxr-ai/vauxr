@@ -116,8 +116,9 @@ export default function DeviceEmulator(props: Props) {
     stopping ? "Stop listening" : "Wake device";
   const micLabel = props.micMuted ? "Unmute microphone" : "Mute microphone";
   const soundLabel = props.soundEffects ? "Disable sound effects" : "Enable sound effects";
-  const stateText = (props.state === VauxrState.LISTENING && props.mode === "live"
-    ? "Live listening" : stateLabel[props.state]) + (props.micMuted ? " · Mic muted" : "");
+  const stateText = props.rtcStarting && props.state === VauxrState.IDLE ? ""
+    : (props.state === VauxrState.LISTENING && props.mode === "live"
+      ? "Live listening" : stateLabel[props.state]) + (props.micMuted ? " · Mic muted" : "");
 
   return (
     <div className="voice-stage emulator-stage" data-state={props.state}>
