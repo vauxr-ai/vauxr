@@ -19,11 +19,13 @@
 .device-provider-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:16px; }
 .device-audio { display:grid; gap:20px; }
 .device-volume { max-width:480px; display:grid; gap:10px; }
-.device-volume label { display:flex; justify-content:space-between; color:var(--muted); font-size:12px; }
-.device-volume input { width:100%; accent-color:var(--accent); cursor:pointer; }
-.device-announcement { display:flex; gap:12px; align-items:end; }
-.device-announcement label { flex:1; }
-.device-announcement button { display:inline-flex; gap:8px; align-items:center; min-height:42px; white-space:nowrap; }
+.device-volume > label { display:flex; justify-content:space-between; color:var(--muted); font-size:12px; }
+.device-volume-row { position:relative; display:grid; grid-template-columns:minmax(0,1fr) auto auto; align-items:center; gap:6px; }
+.device-volume-row > input { width:100%; min-width:0; accent-color:var(--accent); cursor:pointer; }
+.device-volume-row .neutral-action { display:inline-flex; align-items:center; justify-content:center; gap:6px; min-height:44px; min-width:44px; padding:0 8px; border:1px solid var(--line); border-radius:var(--radius-control); background:var(--panel); color:var(--text); font-size:13px; }
+.device-volume-row .neutral-action:disabled { opacity:.6; cursor:not-allowed; }
+.device-announcement-popover { position:absolute; z-index:2; inset-block-start:calc(100% + 6px); inset-inline-end:0; width:min(100%, 22rem); padding:12px; border:1px solid var(--line); border-radius:var(--radius-surface); background:var(--panel); box-shadow:var(--surface-shadow); }
+.device-announcement-popover > header { display:flex; align-items:center; justify-content:space-between; gap:6px; margin-bottom:8px; }
 .device-follow-up legend { font-size:12px; color:var(--muted); margin-bottom:8px; }
 .device-switch { display:flex; gap:10px; align-items:center; font-size:14px; }
 .device-switch input { appearance:none; width:38px; height:24px; border-radius:24px; background:var(--muted); position:relative; flex-shrink:0; }
@@ -44,8 +46,6 @@
 @media(max-width:600px) {
  .device-section { padding:14px; }
  .device-provider-grid,.device-diagnostic-grid { grid-template-columns:1fr; }
- .device-announcement { flex-direction:column; align-items:stretch; }
- .device-announcement button { justify-content:center; }
  .device-pipeline-subsection { padding-left:10px; margin-left:0; }
  .device-detail-heading h3 { font-size:18px; }
  .device-diagnostics-modal { width:calc(100vw - 16px); padding:14px; }

@@ -1,0 +1,2 @@
+.announcement-message-form { display:grid; gap:8px; justify-items:start; }
+.announcement-message-form label { width:100%; }

@@ -1,6 +1,8 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import DevicesPanel from "./DevicesPanel";
+import SettingsPanel from "./SettingsPanel";
+import { DEFAULT_ANNOUNCEMENT } from "./AnnouncementMessage";
 
 const announce = vi.fn(), command = vi.fn();
 const api = { announce, command };
@@ -28,7 +30,7 @@ beforeEach(() => {
     return response({});
   }) as typeof fetch;
 });
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 function panel(extra = {}) { return render(<DevicesPanel wsUrl="ws://localhost" token="" wsState="connected" addLog={vi.fn()} {...extra}/>); }
 async function open() { await userEvent.click(await screen.findByRole("button",{name:/Living Room.*idle/})); await screen.findByRole("combobox",{name:"Assigned agent"}); }
 it("shows disconnected and empty states", async () => {
@@ -57,9 +59,69 @@ it.each(["websocket","realtime"])("does not offer unsupported barge-in for %s", 
 it("preserves webhook gesture mappings after save", async () => {
   panel(); await open(); await userEvent.selectOptions(screen.getByRole("combobox",{name:"Double press action"}),"webhook"); await waitFor(() => expect(calls.some(c=>c.body.button_actions?.double_press?.webhook_id==="w1")).toBe(true)); expect(screen.getByRole("combobox",{name:"Double press webhook"})).toHaveValue("w1");
 });
-it("uses the requested announcement default, retains edited text, and targets the correct device", async () => {
-  panel(); await open(); const input=screen.getByRole("textbox",{name:"Announcement message"}); expect(input).toHaveValue("Hello world! this is the vauxr speaker test announcement. I sure hope you can hear me");
-  await userEvent.clear(input); await userEvent.type(input,"Testing the kitchen"); await userEvent.click(screen.getByRole("button",{name:"Test Announce"})); expect(announce).toHaveBeenCalledWith("d1","Testing the kitchen"); expect(input).toHaveValue("Testing the kitchen");
+it("shares the saved message between Settings and the device editor, even after remount", async () => {
+  const storage = new Map<string, string>();
+  vi.stubGlobal("localStorage", {
+    getItem: (key: string) => storage.get(key) ?? null,
+    setItem: (key: string, value: string) => storage.set(key, value),
+  });
+  const user = userEvent.setup();
+  const settings = () => render(<SettingsPanel wsUrl="" token="" wsState="connected" addLog={vi.fn()} />);
+  const openTestSettings = () => user.click(screen.getByRole("button", {name:/Speaker test/}));
+  const message = () => screen.getByRole("textbox", {name:"Announcement message"});
+  const replaceMessage = async (text: string) => {
+    await user.clear(message());
+    await user.type(message(), text);
+  };
+  const testButton = () => screen.getByRole("button", {name:"Test", exact:true});
+  const editButton = () => screen.getByRole("button", {name:"Edit announcement message"});
+
+  let view = panel();
+  await open();
+  expect(screen.queryByRole("textbox", {name:"Announcement message"})).not.toBeInTheDocument();
+  await user.click(testButton());
+  expect(announce).toHaveBeenLastCalledWith("d1", DEFAULT_ANNOUNCEMENT);
+  view.unmount();
+
+  view = settings();
+  await openTestSettings();
+  expect(message()).toHaveValue(DEFAULT_ANNOUNCEMENT);
+  await replaceMessage("From Settings");
+  await user.click(screen.getByRole("button", {name:"Save message"}));
+  expect(screen.getByRole("status")).toHaveTextContent("Message saved");
+  view.unmount();
+
+  view = panel();
+  await open();
+  await user.click(testButton());
+  expect(announce).toHaveBeenLastCalledWith("d1", "From Settings");
+  await user.click(editButton());
+  expect(screen.getByRole("dialog", {name:"Edit test message"})).toContainElement(message());
+  expect(message()).toHaveFocus();
+  expect(message()).toHaveValue("From Settings");
+  await replaceMessage("Discard this");
+  await user.keyboard("{Escape}");
+  expect(editButton()).toHaveFocus();
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  await user.click(editButton());
+  expect(message()).toHaveValue("From Settings");
+  await replaceMessage("From device");
+  await user.keyboard("{Enter}");
+  expect(editButton()).toHaveFocus();
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  await user.click(testButton());
+  expect(announce).toHaveBeenLastCalledWith("d1", "From device");
+  await user.click(screen.getByRole("button", {name:/Kitchen.*offline/}));
+  await user.click(testButton());
+  expect(announce).toHaveBeenLastCalledWith("d2", "From device");
+  view.unmount();
+
+  view = settings();
+  await openTestSettings();
+  expect(message()).toHaveValue("From device");
+  await user.clear(message());
+  await user.click(screen.getByRole("button", {name:"Save message"}));
+  expect(message()).toHaveValue(DEFAULT_ANNOUNCEMENT);
 });
 it("sends slider volume on release rather than every input change", async () => {
   panel(); await open(); const range=screen.getByRole("slider",{name:"Output volume"}); fireEvent.change(range,{target:{value:"72"}}); expect(command).not.toHaveBeenCalled(); fireEvent.pointerUp(range); await waitFor(() => expect(command).toHaveBeenCalledWith("d1","set_volume",{volume:72}));

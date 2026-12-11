@@ -7,6 +7,7 @@ import AccessPanel from "./AccessPanel";
 import IntegrationEnrollment from "./IntegrationEnrollment";
 import WebhooksPanel from "./WebhooksPanel";
 import { ModelProviders, VoiceProviders } from "./ProviderSettings";
+import AnnouncementMessage from "./AnnouncementMessage";
 import Icon, { type IconName } from "./Icon";
 const screens: {
   id: string;
@@ -24,6 +25,12 @@ const screens: {
     id: "tts",
     label: "Text to speech",
     description: "TTS models & voices",
+    icon: "volume",
+  },
+  {
+    id: "announcements",
+    label: "Speaker test",
+    description: "Shared announcement message",
     icon: "volume",
   },
   {
@@ -127,6 +134,12 @@ export default function SettingsPanel(
             screen === kind && (
               <VoiceProviders key={kind} kind={kind} onDirtyChange={setDirty} />
             ),
+        )}
+        {screen === "announcements" && (
+          <section className="card settings-form">
+            <h3>Speaker test</h3>
+            <AnnouncementMessage onDirtyChange={setDirty} />
+          </section>
         )}
         {screen === "privacy" && <TelemetrySettings />}
         {screen === "models" && <ModelProviders onDirtyChange={setDirty} />}

@@ -25,6 +25,13 @@ server with reporting forced off, set `telemetry.enabled` to `false` in
 shows its JSON. An IP address is not a report field, but the AWS collector can see
 the source IP address of a network request.
 
+## Test a device speaker
+
+Open **Devices**, expand the device, and select **Test** beside **Output volume**.
+Use the pencil next to **Test**, or open **Settings → Speaker test**, to edit and
+save the announcement message. This browser uses the saved message for all
+device speaker tests. Save a blank message to restore the default.
+
 ## Start a disposable development server
 
 Use a fresh source checkout, Python 3.12+, Node.js with npm, and free ports 8080

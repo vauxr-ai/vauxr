@@ -5,6 +5,8 @@ import EventLog from "./EventLog";
 import DeviceVoicePipeline from "./DeviceVoicePipeline";
 import DeviceMetrics from "./DeviceMetrics";
 import Modal from "./Modal";
+import CloseButton from "./CloseButton";
+import AnnouncementMessage, { readAnnouncementMessage } from "./AnnouncementMessage";
 import "./DevicesPanel.css";
 import { ownerFetch } from "../auth/api";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -63,7 +65,6 @@ const STATE_DOT: Record<string, string> = {
 };
 
 const FOLLOW_UP_OPTIONS: FollowUpMode[] = ["auto", "always", "never"];
-const DEFAULT_ANNOUNCEMENT = "Hello world! this is the vauxr speaker test announcement. I sure hope you can hear me";
 const GESTURE_ROWS: { id: GestureId; label: string }[] = [
   { id: "double_press", label: "Double press" },
   { id: "triple_press", label: "Triple press" },
@@ -350,7 +351,26 @@ function DeviceCard({
   const [diagnosticsOpen, setDiagnosticsOpen] = useState(false);
   const diagnosticsButton = useRef<HTMLButtonElement>(null);
   const nameButton = useRef<HTMLButtonElement>(null);
-  const [annText, setAnnText] = useState(DEFAULT_ANNOUNCEMENT);
+  const [editingAnnouncement, setEditingAnnouncement] = useState(false);
+  const announcementEditor = useRef<HTMLButtonElement>(null);
+  const announcementArea = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!expanded || !editingAnnouncement) return;
+    const dismissOutside = (event: PointerEvent) => {
+      if (event.target instanceof Node && !announcementArea.current?.contains(event.target)) {
+        setEditingAnnouncement(false);
+      }
+    };
+    document.addEventListener("pointerdown", dismissOutside);
+    return () => document.removeEventListener("pointerdown", dismissOutside);
+  }, [expanded, editingAnnouncement]);
+  useEffect(() => {
+    if (!expanded) setEditingAnnouncement(false);
+  }, [expanded]);
+  const closeAnnouncement = () => {
+    setEditingAnnouncement(false);
+    announcementEditor.current?.focus();
+  };
   const [announcementBusy, setAnnouncementBusy] = useState(false);
   const [commandStatus, setCommandStatus] = useState("");
   const [commandBusy, setCommandBusy] = useState(false);
@@ -364,7 +384,7 @@ function DeviceCard({
 
   const handleAnnounce = async () => {
     setAnnError("");
-    const text = annText.trim() || DEFAULT_ANNOUNCEMENT;
+    const text = readAnnouncementMessage();
     setAnnouncementBusy(true);
     try {
       await api.announce(device.id, text);
@@ -459,18 +479,49 @@ function DeviceCard({
           <header className="device-detail-heading">
             {editingName ? <form onSubmit={event => { event.preventDefault(); handleNameBlur(); setEditingName(false); nameButton.current?.focus(); }}>
               <input aria-label="Device name" autoFocus value={nameDraft} onChange={event => setNameDraft(event.target.value)} onBlur={() => { handleNameBlur(); setEditingName(false); }} onKeyDown={event => { if (event.key === "Escape") { event.preventDefault(); cancelName.current = true; setNameDraft(device.config?.name || device.name); setEditingName(false); nameButton.current?.focus(); } }} />
-            </form> : <h3>{device.config?.name || device.name || device.id}<button ref={nameButton} type="button" className="device-pencil" aria-label="Edit device name" disabled={saving} onClick={() => { cancelName.current = false; setEditingName(true); }}><svg aria-hidden="true" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.7"><path d="m15 4 5 5M4 20l5-1L21 7a2 2 0 0 0-5-5L4 14Z"/></svg></button></h3>}
+            </form> : <h3>{device.config?.name || device.name || device.id}<button ref={nameButton} type="button" className="device-pencil" aria-label="Edit device name" disabled={saving} onClick={() => { cancelName.current = false; setEditingName(true); }}><Icon name="edit" size={16} /></button></h3>}
             <SaveBadge status={saveStatus}/>
           </header>
           <section className="device-section device-audio" aria-label="Speaker controls">
             <div className="device-volume">
               <label htmlFor={`${panelId}-volume`}>Output volume <span>{ctlVolume}%</span></label>
-              <input id={`${panelId}-volume`} aria-label="Output volume" type="range" min="0" max="100" step="1" className="vauxr-volume-range" value={ctlVolume} disabled={commandBusy || chatOnly} onChange={event => setCtlVolume(event.target.value)} onPointerUp={() => void handleCommand("set_volume")} onKeyUp={event => { if (["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End", "PageUp", "PageDown"].includes(event.key)) void handleCommand("set_volume"); }} />
+              <div className="device-volume-row">
+                <input id={`${panelId}-volume`} aria-label="Output volume" type="range" min="0" max="100" step="1" className="vauxr-volume-range" value={ctlVolume} disabled={commandBusy || chatOnly} onChange={event => setCtlVolume(event.target.value)} onPointerUp={() => void handleCommand("set_volume")} onKeyUp={event => { if (["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End", "PageUp", "PageDown"].includes(event.key)) void handleCommand("set_volume"); }} />
+                <button className="neutral-action" type="button" aria-busy={announcementBusy}
+                  disabled={announcementBusy || chatOnly} onClick={() => void handleAnnounce()}>
+                  <Icon name="volume" size={16} /> Test
+                </button>
+                <div ref={announcementArea} className="device-announcement-editor"
+                  onBlur={event => {
+                    if (event.relatedTarget instanceof Node && !event.currentTarget.contains(event.relatedTarget)) {
+                      setEditingAnnouncement(false);
+                    }
+                  }}
+                  onKeyDown={event => {
+                    if (editingAnnouncement && event.key === "Escape") {
+                      event.preventDefault();
+                      closeAnnouncement();
+                    }
+                  }}>
+                  <button ref={announcementEditor} className="neutral-action" type="button"
+                    aria-label="Edit announcement message" aria-haspopup="dialog" aria-expanded={editingAnnouncement}
+                    aria-controls={editingAnnouncement ? `${panelId}-announcement` : undefined}
+                    title="Edit announcement message" onClick={() => setEditingAnnouncement(!editingAnnouncement)}>
+                    <Icon name="edit" size={16} />
+                  </button>
+                  {editingAnnouncement && (
+                    <div id={`${panelId}-announcement`} className="device-announcement-popover"
+                      role="dialog" aria-labelledby={`${panelId}-announcement-heading`}>
+                      <header>
+                        <h4 id={`${panelId}-announcement-heading`}>Edit test message</h4>
+                        <CloseButton label="Close message editor" onClick={closeAnnouncement} />
+                      </header>
+                      <AnnouncementMessage focusInput onSave={closeAnnouncement} />
+                    </div>
+                  )}
+                </div>
+              </div>
               <small className="device-muted">Sends on release. Device volume readback is unavailable.</small>
-            </div>
-            <div className="device-announcement">
-              <label className="device-field">Announcement message<input value={annText} onChange={event => setAnnText(event.target.value)} /></label>
-              <button className="button-primary" type="button" disabled={announcementBusy || chatOnly} onClick={() => void handleAnnounce()}><Icon name="volume" size={16}/> {announcementBusy ? "Sending…" : "Test Announce"}</button>
             </div>
             {annError && <p role="alert">{annError}</p>}
             {commandStatus && <p role="status">{commandStatus}</p>}
