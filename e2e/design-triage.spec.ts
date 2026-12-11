@@ -57,3 +57,44 @@ test('collect phone Webhooks and dark expanded companion evidence',async({page,s
  writeFileSync('/tmp/vauxr-design-triage/phone-states.json',JSON.stringify(rows,null,2));
  expect(rows.filter(r=>['contrast','token-colors'].includes(r.rule)&&r.status==='FAIL')).toEqual([]);
 });
+
+test('available agent selections leave tile and device feature positions unchanged', async ({page, server}) => {
+  await page.setViewportSize({width:390, height:900});
+  seedRealtimeAgent(server);
+  await server.restart();
+  await login(page, server);
+  await page.getByRole('switch', {name:'Power', checked:false}).click();
+  await expect(page.getByRole('switch', {name:'Power', checked:true})).toBeVisible();
+  await page.getByRole('button', {name:'Collapse Voice Assistant'}).click();
+  await page.getByRole('button', {name:'Devices', exact:true}).click();
+  const card = page.locator('main li').first();
+  await card.getByRole('button').first().click();
+  const agents = card.getByRole('region', {name:'Available agents'});
+  const support = agents.getByRole('checkbox', {name:'Vauxr Support', exact:true});
+  const realtime = agents.getByRole('checkbox', {name:'Synthetic realtime integration', exact:true});
+  const defaults = agents.getByRole('button', {name:/^Default:/});
+  await expect(support).not.toBeChecked();
+  await expect(realtime).not.toBeChecked();
+  const geometry = () => card.evaluate(el => {
+    const origin = el.getBoundingClientRect().top;
+    return Array.from(el.querySelectorAll(
+      '.device-agent-tile, .device-agent-fallback, .device-pipeline-subsection, [aria-label="Device features"]',
+    ), node => {
+      const {top, height} = node.getBoundingClientRect();
+      return [top - origin, height];
+    });
+  });
+  const empty = await geometry();
+  await support.press('Space');
+  await expect(support).toBeChecked();
+  await expect(defaults).toHaveCount(0);
+  expect(await geometry()).toEqual(empty);
+  await realtime.press('Space');
+  await expect(realtime).toBeChecked();
+  await expect(defaults).toHaveCount(2);
+  expect(await geometry()).toEqual(empty);
+  await realtime.press('Space');
+  await expect(realtime).not.toBeChecked();
+  await expect(defaults).toHaveCount(0);
+  expect(await geometry()).toEqual(empty);
+});

@@ -98,13 +98,15 @@ export default function DeviceVoicePipeline({ deviceId, onModeChange, transport,
               <AgentAvatar url={a.avatar_url} revision={a.avatar_revision} />
               <span>{a.name}</span>
             </label>
-            {checked && selected.length > 1 && <button className="neutral-action focus-ring" type="button"
+            <div className="device-agent-tile-footer">{checked && selected.length > 1 && <button className="neutral-action focus-ring" type="button"
               aria-label={`Default: ${a.name}`} aria-pressed={a.id === data.policy.agent_id}
-              disabled={busy} onClick={() => saveAgents(selected, a.id)}>Default</button>}
+              disabled={busy} onClick={() => saveAgents(selected, a.id)}>Default</button>}</div>
           </div>;
         })}
       </div> : <p className="device-muted">No agents are available.</p>}
-      {!selected.length && !data.policy.assigned && <p className="device-muted">Using server default ({data.policy.fallback_agent || "none"}).</p>}
+      <p className="device-muted device-agent-fallback" data-visible={!selected.length && !data.policy.assigned}>
+        Using server default ({data.policy.fallback_agent || "none"}).
+      </p>
       {selections.some(id => !selected.includes(id)) && <button className="neutral-action" type="button" disabled={busy}
         onClick={() => saveAgents(selected)}>Remove unavailable agents</button>}
       {!expanded && data.policy.conflict && <p role="alert">{data.policy.conflict}</p>}

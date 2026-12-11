@@ -298,8 +298,10 @@ virtual LEDs behind one recessed smoked diffuser, with no
 individual dots or spill over the bezel. Keep the unlit channel visible in both
 themes and layouts. Keep the diffuser dark while first powering on; show **Starting** in text.
 The 1.5-second boot ripple follows the chime's scheduled onset after the first
-authenticated connection, or starts silently when Sound Effects are disabled
-or playback is unavailable. Automatic reconnect keeps the red connecting scan
+authenticated connection, or starts silently when Sound Effects or the
+browser-local Startup chime preference is off, or playback is unavailable.
+Keep Startup chime under the current browser’s Devices → Device features, separate from the
+companion's Sound Effects control. Automatic reconnect keeps the red connecting scan
 but does not replay the chime or ripple. Connection errors retain their error
 indication during startup.
 Startup and standby launch damped, concentric lake crests from seeded points

@@ -31,7 +31,7 @@ import DevicesPanel from "./components/DevicesPanel";
 import SettingsPanel from "./components/SettingsPanel";
 import { useWebSocket } from "./hooks/useWebSocket";
 import { browserAudio, useAudio } from "./hooks/useAudio";
-import { loadSoundEffects, saveSoundEffects, withSoundEffects } from "./hooks/soundEffects";
+import { loadSoundEffects, loadStartupChime, saveSoundEffects, withSoundEffects } from "./hooks/soundEffects";
 
 // Only an omitted advertisement enables the legacy route. Offers carry the device bearer.
 function resolveOfferUrl(value: unknown, serverOrigin: string): string | undefined | null {
@@ -768,8 +768,10 @@ function OwnerApp() {
     const startRipple = (scheduled: number | null) => {
       if (canPlay()) setBootAt(scheduled ?? performance.now());
     };
-    // Follow the audio output clock; with SFX off or audio unavailable, animate silently.
-    const scheduled = playbackEnabled.current ? audio.scheduleStartupChime?.(canPlay) : undefined;
+    // The visual ripple still plays when either sound preference mutes the chime.
+    const scheduled = playbackEnabled.current && loadStartupChime()
+      ? audio.scheduleStartupChime?.(() => canPlay() && loadStartupChime())
+      : undefined;
     if (scheduled) void scheduled.then(startRipple, () => startRipple(null));
     else startRipple(null);
     return () => attempt.abort();
@@ -947,7 +949,7 @@ function OwnerApp() {
                 bootPending.current = true;
                 playbackEnabled.current = typeof AudioContext === "function";
                 if (playbackEnabled.current) {
-                  try { audio.preparePlayback("boot"); }
+                  try { audio.preparePlayback(loadStartupChime() ? "boot" : undefined); }
                   catch { playbackEnabled.current = false; } // Audio failure must not block power-on.
                 }
               }}

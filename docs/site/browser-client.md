@@ -108,6 +108,13 @@ you get by importing the package alone.
 - [Set up optional hands-free wake](browser-wake.md), including the Voice Assistant's
   Chrome speech-pack flow and the SDK's adapter lifecycle.
 
+## Browser startup chime
+
+In **Devices**, open this browser’s device and use **Device features → Startup
+chime** to mute or restore its power-on sound. The setting defaults to on and does not
+change other sound effects or physical devices. The chime also respects the
+global Sound Effects control. Automatic reconnects never replay it.
+
 ## Use Chat and the session log
 
 The minimized Voice Assistant keeps Power, the LED-ring push button, and Mic
