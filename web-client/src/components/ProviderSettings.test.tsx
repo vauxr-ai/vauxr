@@ -212,7 +212,9 @@ it("keeps the Settings section taglines when selection changes", async () => {
   const nav = screen.getByRole("navigation", { name: "Settings sections" });
   const buttons = within(nav).getAllByRole("button");
   const taglines = buttons.map(button => button.querySelector("small")?.textContent);
-  expect(taglines).toHaveLength(9);
+  expect(taglines).toHaveLength(10);
+  expect(within(nav).getByRole("button", { name: /^Speaker test/ }).querySelector("small"))
+    .toHaveTextContent(/^Shared announcement message$/);
   expect(within(nav).queryByRole("button", { name: /^Interfaces\b/i })).not.toBeInTheDocument();
   for (const tagline of taglines) expect(tagline).toMatch(/\S/);
 
