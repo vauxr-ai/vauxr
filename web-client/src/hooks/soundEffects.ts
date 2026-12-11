@@ -12,5 +12,10 @@ export function saveSoundEffects(enabled: boolean) {
 
 export function withSoundEffects(audio: AudioAdapter, enabled: () => boolean): AudioAdapter {
   // Gate the shared UI/SDK cue port, not output gain, PCM queues, or Live media.
-  return { ...audio, cue: kind => { if (enabled()) audio.cue(kind); } };
+  return {
+    ...audio,
+    preparePlayback: kind => audio.preparePlayback(enabled() ? kind : undefined),
+    cue: kind => { if (enabled()) audio.cue(kind); },
+    scheduleBoot: canPlay => audio.scheduleBoot?.(() => enabled() && canPlay()) ?? Promise.resolve(null),
+  };
 }

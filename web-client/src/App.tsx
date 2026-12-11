@@ -91,6 +91,7 @@ function OwnerApp() {
   const activeRoute = useActiveRoute();
   const browserCredential = useCallback(() => credential.current, []);
   const [powerRequested, setPowerRequested] = useState(false);
+  const bootHello = useRef(false);
   const [enrollingBrowser, setEnrollingBrowser] = useState(false);
   const [connectionEpoch, setConnectionEpoch] = useState(0);
   const [modeLoaded, setModeLoaded] = useState(false);
@@ -314,6 +315,7 @@ function OwnerApp() {
   wsOpts.onControl = (message) => {
     if (message.type === "hello") {
       offerUrl.current = resolveOfferUrl(message.realtime?.offer_url, window.location.origin);
+      bootHello.current = true;
     } else if (message.type === "transcript.reply") {
       if (!isLive && typeof message.text === "string") appendPipelineChat("assistant", message.text);
     } else if (message.type === "realtime.followup") {
@@ -450,7 +452,7 @@ function OwnerApp() {
     audio.stopPlayback();
     realtime.stop();
     ws.sendJson(ABORT_MESSAGE);
-    if (ws.state !== "disconnected") ws.setState("connected");
+    if (ws.state !== "disconnected" && ws.state !== "connecting") ws.setState("connected");
   }, [audio, client, realtime, ws]);
 
   const stopVoiceRef = useRef(stopVoice);
@@ -746,15 +748,23 @@ function OwnerApp() {
   const [bootAt, setBootAt] = useState<number | null>(null);
   const playbackEnabled = useRef(false);
   const bootPending = useRef(false);
+  const bootAttempt = useRef<AbortController | null>(null);
   useEffect(() => {
     if (!isConnected) { setBootAt(null); return; }
     // Consume the power-on cue once; retry and credential refresh also send hello.
-    if (!bootPending.current) return;
+    if (!bootPending.current || !bootHello.current) return;
     bootPending.current = false;
-    // Anchor the ring to the chime trigger, not to a render or an expand/collapse.
-    const started = performance.now();
-    if (playbackEnabled.current) audio.cue("boot");
-    setBootAt(started);
+    const attempt = new AbortController();
+    bootAttempt.current = attempt;
+    const canPlay = () => !attempt.signal.aborted;
+    const startRipple = (scheduled: number | null) => {
+      if (canPlay()) setBootAt(scheduled ?? performance.now());
+    };
+    // Follow the audio output clock; with SFX off or audio unavailable, animate silently.
+    const scheduled = playbackEnabled.current ? audio.scheduleBoot?.(canPlay) : undefined;
+    if (scheduled) void scheduled.then(startRipple, () => startRipple(null));
+    else startRipple(null);
+    return () => attempt.abort();
   }, [isConnected, audio]);
   const handleMicMute = () => {
     const muted = !micMutedRef.current;
@@ -793,11 +803,11 @@ function OwnerApp() {
   const liveState = realtime.state;
   // The WebSocket turn state is only relevant when there is no WebRTC peer.
   const pipelineTurn = !usesRtc && liveState === "stopped";
-  const deviceState = enrollingBrowser || ws.state === "connecting" ||
-    (powerRequested && ws.state === "disconnected") || (bootPending.current && isConnected) ||
-    (usesRtc && !isLive && liveState === "connecting")
-    ? VauxrState.CONNECTING
-    : voiceConflict || modeError ? VauxrState.ERROR
+  const deviceError = voiceConflict || modeError || realtime.error || ws.connectionError;
+  const deviceConnecting = enrollingBrowser || ws.state === "connecting" ||
+    (powerRequested && ws.state === "disconnected") || (usesRtc && !isLive && liveState === "connecting");
+  const deviceState = deviceError ? VauxrState.ERROR
+    : deviceConnecting ? VauxrState.CONNECTING
       : liveState !== "stopped" ? client.state
         : acceptPush.current ? VauxrState.ANNOUNCING
           : pipelineTurn && followUpListening && ws.state === "connected" ? VauxrState.FOLLOW_UP
@@ -915,6 +925,7 @@ function OwnerApp() {
                 if (!on) {
                   stopCalibration();
                   bootPending.current = false;
+                  bootAttempt.current?.abort();
                   setBootAt(null);
                 }
                 setPowerRequested(on);
@@ -924,9 +935,13 @@ function OwnerApp() {
                 setCompanionOpen(true);
               }}
               onPowerOn={() => {
+                bootHello.current = false;
                 bootPending.current = true;
                 playbackEnabled.current = typeof AudioContext === "function";
-                if (playbackEnabled.current) audio.preparePlayback();
+                if (playbackEnabled.current) {
+                  try { audio.preparePlayback("boot"); }
+                  catch { playbackEnabled.current = false; } // Audio failure must not block power-on.
+                }
               }}
               onDisconnect={() => client.disconnect()}
             />
@@ -954,6 +969,7 @@ function OwnerApp() {
             emulator
             deviceState={deviceState}
             bootAt={bootAt}
+            coldStart={bootPending.current && !isConnected}
             micMuted={micMuted}
             soundEffects={soundEffects}
             onSoundEffects={toggleSoundEffects}

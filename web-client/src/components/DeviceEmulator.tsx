@@ -24,6 +24,7 @@ const clickGapMs = 250;
 interface Props extends EmulatorWakeProps {
   state: VauxrState;
   bootAt: number | null;
+  coldStart?: boolean;
   mode: VauxrMode;
   disabled: boolean;
   powered: boolean;
@@ -124,7 +125,7 @@ export default function DeviceEmulator(props: Props) {
   return (
     <div className="voice-stage emulator-stage" data-state={props.state}>
       <div className="emulator-face">
-        <EmulatorRing controls={ring} state={props.state} mode={props.mode} powered={props.powered} muted={props.micMuted} bootAt={props.bootAt} />
+        <EmulatorRing controls={ring} state={props.state} mode={props.mode} powered={props.powered} muted={props.micMuted} bootAt={props.bootAt} coldStart={props.coldStart} />
         {props.pushToTalk && !stopping ? (
           <TalkButton emulatorFace disabled={props.disabled} active={false}
             onTalkStart={props.onStart} onTalkEnd={props.onEnd} />

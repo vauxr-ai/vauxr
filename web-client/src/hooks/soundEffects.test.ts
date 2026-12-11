@@ -29,3 +29,21 @@ it("suppresses only cue dispatch and leaves Pipeline PCM and output controls unt
   cues.forEach(port.cue);
   expect(base.cue.mock.calls.map(args => args[0])).toEqual(cues);
 });
+
+it("keeps the startup visual silent if effects are off or disabled while audio resumes", async () => {
+  const preparePlayback = vi.fn();
+  let finish!: () => void;
+  const scheduleBoot = vi.fn((allowed: () => boolean) =>
+    new Promise<number | null>(resolve => { finish = () => resolve(allowed() ? 123 : null); }));
+  let enabled = false;
+  const port = withSoundEffects({ preparePlayback, scheduleBoot } as unknown as AudioAdapter, () => enabled);
+  port.preparePlayback("boot");
+  expect(preparePlayback).toHaveBeenLastCalledWith(undefined);
+  enabled = true;
+  port.preparePlayback("boot");
+  expect(preparePlayback).toHaveBeenLastCalledWith("boot");
+  const pending = port.scheduleBoot!(() => true);
+  enabled = false;
+  finish();
+  expect(await pending).toBeNull();
+});

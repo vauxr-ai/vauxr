@@ -33,3 +33,15 @@ it("dims standby, advances the palette, and finishes before the next drop", () =
   expect(standbySeconds).toBeGreaterThan(3);
   expect(standbySeconds).toBeLessThan(4);
 });
+
+it("adds a narrow blue-white sheen and eases the tail to zero", () => {
+  const atLag = (lag: number) => lakeLight(1.74 * .4 - lag, .4, false);
+  const crest = atLag(.065);
+  const sheen = atLag(.065 - .60 * .36 / (2 * Math.PI));
+  expect(sheen[0]).toBeGreaterThan(crest[0]);
+  const near = lakeLight(1.98, 1.49, false)[3];
+  const nearer = lakeLight(1.98, 1.495, false)[3];
+  expect(near).toBeGreaterThan(0);
+  expect(nearer).toBeLessThan(near / 2);
+  expect(lakeLight(0, -.001, false)[3]).toBe(0);
+});

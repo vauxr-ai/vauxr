@@ -296,12 +296,16 @@ cap inside a 46 px radial diffuser with a subtle inner lip and soft smoked
 outer falloff. Keep the compact dock dimensions unchanged. Set twelve
 virtual LEDs behind one recessed smoked diffuser, with no
 individual dots or spill over the bezel. Keep the unlit channel visible in both
-themes and layouts. A red scan indicates connecting; the 1.5-second boot ripple
-starts with the first authenticated connection after Power On, even when Sound
-Effects are disabled. Automatic reconnect keeps the connecting indication but
-does not replay the chime or ripple.
+themes and layouts. Keep the diffuser dark while first powering on; show **Starting** in text.
+The 1.5-second boot ripple follows the chime's scheduled onset after the first
+authenticated connection, or starts silently when Sound Effects are disabled
+or playback is unavailable. Automatic reconnect keeps the red connecting scan
+but does not replay the chime or ripple. Connection errors retain their error
+indication during startup.
 Startup and standby launch damped, concentric lake crests from seeded points
 midway across the diffuser, shifting aqua → cerulean → violet → magenta.
+Keep troughs dark; add a narrow refracted sheen ahead of each broader crest
+and ease the wave train back into the unlit channel.
 Standby leaves a quiet pause between impacts, about 3.55 seconds apart.
 Retain the Pipeline rainbow sweep, organic Live wave, three purple processing
 lobes, blue speaking, orange follow-up, magenta announcement, steady red mute,

@@ -767,6 +767,87 @@ test("Chat opens at the latest message and follows only near the bottom", async 
   }
 });
 
+test("cold startup prewarms once, stays dark until hello, and reconnects silently", async ({ page, server }) => {
+  await page.addInitScript(() => {
+    const boot = { buffers: 0, starts: [] as number[] };
+    Object.assign(window, { boot });
+    const create = BaseAudioContext.prototype.createBuffer;
+    BaseAudioContext.prototype.createBuffer = function(channels, length, rate) {
+      if (length === 24000 && rate === 16000) boot.buffers++;
+      return create.call(this, channels, length, rate);
+    };
+    const start = AudioBufferSourceNode.prototype.start;
+    AudioBufferSourceNode.prototype.start = function(when, offset, duration) {
+      if (this.buffer?.length === 24000 && this.buffer.sampleRate === 16000)
+        boot.starts.push((when ?? 0) - this.context.currentTime);
+      if (duration !== undefined) start.call(this, when, offset, duration);
+      else if (offset !== undefined) start.call(this, when, offset);
+      else start.call(this, when);
+    };
+  });
+  let helloCount = 0;
+  let hello!: () => void;
+  let drop!: () => void;
+  let deny!: () => void;
+  await page.routeWebSocket(/\/device$/, ws => {
+    ws.onMessage(raw => {
+      if (typeof raw !== "string" || JSON.parse(raw).type !== "hello") return;
+      helloCount++;
+      hello = () => ws.send(JSON.stringify({ type: "hello" }));
+      drop = () => { void ws.close({ code: 1011 }); };
+      deny = () => ws.send(JSON.stringify({ type: "error", code: "UNAUTHORIZED", message: "Startup rejected" }));
+    });
+  });
+  await login(page, server);
+  const power = page.getByRole("switch", { name: "Power" });
+  const wheel = page.locator(".emulator-face");
+  const ring = wheel.locator(".emulator-ring canvas").first();
+  const lit = () => ring.evaluate((canvas: HTMLCanvasElement) => {
+    const pixels = canvas.getContext("2d")!.getImageData(0, 0, canvas.width, canvas.height).data;
+    return pixels.some((alpha, i) => i % 4 === 3 && alpha > 10);
+  });
+  const boot = () => page.evaluate(() => (window as unknown as { boot: { buffers: number; starts: number[] } }).boot);
+  await power.click();
+  await expect.poll(() => helloCount).toBe(1);
+  expect(await boot()).toEqual({ buffers: 1, starts: [] });
+  expect(await lit()).toBe(false);
+  const before = await wheel.boundingBox();
+  hello();
+  await expect.poll(async () => (await boot()).starts.length).toBe(1);
+  expect((await boot()).starts[0]).toBeGreaterThan(.02);
+  await expect.poll(lit).toBe(true);
+  const after = await wheel.boundingBox();
+  expect(after).toEqual(before);
+
+  drop();
+  await expect.poll(() => helloCount).toBe(2);
+  await expect.poll(lit).toBe(true); // Reconnect retains its red scan.
+  hello();
+  await expect.poll(lit).toBe(false);
+  expect((await boot()).starts).toHaveLength(1);
+
+  await power.click();
+  await expect(power).not.toBeChecked();
+  await power.click();
+  await expect.poll(() => helloCount).toBe(3);
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  hello();
+  await expect.poll(async () => (await boot()).starts.length).toBe(2);
+  // Allow the scheduled lead to elapse. Reduced motion still plays the cue,
+  // but must not paint any frames of the startup ripple.
+  await page.waitForTimeout(120);
+  expect(await lit()).toBe(false);
+
+  await power.click();
+  await expect(power).not.toBeChecked();
+  await power.click();
+  await expect.poll(() => helloCount).toBe(4);
+  deny();
+  await expect(page.getByText("Voice needs attention", { exact: true })).toBeVisible();
+  await expect.poll(lit).toBe(true);
+  expect((await boot()).starts).toHaveLength(2);
+});
+
 test("local sound effects stay off across reload without muting Pipeline voice", async ({ page, server }) => {
   await page.addInitScript(() => {
     const buffers: number[] = [];
