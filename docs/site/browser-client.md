@@ -112,7 +112,10 @@ you get by importing the package alone.
 
 The minimized Voice Assistant keeps Power, the LED-ring push button, and Mic
 mute available. Select **Expand Voice Assistant** to reach Chat, agent
-selection, and session status.
+selection, and session status. When you use **Talk** on an agent, the browser
+keeps compatible voice overrides. If they conflict, it switches to the agent's
+voice defaults only if those defaults can run on this browser. The browser's
+output gain and physical device settings are unchanged.
 
 In Pipeline mode, Chat keeps a bounded rolling history of spoken and typed
 messages and agent replies in the order they arrive.
@@ -128,7 +131,7 @@ the bottom to resume following.
 announcement playback, or Standby without switching to Thinking when
 transcripts arrive.
 
-Select **Show Log** to open the browser session log below the center workspace
+Select **Show log** to open the browser session log below the center workspace
 on desktop or at the bottom of the Voice Assistant on mobile. Use **Copy**,
 **Clear**, or **Close Log** in the header. Drag the top separator, or focus it
 and use the Up and Down arrow keys to resize.

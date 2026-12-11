@@ -511,6 +511,8 @@ class SpeechStore:
         device_id: str | None = None,
         agent_id: str | None = None,
         transport: str | None = None,
+        *,
+        inherit_if_incompatible: bool = False,
     ) -> None:
         if not isinstance(patch, dict):
             raise invalid(self.path, "selection", "expected a speech selection object")
@@ -657,6 +659,18 @@ class SpeechStore:
                 conflict = candidate.conflict(
                     identity, transport=transport if identity == device_id else None
                 )
+                if conflict and identity == device_id and inherit_if_incompatible:
+                    # Browser Play may inherit the new agent's voice, but must not
+                    # discard gain or commit a route that still cannot run.
+                    overrides = candidate.devices.get(identity, {})
+                    inherited = {key: value for key, value in overrides.items() if key == LIVE_GAIN_KEY}
+                    if inherited != overrides:
+                        if inherited:
+                            candidate.devices[identity] = inherited
+                        else:
+                            candidate.devices.pop(identity)
+                        conflict = candidate.conflict(identity, transport=transport)
+                        result["devices"] = candidate.devices
                 conflict = conflict or self._active_change(candidate, identity)
                 if conflict:
                     conflicts.append(f"{identity}: {conflict}")

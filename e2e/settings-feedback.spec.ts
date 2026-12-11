@@ -224,7 +224,7 @@ for (const width of [320, 390, 1440])
     await page
       .getByRole("button", { name: "Expand Voice Assistant" })
       .click();
-    await page.getByRole("button", { name: "Show Log" }).click();
+    await page.getByRole("button", { name: "Show log" }).click();
     await expect(page.getByRole("region", { name: "Log", exact: true })).toBeVisible();
     await capture("companion-diagnostics");
     await page.keyboard.press("Escape");

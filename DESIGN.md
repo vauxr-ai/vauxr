@@ -330,8 +330,8 @@ Advect, churn, and cool the seeded heat field across 64 wrapped angles and
 24 depth samples; blend it smoothly through the diffuser without a visible seam. Suppress
 both the hold arc and gesture animation on error or with reduced motion.
 An active turn stops without waiting for a gesture.
-Keyboard and assistive activation invoke the primary action directly; the
-expanded gesture menu provides untimed alternatives. The microphone mute stops listening and disables wake, without
+Keyboard and assistive activation invoke the primary action directly. Use the
+push control itself for timed gestures. The microphone mute stops listening and disables wake, without
 changing output volume. On-device **hey vauxr** is optional. When Chrome offers
 an English speech pack, use the compact amber warning callout with an explicit
 install button, visible progress, and Action as a fallback. Do not download
@@ -358,7 +358,10 @@ name **Message** and the placeholder **Message…**, with a paper-airplane submi
 control inside. Enter submits except during text composition. Disable send for
 blank text or a disconnected browser.
 
-Use a compact Show Log toggle rather than inline browser diagnostics. Dock the
+Use a fixed-size blue terminal icon rather than inline browser diagnostics.
+Label it **Show log** or **Hide log** and accent hover, press, and open without
+moving the control. Reserve the header status line when initially disconnected,
+but leave it blank. Dock the
 Log at the bottom of the center workspace on desktop, below the voice controls
 on mobile. Use Log and Monitor tabs without changing the pane size. Keep Copy
 and Clear on the Log tab and Close available on both. Auto-scroll only the

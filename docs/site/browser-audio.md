@@ -14,7 +14,7 @@ audio in order and catches up by shortening sustained incoming quiet, based on
 an adaptive noise floor. It passes audio through directly once the backlog is
 empty.
 
-In the Voice Assistant, **Show Log → Monitor** displays local microphone RMS,
+In the Voice Assistant, **Show log → Monitor** displays local microphone RMS,
 noise floor, quiet threshold and queued duration. The lag indicator labels
 whether the buffer is Filling, Holding, Draining or Idle. Recent readings
 stay visible across tab switches; inactive microphone periods leave gaps.

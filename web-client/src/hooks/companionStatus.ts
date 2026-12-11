@@ -25,7 +25,7 @@ export function companionStatus({
     label = `Connection failed · Mic ${capturing ? "active" : "off"}`;
   else if (enrolling || state === "connecting")
     label = `Connecting · Mic ${capturing ? "active" : "off"}`;
-  else if (!connected) label = "Disconnected · Mic off";
+  else if (!connected) return "";
   else if (realtime === "connecting") label = canSpeakWhileConnecting ? "You can start speaking" : "Connecting microphone";
   else if (realtime === "playback") label = "Live reply · Mic off";
   else if (realtime === "standby") label = "Standby · Voice input paused";

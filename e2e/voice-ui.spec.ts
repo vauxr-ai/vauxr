@@ -74,7 +74,7 @@ for (const width of [390, 1280]) {
     const mute = panel.getByRole("button", { name: /^(Mute|Unmute) microphone$/ });
     const sfx = panel.getByRole("button", { name: "Disable sound effects" });
     await expect(sfx).toHaveAttribute("aria-pressed", "true");
-    const log = page.getByRole("button", { name: "Show Log" });
+    const log = page.getByRole("button", { name: "Show log" });
     const top = (locator: typeof push) => locator.evaluate(el => el.getBoundingClientRect().top);
     const face = panel.locator(".emulator-face");
     const ring = panel.locator(".emulator-ring");
@@ -365,12 +365,7 @@ test("Power stays in the upper-right and Action recognizes physical-style gestur
   await expect(action).toBeEnabled();
   await expect.poll(() => page.evaluate(() => (window as any).voiceTest.tracks.length)).toBe(0);
 
-  const menu = page.getByText("Action gestures", {exact: true});
-  await menu.focus();
-  await page.keyboard.press("Enter");
-  await page.getByRole("button", {name: "Double press", exact: true}).focus();
-  await page.keyboard.press("Enter");
-  await expect.poll(() => gestures.slice()).toEqual(["double_press", "triple_press", "long_press", "double_press"]);
+  await expect(page.getByText("Action gestures", {exact: true})).toHaveCount(0);
   await action.focus();
   await page.keyboard.press("Space");
   await expect(page.getByRole("button", {name: "Action: Stop listening"})).toBeEnabled();
@@ -540,7 +535,7 @@ test("local speech pack requires an explicit install and respects mute while dow
   await expect(panel.getByText(/wake word ready · Say “hello computer”/)).toBeVisible();
   expect(await stats()).toMatchObject({ installs: 3, starts: 1, remoteStarts: 0 });
   await page.setViewportSize({ width: 1280, height: 844 });
-  await page.getByRole("button", { name: "Show Log" }).click();
+  await page.getByRole("button", { name: "Show log" }).click();
   const log = page.getByRole("region", { name: "Log", exact: true });
   await expect(log).toContainText("install() rejected: NotAllowedError: Installation blocked");
   await expect(log).toContainText("install() returned false; availability: downloadable");
@@ -551,7 +546,7 @@ test("Log docks in the center on desktop and below Voice Assistant controls on m
   await page.setViewportSize({ width: 1280, height: 844 });
   await login(page, server);
   const assistant = page.locator("#voice-companion");
-  const toggle = assistant.getByRole("button", { name: "Show Log" });
+  const toggle = assistant.getByRole("button", { name: "Show log" });
   const log = page.getByRole("region", { name: "Log", exact: true });
   await expect(log).toHaveCount(0);
   if (!(await toggle.isVisible())) await page.getByRole("button", { name: "Expand Voice Assistant" }).click();
@@ -563,7 +558,10 @@ test("Log docks in the center on desktop and below Voice Assistant controls on m
   await toggle.click();
   const close = log.getByRole("button", { name: "Close Log" });
   await expect(close).toBeFocused();
-  for (const button of [close, assistant.getByRole("button", { name: "Collapse Voice Assistant" })]) {
+  const hideToggle = assistant.getByRole("button", { name: "Hide log" });
+  await expect(hideToggle).toHaveAttribute("aria-expanded", "true");
+  await expect(hideToggle).toHaveAttribute("title", "Hide log");
+  for (const button of [hideToggle, close, assistant.getByRole("button", { name: "Collapse Voice Assistant" })]) {
     const icon = button.locator('svg[viewBox="0 0 16 16"][aria-hidden="true"]');
     await expect(icon).toHaveCSS("display", "block");
     const buttonBox = (await button.boundingBox())!;
@@ -657,7 +655,7 @@ test("Monitor reads local idle calibration only with permission and clears on mu
   await login(page, server);
   await page.getByRole("switch", { name: "Power", checked: false }).click();
   await expect(page.getByRole("switch", {name: "Power", checked: true})).toBeVisible();
-  await page.getByRole("button", { name: "Show Log" }).click();
+  await page.getByRole("button", { name: "Show log" }).click();
   await page.getByRole("tab", { name: "Monitor" }).click();
   const monitor = page.getByRole("tabpanel", { name: "Monitor" });
   await expect(monitor.getByText("—")).toHaveCount(4);

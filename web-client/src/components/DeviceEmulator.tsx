@@ -109,10 +109,6 @@ export default function DeviceEmulator(props: Props) {
   const cancelPress = (event: PointerEvent<HTMLButtonElement>) => {
     if (pending.current.pointer === event.pointerId) reset();
   };
-  const explicitGesture = (gesture: DeviceGesture) => {
-    reset();
-    emitGesture(gesture);
-  };
   const label = props.state === VauxrState.CONNECTING && stopping ? "Cancel startup"
     : props.state === VauxrState.PROCESSING ? "Cancel processing" :
     [VauxrState.SPEAKING, VauxrState.ANNOUNCING].includes(props.state) ? "Stop reply" :
@@ -168,14 +164,6 @@ export default function DeviceEmulator(props: Props) {
           <Icon name={props.soundEffects ? "music-note" : "music-note-off"} />
         </button>
       </div>
-      <details className="emulator-gestures" key={String(props.powered)} aria-hidden={!props.powered || undefined}>
-        <summary>Action gestures</summary>
-        <div>
-          <button type="button" onClick={() => explicitGesture("double_press")}>Double press</button>
-          <button type="button" onClick={() => explicitGesture("triple_press")}>Triple press</button>
-          <button type="button" onClick={() => explicitGesture("long_press")}>Long press</button>
-        </div>
-      </details>
       <EmulatorWake wakeStatus={props.micMuted ? undefined : props.wakeStatus}
         wakePack={props.micMuted ? undefined : props.wakePack} />
     </div>

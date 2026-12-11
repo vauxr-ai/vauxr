@@ -78,6 +78,7 @@ function OwnerApp() {
   const [activeSection, setActiveSection] = useState<SectionId>("agents");
   const [companionOpen, setCompanionOpen] = useState(false);
   const [logOpen, setLogOpen] = useState(false);
+  const logToggleLabel = logOpen ? "Hide log" : "Show log";
   const logToggle = useRef<HTMLButtonElement>(null);
   const mobile = useSyncExternalStore(subscribeMobileWorkspace, isMobileWorkspace, () => false);
   const changeCompanionOpen = useCallback((open: boolean) => {
@@ -728,8 +729,15 @@ function OwnerApp() {
     void ownerFetch("/api/companion/select", {
       method: "POST",
       headers: { "X-Vauxr-Browser": credential.current },
-      body: JSON.stringify({ browser_id: deviceId, agent_id: talkTarget.id }),
-    }).then(jsonResponse).then(() => {
+      body: JSON.stringify({ browser_id: deviceId, agent_id: talkTarget.id, inherit_if_incompatible: true }),
+    }).then(response => {
+      if (response.status === 409) {
+        setTalkError("Unable to switch. Stop any active conversation and confirm this browser supports the selected agent’s voice mode.");
+        return false;
+      }
+      return jsonResponse(response).then(() => true);
+    }).then(selected => {
+      if (!selected) return;
       setModeBusy(true);
       setDeviceRoute(talkTarget);
       setPipelineChat([]);
@@ -737,7 +745,7 @@ function OwnerApp() {
       window.dispatchEvent(new Event("agent-route-changed"));
       window.dispatchEvent(new CustomEvent("speech-settings-changed", {detail: {source: "talk", deviceId}}));
     }).catch(() => {
-      setTalkError("Unable to switch. Resolve browser voice override conflicts in Devices, then retry.");
+      setTalkError("Unable to switch agents. Refresh the browser and try again.");
     }).finally(() => {
       switching.current = false;
       setTalkBusy(false);
@@ -1019,9 +1027,14 @@ function OwnerApp() {
             onInterrupt={handleInterrupt}
           />
           {companionOpen && <button type="button" className="companion-log-toggle focus-ring" ref={logToggle}
+            aria-label={logToggleLabel} title={logToggleLabel}
             aria-expanded={logOpen} aria-controls={logOpen ? "browser-session-log" : undefined}
             onClick={() => setLogOpen(value => !value)}>
-            {logOpen ? "Hide Log" : "Show Log"}
+            <svg viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor"
+              strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+              <rect x="1.5" y="2.5" width="13" height="11" rx="2" />
+              <path d="m4.5 5.5 2 2-2 2m4 0h3" />
+            </svg>
           </button>}
         </Companion>
       }

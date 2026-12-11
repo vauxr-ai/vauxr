@@ -8,7 +8,7 @@ button available if wake is unsupported or microphone permission is denied.
 
 In supported Chrome, select **Hands-Free**. Both WebRTC modes select it automatically. If
 Chrome offers its on-device English speech pack, click **Install English speech
-pack**. Nothing downloads automatically. **Show Log** reports the install
+pack**. Nothing downloads automatically. **Show log** reports the install
 outcome; Action remains available while the download is running or if it fails.
 
 Say **hey vauxr**, or change the phrase under **Wake phrase**. The preference
