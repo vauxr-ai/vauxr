@@ -664,7 +664,7 @@ def attach_http_routes(app: web.Application) -> None:
     from vauxr.telemetry.http import attach_telemetry
     attach_telemetry(app, transport_boundary)
     attach_owner(app)
-    from vauxr.web.companion import attach_companion
+    from vauxr.web.voice_assistant import attach_companion
 
     attach_companion(app, transport_boundary)
     from vauxr.agents.support import attach_support

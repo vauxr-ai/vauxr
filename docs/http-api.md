@@ -180,7 +180,7 @@ contracts instead of duplicating their schemas.
 | GET, POST | `/api/support` | [Support installation/configuration](../src/vauxr/agents/support.py) |
 | GET, POST | `/api/local-agents`, `/api/local-agents/{agent_id}/runtime` | [Local agent configuration/runtime](../src/vauxr/agents/local.py) |
 | DELETE | `/api/local-agents/{agent_id}` | Same local-agent handler |
-| POST | `/api/companion/{action}` | [Companion](../src/vauxr/web/companion.py): `select`, `chat`; also needs `X-Vauxr-Browser` credential and matching `browser_id` |
+| POST | `/api/companion/{action}` | [Voice Assistant](../src/vauxr/web/voice_assistant.py): `select`, `chat`; also needs `X-Vauxr-Browser` credential and matching `browser_id` |
 
 The optional realtime application registers POST at the configured offer path
 (default `/device/webrtc/offer`); [realtime/app.py](../src/vauxr/realtime/app.py) authenticates
