@@ -17,7 +17,7 @@ const MOBILE_QUERY = "(max-width: 760px)";
 const FOCUSABLE =
   'button:not(:disabled), input:not(:disabled), textarea:not(:disabled), select:not(:disabled), summary, [tabindex="0"]';
 
-export default function Companion({
+export default function Assistant({
   open,
   onOpen,
   route,

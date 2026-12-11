@@ -799,7 +799,7 @@
       "web-client/src/auth/OwnerGate.tsx",
       "web-client/src/auth/api.ts",
       "web-client/src/components/ProviderSettings.tsx",
-      "web-client/src/components/CompanionControls.tsx",
+      "web-client/src/components/AssistantControls.tsx",
       "web-client/src/components/AddAgent.tsx",
       "web-client/src/components/VoiceSample.tsx"
     ],

@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import CompanionControls from "./CompanionControls";
+import AssistantControls from "./AssistantControls";
 import { setCsrf } from "../auth/api";
 
 const credential = () => "browser-private";
@@ -28,14 +28,14 @@ test("sends real text operation with browser proof, shows response and never req
   const user = userEvent.setup();
   const getUserMedia = vi.fn();
   vi.stubGlobal("navigator", { mediaDevices: { getUserMedia } });
-  const { rerender } = render(<CompanionControls {...props} connected={false} />);
+  const { rerender } = render(<AssistantControls {...props} connected={false} />);
   const input = screen.getByLabelText("Message");
   expect(input).not.toBeVisible();
   await user.click(screen.getByText("Chat", { exact: true }));
   const send = screen.getByRole("button", { name: "Send text" });
   expect(input).toBeDisabled();
   expect(send).toBeDisabled();
-  rerender(<CompanionControls {...props} transcript={[{ id: "old", text: "Previous transcript" }]} />);
+  rerender(<AssistantControls {...props} transcript={[{ id: "old", text: "Previous transcript" }]} />);
   expect(screen.getByRole("list", { name: "Conversation transcript" })).toHaveTextContent("Previous transcript");
   await user.type(input, "  ");
   expect(send).toBeDisabled();

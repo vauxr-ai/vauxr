@@ -12,7 +12,7 @@ interface Props {
   onTextTurn?: (role: "user" | "assistant", text: string, typed: boolean) => void;
 }
 
-export default function CompanionControls({ browserId, credential, connected, transcript = [], onTextTurn }: Props) {
+export default function AssistantControls({ browserId, credential, connected, transcript = [], onTextTurn }: Props) {
   const [chatBusy, setChatBusy] = useState(false);
   const [text, setText] = useState("");
   const [sentText, setSentText] = useState("");

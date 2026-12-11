@@ -19,8 +19,8 @@ import {
   type BrowserVoice, type BrowserVoiceChange,
 } from "./browserVoice";
 import { AppearanceProvider } from "./components/Appearance";
-import CompanionControls, { type ChatLine } from "./components/CompanionControls";
-import Companion from "./components/Companion";
+import AssistantControls, { type ChatLine } from "./components/AssistantControls";
+import Assistant from "./components/Assistant";
 import { companionStatus } from "./hooks/companionStatus";
 import { useActiveRoute } from "./hooks/useActiveRoute";
 import LogPane from "./components/LogPane";
@@ -917,7 +917,7 @@ function OwnerApp() {
         </div>
       }
       talk={
-        <Companion
+        <Assistant
           open={companionOpen}
           onOpen={changeCompanionOpen}
           log={mobile ? logPane : undefined}
@@ -960,7 +960,7 @@ function OwnerApp() {
           )}
         >
           {talkError && <p role="alert">{talkError}</p>}
-          <CompanionControls key={`${connectionEpoch}:${route.id}:${talkTarget?.id ?? ""}`}
+          <AssistantControls key={`${connectionEpoch}:${route.id}:${talkTarget?.id ?? ""}`}
             browserId={deviceId} credential={browserCredential}
             connected={isConnected && !talkTarget} transcript={transcriptLines}
             onTextTurn={isLive ? undefined : appendPipelineChat} />
@@ -1039,7 +1039,7 @@ function OwnerApp() {
               <path d="m4.5 5.5 2 2-2 2m4 0h3" />
             </svg>
           </button>}
-        </Companion>
+        </Assistant>
       }
     />
   );
