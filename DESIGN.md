@@ -547,3 +547,9 @@ Long agent names retain their full stored/accessibility text and hover title; vo
 Agent overflow actions use native currentColor SVGs at the shared 20px size: Voice pipeline is a wide flanged warp pipe; Runtime settings combines two gears with circular loop arrows. Labels, focus behavior and actions remain unchanged in both themes.
 
 Agents places Add Agent beside the page title in a single centered header row on phone and desktop, above the description and visible divider.
+
+### Agent selection and wake words
+
+Device details use wrapping avatar tiles with native checkboxes to configure Available agents. Only selected tiles show a Default control, and only when there is more than one selection. The Voice pipeline opens below the tiles in a dialog showing the effective Pipeline or Live configuration.
+
+The green Talk button on an agent row opens Voice Assistant for that agent without powering it on. The assistant header shows the current agent’s avatar and name as display-only identity. Configure each agent’s browser-local Wake word from its overflow menu; wake detection listens for the current agent’s phrase only.

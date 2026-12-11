@@ -1,3 +1,5 @@
+import { WakePhrase } from "./EmulatorWake";
+import { loadWakePhrase, saveWakePhrase } from "../hooks/localWakeWord";
 import { ownerFetch } from "../auth/api";
 import SupportSettings from "./SupportSettings";
 import IntegrationMetadata from "./IntegrationMetadata";
@@ -36,9 +38,10 @@ function positionDeleteTooltip(trigger: HTMLElement, pointer?: {x: number; y: nu
 
 export default function AgentsPanel({
   refreshVersion = 0,
-  browserDeviceId, browserConnected = false, browserCredential,
+  browserDeviceId, browserConnected = false, browserCredential, onTalk, talkBusy, onWakePhraseChange,
 }: {
   refreshVersion?: number;
+  onTalk?: (agent: ApiAgent) => void; talkBusy?: boolean; onWakePhraseChange?: (agentId: string) => void;
   browserDeviceId?: string; browserConnected?: boolean; browserCredential?: () => string | null;
 }) {
   const api = useAgents();
@@ -53,6 +56,8 @@ export default function AgentsPanel({
   const [deleting,setDeleting]=useState(false);
   const voiceReturnFocus = useRef<HTMLElement>(null);
   const [voiceId, setVoiceId] = useState("");
+  const [wakeId, setWakeId] = useState("");
+  const wakeReturnFocus = useRef<HTMLElement | null>(null);
   const avatarReturnFocus = useRef<HTMLButtonElement>(null);
   const diagnosticsReturnFocus = useRef<HTMLElement>(null);
   const [avatarOpen, setAvatarOpen] = useState(false);
@@ -67,6 +72,7 @@ export default function AgentsPanel({
   const [selectedId, setSelectedId] = useState("");
   const [nameDraft, setNameDraft] = useState("");
   const [saved, setSaved] = useState("");
+  const wakeAgent = agents.find(agent => agent.id === wakeId);
   const voiceAgent = agents.find(agent => agent.id === voiceId);
   const diagnostics = agents.find(agent => agent.id === diagnosticsId);
   const deletingAgent = agents.find(agent=>agent.id === deleteId);
@@ -233,6 +239,10 @@ export default function AgentsPanel({
                   </p>
                 </div>
                 {agent.chat_only && <span className="pill">Chat-only · no voice</span>}
+                {onTalk && <button type="button" className="agent-talk focus-ring" aria-label={`Talk with ${agent.name}`}
+                  title={`Talk with ${agent.name}`} disabled={talkBusy} onClick={() => onTalk(agent)}>
+                  <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="currentColor" d="M8 4v16l13-8z" /></svg>
+                </button>}
                 {agent.active && <span className="pill">Default</span>}
                 {!agent.active && <button
                   className="agent-route-action agent-default-action"
@@ -257,6 +267,8 @@ export default function AgentsPanel({
                 }}>⋯</summary><div className="agent-actions-list">
                 <button className="agent-route-action" aria-label={`Voice pipeline for ${agent.name}`}
                   onClick={event => {(voiceReturnFocus as {current: HTMLElement | null}).current = dismissActionMenu(event.currentTarget); setVoiceId(agent.id);}}><Icon name="voice-pipeline" size={20}/>Voice pipeline</button>
+                <button type="button" className="agent-route-action" aria-label={`Wake word for ${agent.name}`}
+                  onClick={event => { wakeReturnFocus.current = dismissActionMenu(event.currentTarget); setWakeId(agent.id); }}><Icon name="mic" size={20}/>Wake word</button>
                 <button className="agent-route-action" aria-label={`Runtime settings for ${agent.name}`} title="Agent runtime settings"
                   onClick={event => { (diagnosticsReturnFocus as {current: HTMLElement | null}).current = dismissActionMenu(event.currentTarget); setError(""); setDiagnosticsId(agent.id); }}><Icon name="agent-runtime" size={20}/>Runtime settings</button>
                 <span className="agent-action-tooltip-trigger"
@@ -294,7 +306,7 @@ export default function AgentsPanel({
         </div>
       </Modal>}
       {deletingAgent && <Modal title="Delete agent" returnFocus={deleteReturnFocus} onClose={()=>{if(!deleting)setDeleteId("");}}>
-        <p>Delete <strong>{deletingAgent.name}</strong>? Assigned devices will use the default agent.</p>
+        <p>Delete <strong>{deletingAgent.name}</strong>? Assigned devices will use their next available agent or the server default.</p>
         {deleteError && <p role="alert">{deleteError}</p>}
         {deleting && <p role="status">Deleting agent…</p>}
         <div className="modal-actions"><button type="button" disabled={deleting} onClick={()=>setDeleteId("")}>Cancel</button>
@@ -304,6 +316,14 @@ export default function AgentsPanel({
           catch(err){setDeleteError(err instanceof Error?err.message:"Unable to delete agent. Refresh and retry.");}
           finally {setDeleting(false);}
         }}>{deleting?"Deleting…":"Delete agent"}</button></div>
+      </Modal>}
+      {wakeAgent && <Modal title="Wake word" returnFocus={wakeReturnFocus} onClose={() => setWakeId("")}>
+        <p>Set the phrase this browser uses when talking with <strong>{wakeAgent.name}</strong>. Wake detection requires Chrome’s on-device English speech pack; the Action button still works without it.</p>
+        <WakePhrase key={wakeAgent.id} phrase={loadWakePhrase(wakeAgent.id)} save={phrase => {
+          saveWakePhrase(phrase, wakeAgent.id);
+          onWakePhraseChange?.(wakeAgent.id);
+          setWakeId("");
+        }} />
       </Modal>}
       {voiceAgent && <Modal title="Voice pipeline" className="agent-detail-modal agent-detail agent-voice-modal"
         returnFocus={voiceReturnFocus} onClose={() => setVoiceId("")}>

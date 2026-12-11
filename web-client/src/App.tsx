@@ -1,9 +1,10 @@
+import type { ApiAgent } from "./hooks/useAgents";
 import { VauxrClient, VauxrState } from "@vauxr/sdk";
-import { loadWakePhrase, localWakeWord, saveWakePhrase } from "./hooks/localWakeWord";
+import { loadWakePhrase, localWakeWord } from "./hooks/localWakeWord";
 import { useBrowserWake } from "./hooks/useBrowserWake";
 import "./hooks/realtimeDiagnostics";
 import { ABORT_MESSAGE } from "./hooks/voiceProtocol";
-import { ownerFetch } from "./auth/api";
+import { jsonResponse, ownerFetch } from "./auth/api";
 import { SpeechSegmenter } from "./hooks/speechSegmenter";
 import { useMicHistory } from "./hooks/micHistory";
 import { useMicCalibration } from "./hooks/useMicCalibration";
@@ -98,7 +99,13 @@ function OwnerApp() {
   const [voiceConflict, setVoiceConflict] = useState("");
   const [chatOnly, setChatOnly] = useState(false);
   const [availableVoiceModes, setAvailableVoiceModes] = useState<BrowserVoice["mode"][]>(["pipeline", "live"]);
-  const [deviceRoute, setDeviceRoute] = useState("");
+  const [deviceRoute, setDeviceRoute] = useState<Pick<ApiAgent, "id" | "name" | "avatar_url" | "avatar_revision">>();
+  const route = deviceRoute ?? activeRoute;
+  const [talkTarget, setTalkTarget] = useState<ApiAgent>();
+  const [talkBusy, setTalkBusy] = useState(false);
+  const [talkError, setTalkError] = useState("");
+  const companionClose = useRef<HTMLButtonElement>(null);
+  const switching = useRef(false);
   const modeRequest = useRef(0);
   const segmenter = useRef(new SpeechSegmenter());
   const acceptPlayback = useRef(false);
@@ -173,7 +180,8 @@ function OwnerApp() {
     setSoundEffects(enabled);
     saveSoundEffects(enabled);
   };
-  const [wakePhrase, setWakePhrase] = useState(loadWakePhrase);
+  const [, bumpWakePhrase] = useState(0);
+  const wakePhrase = loadWakePhrase(route.id);
   const wakePhraseRef = useRef(wakePhrase);
   wakePhraseRef.current = wakePhrase;
   const [inputLevel, setInputLevel] = useState(0);
@@ -414,7 +422,7 @@ function OwnerApp() {
       credential.current = token;
       offerUrl.current = undefined;
       setModeLoaded(false);
-      setDeviceRoute("");
+      setDeviceRoute(undefined);
       setConnectionEpoch((epoch) => epoch + 1);
       setWsUrl(url);
 
@@ -484,10 +492,8 @@ function OwnerApp() {
         );
         setVoiceConflict(policy?.conflict || "");
         setDeviceRoute(
-          policy?.agents?.find(
-            (agent: { id: string; name: string }) =>
-              agent.id === policy.agent_id,
-          )?.name || (policy?.assigned ? "Assigned agent unavailable" : ""),
+          policy?.agents?.find((agent: ApiAgent) => agent.id === policy.agent_id)
+          ?? (policy?.assigned ? {id: "", name: "Assigned agent unavailable"} : undefined),
         );
         if (policy?.conflict) stopVoiceRef.current();
         const current = voiceRef.current;
@@ -712,6 +718,31 @@ function OwnerApp() {
   const isConnected = (CONNECTED_STATES as readonly string[]).includes(
     ws.state,
   );
+  useEffect(() => {
+    if (!talkTarget || !isConnected || !deviceId || switching.current) return;
+    switching.current = true;
+    setTalkBusy(true);
+    stopVoiceRef.current();
+    void ownerFetch("/api/companion/select", {
+      method: "POST",
+      headers: { "X-Vauxr-Browser": credential.current },
+      body: JSON.stringify({ browser_id: deviceId, agent_id: talkTarget.id }),
+    }).then(jsonResponse).then(() => {
+      setModeBusy(true);
+      setDeviceRoute(talkTarget);
+      setPipelineChat([]);
+      setTranscript("");
+      window.dispatchEvent(new Event("agent-route-changed"));
+      window.dispatchEvent(new CustomEvent("speech-settings-changed", {detail: {source: "talk", deviceId}}));
+    }).catch(() => {
+      setTalkError("Unable to switch. Resolve browser voice override conflicts in Devices, then retry.");
+    }).finally(() => {
+      switching.current = false;
+      setTalkBusy(false);
+      setTalkTarget(undefined);
+    });
+  }, [deviceId, isConnected, talkTarget]);
+
   const [bootAt, setBootAt] = useState<number | null>(null);
   const playbackEnabled = useRef(false);
   const bootPending = useRef(false);
@@ -742,7 +773,7 @@ function OwnerApp() {
     if (typeof AudioContext === "function") { audio.preparePlayback(); audio.cue("wake"); }
     void handleTalkStart();
   };
-  const canArmWake = isConnected && modeLoaded && !modeBusy && !chatOnly && !voiceConflict &&
+  const canArmWake = isConnected && !talkTarget && modeLoaded && !modeBusy && !chatOnly && !voiceConflict &&
     !micMuted && ws.state === "connected" && !talking && !followUpListening && !acceptPush.current &&
     !pushToTalk &&
     (realtime.state === "stopped" || realtime.state === "standby");
@@ -847,7 +878,18 @@ function OwnerApp() {
               />
             </>
           ) : (
-            <AgentsPanel refreshVersion={agentsRefreshVersion} browserDeviceId={deviceId} browserConnected={isConnected} browserCredential={browserCredential} />
+            <AgentsPanel refreshVersion={agentsRefreshVersion} browserDeviceId={deviceId} browserConnected={isConnected} browserCredential={browserCredential}
+              talkBusy={talkBusy} onTalk={agent => {
+                setTalkError("");
+                setTalkTarget(agent);
+                setCompanionOpen(true);
+                if (companionOpen) companionClose.current?.focus();
+              }} onWakePhraseChange={agentId => {
+                if (agentId === route.id) {
+                  client.disarmWake();
+                  bumpWakePhrase(version => version + 1);
+                }
+              }} />
           )}
 
         </div>
@@ -857,7 +899,9 @@ function OwnerApp() {
           open={companionOpen}
           onOpen={changeCompanionOpen}
           log={mobile ? logPane : undefined}
-          route={deviceRoute || activeRoute}
+          closeRef={companionClose}
+          route={route.name}
+          avatar={route.id ? {url: route.avatar_url, revision: route.avatar_revision} : undefined}
           state={chatOnly ? "Chat-only · Voice unavailable" : voiceStatus}
           connection={powerSlot => (
             <ConfigPanel
@@ -888,11 +932,12 @@ function OwnerApp() {
             />
           )}
         >
-          <CompanionControls browserId={deviceId} credential={browserCredential}
-            connected={isConnected} transcript={transcriptLines}
-            onTextTurn={isLive ? undefined : appendPipelineChat}
-            epoch={connectionEpoch}
-            onSwitch={stopVoice} />
+          {talkTarget && !isConnected && <p role="status">Power on Voice Assistant to talk with {talkTarget.name}.</p>}
+          {talkError && <p role="alert">{talkError}</p>}
+          <CompanionControls key={`${connectionEpoch}:${route.id}:${talkTarget?.id ?? ""}`}
+            browserId={deviceId} credential={browserCredential}
+            connected={isConnected && !talkTarget} transcript={transcriptLines}
+            onTextTurn={isLive ? undefined : appendPipelineChat} />
           {micUnavailable && !chatOnly && <MicWarning />}
           {(voiceConflict ||
             modeError ||
@@ -914,18 +959,8 @@ function OwnerApp() {
             onSoundEffects={toggleSoundEffects}
             wakeStatus={wake.message}
             wakePack={wake.pack}
-            wakeSettings={wake.settingsSupported ? {
-              available: wake.settingsAvailable,
-              phrase: wakePhrase,
-              save: phrase => {
-                if (phrase === wakePhrase) return;
-                client.disarmWake();
-                saveWakePhrase(phrase);
-                setWakePhrase(phrase);
-              },
-            } : undefined}
             onMicMute={handleMicMute}
-            onAction={handleAction}
+            onAction={() => { if (!talkTarget) handleAction(); }}
             onActionPress={() => { if (typeof AudioContext === "function") audio.preparePlayback(); }}
             onGesture={gesture => {
               client.button(gesture);

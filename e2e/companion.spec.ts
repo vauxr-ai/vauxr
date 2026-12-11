@@ -32,10 +32,17 @@ for (const width of [375, 390, 1366]) for (const theme of ["light", "dark"]) {
     let sockets = 0;
     page.on("websocket", () => sockets++);
     await closeAgentDetail(page);
-    await page.getByRole("switch", { name: "Power", checked: false }).click();
     const companion = page.locator("#voice-companion");
-    await expect(companion.getByLabel("Conversation agent")).toBeEnabled();
-    await companion.getByLabel("Conversation agent").selectOption(`int_${request.request_id}`);
+    await page.getByRole("button", {name:"Talk with Household companion with a long visible name",exact:true}).click();
+    const power = companion.getByRole("switch", {name:"Power", checked:false});
+    await expect(power).toBeVisible();
+    await expect(companion.getByRole("button", {name:"Collapse Voice Assistant"})).toBeFocused();
+    expect(sockets).toBe(0);
+    expect(await page.evaluate(() => (window as any).micCalls)).toBe(0);
+    const selected = page.waitForResponse(response => response.url().endsWith("/api/companion/select"));
+    await power.click();
+    expect((await selected).ok()).toBeTruthy();
+    await expect(companion.locator(".companion-route h2")).toHaveText("Household companion with a long visible name");
     const push = companion.getByRole("button", { name: /^(Action: Wake device|Hold to Talk)$/ });
     await expect(push).toHaveText("push");
     const labelStyle = () => push.evaluate(button => {
@@ -45,7 +52,7 @@ for (const width of [375, 390, 1366]) for (const theme of ["light", "dark"]) {
     const expandedLabelStyle = await labelStyle();
     await companion.getByRole("button", { name: "Collapse Voice Assistant", exact: true }).click();
     await expect(companion.getByRole("heading")).toHaveCount(0);
-    await expect(companion.getByLabel("Conversation agent")).toBeHidden();
+    await expect(companion.getByRole("combobox", {name:"Conversation agent"})).toHaveCount(0);
     await expect(companion.getByText("Chat", { exact: true })).toBeHidden();
     await expect(companion.getByRole("button")).toHaveCount(4);
     await expect(companion.getByRole("switch")).toHaveCount(1);
@@ -111,7 +118,7 @@ for (const width of [375, 390, 1366]) for (const theme of ["light", "dark"]) {
     if (artifacts) await page.screenshot({ path: resolve(artifacts, `companion-${width}-${theme}-saved.png`) });
     await closeAgentDetail(page);
     await page.getByRole("button", { name: "Expand Voice Assistant", exact: true }).click();
-    await expect(companion.getByLabel("Conversation agent")).toHaveValue(`int_${request.request_id}`);
+    await expect(companion.locator(".companion-route h2")).toHaveText("Kitchen helper");
     await page.getByRole("switch", { name: "Power", checked: true }).click();
     await closeAgentDetail(page);
     await page.getByRole("switch", { name: "Power", checked: false }).click();

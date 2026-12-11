@@ -1,3 +1,4 @@
+import { talkWithAgent } from "./auth-fixture";
 import {openAgentAction} from "./auth-fixture";
 import { writeFileSync } from "node:fs";
 import { resolve } from "node:path";
@@ -17,8 +18,8 @@ for (const width of [390, 1366]) test(`built-in Support is independent and hones
   await closeAgentDetail(page);
   await page.getByRole("switch", { name: "Power", checked: false }).click();
   const companion = page.locator("#voice-companion");
-  await expect(companion.getByLabel("Conversation agent")).toBeEnabled();
-  await companion.getByLabel("Conversation agent").selectOption("vauxr-support");
+  await expect(page.getByRole("switch", {name: "Power", checked: true})).toBeVisible();
+  await talkWithAgent(page, "vauxr-support");
   const input = companion.getByRole("textbox", { name: "Message" });
   const send = companion.getByRole("button", { name: "Send text", exact: true });
   await expect(input).toBeHidden();

@@ -1,10 +1,13 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import AgentAvatar from "./AgentAvatar";
+import { useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import CloseButton from "./CloseButton";
 
 interface Props {
   open: boolean;
   onOpen: (open: boolean) => void;
   route: string;
+  closeRef?: RefObject<HTMLButtonElement>;
+  avatar?: {url?: string; revision?: string};
   state: string;
   connection: ReactNode | ((powerSlot: HTMLDivElement | null) => ReactNode);
   children: ReactNode;
@@ -18,6 +21,8 @@ export default function Companion({
   open,
   onOpen,
   route,
+  closeRef,
+  avatar,
   state,
   connection,
   children,
@@ -27,7 +32,8 @@ export default function Companion({
   const [powerSlot, setPowerSlot] = useState<HTMLDivElement | null>(null);
   const panel = useRef<HTMLElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
-  const close = useRef<HTMLButtonElement>(null);
+  const defaultClose = useRef<HTMLButtonElement>(null);
+  const close = closeRef ?? defaultClose;
 
   useEffect(() => {
     const media = window.matchMedia?.(MOBILE_QUERY);
@@ -83,7 +89,7 @@ export default function Companion({
       // The opener is remounted when the close button is replaced.
       (trigger.current ?? (previous?.isConnected ? previous : null))?.focus();
     };
-  }, [open, onOpen]);
+  }, [open, onOpen, close]);
 
   useEffect(() => {
     const media = window.matchMedia?.(MOBILE_QUERY);
@@ -145,7 +151,7 @@ export default function Companion({
         {open && (
           <div className="companion-heading">
             <span className="eyebrow">Voice Assistant</span>
-            <h2>{route}</h2>
+            <div className="companion-route">{avatar && <AgentAvatar {...avatar}/>}<h2>{route}</h2></div>
             <p role="status" className="voice-status-line" title={state}>{state}</p>
           </div>
         )}

@@ -3,9 +3,6 @@ import userEvent from "@testing-library/user-event";
 import CompanionControls from "./CompanionControls";
 import { setCsrf } from "../auth/api";
 
-const agents = [{ id: "agent", name: "Household" }, { id: "other", name: "Workshop" }];
-const listAgents = vi.fn(async () => agents);
-vi.mock("../hooks/useAgents", () => ({ useAgents: () => ({ listAgents }) }));
 const credential = () => "browser-private";
 function setup() {
   const fetcher = vi.fn(async (path: string, _init?: RequestInit) => {
@@ -16,36 +13,9 @@ function setup() {
   vi.stubGlobal("fetch", fetcher); setCsrf("csrf");
   return fetcher;
 }
-const props = { browserId: "B1", connected: true, credential, epoch: 1, onSwitch: vi.fn() };
+const props = { browserId: "B1", connected: true, credential };
 
 afterEach(() => { vi.unstubAllGlobals(); vi.clearAllMocks(); });
-
-test("switch affects only proven browser and reconnect refreshes routing without publishing page state or accessing the mic", async () => {
-  const fetcher = setup(); const user = userEvent.setup();
-  const getUserMedia = vi.fn(); vi.stubGlobal("navigator", { mediaDevices: { getUserMedia } });
-  const mounted = render(<CompanionControls {...props} />);
-  const dropdown = screen.getByRole("combobox", { name: "Conversation agent" });
-  expect(dropdown).toHaveAccessibleDescription("Select a conversation agent for this browser.");
-  await waitFor(() => expect(dropdown).toHaveValue("agent"));
-  const selectedOption = screen.getByRole("option", { name: "Household", selected: true });
-  expect(screen.getAllByText("Household", { exact: true })).toEqual([selectedOption]);
-  expect(dropdown).not.toHaveAccessibleDescription();
-  await user.selectOptions(dropdown, "other");
-  await waitFor(() => expect(props.onSwitch).toHaveBeenCalledTimes(1));
-  const selection = fetcher.mock.calls.find(([path]) => path.endsWith("/select"));
-  expect(JSON.parse(String(selection?.[1]?.body))).toEqual({ browser_id: "B1", agent_id: "other" });
-  expect(fetcher.mock.calls.some(([path]) => path.includes("activate"))).toBe(false);
-  const before = fetcher.mock.calls.filter(([path]) => path.endsWith("/speech")).length;
-  mounted.rerender(<CompanionControls {...props} epoch={2} />);
-  await waitFor(() => expect(fetcher.mock.calls.filter(([path]) => path.endsWith("/speech"))).toHaveLength(before + 1));
-  expect(fetcher.mock.calls.filter(([path]) => path.includes("/companion/")).map(([path]) => path))
-    .toEqual(["/api/companion/select"]);
-  const headers = new Headers(selection?.[1]?.headers);
-  expect(headers.get("X-Vauxr-Browser")).toBe("browser-private");
-  expect(headers.get("X-CSRF-Token")).toBe("csrf");
-  expect(String(selection?.[1]?.body)).not.toContain("browser-private");
-  expect(getUserMedia).not.toHaveBeenCalled();
-});
 
 test("sends real text operation with browser proof, shows response and never requests voice", async () => {
   const fetcher = setup();
@@ -82,7 +52,7 @@ test("sends real text operation with browser proof, shows response and never req
   expect(JSON.parse(String(call[1]?.body))).toEqual({ browser_id: "B1", request_id: expect.stringMatching(/^[a-f0-9]{32}$/), text: "Explain the name" });
   expect(new Headers(call[1]?.headers).get("X-Vauxr-Browser")).toBe("browser-private");
   expect(getUserMedia).not.toHaveBeenCalled();
-  expect(props.onSwitch).not.toHaveBeenCalled();
+  expect(screen.queryByRole("combobox", {name: "Conversation agent"})).not.toBeInTheDocument();
   expect(screen.queryByText(/confirm/i)).not.toBeInTheDocument();
   await user.type(input, "One more");
   await user.click(send);

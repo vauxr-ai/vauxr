@@ -121,7 +121,6 @@ export default function TalkPanel(props: Props) {
         onSoundEffects={props.onSoundEffects ?? (() => {})}
         wakeStatus={props.wakeStatus}
         wakePack={props.wakePack}
-        wakeSettings={props.wakeSettings}
         onAction={props.onAction ?? onTalkStart}
         onActionPress={props.onActionPress}
         onStart={onTalkStart}

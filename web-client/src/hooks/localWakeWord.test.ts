@@ -171,3 +171,14 @@ it("starts recognition even when the browser rejects phrase biasing", async () =
   await t.arm();
   expect(t.start).toHaveBeenCalledExactlyOnceWith(true);
 });
+
+it("uses a stored legacy phrase for agents without an override, without sharing agent edits", () => {
+  const storage = new Map<string, string>();
+  vi.stubGlobal("localStorage", {getItem: (key: string) => storage.get(key), setItem: (key: string, value: string) => storage.set(key, value)});
+  expect(loadWakePhrase("workshop")).toBe(defaultWakePhrase);
+  saveWakePhrase("hello vauxr");
+  saveWakePhrase("hello shop", "workshop");
+  expect(loadWakePhrase("workshop")).toBe("hello shop");
+  expect(loadWakePhrase("household")).toBe("hello vauxr");
+  expect(loadWakePhrase()).toBe("hello vauxr");
+});

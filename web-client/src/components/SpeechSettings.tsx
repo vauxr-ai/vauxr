@@ -166,7 +166,11 @@ export default function SpeechSettings({
     setProviderDraft({});
     setError("");
     request(undefined, controller.signal)
-      .then(setData)
+      .then(next => {
+        if (controller.signal.aborted) return;
+        setData(next);
+        if (agentId) setEditMode(next.policy?.default_mode || next.policy?.enabled_modes?.[0] || "pipeline");
+      })
       .catch((err: Error) => {
         if (!controller.signal.aborted) setError(err.message);
       });
@@ -185,7 +189,7 @@ export default function SpeechSettings({
       controller.abort();
       window.removeEventListener("speech-settings-changed", changed);
     };
-  }, [request, deviceId]);
+  }, [request, deviceId, agentId]);
   async function update(patch?: object) {
     if (agentId && patch && !("enabled_modes" in patch)) {
       const selection = patch as Partial<Defaults>;

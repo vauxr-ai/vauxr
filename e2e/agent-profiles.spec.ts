@@ -1,3 +1,4 @@
+import { talkWithAgent } from "./auth-fixture";
 import {openAgentAction} from "./auth-fixture";
 import { closeAgentDetail } from "./auth-fixture";
 import { createServer } from "node:http";
@@ -76,7 +77,7 @@ for (const width of [390, 1366]) test(`saved profile drives registered runtime a
     await page.getByRole("switch", { name: "Power", checked: false }).click();
     const companion = page.locator("#voice-companion");
     await closeAgentDetail(page);
-    await companion.getByLabel("Conversation agent", { exact: true }).selectOption(agent.id);
+    await talkWithAgent(page, agent.id);
     await closeAgentDetail(page);
     await companion.getByText("Chat", { exact: true }).click();
     await companion.getByLabel("Message", { exact: true }).fill("Verify selected runtime");

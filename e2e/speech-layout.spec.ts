@@ -192,11 +192,8 @@ for (const width of [375, 390]) {
       await capture(page, `${width}-${theme}-global-realtime`, global);
       await page.getByRole("button", { name: "Devices", exact: true }).click();
       await page.locator("main li").first().getByRole("button").first().click();
-      const device = page.getByRole("region", {
-        name: "Assigned agent",
-        exact: true,
-      });
-      await device.getByRole("button", {name:"Override agent voice pipeline defaults"}).click();
+      await page.getByRole("button", {name:"Override agent voice pipeline defaults"}).click();
+      const device = page.getByRole("dialog", { name: "Voice pipeline", exact: true });
       await expect(device.getByLabel("TTS backend")).toHaveValue("");
       await expectInsideSpeechCard(device);
       await capture(page, `${width}-${theme}-device-inherited`, device);
@@ -210,9 +207,7 @@ for (const width of [375, 390]) {
       await device
         .getByRole("combobox", { name: "Voice", exact: true })
         .selectOption(voice);
-      await expect(
-        device.getByRole("button", { name: "Refresh device voice configuration" }),
-      ).toBeEnabled();
+      await expect(device.getByLabel("Voice mode", {exact:true})).toBeEnabled();
       await expectInsideSpeechCard(device);
       await capture(page, `${width}-${theme}-device-overridden`, device);
       await device
@@ -228,6 +223,7 @@ for (const width of [375, 390]) {
         .getByLabel("Voice mode", { exact: true })
         .selectOption("pipeline");
       await expect(device.getByLabel("TTS backend")).toBeEnabled();
+      await device.getByRole("button", {name:"Close dialog"}).click();
       await page.getByRole("button", {name:"Device Diagnostics"}).click();
       const controls = page.getByRole("dialog", {name:"Device Diagnostics"});
       const send = controls.getByRole("button", {name:"Set volume",exact:true});

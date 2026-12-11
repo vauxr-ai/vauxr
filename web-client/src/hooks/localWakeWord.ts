@@ -31,14 +31,21 @@ export function normalizeWakePhrase(value: string): string | undefined {
     return phrase;
 }
 
-export function loadWakePhrase(): string {
-  try { return normalizeWakePhrase(localStorage.getItem(phraseKey) ?? "") ?? defaultWakePhrase; }
-  catch { return defaultWakePhrase; }
+const sessionPhrases = new Map<string, string>();
+const scopedPhraseKey = (agentId: string) => agentId ? `${phraseKey}.${encodeURIComponent(agentId)}` : phraseKey;
+
+export function loadWakePhrase(agentId = ""): string {
+  const key = scopedPhraseKey(agentId);
+  try {
+    return sessionPhrases.get(key) ?? normalizeWakePhrase(localStorage.getItem(key) ?? "")
+      ?? normalizeWakePhrase(localStorage.getItem(phraseKey) ?? "") ?? defaultWakePhrase;
+  } catch { return sessionPhrases.get(key) ?? defaultWakePhrase; }
 }
 
-export function saveWakePhrase(phrase: string) {
-  try { localStorage.setItem(phraseKey, phrase); }
-  catch { /* The current session can still use the phrase with storage blocked. */ }
+export function saveWakePhrase(phrase: string, agentId = "") {
+  const key = scopedPhraseKey(agentId);
+  try { localStorage.setItem(key, phrase); sessionPhrases.delete(key); }
+  catch { sessionPhrases.set(key, phrase); }
 }
 
 function tokens(text: string) {

@@ -176,7 +176,7 @@ export default function DeviceEmulator(props: Props) {
         </div>
       </details>
       <EmulatorWake wakeStatus={props.micMuted ? undefined : props.wakeStatus}
-        wakePack={props.micMuted ? undefined : props.wakePack} wakeSettings={props.wakeSettings} />
+        wakePack={props.micMuted ? undefined : props.wakePack} />
     </div>
   );
 }

@@ -1,3 +1,4 @@
+import { talkWithAgent } from "./auth-fixture";
 import {openAgentAction} from "./auth-fixture";
 import { closeAgentDetail } from "./auth-fixture";
 import { test, expect, login } from "./auth-fixture";
@@ -50,9 +51,8 @@ for (const width of [390, 1366])
     console.log(`Registered agent ${width}: browser connected`);
     const companion = page.locator("#voice-companion");
     await closeAgentDetail(page);
-    await companion
-      .getByLabel("Conversation agent", { exact: true })
-      .selectOption({ label: "Household assistant" });
+    const agentId = await page.locator("[data-agent-id]").filter({has:page.getByRole("heading", {name:"Household assistant", exact:true})}).getAttribute("data-agent-id");
+    await talkWithAgent(page, agentId!);
     console.log(`Registered agent ${width}: agent selected`);
     await closeAgentDetail(page);
     await companion.getByText("Chat", { exact: true }).click();

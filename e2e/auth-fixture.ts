@@ -173,7 +173,7 @@ export async function openIntegrations(page: Page) {
 
 /** Management dialogs intentionally make shell and voice controls inert. */
 export async function closeAgentDetail(page: Page) {
-  const detail = page.locator("dialog.agent-detail-modal");
+  const detail = page.locator("dialog:is(.agent-detail-modal, .device-pipeline-modal)[open]");
   if (await detail.isVisible()) await detail.getByRole("button", {name:"Close dialog",exact:true}).click();
 }
 
@@ -184,4 +184,16 @@ export async function openAgentAction(page: Page, label: string) {
     if (!await menu.evaluate(el=>(el as HTMLDetailsElement).open)) await menu.locator('summary').click();
   }
   await page.getByRole('button',{name:label,exact:true}).click();
+}
+
+/** The browser-only route is selected from the agent row, never the device settings. */
+export async function talkWithAgent(page: Page, agentId: string) {
+  const collapse = page.getByRole("button", {name: "Collapse Voice Assistant"});
+  if (await collapse.isVisible()) await collapse.click();
+  const talk = page.locator(`[data-agent-id="${agentId}"]`).getByRole("button", { name: /^Talk with / });
+  const name = (await talk.getAttribute("aria-label"))!.slice("Talk with ".length);
+  const selected = page.waitForResponse(response => response.url().endsWith("/api/companion/select"));
+  await talk.click();
+  expect((await selected).ok()).toBeTruthy();
+  await expect(page.locator("#voice-companion").getByRole("heading", {name, exact:true})).toBeVisible();
 }
