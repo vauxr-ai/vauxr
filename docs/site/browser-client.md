@@ -44,8 +44,10 @@ sends the result through STT → Agent → TTS, and plays the reply on WebRTC.
 Use an agent supported by the WebRTC pipeline (OpenClaw integration or
 LangChain), with STT and TTS configured. Pipeline keeps up to 10 seconds of
 startup microphone input and sends it in order over RTP once the gateway's
-Pipeline input is ready. It preserves pauses for Silero and does not use
-Live's adaptive catch-up; the retained audio adds that much delay until standby.
+Pipeline input is ready. On readiness, it drops an all-quiet buffer or keeps
+about 150 ms before the first detected speech, then preserves pauses through
+Silero's end-of-speech window before draining any remaining backlog during
+sustained quiet.
 
 **Live** automatically selects **WebRTC + Hands-Free**. To switch to
 WebSocket, select **Pipeline** first. If the WebRTC media route is unavailable,

@@ -10,7 +10,7 @@ export interface MicTelemetry {
 
 interface MicWorkletOptions {
   monitor?: boolean;
-  preserveTiming?: boolean;
+  quietSeconds?: number;
   onInput?: () => void;
   noiseFloorRms?: number;
   onTelemetry?: (sample: MicTelemetry) => void;
@@ -41,7 +41,7 @@ export function createLivePreroll(options: MicWorkletOptions = {}) {
       node = new AudioWorkletNode(context, "live-preroll", {
         channelCount: 1, channelCountMode: "explicit", outputChannelCount: [1],
         processorOptions: { monitor: options.monitor, noiseFloorRms: options.noiseFloorRms,
-          preserveTiming: options.preserveTiming, reportInput: !!options.onInput },
+          quietSeconds: options.quietSeconds, reportInput: !!options.onInput },
       });
       node.port.onmessage = (event: MessageEvent<MicTelemetry | "input">) => {
         if (disposed || !reporting) return;

@@ -3,10 +3,12 @@ import { createLivePreroll, type MicTelemetry } from "./livePreroll.js";
 import { observePlayback } from "./realtimeDiagnostics.js";
 
 export type Control = { type: string; startup_id?: unknown; code?: string; message?: string; role?: string; text?: string; turn_id?: string; final?: boolean;
-  request_id?: unknown; path?: unknown; expect_user?: unknown; follow_up?: unknown; command?: string; params?: { volume?: number }; realtime?: { offer_url?: unknown; taper?: { t_idle2_ms?: unknown } } };
+  request_id?: unknown; path?: unknown; expect_user?: unknown; follow_up?: unknown; command?: string; params?: { volume?: number }; realtime?: { offer_url?: unknown; taper?: { t_idle2_ms?: unknown }; vad?: { stop_secs?: unknown } } };
 export type Wake = { id: string; path: "cold" | "warm"; ready: boolean; ended?: boolean; deviceId: string; token: string; offerUrl?: string };
 type TranscriptTurn = { id: string; role: string; text: string; final: boolean };
 const DEFAULT_STANDBY_MS = 180_000;
+const DEFAULT_PIPELINE_VAD_STOP_SECONDS = 2.0;
+const PIPELINE_CATCHUP_MARGIN_SECONDS = 0.2;
 const captureMic = () => navigator.mediaDevices.getUserMedia({
   audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
 });
@@ -44,6 +46,7 @@ export function createRealtime(send: (message: Record<string, unknown>) => void)
   const generation = ref(0);
   const timer = ref<ReturnType<typeof setTimeout>>();
   let standbyMs = DEFAULT_STANDBY_MS;
+  let pipelineQuietSeconds = DEFAULT_PIPELINE_VAD_STOP_SECONDS + PIPELINE_CATCHUP_MARGIN_SECONDS;
   const standbyTimer = ref<ReturnType<typeof setTimeout>>();
   const readyTimer = ref<ReturnType<typeof setTimeout>>();
   const request = ref<AbortController>();
@@ -140,7 +143,7 @@ export function createRealtime(send: (message: Record<string, unknown>) => void)
       } else {
         const capture = createLivePreroll({
           noiseFloorRms,
-          preserveTiming: pipeline,
+          quietSeconds: pipeline ? pipelineQuietSeconds : undefined,
           onInput: () => {
             if (attempt !== generation.current || preroll.current !== capture) return;
             setCaptureReady(true);
@@ -473,6 +476,11 @@ export function createRealtime(send: (message: Record<string, unknown>) => void)
     setStandbyDuration(value: unknown) {
       standbyMs = typeof value === "number" && Number.isInteger(value) && value > 0 && value <= 2_147_483_647
         ? value : DEFAULT_STANDBY_MS;
+    },
+    setVadStopSeconds(value: unknown) {
+      const stopSecs = typeof value === "number" && Number.isFinite(value) && value > 0 && value <= 10
+        ? value : DEFAULT_PIPELINE_VAD_STOP_SECONDS;
+      pipelineQuietSeconds = stopSecs + PIPELINE_CATCHUP_MARGIN_SECONDS;
     },
   };
 }

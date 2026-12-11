@@ -98,6 +98,7 @@ export class VauxrClient {
       onControl: message => {
         if (message.type === "hello" && !this.authenticated) {
           this.realtime.setStandbyDuration(message.realtime?.taper?.t_idle2_ms);
+          this.realtime.setVadStopSeconds(message.realtime?.vad?.stop_secs);
           this.authenticated = true;
           this.reportVolume();
         }

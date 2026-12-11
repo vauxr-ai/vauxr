@@ -9,8 +9,8 @@ const DIGITAL_ZERO = 1e-5;
 class LivePrerollProcessor extends AudioWorkletProcessor {
   constructor({ processorOptions } = {}) {
     super();
-    const { monitor, noiseFloorRms, preserveTiming, reportInput } = processorOptions ?? {};
-    this.preserveTiming = preserveTiming;
+    const { monitor, noiseFloorRms, quietSeconds, reportInput } = processorOptions ?? {};
+    this.quietSeconds = Number.isFinite(quietSeconds) && quietSeconds >= QUIET_SECONDS ? quietSeconds : QUIET_SECONDS;
     this.reportInput = reportInput;
     this.mode = monitor ? "monitor" : "hold";
     this.ring = new Float32Array(monitor ? 0 : sampleRate * 10);
@@ -31,7 +31,7 @@ class LivePrerollProcessor extends AudioWorkletProcessor {
         this.ring.fill(0);
         this.mode = "paused";
       } else if (data === "release") {
-        if (this.mode === "hold" && !this.preserveTiming) this.trimHeld();
+        if (this.mode === "hold") this.trimHeld();
         this.mode = "live";
       } else if (this.mode === "paused" && Number.isFinite(data?.noiseFloorRms)) {
         this.floor = Math.max(0, Math.min(MAX_FLOOR, data.noiseFloorRms));
@@ -127,9 +127,8 @@ class LivePrerollProcessor extends AudioWorkletProcessor {
       return false;
     }
 
-    const trigger = Math.ceil(sampleRate * QUIET_SECONDS);
-    // Pipeline feeds Silero unshortened pauses; its startup delay stays a FIFO.
-    const skip = !this.preserveTiming && this.size > 0 && quiet && this.quietSamples >= trigger;
+    const trigger = Math.ceil(sampleRate * this.quietSeconds);
+    const skip = this.size > 0 && quiet && this.quietSamples >= trigger;
     this.quietSamples = this.size && quiet ? Math.min(trigger, this.quietSamples + output.length) : 0;
     for (let i = 0; i < output.length; i++) {
       let sample = input?.[i] ?? 0;

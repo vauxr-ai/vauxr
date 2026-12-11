@@ -609,7 +609,7 @@ it.each([
   const [start] = t.send.mock.calls[0];
   expect(start).toEqual({ type: "realtime.start", mode: "standard", startup_id: expect.any(Number) });
   const graph = graphs[0];
-  expect(graph.workletOptions?.processorOptions?.preserveTiming).toBe(true);
+  expect(graph.workletOptions?.processorOptions?.quietSeconds).toBe(2.2);
   expect(t.peers[0].addTrack).toHaveBeenCalledWith(graph.track, graph.stream);
   expect(t.result.current.captureReady).toBe(false);
   expect(graph.port.postMessage).not.toHaveBeenCalled();
