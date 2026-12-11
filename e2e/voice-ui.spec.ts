@@ -45,7 +45,10 @@ for (const width of [390, 1280]) {
       class LocalSpeech extends EventTarget {
         static async available() { return "available"; }
         processLocally = false;
-        start() { this.dispatchEvent(new Event("start")); }
+        start() {
+          (window as any).wakeRecognitionStarted = true;
+          this.dispatchEvent(new Event("start"));
+        }
         abort() {}
       }
       Object.defineProperty(window, "SpeechRecognition", { configurable: true, value: LocalSpeech });
@@ -82,12 +85,14 @@ for (const width of [390, 1280]) {
     expect(await face.boundingBox()).toMatchObject({ width: 204, height: 204 });
     expect(await push.boundingBox()).toMatchObject({ width: 112, height: 112 });
     await expect(ring).toHaveCSS("--channel-width", "46px");
-    await expect(header).toHaveText(/Disconnected/);
+    await expect(header).toBeEmpty();
     const off = await geometry();
     const power = page.getByRole("switch", { name: "Power" });
     await power.click();
     await expect(header).toHaveText("Idle");
-    await expect(panel.getByText(/On-device wake word ready/)).toBeVisible();
+    await expect.poll(() => page.evaluate(() => (window as any).wakeRecognitionStarted)).toBe(true);
+    await expect(panel.getByText(/On-device wake word ready/)).toHaveCount(0);
+    await expect(panel.getByRole("button", { name: "Install English speech pack" })).toHaveCount(0);
     expect(await geometry()).toEqual(off);
     await push.click();
     await expect(header).toHaveText("Listening");

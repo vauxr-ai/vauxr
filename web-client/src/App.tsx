@@ -983,7 +983,6 @@ function OwnerApp() {
             micMuted={micMuted}
             soundEffects={soundEffects}
             onSoundEffects={toggleSoundEffects}
-            wakeStatus={wake.message}
             wakePack={wake.pack}
             onMicMute={handleMicMute}
             onAction={() => { if (!talkTarget) handleAction(); }}

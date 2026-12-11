@@ -2,7 +2,6 @@ import { useId, useState } from "react";
 import { normalizeWakePhrase, wakePhraseLimit } from "../hooks/localWakeWord";
 
 export interface EmulatorWakeProps {
-  wakeStatus?: string;
   wakePack?: { downloading: boolean; installing: boolean; error: string; install: () => void };
 }
 
@@ -27,12 +26,10 @@ export function WakePhrase({ phrase, save }: {phrase: string; save: (phrase: str
     </form>;
 }
 
-export default function EmulatorWake({ wakeStatus, wakePack }: EmulatorWakeProps) {
-  // Keep the status row in the layout; the separate callout owns pack messages.
-  const status = wakePack ? undefined : wakeStatus;
+export default function EmulatorWake({ wakePack }: EmulatorWakeProps) {
+  if (!wakePack) return null;
   return <div className="emulator-wake">
-    <p className="voice-status-line" role="status" title={status}>{status}</p>
-    {wakePack ? <div className="emulator-wake-callout rounded-lg border border-amber-500/30 bg-amber-500/10 text-amber-200">
+    <div className="emulator-wake-callout rounded-lg border border-amber-500/30 bg-amber-500/10 text-amber-200">
       <p>Chrome’s on-device English speech pack enables wake words. Action still works.</p>
       <button type="button" className="focus-ring rounded-lg border border-amber-500/30 bg-amber-500/10 hover:bg-amber-500/20"
         onClick={wakePack.install} disabled={wakePack.installing}>
@@ -41,6 +38,6 @@ export default function EmulatorWake({ wakeStatus, wakePack }: EmulatorWakeProps
       {(wakePack.downloading || wakePack.error) && <p role="status">
         {wakePack.error || (wakePack.installing ? "Download in progress." : "Chrome is downloading the pack.")}
       </p>}
-    </div> : null}
+    </div>
   </div>;
 }

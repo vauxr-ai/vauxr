@@ -164,8 +164,7 @@ export default function DeviceEmulator(props: Props) {
           <Icon name={props.soundEffects ? "music-note" : "music-note-off"} />
         </button>
       </div>
-      <EmulatorWake wakeStatus={props.micMuted ? undefined : props.wakeStatus}
-        wakePack={props.micMuted ? undefined : props.wakePack} />
+      <EmulatorWake wakePack={props.micMuted ? undefined : props.wakePack} />
     </div>
   );
 }
