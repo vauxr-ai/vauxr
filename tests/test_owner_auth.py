@@ -386,13 +386,13 @@ async def test_http_malformed_rate_limit_and_secret_free_errors(caplog):
 def test_console_rejects_redirection_and_environment_recovery(tmp_path, monkeypatch, capsys):
     import vauxr.auth.cli as owner_cli
 
-    monkeypatch.setattr("sys.argv", ["vauxr-owner", "generate-token"])
+    monkeypatch.setattr("sys.argv", ["vauxr owner", "generate-token"])
     with pytest.raises(SystemExit) as exc:
         owner_cli.main()
     assert exc.value.code == 2
     assert "vx_op_" not in capsys.readouterr().out
     service(tmp_path, TOKEN_A)
-    monkeypatch.setattr("sys.argv", ["vauxr-owner", "recover"])
+    monkeypatch.setattr("sys.argv", ["vauxr owner", "recover"])
     monkeypatch.setattr("sys.stdout.isatty", lambda: True)
     monkeypatch.setattr("sys.stdin.isatty", lambda: True)
     with pytest.raises(SystemExit):
@@ -673,7 +673,7 @@ def test_browser_noncanonical_origin_rejected_before_startup_or_console_claim(
         make_http_app()
     with pytest.raises(ValueError, match="exact canonical"):
         owner_auth.configured_origin()
-    monkeypatch.setattr("sys.argv", ["vauxr-owner", "claim"])
+    monkeypatch.setattr("sys.argv", ["vauxr owner", "claim"])
     monkeypatch.setattr("sys.stdout.isatty", lambda: True)
     monkeypatch.setattr("sys.stdin.isatty", lambda: True)
     with pytest.raises(SystemExit) as exc:

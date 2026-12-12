@@ -57,7 +57,7 @@ and run the owner claim against the same data directory:
 
 ```sh
 . .venv/bin/activate
-VAUXR_CONFIG_DIR="$PWD/.tutorial-data/config" VAUXR_DATA_DIR="$PWD/.tutorial-data/data" vauxr-owner claim
+VAUXR_CONFIG_DIR="$PWD/.tutorial-data/config" VAUXR_DATA_DIR="$PWD/.tutorial-data/data" vauxr owner claim
 ```
 
 Open the portal, enter the one-time claim code, save the generated operator token

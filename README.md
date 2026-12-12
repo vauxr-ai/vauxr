@@ -60,7 +60,7 @@ npm run build -w web-client
    run the owner claim command from the repository root:
 
 ```bash
-.venv/bin/vauxr-owner claim
+.venv/bin/vauxr owner claim
 ```
 
 Enter the one-time code in the browser, save the generated operator token in a
@@ -100,7 +100,7 @@ docker build -t vauxr:local .
 docker run -d --name vauxr \
   -p 127.0.0.1:8080:8080 -p 127.0.0.1:8765:8765 \
   -e REALTIME_ENABLED=0 -e VAUXR_CONFIG_DIR=/config -v vauxr-config:/config -v vauxr-data:/data vauxr:local
-docker exec -it vauxr vauxr-owner claim
+docker exec -it vauxr vauxr owner claim
 ```
 
 The named volumes keep configuration and state across container replacement. If you already have

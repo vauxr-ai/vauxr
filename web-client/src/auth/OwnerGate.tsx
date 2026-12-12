@@ -134,7 +134,7 @@ export default function OwnerGate({ children }: { children: ReactNode }) {
         {status?.environment_managed && (
           <p>
             Environment-managed owner access. Generate an operator token with{" "}
-            <code>vauxr-owner generate-token</code>, update the authoritative
+            <code>vauxr owner generate-token</code>, update the authoritative
             OPERATOR_TOKEN and restart to replace access. Browser setup cannot
             override it.
           </p>
@@ -145,8 +145,8 @@ export default function OwnerGate({ children }: { children: ReactNode }) {
             {status ? `Owner state: ${status.state}` : "Checking owner access…"}
           </p>
           <p>
-            First setup: run <code>vauxr-owner claim</code> in the private local
-            server console. Lost access: run <code>vauxr-owner recover</code>{" "}
+            First setup: run <code>vauxr owner claim</code> in the private local
+            server console. Lost access: run <code>vauxr owner recover</code>{" "}
             there, then submit its code below. Recovery preserves paired clients
             and settings. Use the server's VAUXR_DATA_DIR and origin configuration.
           </p>

@@ -8,7 +8,10 @@ from vauxr.auth.owner import OwnerAuth, OwnerError, configured_origin, environme
 
 
 def main(argv: list[str] | None = None) -> None:
-    parser = argparse.ArgumentParser(description="Local owner console; run as the server OS account")
+    parser = argparse.ArgumentParser(
+        prog="vauxr owner",
+        description="Local owner console; run as the server OS account",
+    )
     parser.add_argument("command", choices=["generate-token", "claim", "recover"])
     args = parser.parse_args(argv)
     # Secrets must never enter redirected logs/files. No --force/stdout bypass.

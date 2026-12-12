@@ -456,11 +456,11 @@ def build_parser() -> argparse.ArgumentParser:
     update = sub.add_parser("update", help="Upgrade Vauxr in place and restart if running")
     update.add_argument("--spec", help="Optional package specifier, wheel path, or VCS URL")
 
-    owner = sub.add_parser("owner", help="Local owner console commands (alias for vauxr-owner)")
+    owner = sub.add_parser("owner", help="Local owner console commands (generate-token, claim, recover)")
     owner.add_argument(
         "owner_args",
         nargs=argparse.REMAINDER,
-        help="Arguments passed to vauxr-owner (generate-token, claim, recover)",
+        help="Owner console subcommand (generate-token, claim, recover)",
     )
     return parser
 
