@@ -103,11 +103,11 @@ class _Style:
 
 
 LOGO_LINES: tuple[str, ...] = (
-    " ██╗   ██╗ █████╗ ██╗   ██╗██╗  ██╗██████╗ ",
-    " ██║   ██║██╔══██╗██║   ██║╚██╗██╔╝██╔══██╗",
-    " ╚██╗ ██╔╝███████║██║   ██║ ╚███╔╝ ██████╔╝",
-    "  ╚████╔╝ ██╔══██║╚██████╔╝ ██╔██╗ ██╔══██╗",
-    "   ╚═══╝  ╚═╝  ╚═╝ ╚═════╝ ╚═╝  ╚═╝╚═╝  ╚═╝",
+    "██╗   ██╗ █████╗ ██╗   ██╗██╗  ██╗██████╗",
+    "██║   ██║██╔══██╗██║   ██║╚██╗██╔╝██╔══██╗",
+    "╚██╗ ██╔╝███████║██║   ██║ ╚███╔╝ ██████╔╝",
+    " ╚████╔╝ ██╔══██║╚██████╔╝ ██╔██╗ ██╔══██╗",
+    "  ╚═══╝  ╚═╝  ╚═╝ ╚═════╝ ╚═╝  ╚═╝╚═╝  ╚═╝",
 )
 
 
@@ -116,7 +116,7 @@ def render_logo(style: _Style) -> str:
     if not style.enabled:
         return ""
     body = "\n".join(style.purple(line) for line in LOGO_LINES)
-    tagline = style.cyan("  open-source voice gateway")
+    tagline = style.cyan("open-source voice gateway")
     return f"{body}\n{tagline}\n"
 
 

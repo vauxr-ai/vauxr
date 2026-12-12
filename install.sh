@@ -39,12 +39,12 @@ print_logo() {
     return 0
   fi
   printf "%s" "$C_PURPLE$C_BOLD"
-  printf ' ██╗   ██╗ █████╗ ██╗   ██╗██╗  ██╗██████╗ \n'
-  printf ' ██║   ██║██╔══██╗██║   ██║╚██╗██╔╝██╔══██╗\n'
-  printf ' ╚██╗ ██╔╝███████║██║   ██║ ╚███╔╝ ██████╔╝\n'
-  printf '  ╚████╔╝ ██╔══██║╚██████╔╝ ██╔██╗ ██╔══██╗\n'
-  printf '   ╚═══╝  ╚═╝  ╚═╝ ╚═════╝ ╚═╝  ╚═╝╚═╝  ╚═╝\n'
-  printf "%s  %sopen-source voice gateway%s\n\n" "$C_RESET" "$C_CYAN" "$C_RESET"
+  printf '██╗   ██╗ █████╗ ██╗   ██╗██╗  ██╗██████╗\n'
+  printf '██║   ██║██╔══██╗██║   ██║╚██╗██╔╝██╔══██╗\n'
+  printf '╚██╗ ██╔╝███████║██║   ██║ ╚███╔╝ ██████╔╝\n'
+  printf ' ╚████╔╝ ██╔══██║╚██████╔╝ ██╔██╗ ██╔══██╗\n'
+  printf '  ╚═══╝  ╚═╝  ╚═╝ ╚═════╝ ╚═╝  ╚═╝╚═╝  ╚═╝\n'
+  printf "%s%sopen-source voice gateway%s\n\n" "$C_RESET" "$C_CYAN" "$C_RESET"
 }
 
 info() {
@@ -189,7 +189,7 @@ else
   fi
 fi
 
-# --- Python 3.12+ discovery & uv bootstrap ---
+# --- Python 3.12+ discovery, uv bootstrap, and distro prerequisite detection ---
 python_is_312_plus() {
   "$1" -c "import sys; raise SystemExit(0 if sys.version_info >= (3, 12) else 1)" >/dev/null 2>&1
 }
@@ -217,20 +217,28 @@ bootstrap_uv() {
     printf "%s\n" "$UV_BIN"
     return 0
   fi
-  if ! command -v curl >/dev/null 2>&1; then
-    err "curl is required to bootstrap uv automatically."
-    return 1
-  fi
-  info "Bootstrapping uv to install Python 3.12 (no sudo required)..." >&2
-  mkdir -p "$BIN_DIR"
   uv_installer="${TMPDIR:-/tmp}/vauxr-uv-install-$$.sh"
   uv_log="${TMPDIR:-/tmp}/vauxr-uv-install-$$.log"
-  if ! curl -fsSL --retry 3 --retry-delay 2 https://astral.sh/uv/install.sh -o "$uv_installer" 2>"$uv_log"; then
-    err "Failed to download uv installer from https://astral.sh/uv/install.sh:"
-    cat "$uv_log" >&2 || true
-    rm -f "$uv_installer" "$uv_log"
+  if command -v curl >/dev/null 2>&1; then
+    info "Bootstrapping uv to install Python 3.12 (no sudo required)..." >&2
+    if ! curl -fsSL --retry 3 --retry-delay 2 https://astral.sh/uv/install.sh -o "$uv_installer" 2>"$uv_log"; then
+      err "Failed to download uv installer via curl:"
+      cat "$uv_log" >&2 || true
+      rm -f "$uv_installer" "$uv_log"
+      return 1
+    fi
+  elif command -v wget >/dev/null 2>&1; then
+    info "Bootstrapping uv via wget to install Python 3.12 (no sudo required)..." >&2
+    if ! wget -qO "$uv_installer" https://astral.sh/uv/install.sh 2>"$uv_log"; then
+      err "Failed to download uv installer via wget:"
+      cat "$uv_log" >&2 || true
+      rm -f "$uv_installer" "$uv_log"
+      return 1
+    fi
+  else
     return 1
   fi
+  mkdir -p "$BIN_DIR"
   if ! UV_INSTALL_DIR="$BIN_DIR" UV_NO_MODIFY_PATH=1 sh "$uv_installer" >"$uv_log" 2>&1; then
     err "uv installer failed:"
     cat "$uv_log" >&2 || true
@@ -244,50 +252,120 @@ bootstrap_uv() {
   fi
 }
 
+detect_prereq_cmd() {
+  PREREQ_CMD=""
+  CAN_RUN_PREREQ=0
+  SUDO_PREFIX=""
+  HAS_ROOT_OR_SUDO=0
+  if [ "$(id -u)" -eq 0 ]; then
+    HAS_ROOT_OR_SUDO=1
+  elif command -v sudo >/dev/null 2>&1; then
+    SUDO_PREFIX="sudo "
+    HAS_ROOT_OR_SUDO=1
+  fi
+
+  if command -v apt-get >/dev/null 2>&1; then
+    if command -v apt-cache >/dev/null 2>&1 && apt-cache show python3.12-venv >/dev/null 2>&1; then
+      PREREQ_CMD="${SUDO_PREFIX}apt-get update && ${SUDO_PREFIX}apt-get install -y curl ca-certificates python3.12 python3.12-venv"
+    else
+      PREREQ_CMD="${SUDO_PREFIX}apt-get update && ${SUDO_PREFIX}apt-get install -y curl ca-certificates"
+    fi
+    CAN_RUN_PREREQ="$HAS_ROOT_OR_SUDO"
+  elif command -v dnf >/dev/null 2>&1; then
+    PREREQ_CMD="${SUDO_PREFIX}dnf install -y curl ca-certificates python3.12"
+    CAN_RUN_PREREQ="$HAS_ROOT_OR_SUDO"
+  elif command -v yum >/dev/null 2>&1; then
+    PREREQ_CMD="${SUDO_PREFIX}yum install -y curl ca-certificates python3.12"
+    CAN_RUN_PREREQ="$HAS_ROOT_OR_SUDO"
+  elif command -v pacman >/dev/null 2>&1; then
+    PREREQ_CMD="${SUDO_PREFIX}pacman -Sy --noconfirm curl ca-certificates python"
+    CAN_RUN_PREREQ="$HAS_ROOT_OR_SUDO"
+  elif command -v apk >/dev/null 2>&1; then
+    PREREQ_CMD="${SUDO_PREFIX}apk add --no-cache curl ca-certificates python3"
+    CAN_RUN_PREREQ="$HAS_ROOT_OR_SUDO"
+  elif command -v brew >/dev/null 2>&1; then
+    PREREQ_CMD="brew install python@3.12"
+    CAN_RUN_PREREQ=1
+  fi
+}
+
+resolve_python_or_uv() {
+  SELECTED_PY=""
+  USE_UV=0
+  UV_BIN=""
+
+  if [ -n "$PYTHON_ARG" ]; then
+    if [ ! -x "$PYTHON_ARG" ] && ! command -v "$PYTHON_ARG" >/dev/null 2>&1; then
+      err "Specified Python interpreter not found: $PYTHON_ARG"
+      exit 1
+    fi
+    if ! python_is_312_plus "$PYTHON_ARG"; then
+      err "Python 3.12+ is required (got: $("$PYTHON_ARG" --version 2>&1))"
+      exit 1
+    fi
+    SELECTED_PY="$PYTHON_ARG"
+  else
+    for candidate in python3.13 python3.12 python3; do
+      if command -v "$candidate" >/dev/null 2>&1; then
+        cand_path="$(command -v "$candidate")"
+        if python_is_312_plus "$cand_path" && python_has_venv_and_pip "$cand_path"; then
+          SELECTED_PY="$cand_path"
+          break
+        fi
+      fi
+    done
+  fi
+
+  if [ -n "$SELECTED_PY" ]; then
+    if ! python_has_venv_and_pip "$SELECTED_PY"; then
+      warn "Selected Python lacks venv/ensurepip; falling back to uv..."
+      SELECTED_PY=""
+    fi
+  fi
+
+  if [ -n "$SELECTED_PY" ]; then
+    return 0
+  fi
+
+  if UV_BIN="$(bootstrap_uv)"; then
+    USE_UV=1
+    return 0
+  fi
+  return 1
+}
+
 print_logo
 if [ "$USE_COLOR" -ne 1 ]; then
   printf "Vauxr installer\n"
 fi
 
-SELECTED_PY=""
-USE_UV=0
-UV_BIN=""
-
-if [ -n "$PYTHON_ARG" ]; then
-  if [ ! -x "$PYTHON_ARG" ] && ! command -v "$PYTHON_ARG" >/dev/null 2>&1; then
-    err "Specified Python interpreter not found: $PYTHON_ARG"
-    exit 1
-  fi
-  if ! python_is_312_plus "$PYTHON_ARG"; then
-    err "Python 3.12+ is required (got: $("$PYTHON_ARG" --version 2>&1))"
-    exit 1
-  fi
-  SELECTED_PY="$PYTHON_ARG"
-else
-  for candidate in python3.13 python3.12 python3; do
-    if command -v "$candidate" >/dev/null 2>&1; then
-      cand_path="$(command -v "$candidate")"
-      if python_is_312_plus "$cand_path" && python_has_venv_and_pip "$cand_path"; then
-        SELECTED_PY="$cand_path"
-        break
-      fi
+if ! resolve_python_or_uv; then
+  detect_prereq_cmd
+  err "Python 3.12+ (with venv) is required, and uv could not be bootstrapped."
+  if [ -n "$PREREQ_CMD" ]; then
+    printf "\nInstall the required prerequisites with:\n  %s%s%s\n" "$C_CYAN" "$PREREQ_CMD" "$C_RESET" >&2
+    if [ "$CAN_RUN_PREREQ" -eq 1 ] && [ -t 1 ] && [ -r /dev/tty ] && [ -z "${VAUXR_NONINTERACTIVE:-}" ]; then
+      printf "\nRun this command now? [y/N] " >/dev/tty
+      read -r REPLY </dev/tty || REPLY=""
+      case "$REPLY" in
+        y|Y|yes|YES)
+          info "Running: $PREREQ_CMD"
+          if sh -c "$PREREQ_CMD" && resolve_python_or_uv; then
+            ok "Prerequisites installed."
+          else
+            err "Could not complete prerequisite setup. Please run the command above and re-run install.sh."
+            exit 1
+          fi
+          ;;
+        *)
+          exit 1
+          ;;
+      esac
+    else
+      exit 1
     fi
-  done
-fi
-
-if [ -n "$SELECTED_PY" ]; then
-  if ! python_has_venv_and_pip "$SELECTED_PY"; then
-    warn "Selected Python lacks venv/ensurepip; falling back to uv..."
-    SELECTED_PY=""
-  fi
-fi
-
-if [ -z "$SELECTED_PY" ]; then
-  if UV_BIN="$(bootstrap_uv)"; then
-    USE_UV=1
   else
-    err "Python 3.12+ with venv/ensurepip is required, and uv could not be bootstrapped."
-    printf "Install Python 3.12+ or uv (https://docs.astral.sh/uv/) and re-run this installer.\n" >&2
+    printf "Install Python 3.12+ or curl/wget + uv (https://docs.astral.sh/uv/) and re-run this installer.\n" >&2
     exit 1
   fi
 fi
