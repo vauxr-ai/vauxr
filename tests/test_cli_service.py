@@ -569,6 +569,49 @@ class TestAnsiColorGating(unittest.TestCase):
                 )
             self.assertNotIn(marker, up_plain.getvalue())
 
+    def test_bare_owner_and_owner_help_exit_zero_and_honor_no_color(self) -> None:
+        try:
+            import vauxr.auth.cli  # noqa: F401
+        except ImportError:
+            self.skipTest("owner auth dependencies not installed in this Python environment")
+
+        # Bare vauxr owner on non-TTY prints clean help with zero ANSI codes and exits 0.
+        plain_owner = io.StringIO()
+        with mock.patch.dict(os.environ, {}, clear=False):
+            os.environ.pop("FORCE_COLOR", None)
+            os.environ.pop("NO_COLOR", None)
+            with contextlib.redirect_stdout(plain_owner):
+                rc = cli.run(["owner"])
+        self.assertEqual(rc, 0)
+        out = plain_owner.getvalue()
+        for cmd in ("generate-token", "claim", "recover"):
+            self.assertIn(cmd, out)
+        self.assertNotIn("\033[", out)
+
+        # vauxr owner --help with NO_COLOR=1 exits 0 with zero ANSI codes.
+        help_owner = io.StringIO()
+        with (
+            mock.patch.dict(os.environ, {"NO_COLOR": "1", "FORCE_COLOR": "1"}, clear=False),
+            contextlib.redirect_stdout(help_owner),
+            self.assertRaises(SystemExit) as exc,
+        ):
+            cli.run(["owner", "--help"])
+        self.assertEqual(exc.exception.code, 0)
+        help_out = help_owner.getvalue()
+        for cmd in ("generate-token", "claim", "recover"):
+            self.assertIn(cmd, help_out)
+        self.assertNotIn("\033[", help_out)
+
+        # Bare vauxr owner with FORCE_COLOR=1 emits ANSI styling + logo.
+        color_owner = io.StringIO()
+        with mock.patch.dict(os.environ, {"FORCE_COLOR": "1"}, clear=False):
+            os.environ.pop("NO_COLOR", None)
+            with contextlib.redirect_stdout(color_owner):
+                rc = cli.run(["owner"])
+        self.assertEqual(rc, 0)
+        self.assertIn("\033[", color_owner.getvalue())
+        self.assertIn(cli.LOGO_LINES[0], color_owner.getvalue())
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -1,19 +1,52 @@
 """Explicit local-console owner setup. Never invoked automatically at startup."""
 
+from __future__ import annotations
+
 import argparse
 import sys
 
-from vauxr.auth.service import get_store
 from vauxr.auth.owner import OwnerAuth, OwnerError, configured_origin, environment_token, generate_token
+from vauxr.auth.service import get_store
+from vauxr.cli import _style, render_logo
+
+
+def build_parser() -> argparse.ArgumentParser:
+    """Build the argument parser for vauxr owner matching vauxr --help."""
+    st = _style(sys.stdout)
+    logo = render_logo(st)
+    subtitle = "Local owner console; run as the server OS account"
+    desc = f"{logo}\n{st.purple('Vauxr owner')} — {subtitle}" if logo else subtitle
+    parser = argparse.ArgumentParser(
+        prog="vauxr owner",
+        description=desc,
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
+    sub = parser.add_subparsers(dest="command", metavar="<command>")
+    sub.add_parser(
+        "generate-token",
+        help="Generate a new random operator token",
+    )
+    sub.add_parser(
+        "claim",
+        help="Start first-time owner setup and print a single-use claim code",
+    )
+    sub.add_parser(
+        "recover",
+        help="Recover lost owner access with a single-use claim code",
+    )
+    return parser
 
 
 def main(argv: list[str] | None = None) -> None:
-    parser = argparse.ArgumentParser(
-        prog="vauxr owner",
-        description="Local owner console; run as the server OS account",
-    )
-    parser.add_argument("command", choices=["generate-token", "claim", "recover"])
-    args = parser.parse_args(argv)
+    parser = build_parser()
+    raw_args = list(sys.argv[1:] if argv is None else argv)
+    if not raw_args:
+        parser.print_help()
+        return
+    args = parser.parse_args(raw_args)
+    if args.command is None:
+        parser.print_help()
+        return
     # Secrets must never enter redirected logs/files. No --force/stdout bypass.
     if not sys.stdout.isatty() or not sys.stdin.isatty():
         parser.exit(2, "An interactive private terminal is required; disable terminal/session recording.\n")
