@@ -300,8 +300,8 @@ def test_kaldi_fbank_cmvn_and_povey_properties() -> None:
     assert abs(float(win[200]) - 1.0) < 1e-3
 
 
-async def test_live_human_tap_contiguous_pcm_and_early_refinement_passes() -> None:
-    from vauxr.realtime.human_tap import LiveHumanTap
+async def test_live_human_identifier_tap_contiguous_pcm_and_early_refinement_passes() -> None:
+    from vauxr.realtime.human_identifier_tap import LiveHumanIdentifierTap
 
     alice = human_store.create("Alice")
     human_store.set_voiceprints(alice.id, [[1.0, 0.0, 0.0, 0.0]])
@@ -314,7 +314,7 @@ async def test_live_human_tap_contiguous_pcm_and_early_refinement_passes() -> No
         events.append(evt)
         return True
 
-    tap = LiveHumanTap("dev-live", _send)
+    tap = LiveHumanIdentifierTap("dev-live", _send)
     silent_20ms = bytes(640)
     voiced_20ms = _make_sine_pcm16(0.02, freq_hz=440.0)
 

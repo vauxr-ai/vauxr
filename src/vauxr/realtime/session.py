@@ -35,7 +35,7 @@ from vauxr.devices.settings import get_realtime_vad, get_realtime_vad_barge_in, 
 from vauxr.pipeline import strip_follow_up_tag
 from vauxr.realtime.dtls import physical_device_offer
 from vauxr.realtime.followup import DEVICE_REJECTION_REASONS, FollowupWake
-from vauxr.realtime.human_tap import make_pipeline_human_tap
+from vauxr.realtime.human_identifier_tap import make_pipeline_human_identifier_tap
 from vauxr.speech.store import Selection, resolve
 
 log = logging.getLogger("vauxr.realtime")
@@ -519,7 +519,7 @@ class RealtimeSession:
                 _AudioMeter(),
                 # Keep raw VAD boundaries in the same ordered stream as replayed PCM.
                 VADProcessor(vad_analyzer=self._vad_analyzer),
-                make_pipeline_human_tap(self.device_id, self._send_control),
+                make_pipeline_human_identifier_tap(self.device_id, self._send_control),
                 stt,
                 _ControlTap(),
                 user_aggregator,

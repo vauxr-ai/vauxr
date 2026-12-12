@@ -21,7 +21,7 @@ from vauxr.humans.identifier import (
     get_human_identifier,
 )
 
-log = logging.getLogger("vauxr.realtime.human_tap")
+log = logging.getLogger("vauxr.realtime.human_identifier_tap")
 
 SendControlFn = Callable[[dict[str, Any]], Awaitable[bool]]
 
@@ -137,14 +137,14 @@ class _ContiguousSpeechTap:
             pass
 
 
-class LiveHumanTap(_ContiguousSpeechTap):
+class LiveHumanIdentifierTap(_ContiguousSpeechTap):
     """Tap contiguous user speech PCM in Live WebRTC mode in parallel."""
 
     def __init__(self, device_id: str, send_control: SendControlFn) -> None:
         super().__init__(device_id, send_control, trim_leading_silence=True)
 
 
-def make_pipeline_human_tap(device_id: str, send_control: SendControlFn) -> Any:
+def make_pipeline_human_identifier_tap(device_id: str, send_control: SendControlFn) -> Any:
     """Create a Pipecat FrameProcessor that taps contiguous VAD speech with early ~1.0s + refinement passes."""
     from pipecat.frames.frames import (
         CancelFrame,
@@ -156,7 +156,7 @@ def make_pipeline_human_tap(device_id: str, send_control: SendControlFn) -> Any:
     )
     from pipecat.processors.frame_processor import FrameDirection, FrameProcessor
 
-    class _PipelineHumanTap(FrameProcessor):
+    class _PipelineHumanIdentifierTap(FrameProcessor):
         def __init__(self) -> None:
             super().__init__()
             self._collecting = False
@@ -177,4 +177,4 @@ def make_pipeline_human_tap(device_id: str, send_control: SendControlFn) -> Any:
                 self._tap.close()
             await self.push_frame(frame, direction)
 
-    return _PipelineHumanTap()
+    return _PipelineHumanIdentifierTap()
