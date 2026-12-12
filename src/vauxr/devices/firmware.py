@@ -3,7 +3,6 @@
 import asyncio
 import hashlib
 import os
-import re
 import secrets
 import stat
 from time import monotonic
@@ -16,9 +15,20 @@ from vauxr.web.owner import ORIGIN
 
 TTL_SECONDS = 120
 MAX_TOKENS = 128
-_NAME = re.compile(r"[A-Za-z0-9._-]+\.bin")
+_ALLOWED_NAME_CHARS = frozenset(
+    "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789._-"
+)
 HEADERS = {"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"}
 DELIVERIES = web.AppKey("firmware_deliveries", dict[str, tuple[str, float]])
+
+
+def is_valid_firmware_name(name: str) -> bool:
+    """Validate a strict firmware basename in linear time (no regex backtracking)."""
+    if not name.endswith(".bin") or len(name) <= 4:
+        return False
+    if ".." in name or "/" in name or "\\" in name or "\x00" in name:
+        return False
+    return all(ch in _ALLOWED_NAME_CHARS for ch in name[:-4])
 
 
 def _missing() -> web.Response:
@@ -27,13 +37,16 @@ def _missing() -> web.Response:
 
 def _open(name: str) -> BinaryIO:
     # Open relative to the firmware directory, refusing symlinks and non-files.
-    if not _NAME.fullmatch(name):
+    if not is_valid_firmware_name(name):
         raise FileNotFoundError
-    root = os.open(os.path.join(get_config().data_dir, "firmware"), os.O_RDONLY | os.O_DIRECTORY)
-    try:
-        fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=root)
-    finally:
-        os.close(root)
+    base_str = os.path.realpath(os.path.join(get_config().data_dir, "firmware"))
+    candidate = os.path.normpath(os.path.join(base_str, name))
+    fullpath = os.path.realpath(candidate)
+    if not fullpath.startswith(base_str + os.sep):
+        raise FileNotFoundError
+    if fullpath != candidate:
+        raise FileNotFoundError
+    fd = os.open(fullpath, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
     file = os.fdopen(fd, "rb")
     if not stat.S_ISREG(os.fstat(file.fileno()).st_mode):
         file.close()

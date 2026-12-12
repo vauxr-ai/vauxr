@@ -136,6 +136,7 @@ class TestBackendDetectionAndRendering(unittest.TestCase):
             self.assertTrue(parsed["KeepAlive"])
             self.assertEqual(parsed["EnvironmentVariables"]["VAUXR_DATA_DIR"], str(paths.data_dir))
             self.assertTrue(any(c[:2] == ["launchctl", "bootstrap"] for c in commands))
+            self.assertFalse(any(c[:2] == ["launchctl", "kickstart"] for c in commands))
 
             was_running = mgr.stop()
             self.assertTrue(was_running)

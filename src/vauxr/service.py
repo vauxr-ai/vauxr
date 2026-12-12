@@ -452,7 +452,7 @@ class ServiceManager:
             if fallback.returncode != 0:
                 detail = (res.stderr or fallback.stderr).strip()
                 raise RuntimeError(f"launchd start failed: {detail}")
-        self.runner(["launchctl", "kickstart", "-k", target], 5.0)
+        # RunAtLoad already starts the job. kickstart -k can kill that first process.
         return self._status_launchd()
 
     def _stop_launchd(self) -> bool:

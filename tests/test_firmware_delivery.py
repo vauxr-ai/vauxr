@@ -6,13 +6,13 @@ import time
 from urllib.parse import urlsplit
 
 import pytest
-from aiohttp.test_utils import TestClient, TestServer
+from aiohttp.test_utils import TestClient, TestServer, make_mocked_request
 from yarl import URL
 
 import vauxr.devices.firmware as delivery
-from vauxr.web.server import make_http_app
 from tests.auth_helpers import TRANSPORT_HEADERS, owner_headers
 from tests.test_authz_transports import isolated  # noqa: F401
+from vauxr.web.server import make_http_app
 
 
 @pytest.fixture
@@ -213,3 +213,61 @@ async def test_malformed_delivery_paths_never_fall_back_to_spa(client, tmp_path,
     response = await client.get(path)
     assert response.status == 200
     await response.read()
+
+
+def test_firmware_name_validation_linear_time_and_traversal_rejection():
+    assert delivery.is_valid_firmware_name("voice-v1.0_rc1.bin")
+    for bad in ("", ".bin", "..bin", "../voice.bin", "/voice.bin", "sub/voice.bin", "a\\b.bin", "a\x00.bin"):
+        assert not delivery.is_valid_firmware_name(bad)
+
+    # Repeated '-' must complete in linear time without regex backtracking.
+    start = time.monotonic()
+    assert not delivery.is_valid_firmware_name("-" * 100_000)
+    assert delivery.is_valid_firmware_name(("-" * 100_000) + ".bin")
+    assert time.monotonic() - start < 1.0
+
+
+async def test_firmware_rejects_external_symlink_escape(client, tmp_path):
+    outside = tmp_path / "outside-secret.bin"
+    outside.write_bytes(b"SECRET")
+    (tmp_path / "firmware" / "escape.bin").symlink_to(outside)
+
+    mint_resp = await client.post("/api/firmware-delivery/escape.bin", headers=owner_headers(client))
+    await missing(mint_resp)
+
+    auth_resp = await client.get("/firmware/escape.bin", headers={"Authorization": "Bearer device-secret"})
+    assert auth_resp.status == 404
+    assert await auth_resp.json() == {"error": "not found"}
+
+
+async def test_static_serving_blocks_traversal_and_symlink_escape(client, tmp_path, monkeypatch):
+    import vauxr.web.server as http_server
+
+    dist = tmp_path / "dist"
+    dist.mkdir()
+    (dist / "index.html").write_text("SPA")
+    (dist / "app.js").write_text("console.log('ok')")
+
+    outside = tmp_path / "secret.txt"
+    outside.write_text("TOP_SECRET")
+    (dist / "leak.txt").symlink_to(outside)
+
+    monkeypatch.setattr(http_server, "WEB_CLIENT_DIST", str(dist))
+
+    root_resp = await client.get("/")
+    assert root_resp.status == 200
+    assert await root_resp.text() == "SPA"
+
+    asset_resp = await client.get("/app.js")
+    assert asset_resp.status == 200
+    assert await asset_resp.text() == "console.log('ok')"
+
+    for bad_path in ("/leak.txt", "/..%2Fsecret.txt", "/nested/..%2F..%2Fsecret.txt"):
+        resp = await client.get(URL(bad_path, encoded=True))
+        assert resp.status == 404
+        assert await resp.json() == {"error": "not found"}
+
+    # Direct handler check for unnormalized traversal paths.
+    for raw_path in ("/../secret.txt", "/nested/../../secret.txt"):
+        direct_resp = await http_server.serve_static(make_mocked_request("GET", raw_path))
+        assert direct_resp.status == 404

@@ -9,20 +9,19 @@ import json
 import logging
 import mimetypes
 import os
-import re
 from collections.abc import Awaitable, Callable
 from functools import wraps
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from aiohttp import web
 
 import vauxr.agents.registry as agent_registry
 import vauxr.devices.firmware as firmware_delivery
-import vauxr.devices.registry as registry
-import vauxr.web.webhooks as webhooks
 from vauxr.auth.policy import HTTP_OPERATIONS, UNSHIPPED, Operation, Principal, Role, allowed, audit_denial
 from vauxr.auth.service import authenticate
 from vauxr.config import get_config
+from vauxr.devices import registry
 from vauxr.devices.config import (
     VALID_FOLLOW_UP_MODES,
     VALID_VOICE_MODES,
@@ -36,6 +35,7 @@ from vauxr.provisioning.enrollment_http import attach_enrollment
 from vauxr.provisioning.integration_http import attach_integration
 from vauxr.provisioning.lifecycle_http import attach_lifecycle
 from vauxr.speech.modes import VOICE_MODES, canonical_mode
+from vauxr.web import webhooks
 from vauxr.web.owner import (
     ORIGIN,
     attach_owner,
@@ -66,8 +66,6 @@ def resolve_web_dist_dir() -> str | None:
     return None
 
 VALID_COMMANDS = frozenset({"set_volume", "mute", "unmute", "reboot", "ota", "set_barge_in"})
-
-_FIRMWARE_NAME = re.compile(r"^[A-Za-z0-9._-]+\.bin$")
 
 _MIME_TYPES = {
     ".html": "text/html",
@@ -363,8 +361,8 @@ async def device_command(request: web.Request) -> web.Response:
 
 @_require_auth
 async def list_agents(_request: web.Request) -> web.Response:
-    from vauxr.agents.integration_metadata import public_metadata
     from vauxr.agents.avatars import metadata
+    from vauxr.agents.integration_metadata import public_metadata
     from vauxr.speech.store import get_store as voice_store
 
     agents = [
@@ -389,6 +387,7 @@ async def list_agents(_request: web.Request) -> web.Response:
 @_require_auth
 async def agent_avatar(request: web.Request) -> web.Response:
     import asyncio
+
     from vauxr.agents import avatars
     agent_id = request.match_info["agent_id"]
     if agent_registry.get_by_id(agent_id) is None:
@@ -616,32 +615,39 @@ async def serve_static(request: web.Request) -> web.StreamResponse:
     if base is None:
         return web.json_response({"error": "not found"}, status=404)
 
-    candidate = os.path.normpath(os.path.join(base, rel))
-    if os.path.commonpath((os.path.realpath(base), os.path.realpath(candidate))) != os.path.realpath(base):
+    root_str = os.path.realpath(base)
+    index_path = os.path.join(root_str, "index.html")
+    if not rel:
+        target = index_path
+    else:
+        fullpath = os.path.realpath(os.path.normpath(os.path.join(root_str, rel)))
+        if not fullpath.startswith(root_str + os.sep):
+            return web.json_response({"error": "not found"}, status=404)
+        target = fullpath if os.path.isfile(fullpath) else index_path
+
+    if not os.path.isfile(target):
         return web.json_response({"error": "not found"}, status=404)
 
-    if not os.path.exists(candidate) or os.path.isdir(candidate):
-        candidate = os.path.join(base, "index.html")
-    if not os.path.exists(candidate):
-        return web.json_response({"error": "not found"}, status=404)
-
-    ext = os.path.splitext(candidate)[1]
-    ctype = _MIME_TYPES.get(ext) or mimetypes.guess_type(candidate)[0] or "application/octet-stream"
-    return web.FileResponse(candidate, headers={"Content-Type": ctype})
+    ext = os.path.splitext(target)[1]
+    ctype = _MIME_TYPES.get(ext) or mimetypes.guess_type(target)[0] or "application/octet-stream"
+    return web.FileResponse(Path(target), headers={"Content-Type": ctype})
 
 
 @_require_auth
 async def serve_firmware(request: web.Request) -> web.StreamResponse:
     """Authenticated firmware download; publication is a separate owner operation."""
     name = request.match_info["filename"]
-    if not _FIRMWARE_NAME.fullmatch(name):
+    if not firmware_delivery.is_valid_firmware_name(name):
         return web.json_response({"error": "not found"}, status=404)
-    root = os.path.realpath(os.path.join(get_config().data_dir, "firmware"))
-    path = os.path.realpath(os.path.join(root, name))
-    if os.path.dirname(path) != root or not os.path.isfile(path):
+    root_str = os.path.realpath(os.path.join(get_config().data_dir, "firmware"))
+    candidate = os.path.normpath(os.path.join(root_str, name))
+    fullpath = os.path.realpath(candidate)
+    if not fullpath.startswith(root_str + os.sep):
+        return web.json_response({"error": "not found"}, status=404)
+    if fullpath != candidate or os.path.dirname(fullpath) != root_str or not os.path.isfile(fullpath):
         return web.json_response({"error": "not found"}, status=404)
     return web.FileResponse(
-        path,
+        Path(fullpath),
         headers={
             "Content-Type": "application/octet-stream",
             "Content-Disposition": f'attachment; filename="{name}"',

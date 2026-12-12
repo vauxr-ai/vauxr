@@ -144,6 +144,10 @@ jobs:
 
       - name: Install via install.sh and smoke-test CLI + bundled portal
         run: |
+          # Use the same runner-local paths for install, assertions, and teardown.
+          export XDG_CONFIG_HOME="$RUNNER_TEMP/vauxr-smoke/config"
+          export XDG_DATA_HOME="$RUNNER_TEMP/vauxr-smoke/data"
+          export XDG_STATE_HOME="$RUNNER_TEMP/vauxr-smoke/state"
           WHEEL="$(pwd)/$(ls -1 dist-wheels/vauxr-*.whl | head -n 1)"
           INSTALL_OUT="$(NO_COLOR=1 sh install.sh --package "$WHEEL" --lite)"
           echo "$INSTALL_OUT"
@@ -154,10 +158,15 @@ jobs:
           cd "${{ runner.temp }}"
           vauxr --help | grep -q "serve"
           vauxr | grep -q "up"
-          vauxr up --timeout 20
+          if ! vauxr up --timeout 20; then
+            vauxr status || true
+            vauxr logs -n 50 || true
+            launchctl print "gui/$(id -u)/ai.vauxr" || true
+            exit 1
+          fi
           STATUS_OUT="$(vauxr status)"
           echo "$STATUS_OUT"
-          echo "$STATUS_OUT" | grep -q "Service: running ("
+          echo "$STATUS_OUT" | grep -q "Service: running (launchd"
           echo "$STATUS_OUT" | grep -q "Health:  ok (HTTP 200)"
           vauxr logs -n 20 | grep -q "listening on"
           HTML_OUT="$(curl -fsS http://127.0.0.1:8080/)"
@@ -165,7 +174,7 @@ jobs:
           vauxr down
           STOPPED_OUT="$(vauxr status)"
           echo "$STOPPED_OUT"
-          echo "$STOPPED_OUT" | grep -q "Service: stopped ("
+          echo "$STOPPED_OUT" | grep -q "Service: stopped (launchd)"
           cd "$GITHUB_WORKSPACE"
           NO_COLOR=1 sh install.sh --uninstall
           test ! -e "$HOME/.local/bin/vauxr"
@@ -173,7 +182,7 @@ jobs:
           test -d "$XDG_CONFIG_HOME/vauxr"
           test -d "$XDG_DATA_HOME/vauxr/data"
 
-      - name: Teardown service and LaunchAgent
+      - name: Teardown service
         if: always()
         run: |
           export XDG_CONFIG_HOME="$RUNNER_TEMP/vauxr-smoke/config"
