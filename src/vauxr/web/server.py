@@ -673,6 +673,8 @@ def attach_http_routes(app: web.Application) -> None:
     attach_plugins(app, transport_boundary)
     from vauxr.agents.local import attach_local_agents
     attach_local_agents(app, transport_boundary)
+    from vauxr.users.http import attach_users
+    attach_users(app, transport_boundary)
     attach_enrollment(app)
     attach_lifecycle(app)
     attach_integration(app)

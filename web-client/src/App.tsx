@@ -27,6 +27,9 @@ import LogPane from "./components/LogPane";
 import ConfigPanel from "./components/ConfigPanel";
 import AgentsPanel from "./components/AgentsPanel";
 import AddAgent from "./components/AddAgent";
+import HumansPanel from "./components/HumansPanel";
+import AddHuman from "./components/AddHuman";
+import type { IdentifiedSpeaker } from "./hooks/useUsers";
 import DevicesPanel from "./components/DevicesPanel";
 import SettingsPanel from "./components/SettingsPanel";
 import { useWebSocket } from "./hooks/useWebSocket";
@@ -74,6 +77,8 @@ function subscribeMobileWorkspace(notify: () => void) {
 
 function OwnerApp() {
   const [agentsRefreshVersion, setAgentsRefreshVersion] = useState(0);
+  const [humansRefreshVersion, setHumansRefreshVersion] = useState(0);
+  const [identifiedSpeaker, setIdentifiedSpeaker] = useState<IdentifiedSpeaker | null>(null);
   const [settingsDirty, setSettingsDirty] = useState(false);
   const [activeSection, setActiveSection] = useState<SectionId>("agents");
   const [companionOpen, setCompanionOpen] = useState(false);
@@ -317,6 +322,13 @@ function OwnerApp() {
     if (message.type === "hello") {
       offerUrl.current = resolveOfferUrl(message.realtime?.offer_url, window.location.origin);
       bootHello.current = true;
+    } else if (message.type === "speaker.identified") {
+      const spk = message.speaker;
+      if (spk && typeof spk === "object" && typeof (spk as { id?: unknown }).id === "string" && typeof (spk as { name?: unknown }).name === "string") {
+        setIdentifiedSpeaker(spk as IdentifiedSpeaker);
+      } else {
+        setIdentifiedSpeaker(null);
+      }
     } else if (message.type === "transcript.reply") {
       if (!isLive && typeof message.text === "string") appendPipelineChat("assistant", message.text);
     } else if (message.type === "realtime.followup") {
@@ -839,17 +851,21 @@ function OwnerApp() {
     receiveOnly: realtime.receiveOnly,
   });
   const pageTitle =
-    activeSection === "devices"
-      ? "Devices"
-      : activeSection === "settings"
-        ? "Settings"
-        : "Agents";
+    activeSection === "humans"
+      ? "Humans"
+      : activeSection === "devices"
+        ? "Devices"
+        : activeSection === "settings"
+          ? "Settings"
+          : "Agents";
   const pageDescription =
-    activeSection === "devices"
-      ? "Manage connected devices and their voice configuration."
-      : activeSection === "settings"
-        ? "Voice defaults, actions and owner access."
-        : "Manage the routes that connect your devices to an agent.";
+    activeSection === "humans"
+      ? "Manage people and voiceprints recognized across your voice devices."
+      : activeSection === "devices"
+        ? "Manage connected devices and their voice configuration."
+        : activeSection === "settings"
+          ? "Voice defaults, actions and owner access."
+          : "Manage the routes that connect your devices to an agent.";
 
   const transcriptLines = isLive
     ? realtime.transcriptTurns.map(turn => ({ id: turn.id, text: `${turn.role === "user" ? "You" : "Agent"}: ${turn.text}` }))
@@ -878,10 +894,13 @@ function OwnerApp() {
             <div className="page-title-row">
               <h1>{pageTitle}</h1>
               {activeSection === "agents" && <div className="agents-toolbar"><AddAgent onCreated={async () => { setAgentsRefreshVersion(value => value + 1); }} /></div>}
+              {activeSection === "humans" && <div className="agents-toolbar"><AddHuman onCreated={() => { setHumansRefreshVersion(value => value + 1); }} /></div>}
             </div>
             <p>{pageDescription}</p>
           </header>
-          {activeSection === "devices" ? (
+          {activeSection === "humans" ? (
+            <HumansPanel refreshVersion={humansRefreshVersion} />
+          ) : activeSection === "devices" ? (
             <DevicesPanel browserDeviceId={deviceId} browserConnected={isConnected} browserCredential={browserCredential}
               wsUrl={wsUrl}
               token=""
@@ -924,6 +943,7 @@ function OwnerApp() {
           closeRef={companionClose}
           route={route.name}
           avatar={route.id ? {url: route.avatar_url, revision: route.avatar_revision} : undefined}
+          speaker={isConnected ? identifiedSpeaker : null}
           state={chatOnly ? "Chat-only · Voice unavailable" : voiceStatus}
           connection={powerSlot => (
             <ConfigPanel
@@ -939,6 +959,7 @@ function OwnerApp() {
                   bootPending.current = false;
                   bootAttempt.current?.abort();
                   setBootAt(null);
+                  setIdentifiedSpeaker(null);
                 }
                 setPowerRequested(on);
               }}

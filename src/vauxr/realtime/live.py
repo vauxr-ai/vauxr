@@ -114,6 +114,9 @@ class LiveService(OpenAILiveLLMService):
         self.finishing = False
         self.flush_lock = asyncio.Lock()
         self.flush_task: asyncio.Task | None = None
+        from vauxr.realtime.speaker_tap import LiveSpeakerTap
+
+        self.speaker_tap = LiveSpeakerTap(session.device_id, lambda message: session._send_control(message))
         self.transcript_relay = TranscriptRelay(lambda message: session._send_control(message), self._transcript_failed)
         self.audio_diagnostics = (LiveAudioDiagnostics(self.transcript_relay)
                                   if get_config().realtime.audio_diagnostics else None)
@@ -181,6 +184,8 @@ class LiveService(OpenAILiveLLMService):
         await self._process_live_frame(frame, direction)
 
     async def _process_live_frame(self, frame: Frame, direction: FrameDirection) -> None:
+        if isinstance(frame, InputAudioRawFrame):
+            self.speaker_tap.feed_audio(frame.audio, frame.sample_rate, frame.num_channels)
         if self.device_activity:
             if isinstance(frame, InputAudioRawFrame):
                 await self.device_activity.input_audio(frame)
@@ -235,6 +240,7 @@ class LiveService(OpenAILiveLLMService):
 
     async def _open_turn(self, role: str) -> None:
         if role == "user":
+            self.speaker_tap.reset_turn()
             from vauxr.devices.registry import note_user_prompt
 
             note_user_prompt(self.session.device_id)
@@ -285,6 +291,7 @@ class LiveService(OpenAILiveLLMService):
             await self._send_transcript_turn(role, text, final=True)
         self.transcript_turns.pop(role, None)
         if role == "user":
+            self.speaker_tap.flush_turn()
             self.user_turn_done.set()
 
     async def _send_transcript_turn(self, role: str, text: str, *, final: bool) -> None:
@@ -308,6 +315,7 @@ class LiveService(OpenAILiveLLMService):
                 await self.device_activity.delegation(delegation.id, False)
 
     async def cleanup(self) -> None:
+        self.speaker_tap.close()
         if self.device_activity:
             self.device_activity.close()
         await self.transcript_relay.close()

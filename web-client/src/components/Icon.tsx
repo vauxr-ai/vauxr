@@ -5,6 +5,8 @@ export type IconName =
   | "agent-runtime"
   | "connection"
   | "agents"
+  | "users"
+  | "waveform"
   | "devices"
   | "api"
   | "settings"
@@ -86,6 +88,25 @@ export default function Icon({ name, size = 18, className, ...rest }: Props) {
           <rect x="17" y="10" width="4" height="7" rx="2" />
           <path d="M19 17c0 3-3 4-6 4h-2" />
           <path d="m10 11 2 2 2-2" />
+        </svg>
+      );
+    case "users":
+      return (
+        <svg {...common}>
+          <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" />
+          <circle cx="9" cy="7" r="4" />
+          <path d="M22 21v-2a4 4 0 0 0-3-3.87" />
+          <path d="M16 3.13a4 4 0 0 1 0 7.75" />
+        </svg>
+      );
+    case "waveform":
+      return (
+        <svg {...common}>
+          <line x1="4" y1="10" x2="4" y2="14" />
+          <line x1="8" y1="6" x2="8" y2="18" />
+          <line x1="12" y1="3" x2="12" y2="21" />
+          <line x1="16" y1="7" x2="16" y2="17" />
+          <line x1="20" y1="10" x2="20" y2="14" />
         </svg>
       );
     case "devices":

@@ -35,6 +35,7 @@ from vauxr.devices.settings import get_realtime_vad, get_realtime_vad_barge_in, 
 from vauxr.pipeline import strip_follow_up_tag
 from vauxr.realtime.dtls import physical_device_offer
 from vauxr.realtime.followup import DEVICE_REJECTION_REASONS, FollowupWake
+from vauxr.realtime.speaker_tap import make_pipeline_speaker_tap
 from vauxr.speech.store import Selection, resolve
 
 log = logging.getLogger("vauxr.realtime")
@@ -518,6 +519,7 @@ class RealtimeSession:
                 _AudioMeter(),
                 # Keep raw VAD boundaries in the same ordered stream as replayed PCM.
                 VADProcessor(vad_analyzer=self._vad_analyzer),
+                make_pipeline_speaker_tap(self.device_id, self._send_control),
                 stt,
                 _ControlTap(),
                 user_aggregator,
@@ -1081,6 +1083,9 @@ class RealtimeSession:
             finish(self._telemetry_marker, 'live' if self._live_service is not None else 'pipeline',
                    'success' if self._pipeline_ready.is_set() else 'failure')
             self._closed = True
+            from vauxr.users.tracker import get_tracker
+
+            get_tracker().reset_device(self.device_id)
             if self._startup is not None:
                 self._startup.close()
             log.info("realtime[%s]: closing session", self.device_id)

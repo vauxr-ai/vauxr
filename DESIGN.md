@@ -565,4 +565,8 @@ Agents places Add Agent beside the page title in a single centered header row on
 
 Device details use wrapping avatar tiles with native checkboxes to configure Available agents. Only selected tiles show a Default control, and only when there is more than one selection. The Voice pipeline opens below the tiles in a dialog showing the effective Pipeline or Live configuration.
 
-The green Talk button on an agent row opens Voice Assistant for that agent without powering it on. The assistant header shows the current agent’s avatar and name as display-only identity. Configure each agent’s browser-local Wake word from its overflow menu; wake detection listens for the current agent’s phrase only.
+The green Talk button on an agent row opens Voice Assistant for that agent without powering it on. The assistant header shows the current agent’s avatar and name as display-only identity, with a fixed-height reserved slot below for the recognized human’s compact avatar and name (zero vertical layout shift when idle or unknown). Configure each agent’s browser-local Wake word from its overflow menu; wake detection listens for the current agent’s phrase only.
+
+### Humans and voiceprint enrollment
+
+The **Humans** navigation destination sits directly below **Agents** and reuses the Agents list row language: avatar button opening an upload/remove modal, inline pencil rename, voiceprint status pill, and ⋯ overflow menu (**Enroll voice** / **Re-enroll voice**, **Clear voiceprint** with an accessible disabled-reason tooltip when none is enrolled, and **Delete human**). **+ Add Human** sits beside the page title in the same header row as Agents. The **Enroll voice** modal records guided phrases from the browser microphone with step progress and discards raw audio after saving L2-normalized embeddings.

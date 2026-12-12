@@ -23,6 +23,8 @@ dependencies = [
     "pydantic>=2.7",
     "bcrypt>=4.1",
     "cryptography>=42",
+    "numpy>=1.26",
+    "onnxruntime>=1.18",
     "uvloop>=0.19; sys_platform != 'win32'",
 ]
 
