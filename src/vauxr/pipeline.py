@@ -391,13 +391,18 @@ async def _route_via_agent(
 
 
 async def _identify_turn_human(device_id: str, audio_chunks: list[bytes]) -> dict[str, object] | None:
+    from vauxr.humans import store as human_store
     from vauxr.humans.identifier import get_human_identifier, select_speech_pcm
 
+    identifier = get_human_identifier()
+    prior = identifier.get_state(device_id)
+    if not human_store.has_enrolled_humans() and prior.human is None and not prior.active_humans:
+        return None
     pcm = select_speech_pcm(audio_chunks)
     if not pcm:
         return None
     try:
-        result = await asyncio.to_thread(get_human_identifier().identify_pcm, device_id, pcm)
+        result = await asyncio.to_thread(identifier.identify_pcm, device_id, pcm)
         return result.control_event()
     except Exception as err:  # noqa: BLE001
         log.debug("Human identification skipped for %s: %s", device_id, err)

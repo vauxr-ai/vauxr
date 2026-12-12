@@ -656,11 +656,11 @@ def _realtime_pause(ctx: ConnectionCtx) -> None:
     from vauxr.realtime.session import get_manager
     from vauxr.humans.identifier import cleared_control_event, get_human_identifier
 
-    get_human_identifier().reset_device(ctx.device_id)
+    had_human = get_human_identifier().reset_device(ctx.device_id)
 
     get_manager().set_mic_paused(ctx.device_id, True)
     entry = registry.get(ctx.device_id)
-    if entry is not None and entry.ws is not None and not getattr(entry.ws, "closed", True):
+    if had_human and entry is not None and entry.ws is not None and not getattr(entry.ws, "closed", True):
         try:
             asyncio.create_task(send_json(entry.ws, cleared_control_event()))
         except RuntimeError:

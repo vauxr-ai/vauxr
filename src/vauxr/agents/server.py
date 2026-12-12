@@ -97,14 +97,20 @@ class AgentServer:
         self._realtime_requests[request_id] = (conn, device_id, future)
         self._realtime_origins.append((request_id, conn, device_id))
         try:
+            from vauxr.humans import store as human_store
             from vauxr.humans.identifier import get_human_identifier
 
-            human_ctx = get_human_identifier().get_state(device_id).agent_payload()
             frame = {"type": "agent.realtime.request", "requestId": request_id,
                      "deviceId": device_id, "session": session, "operation": operation,
-                     "payload": payload or {},
-                     "human": human_ctx["human"],
-                     "active_humans": human_ctx["active_humans"]}
+                     "payload": payload or {}}
+            human_ctx = get_human_identifier().get_state(device_id).agent_payload()
+            if (
+                human_store.has_enrolled_humans()
+                or human_ctx["human"] != "unknown"
+                or bool(human_ctx["active_humans"])
+            ):
+                frame["human"] = human_ctx["human"]
+                frame["active_humans"] = human_ctx["active_humans"]
             # Match Pipeline: reread committed display metadata on every request,
             # never derive identity or titles from hello labels or caller payloads.
             name = load_device_display_name(get_config().data_dir, device_id)
@@ -188,22 +194,27 @@ class AgentServer:
 
         # device_id comes from the authenticated device turn. Display metadata
         # must never replace it in sessions, response listeners or routing.
-        if human is None or active_humans is None:
-            from vauxr.humans.identifier import get_human_identifier
-
-            human_ctx = get_human_identifier().get_state(device_id).agent_payload()
-            if human is None:
-                human = human_ctx["human"]
-            if active_humans is None:
-                active_humans = human_ctx["active_humans"]  # type: ignore[assignment]
         frame: dict[str, Any] = {
             "type": "agent.transcript",
             "deviceId": device_id,
             "sessionKey": f"vauxr:{device_id}",
             "text": text,
-            "human": human,
-            "active_humans": active_humans,
         }
+        if human is not None or active_humans is not None:
+            frame["human"] = human if human is not None else "unknown"
+            frame["active_humans"] = active_humans if active_humans is not None else []
+        else:
+            from vauxr.humans import store as human_store
+            from vauxr.humans.identifier import get_human_identifier
+
+            human_ctx = get_human_identifier().get_state(device_id).agent_payload()
+            if (
+                human_store.has_enrolled_humans()
+                or human_ctx["human"] != "unknown"
+                or bool(human_ctx["active_humans"])
+            ):
+                frame["human"] = human_ctx["human"]
+                frame["active_humans"] = human_ctx["active_humans"]
         name = load_device_display_name(get_config().data_dir, device_id)
         if name is not None:
             frame["deviceDisplayName"] = name

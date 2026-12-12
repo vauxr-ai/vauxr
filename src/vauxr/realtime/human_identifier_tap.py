@@ -122,8 +122,14 @@ class _ContiguousSpeechTap:
                 except Exception:  # noqa: BLE001
                     pass
             try:
+                from vauxr.humans import store as human_store
+
+                identifier = get_human_identifier()
+                prior = identifier.get_state(self._device_id)
+                if not human_store.has_enrolled_humans() and prior.human is None and not prior.active_humans:
+                    return
                 result = await asyncio.to_thread(
-                    get_human_identifier().identify_pcm, self._device_id, pcm, sample_rate
+                    identifier.identify_pcm, self._device_id, pcm, sample_rate
                 )
                 await self._send_control(result.control_event())
             except asyncio.CancelledError:

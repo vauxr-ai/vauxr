@@ -1085,8 +1085,8 @@ class RealtimeSession:
             self._closed = True
             from vauxr.humans.identifier import cleared_control_event, get_human_identifier
 
-            get_human_identifier().reset_device(self.device_id)
-            if self._owns_control():
+            had_human = get_human_identifier().reset_device(self.device_id)
+            if had_human and self._owns_control():
                 try:
                     asyncio.create_task(_send_json(_device_ws(self.device_id), cleared_control_event()))
                 except RuntimeError:

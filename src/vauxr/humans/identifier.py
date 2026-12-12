@@ -201,9 +201,13 @@ class HumanIdentifier:
                 active_humans=self._ordered_active(state),
             )
 
-    def reset_device(self, device_id: str) -> None:
+    def reset_device(self, device_id: str) -> bool:
+        """Clear device human state. Returns True only if a latched or active human was cleared."""
         with self._lock:
-            self._devices.pop(device_id, None)
+            state = self._devices.pop(device_id, None)
+            if state is None:
+                return False
+            return state.current_human is not None or bool(state.active_humans)
 
     def remove_human(self, human_id: str) -> None:
         """Drop a deleted or cleared human from all active device states."""

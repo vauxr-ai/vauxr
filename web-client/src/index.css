@@ -466,11 +466,16 @@
     display: none;
   }
   .app-sidebar nav {
-    display: flex;
-    gap: 8px;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px;
+  }
+  .app-sidebar nav > :not([hidden]) ~ :not([hidden]) {
+    margin-top: 0;
   }
   .app-sidebar nav button {
     justify-content: center;
+    min-width: 0;
     padding: 10px 8px;
   }
   .app-sidebar nav button span.absolute {

@@ -116,7 +116,7 @@ class LiveService(OpenAILiveLLMService):
         self.flush_task: asyncio.Task | None = None
         from vauxr.realtime.human_identifier_tap import LiveHumanIdentifierTap
 
-        self.human_identifier_tap = LiveHumanIdentifierTap(session.device_id, lambda message: session._send_control(message))
+        self.human_identifier_tap = LiveHumanIdentifierTap(getattr(session, "device_id", ""), lambda message: session._send_control(message))
         self.transcript_relay = TranscriptRelay(lambda message: session._send_control(message), self._transcript_failed)
         self.audio_diagnostics = (LiveAudioDiagnostics(self.transcript_relay)
                                   if get_config().realtime.audio_diagnostics else None)

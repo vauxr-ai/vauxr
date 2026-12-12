@@ -198,6 +198,11 @@ def get_all() -> list[Human]:
     return list(_humans)
 
 
+def has_enrolled_humans() -> bool:
+    _ensure_loaded()
+    return any(h.has_voiceprint for h in _humans)
+
+
 def get_by_id(human_id: str) -> Human | None:
     _ensure_loaded()
     for h in _humans:
@@ -367,6 +372,7 @@ class HumansStore:
 
     load = staticmethod(load)
     get_all = staticmethod(get_all)
+    has_enrolled_humans = staticmethod(has_enrolled_humans)
     get_by_id = staticmethod(get_by_id)
     public_dict = staticmethod(public_dict)
     create = staticmethod(create)
