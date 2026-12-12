@@ -8,9 +8,6 @@
 
 **An open-source, self-hosted voice gateway.** Connect browsers, ESP32 hardware, and custom clients to your AI agents over Pipeline (Wyoming STT/TTS) or Live WebRTC voice.
 
-```
-Microphone → Vauxr → Speech / Live WebRTC → Agent → Speaker
-```
 
 ---
 
