@@ -504,6 +504,71 @@ class TestAnsiColorGating(unittest.TestCase):
                 )
             self.assertNotIn("\033[", plain_buf.getvalue())
 
+    def test_logo_renders_only_when_color_enabled_and_omitted_otherwise(self) -> None:
+        marker = cli.LOGO_LINES[0].strip()
+
+        # Bare vauxr with FORCE_COLOR=1 renders the logo.
+        color_help = io.StringIO()
+        with mock.patch.dict(os.environ, {"FORCE_COLOR": "1"}, clear=False):
+            os.environ.pop("NO_COLOR", None)
+            with contextlib.redirect_stdout(color_help):
+                rc = cli.run([])
+        self.assertEqual(rc, 0)
+        self.assertIn(marker, color_help.getvalue())
+
+        # Bare vauxr on non-TTY without FORCE_COLOR omits the logo.
+        plain_help = io.StringIO()
+        with mock.patch.dict(os.environ, {}, clear=False):
+            os.environ.pop("FORCE_COLOR", None)
+            os.environ.pop("NO_COLOR", None)
+            with contextlib.redirect_stdout(plain_help):
+                rc = cli.run([])
+        self.assertEqual(rc, 0)
+        self.assertNotIn(marker, plain_help.getvalue())
+
+        # Bare vauxr with NO_COLOR=1 + FORCE_COLOR=1 omits the logo.
+        no_color_help = io.StringIO()
+        with (
+            mock.patch.dict(os.environ, {"NO_COLOR": "1", "FORCE_COLOR": "1"}, clear=False),
+            contextlib.redirect_stdout(no_color_help),
+        ):
+            rc = cli.run([])
+        self.assertEqual(rc, 0)
+        self.assertNotIn(marker, no_color_help.getvalue())
+
+        # vauxr up renders logo with FORCE_COLOR=1 and omits it with NO_COLOR=1.
+        with tempfile.TemporaryDirectory() as tmp:
+            paths = service.resolve_paths(env={}, home=Path(tmp))
+            mgr = mock.MagicMock(spec=service.ServiceManager)
+            mgr.paths = paths
+            mgr.env = {}
+            mgr.backend = "daemon"
+            mgr.start.return_value = service.ServiceStatus(running=True, backend="daemon", pid=111)
+            mgr.status.return_value = service.ServiceStatus(running=True, backend="daemon", pid=111)
+
+            up_color = io.StringIO()
+            with mock.patch.dict(os.environ, {"FORCE_COLOR": "1"}, clear=False):
+                os.environ.pop("NO_COLOR", None)
+                with contextlib.redirect_stdout(up_color):
+                    cli._cmd_up(
+                        argparse.Namespace(timeout=1.0),
+                        manager=mgr,
+                        probe=lambda _p: cli.HealthCheckResult(reachable=True, status_code=200),
+                    )
+            self.assertIn(marker, up_color.getvalue())
+
+            up_plain = io.StringIO()
+            with (
+                mock.patch.dict(os.environ, {"NO_COLOR": "1", "FORCE_COLOR": "1"}, clear=False),
+                contextlib.redirect_stdout(up_plain),
+            ):
+                cli._cmd_up(
+                    argparse.Namespace(timeout=1.0),
+                    manager=mgr,
+                    probe=lambda _p: cli.HealthCheckResult(reachable=True, status_code=200),
+                )
+            self.assertNotIn(marker, up_plain.getvalue())
+
 
 if __name__ == "__main__":
     unittest.main()

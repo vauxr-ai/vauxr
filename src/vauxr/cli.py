@@ -102,6 +102,24 @@ class _Style:
         return self._wrap("1", text)
 
 
+LOGO_LINES: tuple[str, ...] = (
+    " ██╗   ██╗ █████╗ ██╗   ██╗██╗  ██╗██████╗ ",
+    " ██║   ██║██╔══██╗██║   ██║╚██╗██╔╝██╔══██╗",
+    " ╚██╗ ██╔╝███████║██║   ██║ ╚███╔╝ ██████╔╝",
+    "  ╚████╔╝ ██╔══██║╚██████╔╝ ██╔██╗ ██╔══██╗",
+    "   ╚═══╝  ╚═╝  ╚═╝ ╚═════╝ ╚═╝  ╚═╝╚═╝  ╚═╝",
+)
+
+
+def render_logo(style: _Style) -> str:
+    """Return the styled Vauxr ASCII/Unicode banner, or empty string when color is off."""
+    if not style.enabled:
+        return ""
+    body = "\n".join(style.purple(line) for line in LOGO_LINES)
+    tagline = style.cyan("  open-source voice gateway")
+    return f"{body}\n{tagline}\n"
+
+
 def _style(stream: TextIO | None = None) -> _Style:
     return _Style(colors_enabled(stream=stream))
 
@@ -316,6 +334,9 @@ def _cmd_up(
 ) -> int:
     st = _style(sys.stdout)
     err_st = _style(sys.stderr)
+    logo = render_logo(st)
+    if logo:
+        print(logo)
     svc = manager if manager is not None else ServiceManager()
     initialize_default_files(svc.paths)
     try:
@@ -490,9 +511,12 @@ def _cmd_owner(argv: list[str]) -> int:
 def build_parser() -> argparse.ArgumentParser:
     """Build the top-level Tailscale-style argument parser for Vauxr."""
     st = _style(sys.stdout)
+    logo = render_logo(st)
+    desc = f"{logo}\n{st.purple('Vauxr')} voice gateway CLI" if logo else "Vauxr voice gateway CLI"
     parser = argparse.ArgumentParser(
         prog="vauxr",
-        description=f"{st.purple('Vauxr')} voice gateway CLI",
+        description=desc,
+        formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     parser.add_argument(
         "-V",

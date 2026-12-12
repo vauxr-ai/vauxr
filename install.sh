@@ -34,6 +34,19 @@ else
   C_RED=""
 fi
 
+print_logo() {
+  if [ "$USE_COLOR" -ne 1 ]; then
+    return 0
+  fi
+  printf "%s" "$C_PURPLE$C_BOLD"
+  printf ' ██╗   ██╗ █████╗ ██╗   ██╗██╗  ██╗██████╗ \n'
+  printf ' ██║   ██║██╔══██╗██║   ██║╚██╗██╔╝██╔══██╗\n'
+  printf ' ╚██╗ ██╔╝███████║██║   ██║ ╚███╔╝ ██████╔╝\n'
+  printf '  ╚████╔╝ ██╔══██║╚██████╔╝ ██╔██╗ ██╔══██╗\n'
+  printf '   ╚═══╝  ╚═╝  ╚═╝ ╚═════╝ ╚═╝  ╚═╝╚═╝  ╚═╝\n'
+  printf "%s  %sopen-source voice gateway%s\n\n" "$C_RESET" "$C_CYAN" "$C_RESET"
+}
+
 info() {
   printf "%s==>%s %s\n" "$C_PURPLE$C_BOLD" "$C_RESET" "$1"
 }
@@ -51,6 +64,7 @@ err() {
 }
 
 usage() {
+  print_logo
   printf "%sVauxr Installer%s\n\n" "$C_PURPLE$C_BOLD" "$C_RESET"
   printf "Usage: sh install.sh [OPTIONS]\n\n"
   printf "Options:\n"
@@ -189,14 +203,12 @@ find_uv() {
     command -v uv
     return 0
   fi
-  if [ -x "$HOME/.local/bin/uv" ]; then
-    printf "%s\n" "$HOME/.local/bin/uv"
-    return 0
-  fi
-  if [ -x "$HOME/.cargo/bin/uv" ]; then
-    printf "%s\n" "$HOME/.cargo/bin/uv"
-    return 0
-  fi
+  for uv_cand in "$BIN_DIR/uv" "$HOME/.local/bin/uv" "${XDG_BIN_HOME:-$HOME/.local/bin}/uv" "$HOME/.cargo/bin/uv"; do
+    if [ -x "$uv_cand" ]; then
+      printf "%s\n" "$uv_cand"
+      return 0
+    fi
+  done
   return 1
 }
 
@@ -206,16 +218,36 @@ bootstrap_uv() {
     return 0
   fi
   if ! command -v curl >/dev/null 2>&1; then
+    err "curl is required to bootstrap uv automatically."
     return 1
   fi
   info "Bootstrapping uv to install Python 3.12 (no sudo required)..." >&2
-  if ! curl -LsSf https://astral.sh/uv/install.sh | sh >/dev/null 2>&1; then
+  mkdir -p "$BIN_DIR"
+  uv_installer="${TMPDIR:-/tmp}/vauxr-uv-install-$$.sh"
+  uv_log="${TMPDIR:-/tmp}/vauxr-uv-install-$$.log"
+  if ! curl -fsSL --retry 3 --retry-delay 2 https://astral.sh/uv/install.sh -o "$uv_installer" 2>"$uv_log"; then
+    err "Failed to download uv installer from https://astral.sh/uv/install.sh:"
+    cat "$uv_log" >&2 || true
+    rm -f "$uv_installer" "$uv_log"
     return 1
   fi
-  find_uv
+  if ! UV_INSTALL_DIR="$BIN_DIR" UV_NO_MODIFY_PATH=1 sh "$uv_installer" >"$uv_log" 2>&1; then
+    err "uv installer failed:"
+    cat "$uv_log" >&2 || true
+    rm -f "$uv_installer" "$uv_log"
+    return 1
+  fi
+  rm -f "$uv_installer" "$uv_log"
+  if ! find_uv; then
+    err "uv installer completed, but uv binary was not found in $BIN_DIR."
+    return 1
+  fi
 }
 
-printf "%sVauxr%s %sinstaller%s\n" "$C_PURPLE$C_BOLD" "$C_RESET" "$C_DIM" "$C_RESET"
+print_logo
+if [ "$USE_COLOR" -ne 1 ]; then
+  printf "Vauxr installer\n"
+fi
 
 SELECTED_PY=""
 USE_UV=0
