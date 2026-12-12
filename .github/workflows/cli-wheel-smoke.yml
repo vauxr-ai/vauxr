@@ -114,6 +114,9 @@ jobs:
 
       - name: Run distro smoke test via install.sh
         run: |
+          export XDG_CONFIG_HOME="$RUNNER_TEMP/vauxr-smoke/config"
+          export XDG_DATA_HOME="$RUNNER_TEMP/vauxr-smoke/data"
+          export XDG_STATE_HOME="$RUNNER_TEMP/vauxr-smoke/state"
           WHEEL="$(ls -1 dist-wheels/vauxr-*.whl | head -n 1)"
           scripts/test-cli-distros.sh --wheel "$WHEEL" "${{ matrix.distro }}"
 
@@ -124,9 +127,6 @@ jobs:
     timeout-minutes: 15
     env:
       REALTIME_ENABLED: "0"
-      XDG_CONFIG_HOME: ${{ runner.temp }}/vauxr-smoke/config
-      XDG_DATA_HOME: ${{ runner.temp }}/vauxr-smoke/data
-      XDG_STATE_HOME: ${{ runner.temp }}/vauxr-smoke/state
     steps:
       - name: Checkout
         uses: actions/checkout@v6
@@ -176,6 +176,9 @@ jobs:
       - name: Teardown service and LaunchAgent
         if: always()
         run: |
+          export XDG_CONFIG_HOME="$RUNNER_TEMP/vauxr-smoke/config"
+          export XDG_DATA_HOME="$RUNNER_TEMP/vauxr-smoke/data"
+          export XDG_STATE_HOME="$RUNNER_TEMP/vauxr-smoke/state"
           export PATH="$HOME/.local/bin:$PATH"
           if command -v vauxr >/dev/null 2>&1; then
             vauxr down || true
