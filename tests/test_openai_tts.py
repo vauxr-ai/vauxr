@@ -2,14 +2,15 @@
 
 import asyncio
 import struct
+import urllib.parse
 
 import pytest
 from aiohttp import web
 from aiohttp.test_utils import TestServer
 
-import vauxr.config as config
 import vauxr.speech.openai as openai_tts
 import vauxr.speech.store as speech
+from vauxr import config
 from vauxr.speech.catalog import load_backends, validate_backend
 from vauxr.speech.store import Backend, SpeechStore
 from vauxr.speech.wyoming_tts import synthesize
@@ -124,7 +125,8 @@ def test_catalog_offers_openai_as_option_with_piper_default(tmp_path, monkeypatc
     assert backends == without_key
     openai = next(b for b in backends if b.id == "openai-tts")
     assert openai.adapter == "openai" and openai.voices[:2] == ("marin", "cedar")
-    assert "api.openai.com" in openai_tts.base_url(openai) and openai_tts.base_url(openai).startswith("https")
+    parsed_url = urllib.parse.urlparse(openai_tts.base_url(openai))
+    assert parsed_url.scheme == "https" and parsed_url.hostname == "api.openai.com"
 
     store = SpeechStore(tmp_path, backends)
     assert store.resolve().tts.id == "piper"
