@@ -143,7 +143,9 @@ def test_embedder_decode_fbank_and_graceful_fallback(tmp_path: Path) -> None:
     assert embedder.embed_pcm16(pcm, sample_rate=16000) is None
 
 
-def test_three_zone_confidence_and_multi_speaker_sticky_state() -> None:
+def test_three_zone_confidence_and_multi_speaker_sticky_state(caplog: pytest.LogCaptureFixture) -> None:
+    import logging
+
     alice = user_store.create("Alice")
     bob = user_store.create("Bob")
     user_store.set_voiceprints(alice.id, [[1.0, 0.0, 0.0, 0.0]])
@@ -152,55 +154,162 @@ def test_three_zone_confidence_and_multi_speaker_sticky_state() -> None:
     tracker = SpeakerTracker()
     dev = "dev-living-room"
 
-    # Cold wake with short speech (< 1.5s) -> unknown
-    res = tracker.apply_observation(dev, matched_user=alice, confidence=0.92, duration_s=1.0, cold_wake=True)
-    assert res.speaker is None
-    assert res.agent_payload()["speaker"] == "unknown"
+    with caplog.at_level(logging.INFO, logger="vauxr.users.tracker"):
+        # Cold wake with short speech (< 1.0s) -> unknown
+        res = tracker.apply_observation(dev, matched_user=alice, confidence=0.85, duration_s=0.7, cold_wake=True)
+        assert res.speaker is None
+        assert res.agent_payload()["speaker"] == "unknown"
 
-    # Cold wake with medium confidence (0.50-0.70) -> unknown
-    res = tracker.apply_observation(dev, matched_user=alice, confidence=0.62, duration_s=2.0, cold_wake=True)
-    assert res.speaker is None
+        # Cold wake with medium confidence (0.35-0.52) -> unknown
+        res = tracker.apply_observation(dev, matched_user=alice, confidence=0.45, duration_s=2.0, cold_wake=True)
+        assert res.speaker is None
 
-    # Zone 1: >= 0.70 on >= 1.5s -> latch Alice
-    res = tracker.apply_observation(dev, matched_user=alice, confidence=0.84, duration_s=1.8, cold_wake=True)
-    assert res.speaker is not None
-    assert res.speaker.id == alice.id
-    assert res.speaker.sticky is False
-    assert len(res.active_speakers) == 1
-    assert res.active_speakers[0].id == alice.id
+        # Cold wake with ambiguous runner-up margin (< 0.08) -> unknown
+        res = tracker.apply_observation(
+            dev,
+            matched_user=alice,
+            confidence=0.60,
+            duration_s=1.2,
+            cold_wake=True,
+            runner_up_confidence=0.55,
+            runner_up_name="Bob",
+        )
+        assert res.speaker is None
 
-    # Zone 2a: Short speech (< 1.5s) mid-conversation -> hold sticky Alice
-    res = tracker.apply_observation(dev, matched_user=None, confidence=0.10, duration_s=0.9, cold_wake=False)
-    assert res.speaker is not None
-    assert res.speaker.id == alice.id
-    assert res.speaker.sticky is True
+        # Zone 1: >= 0.52 on >= 1.0s with >= 0.08 margin -> latch Alice
+        res = tracker.apply_observation(
+            dev,
+            matched_user=alice,
+            confidence=0.62,
+            duration_s=1.1,
+            cold_wake=True,
+            runner_up_confidence=0.30,
+            runner_up_name="Bob",
+        )
+        assert res.speaker is not None
+        assert res.speaker.id == alice.id
+        assert res.speaker.sticky is False
+        assert len(res.active_speakers) == 1
+        assert res.active_speakers[0].id == alice.id
 
-    # Zone 2b: Medium confidence (0.50-0.70) mid-conversation -> hold sticky Alice
-    res = tracker.apply_observation(dev, matched_user=bob, confidence=0.60, duration_s=2.2, cold_wake=False)
-    assert res.speaker is not None
-    assert res.speaker.id == alice.id
-    assert res.speaker.sticky is True
+        # Zone 2a: Short speech (< 1.0s) mid-conversation -> hold sticky Alice
+        res = tracker.apply_observation(dev, matched_user=None, confidence=0.10, duration_s=0.6, cold_wake=False)
+        assert res.speaker is not None
+        assert res.speaker.id == alice.id
+        assert res.speaker.sticky is True
 
-    # Multi-speaker: Bob speaks with >= 0.70 on >= 1.5s -> latches Bob, keeps both in active_speakers
-    res = tracker.apply_observation(dev, matched_user=bob, confidence=0.88, duration_s=1.9, cold_wake=False)
-    assert res.speaker is not None
-    assert res.speaker.id == bob.id
-    assert res.speaker.sticky is False
-    active_ids = {s.id for s in res.active_speakers}
-    assert active_ids == {alice.id, bob.id}
+        # Zone 2b: Medium confidence (0.35-0.52) mid-conversation -> hold sticky Alice
+        res = tracker.apply_observation(dev, matched_user=bob, confidence=0.44, duration_s=2.2, cold_wake=False)
+        assert res.speaker is not None
+        assert res.speaker.id == alice.id
+        assert res.speaker.sticky is True
 
-    # Zone 3: < 0.50 on >= 2.0s -> unknown (clears current_speaker)
-    res = tracker.apply_observation(dev, matched_user=bob, confidence=0.32, duration_s=2.3, cold_wake=False)
-    assert res.speaker is None
-    assert res.agent_payload()["speaker"] == "unknown"
-    # Active room speakers remain until conversation ends/standby
-    assert {s.id for s in res.active_speakers} == {alice.id, bob.id}
+        # Zone 2c: Ambiguous runner-up margin mid-conversation -> hold sticky Alice
+        res = tracker.apply_observation(
+            dev,
+            matched_user=bob,
+            confidence=0.58,
+            duration_s=1.5,
+            cold_wake=False,
+            runner_up_confidence=0.54,
+            runner_up_name="Alice",
+        )
+        assert res.speaker is not None
+        assert res.speaker.id == alice.id
+        assert res.speaker.sticky is True
+
+        # Multi-speaker: Bob speaks with >= 0.52 on >= 1.0s and clear margin -> latches Bob
+        res = tracker.apply_observation(
+            dev,
+            matched_user=bob,
+            confidence=0.72,
+            duration_s=1.2,
+            cold_wake=False,
+            runner_up_confidence=0.30,
+            runner_up_name="Alice",
+        )
+        assert res.speaker is not None
+        assert res.speaker.id == bob.id
+        assert res.speaker.sticky is False
+        active_ids = {s.id for s in res.active_speakers}
+        assert active_ids == {alice.id, bob.id}
+
+        # Zone 3: < 0.35 on >= 2.0s -> unknown (clears current_speaker)
+        res = tracker.apply_observation(dev, matched_user=bob, confidence=0.25, duration_s=2.3, cold_wake=False)
+        assert res.speaker is None
+        assert res.agent_payload()["speaker"] == "unknown"
+        assert {s.id for s in res.active_speakers} == {alice.id, bob.id}
+
+    assert any("speaker_id: device=dev-living-room" in rec.message and "zone=latch" in rec.message for rec in caplog.records)
+    assert any("zone=reject_unknown" in rec.message for rec in caplog.records)
 
     # Standby / conversation end resets device state cleanly
     tracker.reset_device(dev)
     cleared = tracker.get_state(dev)
     assert cleared.speaker is None
     assert cleared.active_speakers == ()
+
+
+def test_kaldi_fbank_cmvn_and_povey_properties() -> None:
+    import numpy as np
+
+    pcm_1s = _make_sine_pcm16(1.0, freq_hz=440.0, sample_rate=16000)
+    feats = user_embedder.extract_fbank(pcm_1s, sample_rate=16000)
+    # snip_edges=True: 1 + (16000 - 400) // 160 = 98 frames
+    assert feats.shape == (98, 80)
+    assert feats.dtype == np.float32
+    assert np.all(np.isfinite(feats))
+    # Per-utterance CMVN -> each mel bin mean is ~0
+    assert float(np.max(np.abs(feats.mean(axis=0)))) < 1e-4
+    # Povey window endpoints are 0 and peak is 1
+    win = user_embedder._povey_window(400)
+    assert float(win[0]) == 0.0
+    assert abs(float(win[200]) - 1.0) < 1e-3
+
+
+async def test_live_speaker_tap_contiguous_pcm_and_early_refinement_passes() -> None:
+    from vauxr.realtime.speaker_tap import LiveSpeakerTap
+
+    alice = user_store.create("Alice")
+    user_store.set_voiceprints(alice.id, [[1.0, 0.0, 0.0, 0.0]])
+    fake = _FakeEmbedder([1.0, 0.0, 0.0, 0.0])
+    user_embedder.set_embedder(fake)
+
+    events: list[dict[str, object]] = []
+
+    async def _send(evt: dict[str, object]) -> bool:
+        events.append(evt)
+        return True
+
+    tap = LiveSpeakerTap("dev-live", _send)
+    silent_20ms = bytes(640)
+    voiced_20ms = _make_sine_pcm16(0.02, freq_hz=440.0)
+
+    # Leading silence is ignored before speech onset
+    for _ in range(10):
+        tap.feed_audio(silent_20ms, 16000, 1)
+    assert len(fake.calls) == 0
+
+    # First voiced frame starts contiguous buffering; quiet mid-speech frames are KEPT
+    tap.feed_audio(voiced_20ms, 16000, 1)
+    for idx in range(49):  # +0.98s -> total 1.00s contiguous (mix of quiet & voiced)
+        tap.feed_audio(silent_20ms if idx % 3 == 0 else voiced_20ms, 16000, 1)
+
+    await asyncio.sleep(0.05)
+    # Early ~1.0s pass fired without waiting for turn end!
+    assert len(fake.calls) == 1
+    assert fake.calls[0][0] == 32000  # exact 1.0s contiguous PCM (no dropped frames)
+    assert len(events) == 1
+    assert events[0]["speaker"]["id"] == alice.id  # type: ignore[index]
+
+    # Continue streaming to >= 2.5s -> triggers refinement pass
+    for _ in range(75):  # +1.50s -> total 2.50s
+        tap.feed_audio(voiced_20ms, 16000, 1)
+    await asyncio.sleep(0.05)
+    assert len(fake.calls) == 2
+    assert fake.calls[1][0] == 80000  # exact 2.5s contiguous PCM
+    assert len(events) == 2
+    tap.close()
 
 
 def test_tracker_identify_pcm_with_fake_embedder() -> None:

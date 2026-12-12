@@ -135,56 +135,72 @@ def _mel_filterbank(
     n_fft: int = 512,
     n_mels: int = 80,
     f_min: float = 20.0,
-    f_max: float = 7600.0,
+    f_max: float = 0.0,
 ) -> Any:
+    """Kaldi-compatible triangular mel filterbank evaluated in the HTK mel domain."""
     import numpy as np
 
+    nyquist = sample_rate / 2.0
+    high_freq = nyquist if f_max <= 0.0 else min(f_max, nyquist)
     n_freqs = n_fft // 2 + 1
     mel_min = _hz_to_mel(f_min)
-    mel_max = _hz_to_mel(min(f_max, sample_rate / 2.0))
-    mel_points = np.linspace(mel_min, mel_max, n_mels + 2)
-    hz_points = np.array([_mel_to_hz(float(m)) for m in mel_points], dtype=np.float32)
-    bin_freqs = np.linspace(0.0, sample_rate / 2.0, n_freqs, dtype=np.float32)
+    mel_max = _hz_to_mel(high_freq)
+    mel_points = np.linspace(mel_min, mel_max, n_mels + 2, dtype=np.float64)
+
+    bin_freqs = np.arange(n_freqs, dtype=np.float64) * (sample_rate / float(n_fft))
+    bin_mels = 2595.0 * np.log10(1.0 + bin_freqs / 700.0)
 
     fb = np.zeros((n_mels, n_freqs), dtype=np.float32)
     for m in range(n_mels):
-        f_left, f_center, f_right = hz_points[m], hz_points[m + 1], hz_points[m + 2]
-        if f_center > f_left:
-            up = (bin_freqs - f_left) / (f_center - f_left)
-        else:
-            up = np.zeros_like(bin_freqs)
-        if f_right > f_center:
-            down = (f_right - bin_freqs) / (f_right - f_center)
-        else:
-            down = np.zeros_like(bin_freqs)
-        fb[m] = np.maximum(0.0, np.minimum(up, down))
+        left_mel, center_mel, right_mel = mel_points[m], mel_points[m + 1], mel_points[m + 2]
+        up = (bin_mels - left_mel) / max(center_mel - left_mel, 1e-12)
+        down = (right_mel - bin_mels) / max(right_mel - center_mel, 1e-12)
+        fb[m] = np.maximum(0.0, np.minimum(up, down)).astype(np.float32)
     return fb
 
 
 _FBANK_CACHE: dict[tuple[int, int, int], Any] = {}
+_POVEY_WINDOW_CACHE: dict[int, Any] = {}
+
+
+def _povey_window(frame_len: int) -> Any:
+    """Kaldi Povey window: hann(N)^0.85."""
+    import numpy as np
+
+    win = _POVEY_WINDOW_CACHE.get(frame_len)
+    if win is None:
+        n = np.arange(frame_len, dtype=np.float64)
+        hann = 0.5 - 0.5 * np.cos(2.0 * np.pi * n / float(frame_len - 1))
+        win = np.power(hann, 0.85).astype(np.float32)
+        _POVEY_WINDOW_CACHE[frame_len] = win
+    return win
 
 
 def extract_fbank(pcm16: bytes, sample_rate: int = TARGET_SAMPLE_RATE, n_mels: int = 80) -> Any:
-    """Compute Kaldi/WeSpeaker-compatible 80-dim log-mel filterbank features (T, 80)."""
+    """Compute Kaldi/WeSpeaker-compatible 80-dim log-mel filterbank features (T, 80).
+
+    Matches Kaldi `fbank` / `kaldi-native-fbank` defaults used by WeSpeaker ONNX:
+    16-bit PCM amplitude scale, `snip_edges=True`, `dither=0.0`, per-frame DC offset
+    removal, per-frame pre-emphasis (0.97), Povey window, 512-pt FFT power spectrum,
+    80 HTK mel bins from 20 Hz to Nyquist, log with float32 epsilon floor, and
+    per-utterance CMVN.
+    """
     import numpy as np
 
     if sample_rate != TARGET_SAMPLE_RATE:
         pcm16, sample_rate = decode_audio_to_pcm16(pcm16, default_sample_rate=sample_rate)
 
+    # Kaldi fbank expects 16-bit PCM amplitude scale (-32768..32767)
     wav = np.frombuffer(pcm16, dtype=np.int16).astype(np.float32)
-    if len(wav) < 400:
-        raise ValueError("Audio too short for speaker embedding")
-
-    # Pre-emphasis (0.97)
-    emphasized = np.empty_like(wav)
-    emphasized[0] = wav[0]
-    emphasized[1:] = wav[1:] - 0.97 * wav[:-1]
-
     frame_len = 400  # 25 ms @ 16 kHz
     frame_hop = 160  # 10 ms @ 16 kHz
     n_fft = 512
 
-    num_frames = 1 + (len(emphasized) - frame_len) // frame_hop
+    if len(wav) < frame_len:
+        raise ValueError("Audio too short for speaker embedding")
+
+    # snip_edges=True
+    num_frames = 1 + (len(wav) - frame_len) // frame_hop
     if num_frames < 1:
         raise ValueError("Audio too short for speaker embedding")
 
@@ -192,13 +208,21 @@ def extract_fbank(pcm16: bytes, sample_rate: int = TARGET_SAMPLE_RATE, n_mels: i
         np.arange(frame_len, dtype=np.int64)[None, :]
         + np.arange(num_frames, dtype=np.int64)[:, None] * frame_hop
     )
-    frames = emphasized[indices]
-    # Remove per-frame DC offset + apply Hamming window
-    frames = frames - frames.mean(axis=1, keepdims=True)
-    window = np.hamming(frame_len).astype(np.float32)
-    frames = frames * window[None, :]
+    frames = wav[indices].copy()
 
-    spec = np.fft.rfft(frames, n=n_fft, axis=1)
+    # 1. Remove per-frame DC offset (Kaldi remove_dc_offset=True)
+    frames -= frames.mean(axis=1, keepdims=True)
+
+    # 2. Per-frame pre-emphasis (0.97) matching Kaldi ProcessWindow
+    preemph = np.empty_like(frames)
+    preemph[:, 0] = frames[:, 0] * (1.0 - 0.97)
+    preemph[:, 1:] = frames[:, 1:] - 0.97 * frames[:, :-1]
+
+    # 3. Povey window (hann^0.85)
+    preemph *= _povey_window(frame_len)[None, :]
+
+    # 4. 512-pt RFFT power spectrum
+    spec = np.fft.rfft(preemph, n=n_fft, axis=1)
     power = (spec.real ** 2 + spec.imag ** 2).astype(np.float32)
 
     cache_key = (sample_rate, n_fft, n_mels)
@@ -208,9 +232,11 @@ def extract_fbank(pcm16: bytes, sample_rate: int = TARGET_SAMPLE_RATE, n_mels: i
         _FBANK_CACHE[cache_key] = fb
 
     mel_energies = np.matmul(power, fb.T)
-    log_mel = np.log(np.maximum(mel_energies, 1e-10)).astype(np.float32)
-    # Cepstral mean normalization (per-utterance) expected by WeSpeaker ONNX models
-    log_mel = log_mel - log_mel.mean(axis=0, keepdims=True)
+    eps = float(np.finfo(np.float32).eps)
+    log_mel = np.log(np.maximum(mel_energies, eps)).astype(np.float32)
+
+    # 5. Per-utterance CMVN expected by WeSpeaker ONNX models
+    log_mel -= log_mel.mean(axis=0, keepdims=True)
     return log_mel
 
 

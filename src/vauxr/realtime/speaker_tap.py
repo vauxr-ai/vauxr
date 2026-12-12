@@ -1,4 +1,10 @@
-"""Non-blocking parallel speaker ID audio taps for WebRTC Pipeline and Live sessions."""
+"""Non-blocking parallel speaker ID audio taps for WebRTC Pipeline and Live sessions.
+
+Buffers *contiguous* PCM once speech begins (only trimming leading silence before
+the first speech frame — never dropping quiet syllables mid-speech). Runs an early
+identification pass at ~1.0s of buffered speech plus a refinement pass at ~2.5s or
+turn end so the Voice Assistant speaker indicator updates in ~1 second.
+"""
 
 from __future__ import annotations
 
@@ -15,15 +21,17 @@ log = logging.getLogger("vauxr.realtime.speaker_tap")
 
 SendControlFn = Callable[[dict[str, Any]], Awaitable[bool]]
 
-# Simple int16 RMS energy threshold to avoid buffering pure silence in Live mode.
-_LIVE_RMS_SPEECH_THRESHOLD = 250.0
+# Threshold used ONLY to detect onset of speech (trim leading silence).
+# Once speech starts, all subsequent frames are buffered contiguously.
+_SPEECH_START_RMS = 200.0
+EARLY_PASS_DURATION_S = MIN_LATCH_DURATION_S  # 1.0s
+REFINEMENT_PASS_DURATION_S = 2.5
 
 
 def _pcm16_rms(pcm: bytes) -> float:
     n = len(pcm) // 2
     if n == 0:
         return 0.0
-    # Sample every 4th int16 for speed (~0.01 ms per 20ms frame)
     step = 4
     count = 0
     acc = 0.0
@@ -34,20 +42,27 @@ def _pcm16_rms(pcm: bytes) -> float:
     return math.sqrt(acc / max(1, count))
 
 
-class LiveSpeakerTap:
-    """Tap ~1.5-3.0s of incoming user speech PCM in Live WebRTC mode in parallel."""
+class _ContiguousSpeechTap:
+    """Shared contiguous-PCM buffer + early (~1.0s) and refinement (~2.5s / end) passes."""
 
-    def __init__(self, device_id: str, send_control: SendControlFn) -> None:
+    def __init__(self, device_id: str, send_control: SendControlFn, *, trim_leading_silence: bool) -> None:
         self._device_id = device_id
         self._send_control = send_control
+        self._trim_leading_silence = trim_leading_silence
+        self._speech_started = not trim_leading_silence
         self._buffer = bytearray()
         self._sample_rate = 16000
-        self._identified_this_turn = False
+        self._early_pass_done = False
+        self._final_pass_done = False
+        self._last_evaluated_bytes = 0
         self._task: asyncio.Task[None] | None = None
 
     def reset_turn(self) -> None:
+        self._speech_started = not self._trim_leading_silence
         self._buffer.clear()
-        self._identified_this_turn = False
+        self._early_pass_done = False
+        self._final_pass_done = False
+        self._last_evaluated_bytes = 0
 
     def close(self) -> None:
         self._buffer.clear()
@@ -56,48 +71,59 @@ class LiveSpeakerTap:
         self._task = None
 
     def feed_audio(self, pcm: bytes, sample_rate: int, num_channels: int = 1) -> None:
-        if self._identified_this_turn or not pcm or sample_rate <= 0:
+        if self._final_pass_done or not pcm or sample_rate <= 0 or num_channels != 1:
             return
-        if num_channels != 1:
-            return
-        if _pcm16_rms(pcm) < _LIVE_RMS_SPEECH_THRESHOLD:
-            return
+        if not self._speech_started:
+            if _pcm16_rms(pcm) < _SPEECH_START_RMS:
+                return
+            self._speech_started = True
+
         if sample_rate != self._sample_rate and self._buffer:
             self._buffer.clear()
+            self._early_pass_done = False
+            self._last_evaluated_bytes = 0
         self._sample_rate = sample_rate
+
         max_bytes = int(MAX_TAP_DURATION_S * sample_rate) * 2
         remaining = max_bytes - len(self._buffer)
         if remaining > 0:
             self._buffer.extend(pcm[:remaining])
+
         duration_s = (len(self._buffer) // 2) / float(sample_rate)
-        # Identify once we have >= 1.8s of voiced speech (comfortably >= 1.5s latch threshold)
-        if duration_s >= max(MIN_LATCH_DURATION_S + 0.3, 1.8):
-            self._launch_identify()
+        if not self._early_pass_done and duration_s >= EARLY_PASS_DURATION_S:
+            self._early_pass_done = True
+            self._schedule_identify(bytes(self._buffer), sample_rate)
+        elif not self._final_pass_done and duration_s >= REFINEMENT_PASS_DURATION_S:
+            self._final_pass_done = True
+            self._schedule_identify(bytes(self._buffer), sample_rate)
 
     def flush_turn(self) -> None:
-        if not self._identified_this_turn and self._buffer:
-            self._launch_identify()
-        self._buffer.clear()
-        self._identified_this_turn = False
+        if not self._final_pass_done and len(self._buffer) > self._last_evaluated_bytes:
+            self._final_pass_done = True
+            self._schedule_identify(bytes(self._buffer), self._sample_rate)
+        self.reset_turn()
 
-    def _launch_identify(self) -> None:
-        if self._identified_this_turn:
+    def _schedule_identify(self, pcm: bytes, sample_rate: int) -> None:
+        if not pcm:
             return
-        self._identified_this_turn = True
-        pcm = bytes(self._buffer)
-        sr = self._sample_rate
-        self._buffer.clear()
-        if self._task is not None and not self._task.done():
-            return
+        self._last_evaluated_bytes = len(pcm)
+        prev_task = self._task
 
         async def _run() -> None:
+            if prev_task is not None and not prev_task.done():
+                try:
+                    await prev_task
+                except asyncio.CancelledError:
+                    raise
+                except Exception:  # noqa: BLE001
+                    pass
             try:
-                result = await asyncio.to_thread(get_tracker().identify_pcm, self._device_id, pcm, sr)
+                result = await asyncio.to_thread(get_tracker().identify_pcm, self._device_id, pcm, sample_rate)
                 await self._send_control(result.control_event())
             except asyncio.CancelledError:
                 raise
             except Exception as err:  # noqa: BLE001
-                log.debug("Live speaker ID skipped for %s: %s", self._device_id, err)
+                log.debug("Speaker ID skipped for %s: %s", self._device_id, err)
 
         try:
             self._task = asyncio.create_task(_run())
@@ -105,8 +131,15 @@ class LiveSpeakerTap:
             pass
 
 
+class LiveSpeakerTap(_ContiguousSpeechTap):
+    """Tap contiguous user speech PCM in Live WebRTC mode in parallel."""
+
+    def __init__(self, device_id: str, send_control: SendControlFn) -> None:
+        super().__init__(device_id, send_control, trim_leading_silence=True)
+
+
 def make_pipeline_speaker_tap(device_id: str, send_control: SendControlFn) -> Any:
-    """Create a Pipecat FrameProcessor that taps VAD-bounded speech for parallel speaker ID."""
+    """Create a Pipecat FrameProcessor that taps contiguous VAD speech with early ~1.0s + refinement passes."""
     from pipecat.frames.frames import (
         CancelFrame,
         EndFrame,
@@ -121,51 +154,21 @@ def make_pipeline_speaker_tap(device_id: str, send_control: SendControlFn) -> An
         def __init__(self) -> None:
             super().__init__()
             self._collecting = False
-            self._buffer = bytearray()
-            self._sample_rate = 16000
-            self._task: asyncio.Task[None] | None = None
+            self._tap = _ContiguousSpeechTap(device_id, send_control, trim_leading_silence=False)
 
         async def process_frame(self, frame: Frame, direction: FrameDirection) -> None:
             await super().process_frame(frame, direction)
             if isinstance(frame, VADUserStartedSpeakingFrame):
                 self._collecting = True
-                self._buffer.clear()
+                self._tap.reset_turn()
             elif isinstance(frame, InputAudioRawFrame) and self._collecting:
-                if frame.num_channels == 1 and frame.sample_rate > 0:
-                    if frame.sample_rate != self._sample_rate and self._buffer:
-                        self._buffer.clear()
-                    self._sample_rate = frame.sample_rate
-                    max_bytes = int(MAX_TAP_DURATION_S * frame.sample_rate) * 2
-                    remaining = max_bytes - len(self._buffer)
-                    if remaining > 0:
-                        self._buffer.extend(frame.audio[:remaining])
+                self._tap.feed_audio(frame.audio, frame.sample_rate, frame.num_channels)
             elif isinstance(frame, VADUserStoppedSpeakingFrame):
                 self._collecting = False
-                if self._buffer:
-                    pcm = bytes(self._buffer)
-                    sr = self._sample_rate
-                    self._buffer.clear()
-                    self._launch_identify(pcm, sr)
+                self._tap.flush_turn()
             elif isinstance(frame, (CancelFrame, EndFrame)):
                 self._collecting = False
-                self._buffer.clear()
-                if self._task is not None and not self._task.done():
-                    self._task.cancel()
+                self._tap.close()
             await self.push_frame(frame, direction)
-
-        def _launch_identify(self, pcm: bytes, sr: int) -> None:
-            async def _run() -> None:
-                try:
-                    result = await asyncio.to_thread(get_tracker().identify_pcm, device_id, pcm, sr)
-                    await send_control(result.control_event())
-                except asyncio.CancelledError:
-                    raise
-                except Exception as err:  # noqa: BLE001
-                    log.debug("Pipeline speaker ID skipped for %s: %s", device_id, err)
-
-            try:
-                self._task = asyncio.create_task(_run())
-            except RuntimeError:
-                pass
 
     return _PipelineSpeakerTap()
