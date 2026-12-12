@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Reusable Docker smoke-test harness for the Vauxr CLI lifecycle and bundled web portal.
+# Reusable Docker smoke-test harness for install.sh, Vauxr CLI lifecycle, and bundled web portal.
 #
 # Usage:
 #   scripts/test-cli-distros.sh [--wheel PATH] [IMAGE ...]
@@ -45,7 +45,7 @@ while [[ $# -gt 0 ]]; do
       exit 0
       ;;
     -*)
-      echo "Error: unknown option '$1'" >&2
+      echo "Error: unknown option: $1" >&2
       usage >&2
       exit 2
       ;;
@@ -84,7 +84,11 @@ if [[ -z "$WHEEL_PATH" ]]; then
   fi
   TMP_WHEEL_DIR="$(mktemp -d /tmp/vauxr-wheel-XXXXXX)"
   echo "==> Building wheel into $TMP_WHEEL_DIR using python:3.12-slim..."
-  docker run --rm     -v "$REPO_ROOT:/src:ro"     -v "$TMP_WHEEL_DIR:/out"     python:3.12-slim     bash -ceu '
+  docker run --rm \
+    -v "$REPO_ROOT:/src:ro" \
+    -v "$TMP_WHEEL_DIR:/out" \
+    python:3.12-slim \
+    bash -ceu '
       pip install --no-cache-dir --quiet build hatchling
       cp -a /src /tmp/build-src
       cd /tmp/build-src
@@ -94,7 +98,7 @@ if [[ -z "$WHEEL_PATH" ]]; then
 fi
 
 if [[ ! -f "$WHEEL_PATH" ]]; then
-  echo "Error: wheel not found at '$WHEEL_PATH'" >&2
+  echo "Error: wheel not found at $WHEEL_PATH" >&2
   exit 1
 fi
 
@@ -107,59 +111,64 @@ CONTAINER_SCRIPT='
 set -euo pipefail
 WHEEL_FILE="/wheels/$1"
 
-echo "--- Installing prerequisites and Python 3.12+ venv ---"
+echo "--- Installing minimal container prerequisites (curl, ca-certificates) ---"
 if command -v apt-get >/dev/null 2>&1; then
   export DEBIAN_FRONTEND=noninteractive
   apt-get update -qq
   apt-get install -y -qq --no-install-recommends curl ca-certificates >/dev/null
-  if apt-cache show python3.12-venv >/dev/null 2>&1; then
-    apt-get install -y -qq --no-install-recommends python3.12 python3.12-venv >/dev/null
-  fi
 elif command -v dnf >/dev/null 2>&1; then
-  dnf install -y -q curl-minimal ca-certificates python3.12 >/dev/null 2>&1 ||     dnf install -y -q curl ca-certificates python3.12 >/dev/null
+  dnf install -y -q curl-minimal ca-certificates >/dev/null 2>&1 || \
+    dnf install -y -q curl ca-certificates >/dev/null
 fi
 
-if command -v python3.12 >/dev/null 2>&1 && python3.12 -m venv /opt/vauxr-venv >/dev/null 2>&1; then
-  /opt/vauxr-venv/bin/pip install --no-cache-dir --quiet --upgrade pip
-  /opt/vauxr-venv/bin/pip install --no-cache-dir --quiet "$WHEEL_FILE"
-else
-  curl -LsSf https://astral.sh/uv/install.sh | sh >/dev/null
-  export PATH="$HOME/.local/bin:$PATH"
-  uv venv --python 3.12 /opt/vauxr-venv >/dev/null
-  uv pip install --python /opt/vauxr-venv/bin/python --quiet "$WHEEL_FILE"
-fi
+export HOME=/tmp/vauxr-home
+export SHELL=/bin/bash
+mkdir -p "$HOME"
 
-export PATH="/opt/vauxr-venv/bin:$PATH"
+echo "--- 1. Run install.sh --package $WHEEL_FILE --lite ---"
+INSTALL_OUT="$(NO_COLOR=1 sh /installer/install.sh --package "$WHEEL_FILE" --lite)"
+echo "$INSTALL_OUT"
+test -d "$HOME/.local/share/vauxr/venv"
+test -L "$HOME/.local/bin/vauxr"
+echo "$INSTALL_OUT" | grep -q "Updated $HOME/.bashrc"
+echo "$INSTALL_OUT" | grep -q "Installed!"
+
+export PATH="$HOME/.local/bin:$PATH"
 export REALTIME_ENABLED=0
-export XDG_CONFIG_HOME=/tmp/vauxr-test/config
-export XDG_DATA_HOME=/tmp/vauxr-test/data
-export XDG_STATE_HOME=/tmp/vauxr-test/state
 
-echo "--- 1. Verify vauxr --help and bare vauxr ---"
+echo "--- 2. Verify vauxr --help and bare vauxr ---"
 vauxr --help | grep -q "serve"
 vauxr | grep -q "up"
 
-echo "--- 2. Start service with vauxr up (daemon backend) ---"
-vauxr up --timeout 15
+echo "--- 3. Start service with vauxr up (daemon backend) ---"
+vauxr up --timeout 20
 
-echo "--- 3. Check vauxr status ---"
+echo "--- 4. Check vauxr status ---"
 STATUS_OUT="$(vauxr status)"
 echo "$STATUS_OUT"
 echo "$STATUS_OUT" | grep -q "Service: running (daemon"
 echo "$STATUS_OUT" | grep -q "Health:  ok (HTTP 200)"
 
-echo "--- 4. Check vauxr logs ---"
+echo "--- 5. Check vauxr logs ---"
 vauxr logs -n 20 | grep -q "listening on"
 
-echo "--- 5. Verify GET / serves bundled web portal HTML ---"
+echo "--- 6. Verify GET / serves bundled web portal HTML ---"
 HTML_OUT="$(curl -fsS http://127.0.0.1:8080/)"
 echo "$HTML_OUT" | grep -qiE "<!doctype html|<html"
 
-echo "--- 6. Stop service with vauxr down ---"
+echo "--- 7. Stop service with vauxr down ---"
 vauxr down
 STOPPED_OUT="$(vauxr status)"
 echo "$STOPPED_OUT"
 echo "$STOPPED_OUT" | grep -q "Service: stopped (daemon)"
+
+echo "--- 8. Verify install.sh --uninstall removes venv/symlink and preserves config/data ---"
+UNINSTALL_OUT="$(NO_COLOR=1 sh /installer/install.sh --uninstall)"
+echo "$UNINSTALL_OUT"
+test ! -e "$HOME/.local/bin/vauxr"
+test ! -d "$HOME/.local/share/vauxr/venv"
+test -d "$HOME/.config/vauxr"
+test -d "$HOME/.local/share/vauxr/data"
 '
 
 FAILED=()
@@ -168,7 +177,11 @@ for image in "${IMAGES[@]}"; do
   echo "============================================================"
   echo "==> Running smoke test on $image"
   echo "============================================================"
-  if docker run --rm     -v "$(dirname "$WHEEL_ABS"):/wheels:ro"     "$image"     bash -ceu "$CONTAINER_SCRIPT" -- "$WHEEL_NAME"; then
+  if docker run --rm \
+    -v "$(dirname "$WHEEL_ABS"):/wheels:ro" \
+    -v "$REPO_ROOT/install.sh:/installer/install.sh:ro" \
+    "$image" \
+    bash -ceu "$CONTAINER_SCRIPT" -- "$WHEEL_NAME"; then
     echo "==> PASS: $image"
   else
     echo "==> FAIL: $image" >&2

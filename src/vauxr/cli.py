@@ -17,6 +17,7 @@ import urllib.request
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
+from typing import TextIO
 
 from vauxr.config_files import seed_json
 from vauxr.service import (
@@ -45,6 +46,64 @@ class HealthCheckResult:
     reachable: bool
     status_code: int | None = None
     error: str = ""
+
+
+def colors_enabled(
+    stream: TextIO | None = None,
+    env: Mapping[str, str] | None = None,
+) -> bool:
+    """Return True when ANSI colors should be emitted for the given stream."""
+    source = os.environ if env is None else env
+    if source.get("NO_COLOR", ""):
+        return False
+    force = source.get("FORCE_COLOR", "")
+    if force:
+        return force != "0"
+    target = sys.stdout if stream is None else stream
+    return bool(getattr(target, "isatty", lambda: False)())
+
+
+class _Style:
+    """Cohesive Vauxr ANSI styling helper that degrades to plain text when disabled."""
+
+    def __init__(self, enabled: bool) -> None:
+        self.enabled = enabled
+
+    def _wrap(self, code: str, text: str) -> str:
+        if not self.enabled:
+            return text
+        return f"\033[{code}m{text}\033[0m"
+
+    def purple(self, text: str) -> str:
+        return self._wrap("1;38;5;141", text)
+
+    def cyan(self, text: str) -> str:
+        return self._wrap("36", text)
+
+    def cyan_bold(self, text: str) -> str:
+        return self._wrap("1;36", text)
+
+    def green(self, text: str) -> str:
+        return self._wrap("32", text)
+
+    def green_bold(self, text: str) -> str:
+        return self._wrap("1;32", text)
+
+    def yellow(self, text: str) -> str:
+        return self._wrap("33", text)
+
+    def red(self, text: str) -> str:
+        return self._wrap("1;31", text)
+
+    def dim(self, text: str) -> str:
+        return self._wrap("2", text)
+
+    def bold(self, text: str) -> str:
+        return self._wrap("1", text)
+
+
+def _style(stream: TextIO | None = None) -> _Style:
+    return _Style(colors_enabled(stream=stream))
 
 
 def _package_version() -> str:
@@ -241,6 +300,8 @@ def _cmd_serve(args: argparse.Namespace) -> int:
     from vauxr.config import reset_config
     from vauxr.server import main as server_main
 
+    st = _style(sys.stdout)
+    print(f"{st.purple('Vauxr')} {st.dim('foreground server starting...')}")
     reset_config()
     server_main()
     return 0
@@ -253,50 +314,56 @@ def _cmd_up(
     probe: Callable[[int], HealthCheckResult] = probe_loopback_http,
     linger_check: Callable[[], bool] | None = None,
 ) -> int:
+    st = _style(sys.stdout)
+    err_st = _style(sys.stderr)
     svc = manager if manager is not None else ServiceManager()
     initialize_default_files(svc.paths)
     try:
         status = svc.start()
     except RuntimeError as exc:
-        print(f"Failed to start Vauxr: {exc}", file=sys.stderr)
+        print(f"{err_st.red('✗')} Failed to start Vauxr: {exc}", file=sys.stderr)
         return 1
 
     summary = read_local_state(svc.paths, svc.env)
     alive, health = _wait_for_ready(svc, summary.http_port, timeout=args.timeout, probe=probe)
     if not alive:
         print(
-            f"Vauxr failed to stay running ({health.error}). Check logs with: vauxr logs",
+            f"{err_st.red('✗')} Vauxr failed to stay running ({health.error}). "
+            f"Check logs with: {err_st.cyan('vauxr logs')}",
             file=sys.stderr,
         )
         return 1
 
     current = svc.status()
     pid_info = f", pid {current.pid}" if current.pid else ""
-    ready_note = "" if health.reachable else " (starting up)"
-    print(f"Vauxr is up ({status.backend}{pid_info}){ready_note}.")
-    print(f"Portal: {summary.portal_url}")
+    ready_note = "" if health.reachable else f" {st.yellow('(starting up)')}"
+    check_mark = f"{st.green_bold('✓')} " if st.enabled else ""
+    print(f"{check_mark}{st.green_bold('Vauxr is up')} {st.dim(f'({status.backend}{pid_info})')}{ready_note}.")
+    print(f"{st.purple('Portal:')} {st.cyan(summary.portal_url)}")
 
     if status.backend == "systemd":
         check = linger_check if linger_check is not None else is_linger_enabled
         if not check():
             user = getpass.getuser()
-            print(
-                f"Tip: run 'loginctl enable-linger {user}' so Vauxr keeps running after you log out."
-            )
+            cmd = st.cyan(f"loginctl enable-linger {user}")
+            print(f"{st.yellow('Tip:')} run '{cmd}' so Vauxr keeps running after you log out.")
     return 0
 
 
 def _cmd_down(*, manager: ServiceManager | None = None) -> int:
+    st = _style(sys.stdout)
+    err_st = _style(sys.stderr)
     svc = manager if manager is not None else ServiceManager()
     try:
         was_running = svc.stop()
     except RuntimeError as exc:
-        print(f"Failed to stop Vauxr: {exc}", file=sys.stderr)
+        print(f"{err_st.red('✗')} Failed to stop Vauxr: {exc}", file=sys.stderr)
         return 1
     if was_running:
-        print(f"Vauxr stopped ({svc.backend}).")
+        check_mark = f"{st.green_bold('✓')} " if st.enabled else ""
+        print(f"{check_mark}Vauxr stopped {st.dim(f'({svc.backend})')}.")
     else:
-        print(f"Vauxr is not running ({svc.backend}).")
+        print(f"{st.dim(f'Vauxr is not running ({svc.backend}).')}")
     return 0
 
 
@@ -338,27 +405,28 @@ def _cmd_status(
         print(json.dumps(payload, indent=2))
         return 0
 
-    state_label = "running" if status.running else "stopped"
+    st = _style(sys.stdout)
+    state_label = st.green_bold("running") if status.running else st.yellow("stopped")
     pid_part = f", pid {status.pid}" if status.pid else ""
     health_label = (
-        f"ok (HTTP {health.status_code})"
+        st.green(f"ok (HTTP {health.status_code})")
         if health.reachable
-        else f"unreachable ({health.error})"
+        else st.red(f"unreachable ({health.error})")
     )
     if summary.active_agent_name and summary.active_agent_id:
-        agent_label = f"{summary.active_agent_name} ({summary.active_agent_id})"
+        agent_label = f"{summary.active_agent_name} {st.dim(f'({summary.active_agent_id})')}"
     elif summary.active_agent_id:
         agent_label = summary.active_agent_id
     else:
-        agent_label = "none"
+        agent_label = st.dim("none")
 
-    print(f"Service: {state_label} ({status.backend}{pid_part})")
-    print(f"Portal:  {summary.portal_url}")
-    print(f"Health:  {health_label}")
-    print(f"Devices: {summary.registered_devices} registered")
-    print(f"Agent:   {agent_label}")
-    print(f"Config:  {svc.paths.config_file}")
-    print(f"Data:    {svc.paths.data_dir}")
+    print(f"{st.purple('Service:')} {state_label} {st.dim(f'({status.backend}{pid_part})')}")
+    print(f"{st.purple('Portal:')}  {st.cyan(summary.portal_url)}")
+    print(f"{st.purple('Health:')}  {health_label}")
+    print(f"{st.purple('Devices:')} {summary.registered_devices} registered")
+    print(f"{st.purple('Agent:')}   {agent_label}")
+    print(f"{st.dim('Config:')}  {st.dim(str(svc.paths.config_file))}")
+    print(f"{st.dim('Data:')}    {st.dim(str(svc.paths.data_dir))}")
     return 0
 
 
@@ -374,10 +442,12 @@ def _cmd_update(
     run_upgrade: Callable[[Sequence[str]], int] | None = None,
     probe: Callable[[int], HealthCheckResult] = probe_loopback_http,
 ) -> int:
+    st = _style(sys.stdout)
+    err_st = _style(sys.stderr)
     svc = manager if manager is not None else ServiceManager()
     was_running = svc.status().running
     cmd = detect_update_command(args.spec)
-    print(f"Updating Vauxr via: {' '.join(cmd)}")
+    print(f"{st.purple('==>')} Updating Vauxr via: {st.cyan(' '.join(cmd))}")
 
     if run_upgrade is not None:
         code = run_upgrade(cmd)
@@ -386,24 +456,27 @@ def _cmd_update(
         code = completed.returncode
 
     if code != 0:
-        print(f"Update command failed with exit code {code}.", file=sys.stderr)
+        print(f"{err_st.red('✗')} Update command failed with exit code {code}.", file=sys.stderr)
         return code
 
     if was_running:
-        print("Restarting Vauxr service...")
+        print(f"{st.purple('==>')} Restarting Vauxr service...")
         svc.stop()
         svc.start()
         summary = read_local_state(svc.paths, svc.env)
         alive, _ = _wait_for_ready(svc, summary.http_port, timeout=10.0, probe=probe)
         if not alive:
             print(
-                "Vauxr failed to restart after update. Check logs with: vauxr logs",
+                f"{err_st.red('✗')} Vauxr failed to restart after update. "
+                f"Check logs with: {err_st.cyan('vauxr logs')}",
                 file=sys.stderr,
             )
             return 1
-        print(f"Vauxr updated and restarted. Portal: {summary.portal_url}")
+        check_mark = f"{st.green_bold('✓')} " if st.enabled else ""
+        print(f"{check_mark}{st.green_bold('Vauxr updated and restarted.')} Portal: {st.cyan(summary.portal_url)}")
     else:
-        print("Vauxr updated.")
+        check_mark = f"{st.green_bold('✓')} " if st.enabled else ""
+        print(f"{check_mark}{st.green_bold('Vauxr updated.')}")
     return 0
 
 
@@ -416,9 +489,10 @@ def _cmd_owner(argv: list[str]) -> int:
 
 def build_parser() -> argparse.ArgumentParser:
     """Build the top-level Tailscale-style argument parser for Vauxr."""
+    st = _style(sys.stdout)
     parser = argparse.ArgumentParser(
         prog="vauxr",
-        description="Vauxr voice gateway CLI",
+        description=f"{st.purple('Vauxr')} voice gateway CLI",
     )
     parser.add_argument(
         "-V",

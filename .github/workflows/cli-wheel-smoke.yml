@@ -7,6 +7,7 @@ on:
   push:
     branches: [main, develop]
     paths:
+      - "install.sh"
       - "src/vauxr/cli.py"
       - "src/vauxr/service.py"
       - "src/vauxr/_hatch_build.py"
@@ -18,6 +19,7 @@ on:
       - ".github/workflows/cli-wheel-smoke.yml"
   pull_request:
     paths:
+      - "install.sh"
       - "src/vauxr/cli.py"
       - "src/vauxr/service.py"
       - "src/vauxr/_hatch_build.py"
@@ -110,7 +112,7 @@ jobs:
           name: vauxr-wheel
           path: dist-wheels
 
-      - name: Run distro smoke test
+      - name: Run distro smoke test via install.sh
         run: |
           WHEEL="$(ls -1 dist-wheels/vauxr-*.whl | head -n 1)"
           scripts/test-cli-distros.sh --wheel "$WHEEL" "${{ matrix.distro }}"
@@ -126,6 +128,9 @@ jobs:
       XDG_DATA_HOME: ${{ runner.temp }}/vauxr-smoke/data
       XDG_STATE_HOME: ${{ runner.temp }}/vauxr-smoke/state
     steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
       - name: Download wheel artifact
         uses: actions/download-artifact@v6
         with:
@@ -137,17 +142,16 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Install wheel into isolated venv
+      - name: Install via install.sh and smoke-test CLI + bundled portal
         run: |
-          WHEEL="$(ls -1 dist-wheels/vauxr-*.whl | head -n 1)"
-          python -m venv "${{ runner.temp }}/vauxr-venv"
-          "${{ runner.temp }}/vauxr-venv/bin/pip" install --no-cache-dir --upgrade pip
-          "${{ runner.temp }}/vauxr-venv/bin/pip" install --no-cache-dir "$WHEEL"
-
-      - name: Smoke-test vauxr CLI and bundled portal
-        working-directory: ${{ runner.temp }}
-        run: |
-          export PATH="${{ runner.temp }}/vauxr-venv/bin:$PATH"
+          WHEEL="$(pwd)/$(ls -1 dist-wheels/vauxr-*.whl | head -n 1)"
+          INSTALL_OUT="$(NO_COLOR=1 sh install.sh --package "$WHEEL" --lite)"
+          echo "$INSTALL_OUT"
+          test -d "$XDG_DATA_HOME/vauxr/venv"
+          test -L "$HOME/.local/bin/vauxr"
+          echo "$INSTALL_OUT" | grep -q "Installed!"
+          export PATH="$HOME/.local/bin:$PATH"
+          cd "${{ runner.temp }}"
           vauxr --help | grep -q "serve"
           vauxr | grep -q "up"
           vauxr up --timeout 20
@@ -162,11 +166,17 @@ jobs:
           STOPPED_OUT="$(vauxr status)"
           echo "$STOPPED_OUT"
           echo "$STOPPED_OUT" | grep -q "Service: stopped ("
+          cd "$GITHUB_WORKSPACE"
+          NO_COLOR=1 sh install.sh --uninstall
+          test ! -e "$HOME/.local/bin/vauxr"
+          test ! -d "$XDG_DATA_HOME/vauxr/venv"
+          test -d "$XDG_CONFIG_HOME/vauxr"
+          test -d "$XDG_DATA_HOME/vauxr/data"
 
       - name: Teardown service and LaunchAgent
         if: always()
         run: |
-          export PATH="${{ runner.temp }}/vauxr-venv/bin:$PATH"
+          export PATH="$HOME/.local/bin:$PATH"
           if command -v vauxr >/dev/null 2>&1; then
             vauxr down || true
           fi

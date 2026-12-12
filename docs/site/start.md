@@ -5,6 +5,19 @@ start with local text configuration before adding microphones or speakers.
 An **agent type** is an implementation; an **instance** is a named assistant you
 configure and select. OpenClaw is an optional external agent, not a prerequisite.
 
+## Quick install
+
+Install Vauxr without `sudo` or Node.js and start it as a background service:
+
+```sh
+curl -fsSL https://vauxr.ai/install.sh | sh
+vauxr up
+```
+
+Then open `http://localhost:8080` and run `vauxr owner claim` to claim owner access.
+Use `vauxr status`, `vauxr logs -f`, `vauxr update`, and `vauxr down` to manage
+the service.
+
 ## Choose your next step
 
 - Learn by making something: [Build your first custom agent](tutorial.md).

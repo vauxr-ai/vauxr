@@ -439,5 +439,71 @@ class TestStaticPortalFallback(unittest.TestCase):
                 os.chdir(prev_cwd)
 
 
+class _FakeTTY(io.StringIO):
+    def isatty(self) -> bool:
+        return True
+
+
+class TestAnsiColorGating(unittest.TestCase):
+    def test_colors_enabled_honors_no_color_force_color_and_tty(self) -> None:
+        non_tty = io.StringIO()
+        tty = _FakeTTY()
+
+        self.assertFalse(cli.colors_enabled(stream=non_tty, env={}))
+        self.assertTrue(cli.colors_enabled(stream=tty, env={}))
+        self.assertTrue(cli.colors_enabled(stream=non_tty, env={"FORCE_COLOR": "1"}))
+        self.assertFalse(cli.colors_enabled(stream=tty, env={"FORCE_COLOR": "0"}))
+        self.assertFalse(cli.colors_enabled(stream=tty, env={"NO_COLOR": "1"}))
+        self.assertFalse(cli.colors_enabled(stream=tty, env={"NO_COLOR": "1", "FORCE_COLOR": "1"}))
+
+    def test_status_json_never_emits_ansi_even_with_force_color(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            paths = service.resolve_paths(env={}, home=root)
+            mgr = mock.MagicMock(spec=service.ServiceManager)
+            mgr.paths = paths
+            mgr.env = {}
+            mgr.status.return_value = service.ServiceStatus(running=False, backend="daemon", pid=None)
+
+            json_buf = io.StringIO()
+            with mock.patch.dict(os.environ, {"FORCE_COLOR": "1"}, clear=False):
+                os.environ.pop("NO_COLOR", None)
+                with contextlib.redirect_stdout(json_buf):
+                    rc = cli._cmd_status(
+                        argparse.Namespace(json=True),
+                        manager=mgr,
+                        probe=lambda _p: cli.HealthCheckResult(reachable=False, error="refused"),
+                    )
+            self.assertEqual(rc, 0)
+            raw_json = json_buf.getvalue()
+            self.assertNotIn("\033[", raw_json)
+            parsed = json.loads(raw_json)
+            self.assertEqual(parsed["service"]["state"], "stopped")
+
+            # Text status emits ANSI when FORCE_COLOR=1 and strips it when NO_COLOR=1.
+            color_buf = io.StringIO()
+            with mock.patch.dict(os.environ, {"FORCE_COLOR": "1"}, clear=False):
+                os.environ.pop("NO_COLOR", None)
+                with contextlib.redirect_stdout(color_buf):
+                    cli._cmd_status(
+                        argparse.Namespace(json=False),
+                        manager=mgr,
+                        probe=lambda _p: cli.HealthCheckResult(reachable=False, error="refused"),
+                    )
+            self.assertIn("\033[", color_buf.getvalue())
+
+            plain_buf = io.StringIO()
+            with (
+                mock.patch.dict(os.environ, {"NO_COLOR": "1", "FORCE_COLOR": "1"}, clear=False),
+                contextlib.redirect_stdout(plain_buf),
+            ):
+                cli._cmd_status(
+                    argparse.Namespace(json=False),
+                    manager=mgr,
+                    probe=lambda _p: cli.HealthCheckResult(reachable=False, error="refused"),
+                )
+            self.assertNotIn("\033[", plain_buf.getvalue())
+
+
 if __name__ == "__main__":
     unittest.main()
