@@ -9,6 +9,7 @@ on:
   # every PR commit (a branch that's both in this filter and an open PR fires both).
   push:
     branches: [main, develop]
+    tags: ["v*"]
   pull_request:
   release:
     types: [published]
@@ -331,3 +332,52 @@ jobs:
           tags: |
             ${{ steps.image.outputs.name }}:${{ github.event.release.tag_name }}
             ${{ steps.image.outputs.name }}:latest
+
+  # On version tags (v*): build bundled wheel + sdist and publish to PyPI via OIDC Trusted Publishing
+  publish-pypi:
+    name: Publish package to PyPI (v* tags only)
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    needs: [pytest, e2e, design-lint, design-check]
+    runs-on: ubuntu-latest
+    environment: pypi
+    permissions:
+      contents: read
+      id-token: write
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Set up Node
+        uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: package-lock.json
+
+      - name: Build web client
+        run: |
+          npm ci
+          npm run build
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
+      - name: Build wheel and sdist
+        run: |
+          python -m pip install --upgrade pip build hatchling
+          python -m build --outdir dist
+          python - <<'PY'
+          import glob, zipfile
+
+          wheels = glob.glob("dist/vauxr-*.whl")
+          assert len(wheels) == 1, f"Expected 1 wheel, found {wheels}"
+          with zipfile.ZipFile(wheels[0]) as zf:
+              assert "vauxr/_web_dist/index.html" in zf.namelist(), "Missing bundled web portal in wheel"
+          print(f"Verified PyPI wheel: {wheels[0]}")
+          PY
+
+      - name: Publish to PyPI
+        uses: pypa/gh-action-pypi-publish@release/v1

@@ -20,6 +20,7 @@ from vauxr.tls import TLSConfig
 class EnvVars(StrEnum):
     """Process environment names supported by the server configuration."""
 
+    VAUXR_CONFIG_FILE = "VAUXR_CONFIG_FILE"
     VAUXR_CONFIG_DIR = "VAUXR_CONFIG_DIR"
     VAUXR_DATA_DIR = "VAUXR_DATA_DIR"
     OPENCLAW_URL = "OPENCLAW_URL"
@@ -216,8 +217,8 @@ class _Settings:
             raise invalid(self.path, env, requirement) from None
 
 
-def _read_settings(config_dir: str) -> _Settings:
-    path = Path(config_dir) / "config.json"
+def _read_settings(config_dir: str, config_file: Path | None = None) -> _Settings:
+    path = config_file if config_file is not None else Path(config_dir) / "config.json"
     data = read_json(path) if path.exists() or path.is_symlink() else {}
     if not isinstance(data, dict) or data.keys() - {
         "server", "pairing", "openclaw", "realtime", "owner", "tls", "speech", "telemetry",
@@ -317,9 +318,15 @@ def _wyoming(path: Path, key: str, raw: str) -> WyomingEndpoint:
 def load_config(data_dir: str | None = None, *, config_dir: str | None = None) -> Config:
     if data_dir is None:
         data_dir = EnvVars.VAUXR_DATA_DIR.fallback("./data")
+    config_file: Path | None = None
     if config_dir is None:
-        config_dir = EnvVars.VAUXR_CONFIG_DIR.fallback(".")
-    settings = _read_settings(config_dir)
+        raw_file = EnvVars.VAUXR_CONFIG_FILE.read()
+        if raw_file:
+            config_file = Path(raw_file).expanduser()
+            config_dir = str(config_file.parent)
+        else:
+            config_dir = EnvVars.VAUXR_CONFIG_DIR.fallback(".")
+    settings = _read_settings(config_dir, config_file)
     path, env, value = settings.path, EnvVars, settings.value
     settings.section("server", "ws_port http_port log_level streaming_tts_idle_pause_ms device_id_length")
     settings.section("openclaw", "url")
@@ -417,7 +424,8 @@ def load_config(data_dir: str | None = None, *, config_dir: str | None = None) -
 def initialize_config() -> None:
     cfg = get_config()
     Path(cfg.data_dir).mkdir(parents=True, exist_ok=True)
-    path = Path(cfg.config_dir) / "config.json"
+    raw_file = EnvVars.VAUXR_CONFIG_FILE.read()
+    path = Path(raw_file).expanduser() if raw_file else Path(cfg.config_dir) / "config.json"
     if path.exists() or path.is_symlink():
         return  # An existing config may be mounted read-only, including its directory.
 

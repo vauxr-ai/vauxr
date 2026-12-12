@@ -28,7 +28,7 @@ def environment_token() -> str | None:
 
     token = EnvVars.OPERATOR_TOKEN.read()
     if token is not None and not TOKEN_PATTERN.fullmatch(token):
-        raise ValueError("OPERATOR_TOKEN must be generated with vauxr-owner generate-token; empty is invalid")
+        raise ValueError("OPERATOR_TOKEN must be generated with vauxr owner generate-token; empty is invalid")
     return token
 
 
@@ -86,7 +86,7 @@ class Session:
 class OwnerAuth:
     def __init__(self, store: CredentialStore, override: str | None = None, *, origin: str = "") -> None:
         if override is not None and not TOKEN_PATTERN.fullmatch(override):
-            raise ValueError("Invalid OPERATOR_TOKEN; use vauxr-owner generate-token")
+            raise ValueError("Invalid OPERATOR_TOKEN; use vauxr owner generate-token")
         self.store = store
         self.override = verifier(override) if override is not None else None
         self._origin = origin

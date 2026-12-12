@@ -51,6 +51,19 @@ if TYPE_CHECKING:
 log = logging.getLogger("vauxr.http")
 
 WEB_CLIENT_DIST = "web-client/dist"
+PACKAGED_WEB_DIST = os.path.join(
+    os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "_web_dist"
+)
+
+
+def resolve_web_dist_dir() -> str | None:
+    """Resolve static portal files: prefer local ./web-client/dist, else packaged _web_dist."""
+    local = os.path.join(os.getcwd(), WEB_CLIENT_DIST)
+    if os.path.isdir(local):
+        return local
+    if os.path.isdir(PACKAGED_WEB_DIST):
+        return PACKAGED_WEB_DIST
+    return None
 
 VALID_COMMANDS = frozenset({"set_volume", "mute", "unmute", "reboot", "ota", "set_barge_in"})
 
@@ -599,8 +612,8 @@ async def serve_static(request: web.Request) -> web.StreamResponse:
     if request.path == "/api" or request.path.startswith("/api/"):
         return web.json_response({"error": "not found"}, status=404)
     rel = request.path.lstrip("/")
-    base = os.path.join(os.getcwd(), WEB_CLIENT_DIST)
-    if not os.path.isdir(base):
+    base = resolve_web_dist_dir()
+    if base is None:
         return web.json_response({"error": "not found"}, status=404)
 
     candidate = os.path.normpath(os.path.join(base, rel))

@@ -56,7 +56,7 @@ def test_lan_console_claim_requires_explicit_local_participation(monkeypatch, ca
     import vauxr.auth.cli as owner_cli
 
     monkeypatch.setenv("OWNER_HTTP_ORIGIN", "http://192.168.1.20:8080")
-    monkeypatch.setattr("sys.argv", ["vauxr-owner", "claim"])
+    monkeypatch.setattr("sys.argv", ["vauxr owner", "claim"])
     monkeypatch.setattr("sys.stdout.isatty", lambda: True)
     monkeypatch.setattr("sys.stdin.isatty", lambda: True)
     owner_cli.main()

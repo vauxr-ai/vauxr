@@ -28,6 +28,21 @@ Browse the [documentation library](docs/README.md) for all paths.
 
 ## Quick Start
 
+Install Vauxr with a single command (no `sudo` or Node.js required; installs into
+an isolated Python 3.12+ environment at `~/.local/share/vauxr/venv`):
+
+```bash
+curl -fsSL https://vauxr.ai/install.sh | sh
+vauxr up
+```
+
+Useful lifecycle commands: `vauxr status`, `vauxr logs -f`, `vauxr owner claim`,
+`vauxr update`, and `vauxr down`. Pass `--lite` to `install.sh` to skip WebRTC
+extras, or `--uninstall` to remove the binary and virtual environment while keeping
+your config and data.
+
+### From a source checkout (development)
+
 **Before starting:** install Python 3.12, Node.js 22 and Git. Run commands from
 the repository root. Ports 8080 and 8765 must be free. The native path needs no
 Docker or environment file. It starts the gateway and owner portal; a voice turn also
@@ -50,17 +65,17 @@ npm ci
 npm run build -w web-client
 ```
 
-3. Start Vauxr from the repository root:
+3. Start Vauxr in the foreground from the repository root:
 
 ```bash
-.venv/bin/vauxr
+.venv/bin/vauxr serve
 ```
 
 4. Open [http://localhost:8080](http://localhost:8080). In another terminal,
    run the owner claim command from the repository root:
 
 ```bash
-.venv/bin/vauxr-owner claim
+.venv/bin/vauxr owner claim
 ```
 
 Enter the one-time code in the browser, save the generated operator token in a
@@ -100,7 +115,7 @@ docker build -t vauxr:local .
 docker run -d --name vauxr \
   -p 127.0.0.1:8080:8080 -p 127.0.0.1:8765:8765 \
   -e REALTIME_ENABLED=0 -e VAUXR_CONFIG_DIR=/config -v vauxr-config:/config -v vauxr-data:/data vauxr:local
-docker exec -it vauxr vauxr-owner claim
+docker exec -it vauxr vauxr owner claim
 ```
 
 The named volumes keep configuration and state across container replacement. If you already have
