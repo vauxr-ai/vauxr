@@ -1,8 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { IdentifiedHuman } from "./useHumans";
 
-export const HUMAN_STICKY_TTL_MS = 180_000;
-
 export function parseIdentifiedHumanControl(message: {
   type: string;
   human?: unknown;
@@ -26,46 +24,26 @@ export function useIdentifiedHuman({
   isConnected,
   realtimeState,
   deviceId,
-  ttlMs = HUMAN_STICKY_TTL_MS,
 }: {
   isConnected: boolean;
   realtimeState: string;
   deviceId: string;
-  ttlMs?: number;
 }) {
   const [human, setHuman] = useState<IdentifiedHuman | null>(null);
-  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const prevRealtimeStateRef = useRef(realtimeState);
 
-  const cancelTimer = useCallback(() => {
-    if (timerRef.current !== null) {
-      clearTimeout(timerRef.current);
-      timerRef.current = null;
-    }
-  }, []);
-
   const clear = useCallback(() => {
-    cancelTimer();
     setHuman(null);
-  }, [cancelTimer]);
+  }, []);
 
   const handleControl = useCallback(
     (message: { type: string; human?: unknown }): boolean => {
       const parsed = parseIdentifiedHumanControl(message);
       if (!parsed.matched) return false;
-      cancelTimer();
-      if (parsed.human) {
-        setHuman(parsed.human);
-        timerRef.current = setTimeout(() => {
-          timerRef.current = null;
-          setHuman(null);
-        }, ttlMs);
-      } else {
-        setHuman(null);
-      }
+      setHuman(parsed.human);
       return true;
     },
-    [cancelTimer, ttlMs],
+    [],
   );
 
   // Clear when device changes
@@ -83,13 +61,6 @@ export function useIdentifiedHuman({
       clear();
     }
   }, [isConnected, realtimeState, clear]);
-
-  // Cancel timer on unmount
-  useEffect(() => {
-    return () => {
-      cancelTimer();
-    };
-  }, [cancelTimer]);
 
   const visibleHuman =
     isConnected && realtimeState !== "standby" ? human : null;
