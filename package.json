@@ -1,0 +1,14 @@
+{
+  "name": "vauxr",
+  "private": true,
+  "workspaces": [
+    "packages/sdk",
+    "web-client"
+  ],
+  "scripts": {
+    "build": "npm run build -w web-client"
+  },
+  "devDependencies": {
+    "yaml": "^2.9.1"
+  }
+}

@@ -3,36 +3,70 @@
 ## Cursor Cloud specific instructions
 
 ### Environment notes
-- This repo is a **Python 3.12** project (aiohttp); see `CLAUDE.md` for the module map.
+- This repo is a **Python 3.12** project (aiohttp); see the [maintainer module map](docs/site/architecture.md#runtime-boundaries).
 - The base VM has `python3` (no `python` alias) and no `python3-venv`, so dependencies are
   installed into system Python with `pip --break-system-packages` (handled by the update
   script). Use `python3`, not `python`.
 
 ### Components & how to run them (dev mode)
-- **Backend voice gateway** (`src/`, entry `python3 -m server`): one aiohttp process that
-  binds **:8765** (device WebSocket, path `/ws`) and **:8080** (HTTP API `/api/*` + serves the
-  built web client). `DEVICE_TOKEN` is **required** or startup raises. Run from the repo root —
+- **Backend voice gateway** (`src/`, entry `python3 -m vauxr`): one aiohttp process that
+  binds **:8765** (device WebSocket, path `/device`) and **:8080** (HTTP API `/api/*` + serves the
+  built web client). No auth environment variable is required. Owner access requires an exact HTTP/HTTPS owner origin
+  and explicit console setup in `docs/authz/owner-v1.md`; `DEVICE_TOKEN` grants no access. Run from the repo root —
   static file serving resolves `web-client/dist` relative to the current working directory.
-  Example: `DEVICE_TOKEN=dev-token DATA_DIR=/workspace/.data python3 -m server`.
-- `DATA_DIR` must be writable (channel registry persists to `<DATA_DIR>/config.json`). Its
-  default is `/data` (used by the Docker image); set a writable local path when running outside
-  Docker or channel create/rotate will fail.
-- **Web client** (`web-client/`, React+Vite): `npm run dev` serves it on **:5173**. It derives the
-  HTTP API base URL from the WebSocket URL you enter in the Connection panel (host + port 8080),
-  so there is no dev proxy — just connect to `ws://localhost:8765/ws` with the `DEVICE_TOKEN`.
-  `npm run build` emits `web-client/dist`, which the backend serves at `:8080`.
+  Example: `python3 -m vauxr` after building the client.
+- `VAUXR_CONFIG_DIR` holds nonsecret `config.json` (default working directory; Docker examples explicitly use `/config`).
+  Writable state, including `agents.json` and `authz.json`, lives in
+  `VAUXR_DATA_DIR` (native `./data`, Docker `/data`).
+- **Web client** (`web-client/`, React+Vite): `npm run build` emits `web-client/dist`.
+  Serve that build through the backend at the exact configured owner origin. The
+  cross-origin Vite development server cannot authenticate owner sessions. The browser
+  voice URL uses the same authority and `/device`, with HTTP/WS by default or optional
+  verified HTTPS/WSS. There is no shared-token connection form.
 
 ### STT/TTS and realtime (not needed for control-plane work)
-- Actual voice turns need **Whisper (STT)** and **Piper (TTS)** Wyoming services on
-  `tcp://127.0.0.1:10300` / `:10200`. These come from the `rhasspy/wyoming-*` images via
-  `docker compose up` (Docker is **not** preinstalled). The WS + HTTP control plane (devices,
-  channels, static UI) runs fully without them; only voice turns fail if they're absent.
-- The WebRTC **realtime** path is opt-in (`REALTIME_ENABLED=1`, also needs `REALTIME_HOST`) and
-  requires the heavy `[realtime]` extra (pipecat/aiortc). It is off by default and its deps are
-  not installed by the update script.
+- Pipeline voice turns need Wyoming STT/TTS services; the native defaults are
+  `tcp://127.0.0.1:10300` / `:10200`. Run Wyoming services separately (Docker is **not**
+  preinstalled in the base VM). The WS + HTTP
+  control plane runs without speech services; voice turns fail if they're absent.
+- WebRTC is enabled by default for native runs and needs the `[realtime]` extra
+  (pipecat/aiortc). The update script does not install that extra; set
+  `REALTIME_ENABLED=0` for control-plane-only development in that VM. Native
+  installs infer the ICE host from the trusted owner origin when local; a proxy
+  origin may need an explicit `REALTIME_HOST`.
 
 ### Tests
 - Backend: `pytest -q` (config in `pyproject.toml`, `pythonpath=["src"]`).
-- Web client: `npm --prefix web-client run test` (Vitest; use `npx vitest run` for one-shot).
-- E2E UI smoke: `cd e2e && VAUXR_URL=http://localhost:8080 VAUXR_DEVICE_TOKEN=<token> npx playwright test`
-  — requires the backend running and the Chromium browser (installed by the update script).
+- Web client: `npm test -w web-client` (Vitest; use `npx vitest run` for one-shot).
+- E2E: build the web client, then `npm --prefix e2e test`. The suite starts disposable
+  aiohttp servers and clean Chromium contexts; no running backend or shared token is
+  required. Install dependencies/browser first as documented in `e2e/README.md`.
+
+## Shared contributor guidance
+
+Read [the architecture guide](docs/site/architecture.md) for system boundaries and protocols before
+coding. Vauxr is a self-hosted
+asyncio/aiohttp voice gateway connecting devices to STT, LLM and TTS backends.
+
+### Package layout
+
+The package lives in `src/vauxr/`. Entrypoints are `vauxr.server:main` (the
+`vauxr` CLI) and `python3 -m vauxr`. Tests import package source, not legacy
+flat `src/*.py` modules.
+
+### Git workflow
+
+- Start new branches from current `develop`; preserve any existing worktree changes.
+- Use descriptive feature branches such as `feat/short-description`.
+- Open PRs into `develop`, never directly into `main`; request `lillianama` as reviewer.
+- Use conventional commits: `feat:`, `fix:`, `docs:`, `refactor:`, `test:`.
+
+### Implementation rules
+
+- Fully type-hint Python; avoid `Any`. Keep `ruff` clean (line length 110).
+- Use `aiohttp`, not another web framework; WebSocket and HTTP APIs share one app.
+- Reuse `synthesize()` from `vauxr.speech.wyoming_tts` for TTS.
+- Reuse `make_binary_frame` from `vauxr.utils` and `next_seq` from
+  `vauxr.devices.registry` for binary WebSocket frames.
+- Keep STT, LLM and TTS stages clearly separated in `src/vauxr/pipeline.py`.
+- Never commit credentials or tokens.

@@ -1,32 +1,56 @@
+import { VauxrState, type DeviceGesture } from "@vauxr/sdk";
+import DeviceEmulator from "./DeviceEmulator";
+import type { EmulatorWakeProps } from "./EmulatorWake";
 import TalkButton from "./TalkButton";
 import MicLevelMeter from "./MicLevelMeter";
 import VolumeSlider from "./VolumeSlider";
 import Icon from "./Icon";
 import type { ConnectionState } from "../hooks/useWebSocket";
 
-export type TalkMode = "hold" | "toggle";
+import type { BrowserVoice, BrowserVoiceChange } from "../browserVoice";
 
-interface Props {
+interface Props extends EmulatorWakeProps {
+  emulator?: boolean;
+  deviceState?: VauxrState;
+  bootAt?: number | null;
+  coldStart?: boolean;
+  micMuted?: boolean;
+  soundEffects?: boolean;
+  onSoundEffects?: () => void;
+  onMicMute?: () => void;
+  onAction?: () => void;
+  onActionPress?: () => void;
+  onGesture?: (gesture: DeviceGesture) => void;
+  compact?: boolean;
+  noVoice?: boolean;
+  status?: string;
+  modeBusy?: boolean;
+  availableModes?: BrowserVoice["mode"][];
+  voiceConflict?: boolean;
   connectionState: ConnectionState;
   isConnected: boolean;
   micUnavailable: boolean;
   talking: boolean;
+  playbackOnly?: boolean;
+  microphonePending?: boolean;
+  rtcStarting?: boolean;
   followUpListening: boolean;
   inputLevel: number;
   outputVolume: number;
   outputMuted: boolean;
-  talkMode: TalkMode;
+  voice: BrowserVoice;
   latencyMs: number | null;
   onTalkStart: () => void;
   onTalkEnd: () => void;
   onSetVolume: (value: number) => void;
   onToggleMute: () => void;
-  onSetTalkMode: (mode: TalkMode) => void;
+  onVoiceChange: (change: BrowserVoiceChange) => void;
   onInterrupt: () => void;
 }
 
 const STATE_HELPER: Record<ConnectionState, string> = {
-  disconnected: "Connect a server to start talking.",
+  connecting: "Connecting browser voice…",
+  disconnected: "Connect browser voice, then choose when to listen.",
   connected: "Hold the button or press Spacebar.",
   listening: "Vauxr is listening — release to send.",
   processing: "Thinking…",
@@ -43,36 +67,80 @@ export default function TalkPanel(props: Props) {
     inputLevel,
     outputVolume,
     outputMuted,
-    talkMode,
+    voice,
     latencyMs,
     onTalkStart,
     onTalkEnd,
     onSetVolume,
     onToggleMute,
-    onSetTalkMode,
+    onVoiceChange,
     onInterrupt,
   } = props;
+
+  if (props.noVoice) return (
+    <aside aria-label="Talk panel" className="talk-panel talk-chat-only">
+      <p role="status">Chat-only · Voice unavailable. Use text below.</p>
+    </aside>
+  );
 
   const buttonDisabled =
     !isConnected ||
     micUnavailable ||
-    connectionState === "speaking" ||
-    connectionState === "processing";
+    props.modeBusy === true ||
+    props.voiceConflict === true;
 
+  const hold = voice.transport === "websocket" && voice.interaction === "hold";
+  const live = voice.mode === "live";
+  const settingsDisabled = !!props.modeBusy || !isConnected;
+  const modeUnavailable = (mode: BrowserVoice["mode"]) =>
+    props.availableModes != null && !props.availableModes.includes(mode);
   const helper = !isConnected
     ? STATE_HELPER.disconnected
-    : STATE_HELPER[connectionState];
+    : props.status ??
+      (connectionState === "processing" || connectionState === "speaking"
+        ? STATE_HELPER[connectionState]
+        : !hold
+          ? talking
+            ? "Listening continuously — speak to interrupt."
+            : "Click to start listening."
+          : STATE_HELPER[connectionState]);
 
   return (
     <aside
       aria-label="Talk panel"
-      className="flex h-full flex-col border-l border-white/5 bg-zinc-950/40 backdrop-blur-sm"
+      className={`talk-panel flex flex-col ${props.compact ? "talk-compact" : ""}`}
     >
-      <div className="flex flex-1 flex-col items-center justify-center gap-8 px-5 py-6">
+      {props.emulator ? <DeviceEmulator
+        state={props.deviceState ?? VauxrState.DISCONNECTED}
+        bootAt={props.bootAt ?? null}
+        coldStart={props.coldStart}
+        mode={voice.mode}
+        rtcStarting={props.rtcStarting}
+        powered={isConnected}
+        disabled={buttonDisabled || !!props.micMuted}
+        pushToTalk={hold}
+        cancelable={talking && !hold && props.deviceState !== VauxrState.STANDBY}
+        micMuted={!!props.micMuted}
+        soundEffects={props.soundEffects ?? true}
+        onSoundEffects={props.onSoundEffects ?? (() => {})}
+        wakePack={props.wakePack}
+        onAction={props.onAction ?? onTalkStart}
+        onActionPress={props.onActionPress}
+        onStart={onTalkStart}
+        onEnd={onTalkEnd}
+        onMicMute={props.onMicMute ?? (() => {})}
+        onGesture={props.onGesture ?? (() => {})}
+      /> : <div
+        hidden={props.compact && !isConnected}
+        className="voice-stage flex flex-col items-center justify-center gap-8"
+      >
         <div className="flex flex-col items-center gap-5">
           <TalkButton
+            toggle={!hold}
             disabled={buttonDisabled}
             active={talking}
+            playbackOnly={props.playbackOnly}
+            microphonePending={props.microphonePending}
             processing={connectionState === "processing"}
             speaking={connectionState === "speaking"}
             followUp={
@@ -102,34 +170,28 @@ export default function TalkPanel(props: Props) {
             Interrupt
           </button>
         )}
-      </div>
+      </div>}
 
-      <div className="space-y-5 border-t border-white/5 px-5 py-5">
-        <div className="space-y-2">
-          <span className="text-[10px] font-bold uppercase tracking-[0.2em] text-zinc-500">
-            Talk mode
-          </span>
-          <div
-            role="radiogroup"
-            aria-label="Talk mode"
-            className="flex rounded-lg bg-zinc-900/80 p-1 text-xs shadow-inner-border"
-          >
-            {(["hold", "toggle"] as const).map((m) => (
-              <button
-                key={m}
-                role="radio"
-                aria-checked={talkMode === m}
-                onClick={() => onSetTalkMode(m)}
-                className={`focus-ring flex-1 rounded-md px-2 py-1.5 font-medium capitalize transition-colors ${
-                  talkMode === m
-                    ? "bg-indigo-500/20 text-indigo-200 shadow-inner-border"
-                    : "text-zinc-400 hover:text-zinc-200"
-                }`}
-              >
-                {m === "hold" ? "Hold to talk" : "Toggle"}
-              </button>
-            ))}
-          </div>
+      <div className="voice-settings space-y-5 border-t border-white/5 px-5 py-5">
+        <div className="browser-voice-settings">
+          <VoiceChoice label="Transport" choices={[
+            { label: "WebSocket", checked: voice.transport === "websocket", disabled: live,
+              select: () => onVoiceChange({ transport: "websocket" }) },
+            { label: "WebRTC", checked: voice.transport === "webrtc",
+              select: () => onVoiceChange({ transport: "webrtc" }) },
+          ]} disabled={settingsDisabled} />
+          <VoiceChoice label="Voice Mode" choices={[
+            { label: "Pipeline", checked: !live, disabled: modeUnavailable("pipeline"),
+              select: () => onVoiceChange({ mode: "pipeline" }) },
+            { label: "Live", checked: live, disabled: modeUnavailable("live"),
+              select: () => onVoiceChange({ mode: "live" }) },
+          ]} disabled={settingsDisabled} />
+          <VoiceChoice label="Interaction" choices={[
+            { label: "Push-to-Talk", checked: hold, disabled: voice.transport === "webrtc",
+              select: () => onVoiceChange({ interaction: "hold" }) },
+            { label: "Hands-Free", checked: !hold,
+              select: () => onVoiceChange({ interaction: "toggle" }) },
+          ]} disabled={settingsDisabled} />
         </div>
 
         <MicLevelMeter level={inputLevel} active={talking} />
@@ -145,7 +207,7 @@ export default function TalkPanel(props: Props) {
           <span>Latency</span>
           <span
             className={
-              latencyMs == null ? "text-zinc-600" : "font-mono text-zinc-300"
+              latencyMs == null ? "text-zinc-500" : "font-mono text-zinc-300"
             }
           >
             {latencyMs == null ? "—" : `${latencyMs} ms`}
@@ -154,4 +216,20 @@ export default function TalkPanel(props: Props) {
       </div>
     </aside>
   );
+}
+
+
+function VoiceChoice({ label, choices, disabled }: {
+  label: string;
+  disabled: boolean;
+  choices: { label: string; checked: boolean; disabled?: boolean; select: () => void }[];
+}) {
+  return <div className="browser-voice-choice">
+    <span className="text-xs font-medium">{label}</span>
+    <div role="radiogroup" aria-label={label} className="browser-voice-segments">
+      {choices.map(choice => <button key={choice.label} type="button" role="radio" className="focus-ring"
+        aria-checked={choice.checked} disabled={disabled || choice.disabled}
+        onClick={choice.select}>{choice.label}</button>)}
+    </div>
+  </div>;
 }

@@ -1,99 +1,89 @@
 # Vauxr
 
 ![Open Protocol](https://img.shields.io/badge/protocol-Vauxr_1.0-8B5CF6?style=flat-square)
+![PyPI](https://img.shields.io/pypi/v/vauxr?style=flat-square&color=8B5CF6)
 ![Docker Build](https://img.shields.io/github/actions/workflow/status/vauxr-ai/vauxr/publish.yml?branch=main&style=flat-square&label=docker%20build&color=8B5CF6)
 ![Docker Pulls](https://img.shields.io/docker/pulls/vauxr/vauxr?style=flat-square&logo=docker&color=8B5CF6)
 ![Latest Release](https://img.shields.io/github/v/release/vauxr-ai/vauxr?style=flat-square&include_prereleases&color=8B5CF6)
-![Last Commit](https://img.shields.io/github/last-commit/vauxr-ai/vauxr/develop?style=flat-square&color=8B5CF6)
 
-**Vauxr is an open source self-hostable voice assistant platform** — it comes out-of-the-box with a fast, local voice pipeline with idle-pause detection and follow-up mode. Great for talking to your OpenClaw agent.
+**An open-source, self-hosted voice gateway.** Connect browsers, ESP32 hardware, and custom clients to your AI agents over Pipeline (Wyoming STT/TTS) or Live WebRTC voice.
 
-This repo comes pre-configured as a Docker stack that ships with [Wyoming](https://github.com/rhasspy/wyoming)-compatible Whisper (STT) and Piper (TTS) out of the box. Use it as-is, or as a blueprint for your own implementation.
 
-## How it works
-
-```
-Device (mic) → vauxr → Whisper (STT) → LLM backend → Piper (TTS) → Device (speaker)
-```
-
-Any device that speaks the Vauxr WS protocol can connect. The HTTP API (`/api/devices`) lets your backend push announcements to devices and send control commands without a voice turn.
+---
 
 ## Quick Start
 
-1. Clone the repo and copy the example env file:
+Install Vauxr in an isolated Python 3.12+ environment (no `sudo` or Node.js required) and start the gateway:
 
 ```bash
-git clone https://github.com/vauxr-ai/vauxr.git
-cd vauxr
-cp .env.example .env
+curl -fsSL https://vauxr.ai/install.sh | sh
+vauxr up
 ```
 
-2. Edit `.env` — only one value required:
+Open the built-in portal at `http://localhost:8080` and claim ownership with `vauxr owner claim`.
 
-```env
-DEVICE_TOKEN=your-device-shared-secret
-```
+### Alternatives
 
-3. Start the stack:
+**`uv` tool install:**
 
 ```bash
-docker compose up -d
+uv tool install 'vauxr[realtime]'
+vauxr up
 ```
 
-Use the web client or HTTP API at `http://your-server-ip:8080`. Voice devices connect to `ws://your-server-ip:8765`.
+*(Use `uv tool install vauxr` for a lighter install without WebRTC extras.)*
 
-## Connecting to OpenClaw
-
-The recommended path is the [vauxr-openclaw](https://github.com/vauxr-ai/vauxr-openclaw) channel plugin, installed from [ClaWHub](https://clawhub.ai):
+**Docker:**
 
 ```bash
-openclaw plugins install clawhub:@vauxr/openclaw
+docker run -d --name vauxr \
+  -p 127.0.0.1:8080:8080 -p 127.0.0.1:8765:8765 \
+  -e REALTIME_ENABLED=0 \
+  -v vauxr-config:/config -v vauxr-data:/data \
+  vauxr/vauxr:latest
+docker exec -it vauxr vauxr owner claim
 ```
 
-The plugin wires OpenClaw to your Vauxr server and exposes device announcements and controls as agent tools. See the [vauxr-openclaw README](https://github.com/vauxr-ai/vauxr-openclaw) for configuration.
+*(Set `REALTIME_ENABLED=0` under bridge networking; use host networking when running WebRTC/ICE.)*
 
-## Connecting to other backends
+---
 
-Vauxr is backend-agnostic. If you're not using OpenClaw, connect your own LLM or agent service to the Vauxr WS protocol — see [ARCHITECTURE.md](./ARCHITECTURE.md) for the protocol spec.
+## CLI Reference
 
-## HTTP API
+| Command | Purpose |
+| --- | --- |
+| `vauxr up` | Install/start the background service (systemd / launchd) and wait for readiness |
+| `vauxr down` | Stop the background service |
+| `vauxr status` | Show service health, portal URL, registered devices, and active agent |
+| `vauxr logs -f` | Stream gateway logs |
+| `vauxr serve` | Run the gateway in the foreground |
+| `vauxr update` | Upgrade to the latest release and restart the service |
+| `vauxr owner` | Manage owner claim/authentication (`vauxr owner claim`) |
 
-All endpoints require `Authorization: Bearer <channel-token>` — a `vx_ch_…` token issued by `POST /api/channels`. This is what the OpenClaw plugin uses.
+---
 
-**Devices**
+## Features
 
-| Method | Path | Description |
-|---|---|---|
-| `GET` | `/api/devices` | List connected devices and state |
-| `PATCH` | `/api/devices/{id}` | Update device config (`name`, `voice`, `follow_up_mode`, `barge_in`) |
-| `POST` | `/api/devices/{id}/announce` | Push TTS announcement to a device |
-| `POST` | `/api/devices/{id}/command` | Send control command (`set_volume`, `mute`, `unmute`, `reboot`, `ota`, `set_barge_in`) |
-| `GET` | `/firmware/{name}.bin` | Serve an app image from `DATA_DIR/firmware/` for device HTTP OTA |
+- **Pipeline & Live WebRTC:** Classic turn-based Wyoming STT/TTS over WebSocket or WebRTC, plus low-latency Live WebRTC sessions via Pipecat.
+- **Multi-Agent Devices:** Route microphones and speakers across multiple agents with per-device overrides, enrollment, and role-based access.
+- **Humans Voiceprint Recognition:** In-process ONNX speaker identification to recognize enrolled speakers and personalize agent context.
+- **Built-In Web Portal:** Bundled management UI and browser Voice Assistant served directly on port `8080` with one-time owner claim and passkey/token auth.
+- **OpenClaw & LangChain Agents:** Native integration with [OpenClaw](https://github.com/vauxr-ai/vauxr-openclaw), LangChain-compatible agents, or custom backends implementing the [Agent WebSocket Protocol](https://github.com/vauxr-ai/vauxr/blob/main/docs/site/api-transports.md#integration-websocket-agent).
+- **Browser & Hardware SDKs:** Build web voice clients with [`@vauxr/sdk`](https://github.com/vauxr-ai/vauxr/blob/main/docs/site/browser-client.md) or flash ESP32 devices with `vauxr_client`.
 
-**Channels** — routing-channel CRUD. One channel is active at a time and receives the device's transcript.
+---
 
-| Method | Path | Description |
-|---|---|---|
-| `GET` | `/api/channels` | List channels (including the virtual `openclaw-direct` when `OPENCLAW_URL` is set) |
-| `POST` | `/api/channels` | Create a channel; returns a `vx_ch_…` token (shown once) |
-| `POST` | `/api/channels/{id}/activate` | Make this channel the active routing target |
-| `POST` | `/api/channels/{id}/rotate` | Issue a new token for the channel; the old one stops working immediately |
-| `DELETE` | `/api/channels/{id}` | Remove a channel (built-in channels can't be deleted) |
+## Documentation
 
-A Postman collection is included at `postman/vauxr.postman_collection.json` — run the Channels folder top-to-bottom to exercise the full create → activate → rotate → channel-token-auth → delete flow.
+- **Website & Guides:** [https://vauxr.ai](https://vauxr.ai)
+- **Tutorial:** [First Control-Plane Success](https://github.com/vauxr-ai/vauxr/blob/main/docs/tutorial.md)
+- **How-To Guides:** [Setup, Integration & Recovery](https://github.com/vauxr-ai/vauxr/blob/main/docs/how-to.md)
+- **Configuration:** [Server & Speech Settings](https://github.com/vauxr-ai/vauxr/blob/main/docs/configuration.md)
+- **API & Transports:** [HTTP API](https://github.com/vauxr-ai/vauxr/blob/main/docs/http-api.md) · [Interface Reference](https://github.com/vauxr-ai/vauxr/blob/main/docs/reference.md) · [Architecture](https://github.com/vauxr-ai/vauxr/blob/main/docs/site/architecture.md)
+- **Full Documentation Index:** [Documentation Library](https://github.com/vauxr-ai/vauxr/blob/main/docs/README.md)
 
-## Architecture
-
-See [ARCHITECTURE.md](./ARCHITECTURE.md) for the full system design and protocol spec, and [ROADMAP.md](./ROADMAP.md) for what's planned.
-
-## Related
-
-- [vauxr-openclaw](https://github.com/vauxr-ai/vauxr-openclaw) — OpenClaw channel plugin: exposes the HTTP API as agent tools so your OpenClaw agent can announce and control devices automatically
+---
 
 ## License
 
-[![License: AGPL v3](https://img.shields.io/badge/License-AGPL%20v3-8B5CF6?style=flat-square)](https://www.gnu.org/licenses/agpl-3.0)
-
-Copyright © 2026 Lillian Mikus
-
-Vauxr is licensed under the [GNU Affero General Public License v3.0](LICENSE) (AGPL-3.0). If you run a modified version of this software as a network service, you must make your source available under the same license.
+Licensed under [AGPL-3.0](https://github.com/vauxr-ai/vauxr/blob/main/LICENSE). If you run a modified version as a network service, make its source available under the same license.

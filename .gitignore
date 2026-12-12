@@ -1,9 +1,11 @@
-node_modules/
+node_modules
 dist/
 .env
 certs/
 .vscode/settings.json
 data/
+/config/
+recordings/
 
 # Playwright / e2e
 e2e/test-results/
@@ -25,3 +27,16 @@ build/
 .coverage
 htmlcov/
 uv.lock
+
+# Private data migration staging and backups
+data-migration/
+data.backup*/
+data-backup*/
+
+# Local review evidence and working notes
+.codex-logs/
+# Isolated auth/browser verification runtime and disposable server data
+/.auth50-runtime/
+/.browser-test-*/
+
+/packages/sdk/dist/

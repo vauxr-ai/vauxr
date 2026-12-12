@@ -3,21 +3,27 @@
 from __future__ import annotations
 
 from collections.abc import AsyncIterator
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 import pytest
 from aiohttp.test_utils import TestClient, TestServer
 
-import config as cfg_mod
-import device_registry as registry
-from http_server import make_http_app
+import vauxr.config as cfg_mod
+import vauxr.devices.registry as registry
+from vauxr.web.server import make_http_app
+from tests.auth_helpers import owner_headers
 
 
 @pytest.fixture(autouse=True)
 def _isolated(monkeypatch: pytest.MonkeyPatch, tmp_path):
     cfg_mod.reset_config()
+    monkeypatch.setenv("OWNER_HTTPS_ORIGIN", "https://owner.example")
+    monkeypatch.setenv("OWNER_TRUSTED_PROXIES", "127.0.0.1/32")
     monkeypatch.setenv("DEVICE_TOKEN", "http-test-token")
-    monkeypatch.setenv("DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("VAUXR_DATA_DIR", str(tmp_path))
+    from vauxr.auth.policy import Role
+    from tests.auth_helpers import seed
+    seed("http-test-token", Role.OWNER, "owner")
     registry.reset()
     yield
     registry.reset()
@@ -47,7 +53,7 @@ async def test_devices_wrong_bearer(client: TestClient) -> None:
 async def test_devices_empty(client: TestClient) -> None:
     res = await client.get(
         "/api/devices",
-        headers={"Authorization": "Bearer http-test-token"},
+        headers=owner_headers(client),
     )
     assert res.status == 200
     body = await res.json()
@@ -56,12 +62,12 @@ async def test_devices_empty(client: TestClient) -> None:
 
 async def test_devices_lists_registered(client: TestClient) -> None:
     entry = registry.register("kitchen", ws=object(), name="Kitchen")
-    entry.last_seen = datetime(2026, 5, 17, 12, 0, 0, tzinfo=timezone.utc)
+    entry.last_seen = datetime(2026, 5, 17, 12, 0, 0, tzinfo=UTC)
     entry.state = "listening"
 
     res = await client.get(
         "/api/devices",
-        headers={"Authorization": "Bearer http-test-token"},
+        headers=owner_headers(client),
     )
     assert res.status == 200
     body = await res.json()
@@ -70,8 +76,9 @@ async def test_devices_lists_registered(client: TestClient) -> None:
             "id": "kitchen",
             "name": "Kitchen",
             "state": "listening",
+            "volume": None,
             "lastSeen": "2026-05-17T12:00:00Z",
-            "config": {},
+            "config": {"pipeline_mode": "pipeline", "voice_mode": "webrtc"},
         }
     ]
 
@@ -91,6 +98,89 @@ async def test_cors_options_preflight(client: TestClient) -> None:
 
 async def test_cors_headers_on_responses(client: TestClient) -> None:
     res = await client.get(
-        "/api/devices", headers={"Authorization": "Bearer http-test-token"}
+        "/api/devices", headers=owner_headers(client)
     )
-    assert res.headers["Access-Control-Allow-Origin"] == "*"
+    assert "Access-Control-Allow-Origin" not in res.headers
+
+
+@pytest.mark.parametrize("value", [None, True, 1, [], {}, "Realtime", "unknown"])
+async def test_pipeline_mode_strict_validation(client, value):
+    registry.register("mode-test", ws=None)
+    response = await client.patch("/api/devices/mode-test", json={"pipeline_mode": value},
+                                  headers=owner_headers(client))
+    assert response.status == 400
+    assert "pipeline_mode" not in registry.get_config_for("mode-test")
+
+
+@pytest.mark.parametrize("mode, canonical", [
+    ("realtime", "live"), ("live", "live"),
+    ("standard", "pipeline"), ("pipeline", "pipeline"),
+])
+async def test_pipeline_mode_patch_persists(client, mode, canonical):
+    registry.register("mode-test", ws=None)
+    response = await client.patch("/api/devices/mode-test", json={"pipeline_mode": mode},
+                                  headers=owner_headers(client))
+    assert response.status == 200
+    assert (await response.json())["config"]["pipeline_mode"] == canonical
+    registry.load_configs()
+    assert registry.get_config_for("mode-test")["pipeline_mode"] == canonical
+
+
+@pytest.mark.parametrize("value", [None, True, 1, [], {}, "standard", "WebRTC", "unknown"])
+async def test_voice_mode_strict_validation(client, value):
+    registry.register("mode-test", ws=None)
+    response = await client.patch(
+        "/api/devices/mode-test", json={"voice_mode": value}, headers=owner_headers(client)
+    )
+    assert response.status == 400
+    assert registry.get_config_for("mode-test") == {}
+
+
+@pytest.mark.parametrize(
+    "mode, expected",
+    [
+        ("websocket", {"transport_mode": "websocket", "pipeline_mode": "pipeline", "barge_in": False}),
+        ("webrtc", {"transport_mode": "webrtc", "pipeline_mode": "pipeline"}),
+        ("realtime", {"transport_mode": "webrtc", "pipeline_mode": "live"}),
+    ],
+)
+async def test_voice_mode_patch_persists_atomic_device_policy(client, mode, expected):
+    registry.register("mode-test", ws=None)
+    response = await client.patch(
+        "/api/devices/mode-test", json={"voice_mode": mode}, headers=owner_headers(client)
+    )
+    assert response.status == 200
+    assert (await response.json())["config"]["voice_mode"] == ("live" if mode == "realtime" else mode)
+    registry.load_configs()
+    assert registry.get_config_for("mode-test") == expected
+
+
+@pytest.mark.parametrize(
+    "mode, legacy_pipeline, expected_pipeline, expected_barge_in",
+    [
+        ("websocket", "realtime", "pipeline", False),
+        ("webrtc", "realtime", "pipeline", True),
+        ("realtime", "standard", "live", True),
+        ("live", "standard", "live", True),
+    ],
+)
+async def test_voice_mode_takes_precedence_over_overlapping_fields(
+    client, mode, legacy_pipeline, expected_pipeline, expected_barge_in,
+):
+    registry.register("mode-test", ws=None)
+    response = await client.patch(
+        "/api/devices/mode-test",
+        json={"voice_mode": mode, "pipeline_mode": legacy_pipeline, "barge_in": True},
+        headers=owner_headers(client),
+    )
+    assert response.status == 200
+    config = (await response.json())["config"]
+    assert config["voice_mode"] == ("live" if mode == "realtime" else mode)
+    assert config["pipeline_mode"] == expected_pipeline
+    assert config["barge_in"] is expected_barge_in
+    registry.load_configs()
+    assert registry.get_config_for("mode-test") == {
+        "transport_mode": "websocket" if mode == "websocket" else "webrtc",
+        "pipeline_mode": expected_pipeline,
+        "barge_in": expected_barge_in,
+    }

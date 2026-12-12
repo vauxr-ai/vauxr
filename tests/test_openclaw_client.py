@@ -13,9 +13,9 @@ from pathlib import Path
 import pytest
 from aiohttp import WSMsgType, web
 
-import config as cfg_mod
-import device_identity as ident
-from openclaw_client import OpenClawClient
+import vauxr.config as cfg_mod
+import vauxr.devices.identity as ident
+from vauxr.agents.openclaw import OpenClawClient
 
 
 # --- Fake gateway plumbing ---
@@ -57,7 +57,7 @@ def _isolated(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
     cfg_mod.reset_config()
     ident.reset_cache()
     monkeypatch.setenv("DEVICE_TOKEN", "tok")
-    monkeypatch.setenv("DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("VAUXR_DATA_DIR", str(tmp_path))
     yield
     ident.reset_cache()
     cfg_mod.reset_config()

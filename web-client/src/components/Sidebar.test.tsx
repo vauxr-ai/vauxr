@@ -3,10 +3,12 @@ import userEvent from "@testing-library/user-event";
 import Sidebar from "./Sidebar";
 
 describe("Sidebar", () => {
-  function renderSidebar(overrides: Partial<React.ComponentProps<typeof Sidebar>> = {}) {
+  function renderSidebar(
+    overrides: Partial<React.ComponentProps<typeof Sidebar>> = {},
+  ) {
     const onSelect = vi.fn();
     const props = {
-      active: "connection" as const,
+      active: "agents" as const,
       onSelect,
       connectionState: "disconnected" as const,
       deviceId: "",
@@ -16,25 +18,36 @@ describe("Sidebar", () => {
     return { onSelect };
   }
 
-  it("renders all four nav items", () => {
+  it("renders the four management destinations with Humans below Agents", () => {
     renderSidebar();
-    expect(screen.getByRole("button", { name: /connection/i })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /channels/i })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /devices/i })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /settings/i })).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: /^connection$/i }),
+    ).not.toBeInTheDocument();
+    const agents = screen.getByRole("button", { name: /agents/i });
+    const humans = screen.getByRole("button", { name: /humans/i });
+    const devices = screen.getByRole("button", { name: /devices/i });
+    const settings = screen.getByRole("button", { name: /settings/i });
+    expect(agents).toBeInTheDocument();
+    expect(humans).toBeInTheDocument();
+    expect(devices).toBeInTheDocument();
+    expect(settings).toBeInTheDocument();
+    expect(agents.compareDocumentPosition(humans) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(humans.compareDocumentPosition(devices) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
   it("does not render an 'HTTP API' nav entry", () => {
     renderSidebar();
-    expect(screen.queryByRole("button", { name: /http api/i })).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: /http api/i }),
+    ).not.toBeInTheDocument();
   });
 
   it("marks the active item with aria-current=page", () => {
-    renderSidebar({ active: "channels" });
-    const channels = screen.getByRole("button", { name: /channels/i });
-    expect(channels).toHaveAttribute("aria-current", "page");
+    renderSidebar({ active: "agents" });
+    const agents = screen.getByRole("button", { name: /agents/i });
+    expect(agents).toHaveAttribute("aria-current", "page");
 
-    const connection = screen.getByRole("button", { name: /connection/i });
+    const connection = screen.getByRole("button", { name: /devices/i });
     expect(connection).not.toHaveAttribute("aria-current");
   });
 
@@ -65,7 +78,7 @@ describe("Sidebar", () => {
     for (const state of ["listening", "processing", "speaking"] as const) {
       const { unmount } = render(
         <Sidebar
-          active="connection"
+          active="agents"
           onSelect={() => {}}
           connectionState={state}
           deviceId="dev"

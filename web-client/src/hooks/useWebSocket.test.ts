@@ -67,6 +67,7 @@ function defaultOpts() {
     onReady: vi.fn(),
     onTranscript: vi.fn(),
     onAudioFrame: vi.fn(),
+    onPushAudio: vi.fn(),
     onAudioEnd: vi.fn(),
     onError: vi.fn(),
   };
@@ -87,10 +88,11 @@ describe("useWebSocket", () => {
       expect(result.current.state).toBe("disconnected");
     });
 
-    it("state becomes connected after ws.onopen fires", () => {
+    it("state becomes connected only after scoped hello acknowledgement", () => {
       const { result } = renderHook(() => useWebSocket(defaultOpts()));
       act(() => result.current.connect("ws://localhost:8765", "dev1", "tok"));
       act(() => lastWs().simulateOpen());
+      act(() => lastWs().simulateMessage(JSON.stringify({type: "hello"})));
       expect(result.current.state).toBe("connected");
     });
 
@@ -139,6 +141,7 @@ describe("useWebSocket", () => {
       const { result } = renderHook(() => useWebSocket(opts));
       act(() => result.current.connect("ws://localhost:8765", "dev1", "tok"));
       act(() => lastWs().simulateOpen());
+      act(() => lastWs().simulateMessage(JSON.stringify({ type: "hello" })));
 
       const payload = new Uint8Array([1, 2, 3, 4]);
       const frame = makeBinaryFrame(0x02, payload);
@@ -154,6 +157,7 @@ describe("useWebSocket", () => {
       const { result } = renderHook(() => useWebSocket(opts));
       act(() => result.current.connect("ws://localhost:8765", "dev1", "tok"));
       act(() => lastWs().simulateOpen());
+      act(() => lastWs().simulateMessage(JSON.stringify({ type: "hello" })));
 
       const payload = new Uint8Array([1, 2, 3, 4]);
       act(() => lastWs().simulateMessage(makeBinaryFrame(0x02, payload)));
@@ -166,6 +170,7 @@ describe("useWebSocket", () => {
       const { result } = renderHook(() => useWebSocket(opts));
       act(() => result.current.connect("ws://localhost:8765", "dev1", "tok"));
       act(() => lastWs().simulateOpen());
+      act(() => lastWs().simulateMessage(JSON.stringify({ type: "hello" })));
 
       const payload = new Uint8Array([1, 2]);
       act(() => lastWs().simulateMessage(makeBinaryFrame(0x02, payload)));
@@ -186,17 +191,18 @@ describe("useWebSocket", () => {
       return buf;
     }
 
-    it("opts.onAudioFrame called with payload", () => {
+    it("opts.onPushAudio called with payload", () => {
       const opts = defaultOpts();
       const { result } = renderHook(() => useWebSocket(opts));
       act(() => result.current.connect("ws://localhost:8765", "dev1", "tok"));
       act(() => lastWs().simulateOpen());
+      act(() => lastWs().simulateMessage(JSON.stringify({ type: "hello" })));
 
-      const payload = new Uint8Array([5, 6, 7]);
+      const payload = new Uint8Array([5, 6, 7, 8]);
       act(() => lastWs().simulateMessage(makeBinaryFrame(0x03, payload)));
 
-      expect(opts.onAudioFrame).toHaveBeenCalledTimes(1);
-      const received = new Uint8Array(opts.onAudioFrame.mock.calls[0][0] as ArrayBuffer);
+      expect(opts.onPushAudio).toHaveBeenCalledTimes(1);
+      const received = new Uint8Array(opts.onPushAudio.mock.calls[0][0] as ArrayBuffer);
       expect(received).toEqual(payload);
     });
 
@@ -205,11 +211,12 @@ describe("useWebSocket", () => {
       const { result } = renderHook(() => useWebSocket(opts));
       act(() => result.current.connect("ws://localhost:8765", "dev1", "tok"));
       act(() => lastWs().simulateOpen());
+      act(() => lastWs().simulateMessage(JSON.stringify({ type: "hello" })));
 
-      const payload = new Uint8Array([5, 6, 7]);
+      const payload = new Uint8Array([5, 6, 7, 8]);
       act(() => lastWs().simulateMessage(makeBinaryFrame(0x03, payload)));
 
-      expect(findLog(result.current.log, "First push audio frame, 3 bytes")).toBeDefined();
+      expect(findLog(result.current.log, "First push audio frame, 4 bytes")).toBeDefined();
     });
 
     it("unknown frame types are silently ignored", () => {
@@ -217,6 +224,7 @@ describe("useWebSocket", () => {
       const { result } = renderHook(() => useWebSocket(opts));
       act(() => result.current.connect("ws://localhost:8765", "dev1", "tok"));
       act(() => lastWs().simulateOpen());
+      act(() => lastWs().simulateMessage(JSON.stringify({ type: "hello" })));
 
       const logLenBefore = result.current.log.length;
       act(() => lastWs().simulateMessage(makeBinaryFrame(0xff, new Uint8Array([1]))));
@@ -233,22 +241,25 @@ describe("useWebSocket", () => {
       const { result } = renderHook(() => useWebSocket(opts));
       act(() => result.current.connect("ws://localhost:8765", "dev1", "tok"));
       act(() => lastWs().simulateOpen());
+      act(() => lastWs().simulateMessage(JSON.stringify({ type: "hello" })));
+      opts.onReady.mockClear();
       act(() => lastWs().simulateMessage(JSON.stringify({ type: "ready" })));
 
       expect(result.current.state).toBe("connected");
       expect(opts.onReady).toHaveBeenCalledTimes(1);
     });
 
-    it("transcript → state becomes processing, opts.onTranscript called with text", () => {
+    it("transcript delivers text without changing the transport state", () => {
       const opts = defaultOpts();
       const { result } = renderHook(() => useWebSocket(opts));
       act(() => result.current.connect("ws://localhost:8765", "dev1", "tok"));
       act(() => lastWs().simulateOpen());
+      act(() => lastWs().simulateMessage(JSON.stringify({ type: "hello" })));
       act(() =>
         lastWs().simulateMessage(JSON.stringify({ type: "transcript", text: "hello world" })),
       );
 
-      expect(result.current.state).toBe("processing");
+      expect(result.current.state).toBe("connected");
       expect(opts.onTranscript).toHaveBeenCalledWith("hello world");
     });
 
@@ -257,6 +268,7 @@ describe("useWebSocket", () => {
       const { result } = renderHook(() => useWebSocket(opts));
       act(() => result.current.connect("ws://localhost:8765", "dev1", "tok"));
       act(() => lastWs().simulateOpen());
+      act(() => lastWs().simulateMessage(JSON.stringify({ type: "hello" })));
       act(() => lastWs().simulateMessage(JSON.stringify({ type: "audio.end" })));
 
       expect(result.current.state).toBe("connected");
@@ -278,14 +290,14 @@ describe("useWebSocket", () => {
       expect(opts.onError).toHaveBeenCalledWith("AUTH_FAIL", "Bad token");
     });
 
-    it("unparseable message → log entry added with (unparseable):", () => {
+    it("unparseable message → log entry added with Unparseable server message", () => {
       const opts = defaultOpts();
       const { result } = renderHook(() => useWebSocket(opts));
       act(() => result.current.connect("ws://localhost:8765", "dev1", "tok"));
       act(() => lastWs().simulateOpen());
       act(() => lastWs().simulateMessage("not json {{{"));
 
-      expect(findLog(result.current.log, "(unparseable):")).toBeDefined();
+      expect(findLog(result.current.log, "Unparseable server message")).toBeDefined();
     });
   });
 
@@ -294,11 +306,12 @@ describe("useWebSocket", () => {
       const { result } = renderHook(() => useWebSocket(defaultOpts()));
       act(() => result.current.connect("ws://localhost:8765", "dev1", "tok"));
       act(() => lastWs().simulateOpen());
+      act(() => lastWs().simulateMessage(JSON.stringify({ type: "hello" })));
       act(() => result.current.sendVoiceStart());
 
       const ws = lastWs();
-      expect(ws.sent).toHaveLength(1);
-      const msg = JSON.parse(ws.sent[0] as string);
+      expect(ws.sent).toHaveLength(2);
+      const msg = JSON.parse(ws.sent[1] as string);
       expect(msg).toEqual({ type: "voice.start", device_id: "dev1", token: "tok" });
     });
 
@@ -306,6 +319,7 @@ describe("useWebSocket", () => {
       const { result } = renderHook(() => useWebSocket(defaultOpts()));
       act(() => result.current.connect("ws://localhost:8765", "dev1", "tok"));
       act(() => lastWs().simulateOpen());
+      act(() => lastWs().simulateMessage(JSON.stringify({ type: "hello" })));
       act(() => result.current.sendVoiceStart());
 
       expect(findLog(result.current.log, "voice.start device_id=dev1")).toBeDefined();
@@ -315,13 +329,14 @@ describe("useWebSocket", () => {
       const { result } = renderHook(() => useWebSocket(defaultOpts()));
       act(() => result.current.connect("ws://localhost:8765", "dev1", "tok"));
       act(() => lastWs().simulateOpen());
+      act(() => lastWs().simulateMessage(JSON.stringify({ type: "hello" })));
 
       const pcm = new Int16Array([100, 200, 300]);
       act(() => result.current.sendAudioFrame(pcm));
 
       const ws = lastWs();
-      expect(ws.sent).toHaveLength(1);
-      const buf = ws.sent[0] as ArrayBuffer;
+      expect(ws.sent).toHaveLength(2);
+      const buf = ws.sent[1] as ArrayBuffer;
       const view = new DataView(buf);
       expect(view.getUint8(0)).toBe(0x01);
       // Payload starts at offset 3
@@ -333,6 +348,7 @@ describe("useWebSocket", () => {
       const { result } = renderHook(() => useWebSocket(defaultOpts()));
       act(() => result.current.connect("ws://localhost:8765", "dev1", "tok"));
       act(() => lastWs().simulateOpen());
+      act(() => lastWs().simulateMessage(JSON.stringify({ type: "hello" })));
 
       const pcm = new Int16Array([100]);
       act(() => result.current.sendAudioFrame(pcm));
@@ -342,18 +358,54 @@ describe("useWebSocket", () => {
       expect(audioLogs).toHaveLength(1);
     });
 
-    it("sendJson sends stringified JSON and logs it", () => {
+    it("sendJson sends stringified JSON and logs only its type", () => {
       const { result } = renderHook(() => useWebSocket(defaultOpts()));
       act(() => result.current.connect("ws://localhost:8765", "dev1", "tok"));
       act(() => lastWs().simulateOpen());
+      act(() => lastWs().simulateMessage(JSON.stringify({ type: "hello" })));
 
       const msg = { type: "custom", data: 42 };
       act(() => result.current.sendJson(msg));
 
       const ws = lastWs();
-      expect(ws.sent).toHaveLength(1);
-      expect(ws.sent[0]).toBe(JSON.stringify(msg));
-      expect(findLog(result.current.log, JSON.stringify(msg))).toBeDefined();
+      expect(ws.sent).toHaveLength(2);
+      expect(ws.sent[1]).toBe(JSON.stringify(msg));
+      expect(findLog(result.current.log, msg.type)).toBeDefined();
+      expect(findLog(result.current.log, JSON.stringify(msg))).toBeUndefined();
     });
   });
+});
+
+it("exposes connecting and transport failure separately from disconnected idle", () => {
+  const opts = { onReady: vi.fn(), onTranscript: vi.fn(), onAudioStart: vi.fn(), onAudioFrame: vi.fn(), onAudioEnd: vi.fn(), onError: vi.fn() };
+  const { result } = renderHook(() => useWebSocket(opts));
+  act(() => result.current.connect("ws://localhost/ws", "device", "token"));
+  expect(result.current.state).toBe("connecting");
+  const socket = MockWebSocket.instances.at(-1)!;
+  act(() => socket.onerror?.({}));
+  expect(result.current.connectionError).toContain("connection failed");
+  act(() => result.current.disconnect());
+  expect(result.current.state).toBe("disconnected");
+  expect(result.current.connectionError).toBe("");
+});
+it("advertises native follow-up and sends push and turn PCM to different handlers", () => {
+  const opts = { ...defaultOpts(), onControl: vi.fn() };
+  const { result } = renderHook(() => useWebSocket(opts));
+  act(() => result.current.connect("wss://voice.example/ws", "browser", "scoped-token"));
+  const wire = lastWs();
+  act(() => wire.simulateOpen());
+  expect(JSON.parse(wire.sent[0] as string)).toEqual({
+    type: "hello", device_id: "browser", token: "scoped-token", caps: ["ws", "webrtc", "realtime.followup"],
+  });
+  act(() => wire.simulateMessage(JSON.stringify({ type: "hello" })));
+  const message = { type: "realtime.followup", path: "cold", request_id: "aa".repeat(16), expect_user: false };
+  act(() => wire.simulateMessage(JSON.stringify(message)));
+  expect(opts.onControl).toHaveBeenCalledWith(message);
+  act(() => {
+    wire.simulateMessage(JSON.stringify({ type: "audio.start", sample_rate: 24000 }));
+    wire.simulateMessage(Uint8Array.of(3, 0, 1, 4, 5).buffer);
+    wire.simulateMessage(Uint8Array.of(2, 0, 2, 6, 7).buffer);
+  });
+  expect(opts.onPushAudio).toHaveBeenCalledWith(Uint8Array.of(4, 5).buffer, 24000);
+  expect(opts.onAudioFrame).toHaveBeenCalledExactlyOnceWith(Uint8Array.of(6, 7).buffer);
 });

@@ -1,23 +1,32 @@
 import type { SVGProps } from "react";
 
 export type IconName =
+  | "voice-pipeline"
+  | "agent-runtime"
   | "connection"
-  | "channels"
+  | "agents"
+  | "users"
+  | "waveform"
   | "devices"
   | "api"
   | "settings"
   | "logo"
   | "mic"
   | "mic-off"
+  | "music-note"
+  | "music-note-off"
   | "volume"
   | "volume-off"
   | "stop"
+  | "edit"
   | "refresh"
   | "plus"
   | "trash"
   | "rotate-key"
   | "copy"
-  | "chevron-right";
+  | "chevron-right"
+  | "eye"
+  | "eye-off";
 
 interface Props extends SVGProps<SVGSVGElement> {
   name: IconName;
@@ -41,6 +50,27 @@ export default function Icon({ name, size = 18, className, ...rest }: Props) {
   };
 
   switch (name) {
+    case "voice-pipeline":
+      return (
+        <svg {...common}>
+          <rect x="4" y="3" width="16" height="6" rx="1" />
+          <path d="M7 9v12h10V9M10 12v6" />
+        </svg>
+      );
+    case "agent-runtime":
+      return (
+        <svg {...common}>
+          <path d="M3 8a10 10 0 0 1 17-3M20 2v3h-3M21 16a10 10 0 0 1-17 3M4 22v-3h3" />
+          <g transform="translate(8.5 10) scale(.65)">
+            <path d="m-2-5 .5-2h3L2-5l2 1 2-.5 1.5 2.5L6-.5v2L7.5 3 6 5.5 4 5 2 6l-.5 2h-3L-2 6l-2-1-2 .5L-7.5 3-6 1.5v-2L-7.5-2-6-4.5-4-4Z" />
+            <circle r="2" />
+          </g>
+          <g transform="translate(16.5 14.5) scale(.48)">
+            <path d="m-2-5 .5-2h3L2-5l2 1 2-.5 1.5 2.5L6-.5v2L7.5 3 6 5.5 4 5 2 6l-.5 2h-3L-2 6l-2-1-2 .5L-7.5 3-6 1.5v-2L-7.5-2-6-4.5-4-4Z" />
+            <circle r="2" />
+          </g>
+        </svg>
+      );
     case "connection":
       return (
         <svg {...common}>
@@ -50,13 +80,33 @@ export default function Icon({ name, size = 18, className, ...rest }: Props) {
           <path d="M2 8.82a15 15 0 0 1 20 0" />
         </svg>
       );
-    case "channels":
+    case "agents":
       return (
         <svg {...common}>
-          <rect x="3" y="3" width="7" height="7" rx="1.5" />
-          <rect x="14" y="3" width="7" height="7" rx="1.5" />
-          <rect x="3" y="14" width="7" height="7" rx="1.5" />
-          <rect x="14" y="14" width="7" height="7" rx="1.5" />
+          <path d="M5 15v-4a7 7 0 0 1 14 0v4" />
+          <rect x="3" y="10" width="4" height="7" rx="2" />
+          <rect x="17" y="10" width="4" height="7" rx="2" />
+          <path d="M19 17c0 3-3 4-6 4h-2" />
+          <path d="m10 11 2 2 2-2" />
+        </svg>
+      );
+    case "users":
+      return (
+        <svg {...common}>
+          <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" />
+          <circle cx="9" cy="7" r="4" />
+          <path d="M22 21v-2a4 4 0 0 0-3-3.87" />
+          <path d="M16 3.13a4 4 0 0 1 0 7.75" />
+        </svg>
+      );
+    case "waveform":
+      return (
+        <svg {...common}>
+          <line x1="4" y1="10" x2="4" y2="14" />
+          <line x1="8" y1="6" x2="8" y2="18" />
+          <line x1="12" y1="3" x2="12" y2="21" />
+          <line x1="16" y1="7" x2="16" y2="17" />
+          <line x1="20" y1="10" x2="20" y2="14" />
         </svg>
       );
     case "devices":
@@ -113,6 +163,20 @@ export default function Icon({ name, size = 18, className, ...rest }: Props) {
           <line x1="8" y1="22" x2="16" y2="22" />
         </svg>
       );
+    case "music-note":
+      return (
+        <svg {...common}>
+          <path d="M11 17V4l8 2v4l-8-2" />
+          <ellipse cx="8" cy="17.5" rx="3" ry="2.5" />
+        </svg>
+      );
+    case "music-note-off":
+      return (
+        <svg {...common}>
+          <path d="m3 3 18 18M11 6V4l8 2v4l-5-1.25M11 11v6" />
+          <ellipse cx="8" cy="17.5" rx="3" ry="2.5" />
+        </svg>
+      );
     case "volume":
       return (
         <svg {...common}>
@@ -135,6 +199,8 @@ export default function Icon({ name, size = 18, className, ...rest }: Props) {
           <rect x="6" y="6" width="12" height="12" rx="1.5" />
         </svg>
       );
+    case "edit":
+      return <svg {...common}><path d="m15 4 5 5M4 20l5-1L21 7a2 2 0 0 0-5-5L4 14Z" /></svg>;
     case "refresh":
       return (
         <svg {...common}>
@@ -180,6 +246,22 @@ export default function Icon({ name, size = 18, className, ...rest }: Props) {
       return (
         <svg {...common}>
           <polyline points="9 18 15 12 9 6" />
+        </svg>
+      );
+    case "eye":
+      return (
+        <svg {...common}>
+          <path d="M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0" />
+          <circle cx="12" cy="12" r="3" />
+        </svg>
+      );
+    case "eye-off":
+      return (
+        <svg {...common}>
+          <path d="M10.733 5.076a10.744 10.744 0 0 1 11.205 6.575 1 1 0 0 1 0 .696 10.747 10.747 0 0 1-1.444 2.49" />
+          <path d="M14.084 14.158a3 3 0 0 1-4.242-4.242" />
+          <path d="M17.479 17.499a10.75 10.75 0 0 1-15.417-5.151 1 1 0 0 1 0-.696 10.75 10.75 0 0 1 4.446-5.143" />
+          <path d="m2 2 20 20" />
         </svg>
       );
   }

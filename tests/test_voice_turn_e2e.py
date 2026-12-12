@@ -11,26 +11,29 @@ import pytest
 from aiohttp import WSMsgType, web
 from aiohttp.test_utils import TestClient, TestServer
 
-import channel_registry
-import config as cfg_mod
-import device_registry as registry
-import pipeline
-import wyoming_stt
-import wyoming_tts
-from server import APP_STATE, make_app
+import vauxr.agents.registry as agent_registry
+import vauxr.config as cfg_mod
+import vauxr.devices.registry as registry
+import vauxr.pipeline as pipeline
+import vauxr.speech.wyoming_stt as wyoming_stt
+import vauxr.speech.wyoming_tts as wyoming_tts
+from vauxr.server import APP_STATE, make_app
 
 
 @pytest.fixture(autouse=True)
 def _isolated(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
     cfg_mod.reset_config()
     monkeypatch.setenv("DEVICE_TOKEN", "tok-E")
-    monkeypatch.setenv("DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("VAUXR_DATA_DIR", str(tmp_path))
+    from tests.auth_helpers import seed
+    from vauxr.auth.policy import Role
     monkeypatch.setenv("OPENCLAW_URL", "wss://stub.invalid/")
+    seed("tok-E", Role.DEVICE, "dev1")
     registry.reset()
-    channel_registry._reset_for_tests()
-    channel_registry._openclaw_direct_active = True  # type: ignore[attr-defined]
+    agent_registry._reset_for_tests()
+    agent_registry.activate("openclaw-direct")
     yield
-    channel_registry._reset_for_tests()
+    agent_registry._reset_for_tests()
     registry.reset()
     cfg_mod.reset_config()
 
@@ -38,7 +41,7 @@ def _isolated(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
 @pytest.fixture
 async def setup(monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[TestClient]:
     # Stub STT / TTS / OpenClaw.
-    async def fake_transcribe(_chunks, sample_rate=16000):
+    async def fake_transcribe(_chunks, sample_rate=16000, **kwargs):
         return "what is the weather"
 
     async def fake_synth(text: str, **_k):
