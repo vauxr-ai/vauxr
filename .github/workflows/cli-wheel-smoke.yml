@@ -127,8 +127,6 @@ jobs:
     timeout-minutes: 15
     env:
       REALTIME_ENABLED: "0"
-      # Smoke-test the installed CLI without relying on the hosted runner's GUI session.
-      VAUXR_SERVICE_BACKEND: daemon
     steps:
       - name: Checkout
         uses: actions/checkout@v6
@@ -163,11 +161,12 @@ jobs:
           if ! vauxr up --timeout 20; then
             vauxr status || true
             vauxr logs -n 50 || true
+            launchctl print "gui/$(id -u)/ai.vauxr" || true
             exit 1
           fi
           STATUS_OUT="$(vauxr status)"
           echo "$STATUS_OUT"
-          echo "$STATUS_OUT" | grep -q "Service: running ("
+          echo "$STATUS_OUT" | grep -q "Service: running (launchd"
           echo "$STATUS_OUT" | grep -q "Health:  ok (HTTP 200)"
           vauxr logs -n 20 | grep -q "listening on"
           HTML_OUT="$(curl -fsS http://127.0.0.1:8080/)"
@@ -175,7 +174,7 @@ jobs:
           vauxr down
           STOPPED_OUT="$(vauxr status)"
           echo "$STOPPED_OUT"
-          echo "$STOPPED_OUT" | grep -q "Service: stopped ("
+          echo "$STOPPED_OUT" | grep -q "Service: stopped (launchd)"
           cd "$GITHUB_WORKSPACE"
           NO_COLOR=1 sh install.sh --uninstall
           test ! -e "$HOME/.local/bin/vauxr"
@@ -193,3 +192,4 @@ jobs:
           if command -v vauxr >/dev/null 2>&1; then
             vauxr down || true
           fi
+          rm -f "$HOME/Library/LaunchAgents/ai.vauxr.plist"
