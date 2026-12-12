@@ -144,6 +144,10 @@ jobs:
 
       - name: Install via install.sh and smoke-test CLI + bundled portal
         run: |
+          # Use the same runner-local paths for install, assertions, and teardown.
+          export XDG_CONFIG_HOME="$RUNNER_TEMP/vauxr-smoke/config"
+          export XDG_DATA_HOME="$RUNNER_TEMP/vauxr-smoke/data"
+          export XDG_STATE_HOME="$RUNNER_TEMP/vauxr-smoke/state"
           WHEEL="$(pwd)/$(ls -1 dist-wheels/vauxr-*.whl | head -n 1)"
           INSTALL_OUT="$(NO_COLOR=1 sh install.sh --package "$WHEEL" --lite)"
           echo "$INSTALL_OUT"
