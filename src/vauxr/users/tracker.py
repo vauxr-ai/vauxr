@@ -14,6 +14,8 @@ import logging
 import math
 import struct
 import threading
+import time
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 
@@ -34,6 +36,7 @@ MIN_RUNNER_UP_MARGIN = 0.08
 MIN_LATCH_DURATION_S = 1.0
 MIN_REJECT_DURATION_S = 2.0
 MAX_TAP_DURATION_S = 3.0
+STICKY_WINDOW_S = 180.0
 
 _LEADING_SILENCE_RMS = 200.0
 _LEADING_FRAME_BYTES = 640  # 20 ms @ 16 kHz mono int16
@@ -93,7 +96,9 @@ class ActiveSpeaker:
 @dataclass
 class _DeviceConversationState:
     current_speaker: IdentifiedSpeaker | None = None
+    current_heard_at: float = 0.0
     active_speakers: dict[str, ActiveSpeaker] = field(default_factory=dict)
+    active_heard_at: dict[str, float] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -142,16 +147,41 @@ def _user_best_score(embedding: list[float], voiceprints: tuple[tuple[float, ...
     return best
 
 
+def cleared_control_event() -> dict[str, object]:
+    """Control event clearing any displayed speaker on the device/browser."""
+    return {"type": "speaker.identified", "speaker": "unknown", "active_speakers": []}
+
+
 class SpeakerTracker:
     """In-memory per-device multi-speaker sticky state & 3-zone classifier."""
 
-    def __init__(self, embedder: SpeakerEmbedder | None = None) -> None:
+    def __init__(
+        self,
+        embedder: SpeakerEmbedder | None = None,
+        *,
+        clock: Callable[[], float] | None = None,
+        sticky_window_s: float = STICKY_WINDOW_S,
+    ) -> None:
         self._embedder = embedder
+        self._clock = clock if clock is not None else time.monotonic
+        self._sticky_window_s = sticky_window_s
         self._lock = threading.Lock()
         self._devices: dict[str, _DeviceConversationState] = {}
 
     def _get_embedder(self) -> SpeakerEmbedder:
         return self._embedder if self._embedder is not None else get_embedder()
+
+    def _prune_expired(self, state: _DeviceConversationState, now: float) -> None:
+        if state.current_speaker is not None and (now - state.current_heard_at) >= self._sticky_window_s:
+            state.current_speaker = None
+            state.current_heard_at = 0.0
+        expired = [
+            uid for uid, heard_at in state.active_heard_at.items()
+            if (now - heard_at) >= self._sticky_window_s
+        ]
+        for uid in expired:
+            state.active_heard_at.pop(uid, None)
+            state.active_speakers.pop(uid, None)
 
     def _ordered_active(self, state: _DeviceConversationState) -> tuple[ActiveSpeaker, ...]:
         return tuple(
@@ -159,10 +189,12 @@ class SpeakerTracker:
         )
 
     def get_state(self, device_id: str) -> IdentificationResult:
+        now = self._clock()
         with self._lock:
             state = self._devices.get(device_id)
             if state is None:
                 return IdentificationResult(speaker=None, active_speakers=())
+            self._prune_expired(state, now)
             return IdentificationResult(
                 speaker=state.current_speaker,
                 active_speakers=self._ordered_active(state),
@@ -178,7 +210,9 @@ class SpeakerTracker:
             for state in self._devices.values():
                 if state.current_speaker and state.current_speaker.id == user_id:
                     state.current_speaker = None
+                    state.current_heard_at = 0.0
                 state.active_speakers.pop(user_id, None)
+                state.active_heard_at.pop(user_id, None)
 
     def identify_pcm(
         self,
@@ -268,12 +302,14 @@ class SpeakerTracker:
             or (confidence - runner_up_confidence) >= MIN_RUNNER_UP_MARGIN
         )
 
+        now_mono = self._clock()
         with self._lock:
             if cold_wake:
                 state = _DeviceConversationState()
                 self._devices[device_id] = state
             else:
                 state = self._devices.setdefault(device_id, _DeviceConversationState())
+                self._prune_expired(state, now_mono)
 
             # Zone 1: Sufficient speech + high confidence + runner-up margin -> latch speaker
             if (
@@ -294,6 +330,7 @@ class SpeakerTracker:
                     avatar_revision=avatar_rev,
                 )
                 state.current_speaker = identified
+                state.current_heard_at = now_mono
                 state.active_speakers[matched_user.id] = ActiveSpeaker(
                     id=matched_user.id,
                     name=matched_user.name,
@@ -301,6 +338,7 @@ class SpeakerTracker:
                     last_heard_at=now_iso,
                     confidence=confidence,
                 )
+                state.active_heard_at[matched_user.id] = now_mono
                 log.info(
                     "speaker_id: device=%s dur=%.2fs best=%s score=%.3f runner_up=%s zone=latch",
                     device_id,
@@ -317,6 +355,7 @@ class SpeakerTracker:
             # Zone 3: Low confidence on >= 2.0s speech -> unknown
             if duration_s >= MIN_REJECT_DURATION_S and confidence < HOLD_CONFIDENCE:
                 state.current_speaker = None
+                state.current_heard_at = 0.0
                 log.info(
                     "speaker_id: device=%s dur=%.2fs best=%s score=%.3f runner_up=%s zone=reject_unknown",
                     device_id,

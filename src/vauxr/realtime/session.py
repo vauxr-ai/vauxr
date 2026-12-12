@@ -1083,9 +1083,14 @@ class RealtimeSession:
             finish(self._telemetry_marker, 'live' if self._live_service is not None else 'pipeline',
                    'success' if self._pipeline_ready.is_set() else 'failure')
             self._closed = True
-            from vauxr.users.tracker import get_tracker
+            from vauxr.users.tracker import cleared_control_event, get_tracker
 
             get_tracker().reset_device(self.device_id)
+            if self._owns_control():
+                try:
+                    asyncio.create_task(self._send_control(cleared_control_event()))
+                except RuntimeError:
+                    pass
             if self._startup is not None:
                 self._startup.close()
             log.info("realtime[%s]: closing session", self.device_id)

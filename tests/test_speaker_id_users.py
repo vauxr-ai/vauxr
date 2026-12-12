@@ -524,3 +524,73 @@ async def test_pipeline_parallel_speaker_id_and_agent_payload(monkeypatch: pytes
 
     # Turn ended with follow_up=False, so conversation sticky state was cleanly reset
     assert get_tracker().get_state("dev-kitchen").speaker is None
+
+
+def test_sticky_speaker_180s_ttl_expiry() -> None:
+    alice = user_store.create("Alice")
+    bob = user_store.create("Bob")
+    user_store.set_voiceprints(alice.id, [[1.0, 0.0, 0.0, 0.0]])
+    user_store.set_voiceprints(bob.id, [[0.0, 1.0, 0.0, 0.0]])
+
+    now = [1000.0]
+    tracker = SpeakerTracker(clock=lambda: now[0])
+    dev = "dev-ttl"
+
+    # Latch Alice at t=1000
+    res = tracker.apply_observation(dev, matched_user=alice, confidence=0.80, duration_s=1.5, cold_wake=True)
+    assert res.speaker is not None and res.speaker.id == alice.id
+
+    # At t=1100 (+100s), Bob latches; both Alice and Bob are in active_speakers
+    now[0] = 1100.0
+    res = tracker.apply_observation(dev, matched_user=bob, confidence=0.82, duration_s=1.5, cold_wake=False)
+    assert res.speaker is not None and res.speaker.id == bob.id
+    assert {s.id for s in res.active_speakers} == {alice.id, bob.id}
+
+    # At t=1185 (+185s after Alice, +85s after Bob): Alice is pruned, Bob remains sticky
+    now[0] = 1185.0
+    state = tracker.get_state(dev)
+    assert state.speaker is not None and state.speaker.id == bob.id
+    assert [s.id for s in state.active_speakers] == [bob.id]
+
+    # At t=1280 (+180s after Bob): Bob's sticky state expires and Zone 2 returns unknown
+    now[0] = 1280.0
+    expired = tracker.apply_observation(dev, matched_user=bob, confidence=0.40, duration_s=0.8, cold_wake=False)
+    assert expired.speaker is None
+    assert expired.active_speakers == ()
+
+
+async def test_standby_realtime_pause_resets_tracker_and_emits_clear(monkeypatch: pytest.MonkeyPatch) -> None:
+    from vauxr.devices import registry as device_registry
+    from vauxr.server import ConnectionCtx, _realtime_pause
+
+    alice = user_store.create("Alice")
+    user_store.set_voiceprints(alice.id, [[1.0, 0.0, 0.0, 0.0]])
+
+    dev = "dev-standby"
+    get_tracker().apply_observation(dev, matched_user=alice, confidence=0.85, duration_s=1.5, cold_wake=True)
+    assert get_tracker().get_state(dev).speaker is not None
+
+    sent: list[dict[str, object]] = []
+
+    class _FakeWs:
+        closed = False
+
+        async def send_str(self, data: str) -> None:
+            sent.append(json.loads(data))
+
+    class _FakeEntry:
+        ws = _FakeWs()
+        state = "listening"
+
+    monkeypatch.setattr(device_registry, "get", lambda d: _FakeEntry() if d == dev else None)
+    monkeypatch.setattr(device_registry, "set_state", lambda _d, _s: None)
+
+    ctx = ConnectionCtx(device_id=dev)
+    _realtime_pause(ctx)
+    await asyncio.sleep(0.02)
+
+    assert get_tracker().get_state(dev).speaker is None
+    assert any(
+        msg.get("type") == "speaker.identified" and msg.get("speaker") == "unknown"
+        for msg in sent
+    )

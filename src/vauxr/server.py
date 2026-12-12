@@ -654,12 +654,17 @@ def _realtime_pause(ctx: ConnectionCtx) -> None:
     if not ctx.device_id:
         return
     from vauxr.realtime.session import get_manager
-    from vauxr.users.tracker import get_tracker
+    from vauxr.users.tracker import cleared_control_event, get_tracker
 
     get_tracker().reset_device(ctx.device_id)
 
     get_manager().set_mic_paused(ctx.device_id, True)
     entry = registry.get(ctx.device_id)
+    if entry is not None and entry.ws is not None and not getattr(entry.ws, "closed", True):
+        try:
+            asyncio.create_task(send_json(entry.ws, cleared_control_event()))
+        except RuntimeError:
+            pass
     if entry is not None and entry.state == "listening":
         registry.set_state(ctx.device_id, "idle")
     log.info("realtime.pause from %s", ctx.device_id)
@@ -751,6 +756,9 @@ async def device_ws_handler(request: web.Request) -> web.WebSocketResponse:
             live = registry.get(ctx.device_id)
             # Skip if a newer hello already owns this device_id (OTA reboot).
             if live is None or live.ws is ws:
+                from vauxr.users.tracker import get_tracker
+
+                get_tracker().reset_device(ctx.device_id)
                 registry.abort_active_turn(ctx.device_id)
                 if ctx.realtime:
                     from vauxr.realtime.session import get_manager

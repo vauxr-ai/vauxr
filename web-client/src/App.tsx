@@ -167,7 +167,7 @@ function OwnerApp() {
   const offerUrl = useRef<string | undefined | null>(undefined);
 
   const [deviceId, setDeviceId] = useState("");
-  useEffect(() => { setPipelineChat([]); }, [deviceId]);
+  useEffect(() => { setPipelineChat([]); setIdentifiedSpeaker(null); }, [deviceId]);
 
   const [voice, setVoice] = useState(DEFAULT_VOICE);
   const voiceRef = useRef(voice);
@@ -819,6 +819,11 @@ function OwnerApp() {
 
   // These are observed browser states, not capability claims for physical devices.
   const liveState = realtime.state;
+  useEffect(() => {
+    if (!isConnected || liveState === "standby") {
+      setIdentifiedSpeaker(null);
+    }
+  }, [isConnected, liveState]);
   const rtcStarting = usesRtc && (liveState === "connecting" || liveState === "mic-permission");
   const capturing =
     talking ||
@@ -943,7 +948,7 @@ function OwnerApp() {
           closeRef={companionClose}
           route={route.name}
           avatar={route.id ? {url: route.avatar_url, revision: route.avatar_revision} : undefined}
-          speaker={isConnected ? identifiedSpeaker : null}
+          speaker={isConnected && realtime.state !== "standby" ? identifiedSpeaker : null}
           state={chatOnly ? "Chat-only · Voice unavailable" : voiceStatus}
           connection={powerSlot => (
             <ConfigPanel
