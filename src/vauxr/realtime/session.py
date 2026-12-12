@@ -1088,7 +1088,7 @@ class RealtimeSession:
             get_human_identifier().reset_device(self.device_id)
             if self._owns_control():
                 try:
-                    asyncio.create_task(self._send_control(cleared_control_event()))
+                    asyncio.create_task(_send_json(_device_ws(self.device_id), cleared_control_event()))
                 except RuntimeError:
                     pass
             if self._startup is not None:

@@ -29,7 +29,7 @@ import AgentsPanel from "./components/AgentsPanel";
 import AddAgent from "./components/AddAgent";
 import HumansPanel from "./components/HumansPanel";
 import AddHuman from "./components/AddHuman";
-import type { IdentifiedHuman } from "./hooks/useHumans";
+import { useIdentifiedHuman } from "./hooks/useIdentifiedHuman";
 import DevicesPanel from "./components/DevicesPanel";
 import SettingsPanel from "./components/SettingsPanel";
 import { useWebSocket } from "./hooks/useWebSocket";
@@ -78,7 +78,7 @@ function subscribeMobileWorkspace(notify: () => void) {
 function OwnerApp() {
   const [agentsRefreshVersion, setAgentsRefreshVersion] = useState(0);
   const [humansRefreshVersion, setHumansRefreshVersion] = useState(0);
-  const [identifiedHuman, setIdentifiedHuman] = useState<IdentifiedHuman | null>(null);
+  const humanControlRef = useRef<(message: { type: string; human?: unknown }) => boolean>(() => false);
   const [settingsDirty, setSettingsDirty] = useState(false);
   const [activeSection, setActiveSection] = useState<SectionId>("agents");
   const [companionOpen, setCompanionOpen] = useState(false);
@@ -167,7 +167,7 @@ function OwnerApp() {
   const offerUrl = useRef<string | undefined | null>(undefined);
 
   const [deviceId, setDeviceId] = useState("");
-  useEffect(() => { setPipelineChat([]); setIdentifiedHuman(null); }, [deviceId]);
+  useEffect(() => { setPipelineChat([]); }, [deviceId]);
 
   const [voice, setVoice] = useState(DEFAULT_VOICE);
   const voiceRef = useRef(voice);
@@ -322,13 +322,8 @@ function OwnerApp() {
     if (message.type === "hello") {
       offerUrl.current = resolveOfferUrl(message.realtime?.offer_url, window.location.origin);
       bootHello.current = true;
-    } else if (message.type === "human.identified") {
-      const hum = message.human;
-      if (hum && typeof hum === "object" && typeof (hum as { id?: unknown }).id === "string" && typeof (hum as { name?: unknown }).name === "string") {
-        setIdentifiedHuman(hum as IdentifiedHuman);
-      } else {
-        setIdentifiedHuman(null);
-      }
+    } else if (humanControlRef.current(message)) {
+      // Handled by useIdentifiedHuman
     } else if (message.type === "transcript.reply") {
       if (!isLive && typeof message.text === "string") appendPipelineChat("assistant", message.text);
     } else if (message.type === "realtime.followup") {
@@ -819,11 +814,12 @@ function OwnerApp() {
 
   // These are observed browser states, not capability claims for physical devices.
   const liveState = realtime.state;
-  useEffect(() => {
-    if (!isConnected || liveState === "standby") {
-      setIdentifiedHuman(null);
-    }
-  }, [isConnected, liveState]);
+  const {
+    human: identifiedHuman,
+    handleControl: handleHumanControl,
+    clear: clearIdentifiedHuman,
+  } = useIdentifiedHuman({ isConnected, realtimeState: liveState, deviceId });
+  humanControlRef.current = handleHumanControl;
   const rtcStarting = usesRtc && (liveState === "connecting" || liveState === "mic-permission");
   const capturing =
     talking ||
@@ -948,7 +944,7 @@ function OwnerApp() {
           closeRef={companionClose}
           route={route.name}
           avatar={route.id ? {url: route.avatar_url, revision: route.avatar_revision} : undefined}
-          human={isConnected && realtime.state !== "standby" ? identifiedHuman : null}
+          human={identifiedHuman}
           state={chatOnly ? "Chat-only · Voice unavailable" : voiceStatus}
           connection={powerSlot => (
             <ConfigPanel
@@ -964,7 +960,7 @@ function OwnerApp() {
                   bootPending.current = false;
                   bootAttempt.current?.abort();
                   setBootAt(null);
-                  setIdentifiedHuman(null);
+                  clearIdentifiedHuman();
                 }
                 setPowerRequested(on);
               }}
@@ -981,7 +977,7 @@ function OwnerApp() {
                   catch { playbackEnabled.current = false; } // Audio failure must not block power-on.
                 }
               }}
-              onDisconnect={() => client.disconnect()}
+              onDisconnect={() => { clearIdentifiedHuman(); client.disconnect(); }}
             />
           )}
         >
