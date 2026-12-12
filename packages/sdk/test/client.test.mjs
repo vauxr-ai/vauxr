@@ -178,11 +178,14 @@ test("reconnect releases media and rearms wake only after authenticated hello", 
 });
 
 
-test("Live negotiation projects listening without changing action or end guards", async () => {
+test("Live negotiation projects listening once capture is ready without changing action or end guards", async () => {
   const t = fixture();
-  let mediaState = "connecting", stops = 0;
+  let mediaState = "connecting", captureReady = false, stops = 0;
   Object.defineProperty(t.client.realtime, "state", { get: () => mediaState });
-  t.client.realtime.stop = () => { stops++; mediaState = "stopped"; };
+  Object.defineProperty(t.client.realtime, "captureReady", { get: () => captureReady });
+  t.client.realtime.stop = () => { stops++; mediaState = "stopped"; captureReady = false; };
+  assert.equal(t.client.state, VauxrState.CONNECTING);
+  captureReady = true;
   assert.equal(t.client.state, VauxrState.LISTENING);
   const before = t.sent.length;
   t.client.endUtterance();

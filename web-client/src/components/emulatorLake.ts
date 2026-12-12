@@ -1,5 +1,5 @@
 import { gestureDepths, gestureSamples } from "./emulatorFire";
-import type { Light } from "./emulatorLights";
+import { bootSeconds, type Light } from "./emulatorLights";
 
 const turn = Math.PI * 2;
 export const standbySeconds = 3.55;
@@ -20,21 +20,33 @@ export function lakeDistance(distances: Float32Array, column: number, row: numbe
   return distances[row * gestureSamples + ((column - origin) & (gestureSamples - 1))];
 }
 
+const smooth = (x: number) => {
+  const t = Math.max(0, Math.min(1, x));
+  return t * t * (3 - 2 * t);
+};
+
 export function lakeLight(distance: number, time: number, standby: boolean): Light {
-  if (time < 0 || time >= 1.5) return dark;
-  const speed = 1.74;
-  const lag = speed * time - distance;
-  const crest = Math.max(0, (Math.cos((lag - .065) * turn / .36) + .13) / 1.13) ** 2;
-  // The trailing wave train has true dark gaps; distance and time damp its crests.
-  const ring = lag > 0 && lag < .86
-    ? crest * Math.min(1, lag / .055) * (1 - lag / .86) * Math.exp(-distance * .48 - time * .51)
-    : 0;
-  const splash = Math.exp(-((distance / .12) ** 2) - time * 17);
-  const end = Math.min(1, (1.5 - time) / .28);
+  if (time < 0 || time >= bootSeconds) return dark;
+  const lag = 1.74 * time - distance;
+  const phase = (lag - .065) * turn / .36;
+  const height = Math.cos(phase);
+  // Broad crests read as water; a narrow highlight on the forward slope
+  // suggests refracted light without filling in the trough between waves.
+  const crest = Math.max(0, height) ** 2;
+  const focus = Math.max(0, Math.cos(phase + .60)) ** 18;
+  const energy = smooth(lag / .055) * (1 - smooth(lag / .86)) *
+    Math.exp(-distance * .53 - time * .70);
+  const splash = Math.exp(-((distance / .105) ** 2) - time * 18);
+  const end = smooth((bootSeconds - time) / .34);
   const age = Math.max(0, Math.min(3, time * 1.54 + Math.max(0, lag) * 1.5));
   const index = Math.min(2, Math.floor(age));
   const mix = age - index;
   const low = colors[index], high = colors[index + 1];
-  return [low[0] + (high[0] - low[0]) * mix, low[1] + (high[1] - low[1]) * mix,
-    low[2] + (high[2] - low[2]) * mix, Math.min(1, splash + ring) * end * (standby ? .69 : 1)];
+  const sheen = .45 * focus * smooth(energy * 3);
+  const refract = (channel: number, highlight: number) => {
+    const water = low[channel] + (high[channel] - low[channel]) * mix;
+    return water + (highlight - water) * sheen;
+  };
+  return [refract(0, .87), refract(1, .97), refract(2, 1),
+    Math.min(1, splash + energy * (crest * .93 + focus * .44)) * end * (standby ? .69 : 1)];
 }

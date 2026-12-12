@@ -3,10 +3,12 @@ import { createLivePreroll, type MicTelemetry } from "./livePreroll.js";
 import { observePlayback } from "./realtimeDiagnostics.js";
 
 export type Control = { type: string; startup_id?: unknown; code?: string; message?: string; role?: string; text?: string; turn_id?: string; final?: boolean;
-  request_id?: unknown; path?: unknown; expect_user?: unknown; follow_up?: unknown; command?: string; params?: { volume?: number }; realtime?: { offer_url?: unknown; taper?: { t_idle2_ms?: unknown } } };
+  request_id?: unknown; path?: unknown; expect_user?: unknown; follow_up?: unknown; command?: string; params?: { volume?: number }; realtime?: { offer_url?: unknown; taper?: { t_idle2_ms?: unknown }; vad?: { stop_secs?: unknown } } };
 export type Wake = { id: string; path: "cold" | "warm"; ready: boolean; ended?: boolean; deviceId: string; token: string; offerUrl?: string };
 type TranscriptTurn = { id: string; role: string; text: string; final: boolean };
 const DEFAULT_STANDBY_MS = 180_000;
+const DEFAULT_PIPELINE_VAD_STOP_SECONDS = 2.0;
+const PIPELINE_CATCHUP_MARGIN_SECONDS = 0.2;
 const captureMic = () => navigator.mediaDevices.getUserMedia({
   audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
 });
@@ -16,6 +18,7 @@ export function createRealtime(send: (message: Record<string, unknown>) => void)
   const { stateCell, subscribe } = observable();
   const [state, setState] = stateCell<"stopped" | "connecting" | "listening" | "playback" | "mic-permission" | "standby" | "speaking" | "follow-up" | "processing">("stopped");
   const [receiveOnly, setReceiveOnly] = stateCell(false);
+  const [captureReady, setCaptureReady] = stateCell(false);
   const [error, setError] = stateCell("");
   const [transcript, setTranscript] = stateCell("");
   const turns = ref<TranscriptTurn[]>([]);
@@ -43,6 +46,7 @@ export function createRealtime(send: (message: Record<string, unknown>) => void)
   const generation = ref(0);
   const timer = ref<ReturnType<typeof setTimeout>>();
   let standbyMs = DEFAULT_STANDBY_MS;
+  let pipelineQuietSeconds = DEFAULT_PIPELINE_VAD_STOP_SECONDS + PIPELINE_CATCHUP_MARGIN_SECONDS;
   const standbyTimer = ref<ReturnType<typeof setTimeout>>();
   const readyTimer = ref<ReturnType<typeof setTimeout>>();
   const request = ref<AbortController>();
@@ -81,7 +85,7 @@ export function createRealtime(send: (message: Record<string, unknown>) => void)
     if (output.current) { output.current.pause(); output.current.srcObject = null; }
     output.current = undefined;
     if (wasActive) sendRef.current({ type: "realtime.stop" });
-    setReceiveOnly(false); setState("stopped");
+    setCaptureReady(false); setReceiveOnly(false); setState("stopped");
   };
   const fail = (message: string, reason: string) => {
     if (wake.current && !wake.current.ready) {
@@ -93,11 +97,12 @@ export function createRealtime(send: (message: Record<string, unknown>) => void)
 
   const maybeReady = () => {
     const pending = wake.current;
-    if (mic.current && negotiated.current && readyPeer.current && peer.current?.connectionState === "connected" &&
-        state() === "connecting") {
+    if (captureReady() && mic.current && negotiated.current && readyPeer.current &&
+        peer.current?.connectionState === "connected" && state() === "connecting") {
       if (readyTimer.current !== undefined) clearTimeout(readyTimer.current);
-      if (pipeline) mic.current.getAudioTracks().forEach(track => { track.enabled = true; });
-      else preroll.current?.release();
+      // Pipeline's realtime.ready is Pipecat's input-ready signal, not
+      // Live reply playback readiness. Both send their capture over RTP.
+      preroll.current?.release();
       setState("listening");
     }
     // A negotiated offer alone does not prove a follow-up is ready to play.
@@ -135,38 +140,15 @@ export function createRealtime(send: (message: Record<string, unknown>) => void)
       // An unsolicited reply must not request permission or open the microphone.
       if (cold) {
         pc.addTransceiver("audio", { direction: "recvonly" });
-      } else if (pipeline) {
-        const stream = await captureMic();
-        if (attempt !== generation.current) {
-          stream.getTracks().forEach(track => track.stop());
-          return;
-        }
-        mic.current = stream;
-        const [track] = stream.getAudioTracks();
-        if (!track) throw new Error("Microphone has no audio track");
-        track.enabled = false;
-        pc.addTrack(track, stream);
-        // Silero sees the original RTP timing. The worklet is a silent
-        // Monitor tap only; adaptive pre-roll must not compress its pauses.
-        try {
-          const monitor = createLivePreroll({
-            monitor: true, noiseFloorRms,
-            onTelemetry: sample => {
-              if (preroll.current === monitor && track.enabled) publishMic(sample);
-            },
-          });
-          preroll.current = monitor;
-          void monitor.ready.then(() => {
-            if (preroll.current !== monitor) return;
-            monitor.attach(stream);
-            monitor.monitor();
-          }).catch(() => monitor.dispose());
-        } catch {
-          // Diagnostics support is not required for native RTP.
-        }
       } else {
         const capture = createLivePreroll({
           noiseFloorRms,
+          quietSeconds: pipeline ? pipelineQuietSeconds : undefined,
+          onInput: () => {
+            if (attempt !== generation.current || preroll.current !== capture) return;
+            setCaptureReady(true);
+            maybeReady();
+          },
           onTelemetry: sample => {
             if (preroll.current === capture) publishMic(sample);
           },
@@ -297,7 +279,7 @@ export function createRealtime(send: (message: Record<string, unknown>) => void)
     if (standbyTimer.current !== undefined) clearTimeout(standbyTimer.current);
     sendRef.current({ type: "realtime.resume" });
     mic.current.getAudioTracks().forEach(track => { track.enabled = true; });
-    if (!pipeline) preroll.current?.resume(noiseFloorRms);
+    preroll.current?.resume(noiseFloorRms);
     setState("listening");
   };
 
@@ -310,7 +292,7 @@ export function createRealtime(send: (message: Record<string, unknown>) => void)
   function pauseCapture() {
     if (!mic.current) return;
     // Drop delayed samples, and silence/detach capture without replacing the warm sender.
-    if (!pipeline) preroll.current?.pause();
+    preroll.current?.pause();
     publishMic(undefined);
     mic.current.getAudioTracks().forEach(track => { track.enabled = false; });
     sendRef.current({ type: "realtime.pause" });
@@ -436,7 +418,7 @@ export function createRealtime(send: (message: Record<string, unknown>) => void)
     outputSettings.current = { value, muted };
     if (output.current) { output.current.volume = value; output.current.muted = muted; }
   };
-  return { get state() { return state(); }, get receiveOnly() { return receiveOnly(); },
+  return { get state() { return state(); }, get captureReady() { return captureReady(); }, get receiveOnly() { return receiveOnly(); },
     get error() { return error(); }, get transcript() { return transcript(); }, get transcriptTurns() { return turns.current.slice(); }, subscribe, stop, control, followup, volume, resume,
     start(deviceId: string, token: string, mode: "live" | "pipeline" | "standard" = "live", offerUrl?: string) {
       return startPeer(deviceId, token, undefined, undefined, offerUrl, mode === "standard" ? "pipeline" : mode);
@@ -494,6 +476,11 @@ export function createRealtime(send: (message: Record<string, unknown>) => void)
     setStandbyDuration(value: unknown) {
       standbyMs = typeof value === "number" && Number.isInteger(value) && value > 0 && value <= 2_147_483_647
         ? value : DEFAULT_STANDBY_MS;
+    },
+    setVadStopSeconds(value: unknown) {
+      const stopSecs = typeof value === "number" && Number.isFinite(value) && value > 0 && value <= 10
+        ? value : DEFAULT_PIPELINE_VAD_STOP_SECONDS;
+      pipelineQuietSeconds = stopSecs + PIPELINE_CATCHUP_MARGIN_SECONDS;
     },
   };
 }

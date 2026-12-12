@@ -42,9 +42,12 @@ or **Hands-Free** (the browser detects utterance boundaries). **Pipeline +
 WebRTC** is hands-free: the gateway uses Silero to segment microphone RTP,
 sends the result through STT → Agent → TTS, and plays the reply on WebRTC.
 Use an agent supported by the WebRTC pipeline (OpenClaw integration or
-LangChain), with STT and TTS configured. Start speaking when it shows
-**Listening**. The optional Monitor observes the microphone but doesn't delay
-or shorten the audio; Pipeline does not use Live's adaptive pre-roll.
+LangChain), with STT and TTS configured. Pipeline keeps up to 10 seconds of
+startup microphone input and sends it in order over RTP once the gateway's
+Pipeline input is ready. On readiness, it drops an all-quiet buffer or keeps
+about 150 ms before the first detected speech, then preserves pauses through
+Silero's end-of-speech window before draining any remaining backlog during
+sustained quiet.
 
 **Live** automatically selects **WebRTC + Hands-Free**. To switch to
 WebSocket, select **Pipeline** first. If the WebRTC media route is unavailable,
@@ -55,15 +58,15 @@ in the authenticated device hello (`realtime.offer_url`). It must resolve to the
 console's HTTP(S) origin. Older servers that omit it use `/device/webrtc/offer`;
 an invalid or cross-origin advertisement is rejected, not replaced with the default.
 
-Live captures once permission and Web Audio are active, before the peer is
-ready, and keeps up to the latest 10 seconds. The Voice Assistant header shows
-**You can start speaking** during connection setup and **Listening** when ready. Once the gateway confirms
-readiness, Live drops an all-quiet buffer or retains about 150 ms before the
+For either WebRTC mode, the Voice Assistant shows **You can start speaking**
+after microphone samples reach the browser buffer, even before the peer is
+ready, and **Listening** once the gateway can receive the audio. Both modes
+need AudioWorklet support. Live keeps up to the latest 10 seconds. Once the
+gateway confirms readiness, Live drops an all-quiet buffer or retains about 150 ms before the
 first detected speech. The remaining speech and pauses are sent in order at
 normal speed. During catch-up, incoming quiet is shortened after roughly 200 ms
 using an adaptive noise threshold. Continuous speech or noise above the
-threshold can keep the backlog from draining. Standby discards it. Live needs
-AudioWorklet support.
+threshold can keep the backlog from draining. Standby discards it.
 
 The standalone SDK derives the Live offer endpoint from the device URL's HTTP(S) authority;
 override it via `VauxrClientOptions.offerUrl` only when your deployment
@@ -108,11 +111,21 @@ you get by importing the package alone.
 - [Set up optional hands-free wake](browser-wake.md), including the Voice Assistant's
   Chrome speech-pack flow and the SDK's adapter lifecycle.
 
+## Browser startup chime
+
+In **Devices**, open this browser’s device and use **Device features → Startup
+chime** to mute or restore its power-on sound. The setting defaults to on and does not
+change other sound effects or physical devices. The chime also respects the
+global Sound Effects control. Automatic reconnects never replay it.
+
 ## Use Chat and the session log
 
 The minimized Voice Assistant keeps Power, the LED-ring push button, and Mic
 mute available. Select **Expand Voice Assistant** to reach Chat, agent
-selection, and session status.
+selection, and session status. When you use **Talk** on an agent, the browser
+keeps compatible voice overrides. If they conflict, it switches to the agent's
+voice defaults only if those defaults can run on this browser. The browser's
+output gain and physical device settings are unchanged.
 
 In Pipeline mode, Chat keeps a bounded rolling history of spoken and typed
 messages and agent replies in the order they arrive.
@@ -128,7 +141,7 @@ the bottom to resume following.
 announcement playback, or Standby without switching to Thinking when
 transcripts arrive.
 
-Select **Show Log** to open the browser session log below the center workspace
+Select **Show log** to open the browser session log below the center workspace
 on desktop or at the bottom of the Voice Assistant on mobile. Use **Copy**,
 **Clear**, or **Close Log** in the header. Drag the top separator, or focus it
 and use the Up and Down arrow keys to resize.

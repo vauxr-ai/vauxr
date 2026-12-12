@@ -10,6 +10,8 @@ export interface MicTelemetry {
 
 interface MicWorkletOptions {
   monitor?: boolean;
+  quietSeconds?: number;
+  onInput?: () => void;
   noiseFloorRms?: number;
   onTelemetry?: (sample: MicTelemetry) => void;
 }
@@ -29,7 +31,7 @@ export function createLivePreroll(options: MicWorkletOptions = {}) {
   const running = context.resume();
   const loaded = context.audioWorklet
     ? context.audioWorklet.addModule(WORKLET_URL)
-    : Promise.reject(new Error("Live microphone requires AudioWorklet support"));
+    : Promise.reject(new Error("WebRTC microphone requires AudioWorklet support"));
   const ready = Promise.all([running, loaded]);
 
   return {
@@ -38,10 +40,13 @@ export function createLivePreroll(options: MicWorkletOptions = {}) {
       source = context.createMediaStreamSource(input);
       node = new AudioWorkletNode(context, "live-preroll", {
         channelCount: 1, channelCountMode: "explicit", outputChannelCount: [1],
-        processorOptions: { monitor: options.monitor, noiseFloorRms: options.noiseFloorRms },
+        processorOptions: { monitor: options.monitor, noiseFloorRms: options.noiseFloorRms,
+          quietSeconds: options.quietSeconds, reportInput: !!options.onInput },
       });
-      if (options.onTelemetry) node.port.onmessage = (event: MessageEvent<MicTelemetry>) => {
-        if (!disposed && reporting) options.onTelemetry?.(event.data);
+      node.port.onmessage = (event: MessageEvent<MicTelemetry | "input">) => {
+        if (disposed || !reporting) return;
+        if (event.data === "input") options.onInput?.();
+        else options.onTelemetry?.(event.data);
       };
       source.connect(node);
     },

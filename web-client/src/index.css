@@ -764,13 +764,23 @@
 .companion-log-toggle {
   order: 1;
   align-self: end;
-  min-block-size: 32px;
-  padding: 4px 8px;
+  display: grid;
+  place-items: center;
+  inline-size: 32px;
+  block-size: 32px;
+  flex: none;
+  padding: 0;
   border: 1px solid var(--line);
   border-radius: var(--radius-control);
-  font-size: 12px;
+  color: rgb(var(--edit-ink));
 }
-.companion-log-toggle[aria-expanded="true"] { color: var(--accent); }
+.companion-log-toggle svg { display: block; inline-size: 16px; block-size: 16px; }
+.companion-log-toggle:hover,
+.companion-log-toggle[aria-expanded="true"] {
+  background: rgb(var(--edit-ink) / .1);
+  border-color: rgb(var(--edit-ink) / .45);
+}
+.companion-log-toggle:active { box-shadow: inset 0 2px 5px rgb(var(--edit-ink) / .3); }
 .log-pane {
   flex: none;
   display: flex;
@@ -1396,20 +1406,14 @@ dialog.modal.agent-diagnostics-modal[open] { height:min(720px,calc(100dvh - 24px
 }
 .segmented-control--compact > .segmented-option[data-selected="false"] { color: var(--muted); }
 .emulator-switch:hover:not(:disabled) .segmented-control { border-color: var(--accent); }
-.emulator-gestures[aria-hidden="true"],
-.emulator-wake-settings[aria-hidden="true"] { visibility: hidden; }
-.emulator-gestures > div { display: flex; flex-wrap: wrap; justify-content: center; }
-.emulator-gestures summary { font-size: 12px; color: var(--muted); cursor: pointer; }
-.emulator-gestures button { padding: 5px 10px; }
 .emulator-stage .emulator-state { inline-size: 100%; contain: inline-size; margin: 0; color: var(--text); font-weight: 600; }
 .emulator-stage .emulator-wake { margin: 0; color: var(--muted); inline-size: min(32ch, 100%); contain: inline-size; overflow-wrap: anywhere; font-size: 12px; }
 .emulator-wake p { margin: 0; }
 .emulator-wake-callout { margin-block-start: 4px; display: grid; justify-items: start; gap: 6px; padding: 8px; text-align: start; }
 .emulator-wake-callout button, .emulator-wake-settings button { padding: 6px 8px; min-block-size: 32px; }
 .emulator-wake-settings { margin-block-start: 4px; }
-.emulator-wake-settings summary { cursor: pointer; }
-.emulator-wake-settings form { display: grid; gap: 4px; padding-block: 4px; text-align: start; }
-.emulator-wake-settings form > div { display: flex; gap: 4px; }
+.emulator-wake-settings { display: grid; gap: 4px; padding-block: 4px; text-align: start; }
+.emulator-wake-settings > div { display: flex; gap: 4px; }
 .emulator-wake-settings input {
   min-inline-size: 0;
   flex: 1;
@@ -1468,7 +1472,6 @@ dialog.modal.agent-diagnostics-modal[open] { height:min(720px,calc(100dvh - 24px
   .companion.is-open .emulator-face,
   .companion.is-open .emulator-state,
   .companion.is-open .emulator-audio-controls,
-  .companion.is-open .emulator-gestures,
   .companion.is-open .emulator-wake { grid-column: 1 / -1; }
 }
 
@@ -1551,3 +1554,10 @@ button.icon-close {
   }
   .companion.is-open .browser-voice-segments button { padding:2px; }
 }
+
+.agent-talk { display:inline-grid; place-items:center; min-width:40px; min-height:40px; border:1px solid rgb(var(--status-ok) / .35); border-radius:var(--radius-control); color:rgb(var(--status-ok-ink)); background:rgb(var(--status-ok) / .1); }
+.agent-talk:hover:not(:disabled) { border-color:rgb(var(--status-ok-ink)); }
+.agent-talk:active:not(:disabled) { box-shadow:inset 0 2px 5px rgb(var(--status-ok) / .3); }
+.companion-route { display:flex; gap:8px; align-items:center; min-width:0; }
+.companion-route > .agent-avatar { width:24px; height:24px; border-radius:8px; }
+.companion-route > .agent-avatar > svg { width:16px; height:16px; }

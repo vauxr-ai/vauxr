@@ -1,3 +1,4 @@
+import { talkWithAgent } from "./auth-fixture";
 import {openAgentAction} from "./auth-fixture";
 import {savePipelineAndReopen} from "./pipeline-controls";
 import { pipelineEnabled, expectPipelineEnabled, pipelineMode } from "./pipeline-controls";
@@ -50,9 +51,9 @@ for (const width of [375, 390, 1366]) for (const theme of ["light", "dark"]) {
       await closeAgentDetail(page);
       await page.getByRole("switch", { name: "Power", checked: false }).click();
       const companion = page.locator("#voice-companion");
-      await expect(companion.getByLabel("Conversation agent")).toBeEnabled();
+      await expect(page.getByRole("switch", {name: "Power", checked: true})).toBeVisible();
       await closeAgentDetail(page);
-      await companion.getByLabel("Conversation agent").selectOption(`int_${request.request_id}`);
+      await talkWithAgent(page, `int_${request.request_id}`);
       await companion.getByText("Chat", { exact: true }).click();
       await expect(companion.getByLabel("Message", { exact: true })).toBeEnabled();
       await expect(companion.getByRole("button", { name: /Hold to Talk|Action:/i })).toHaveCount(0);
@@ -86,7 +87,7 @@ for (const width of [375, 390, 1366]) for (const theme of ["light", "dark"]) {
       await expectPipelineEnabled(voice, "Live", false);
       await closeAgentDetail(page);
       await page.getByRole("switch", { name: "Power", checked: false }).click();
-      await expect(companion.getByLabel("Conversation agent")).toHaveValue(`int_${request.request_id}`);
+      await expect(companion.locator(".companion-route h2")).toHaveText('Household text companion');
       await expect(companion.getByText("Chat-only · Voice unavailable", { exact: true })).toBeVisible();
       expect(await page.evaluate(() => (window as any).micCalls)).toBe(0);
       expect(operations.filter(type => ["voice.start", "voice.end", "realtime.start"].includes(type))).toEqual([]);

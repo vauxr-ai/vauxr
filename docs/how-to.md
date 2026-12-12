@@ -89,6 +89,13 @@ not waive proof or approval. Avoid rapid polling/retries: provisioning shares a
 The review records [a plugin fixed-length-ID incompatibility](maintainer-review-2026-11-09.md#current-peer-contract-execution-supersedes-historical-fixture-gap);
 matching versions must be verified before treating plugin-assisted pairing as accepted.
 
+## Test a device speaker
+
+Open **Devices**, expand the device, and select **Test** beside **Output volume**.
+Use the pencil next to **Test**, or open **Settings → Text to speech**, to edit and
+save the announcement message. This browser uses the saved message for all
+device speaker tests. Save a blank message to restore the default.
+
 ## Change pairing announcements
 
 In **Pairing and access → Edit pairing messages**, edit the welcome and code

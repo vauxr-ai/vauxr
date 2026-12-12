@@ -2,13 +2,18 @@ import { act, renderHook } from "@testing-library/react";
 import { useRealtime } from "./useRealtime";
 
 let graphs: FakeCapture[];
+let autoInput: boolean;
 class FakeCapture {
   track = { enabled: true, stop: vi.fn() };
   stream = { getTracks: () => [this.track], getAudioTracks: () => [this.track] };
   resume = vi.fn(async () => {});
   close = vi.fn(async () => {});
   audioWorklet = { addModule: vi.fn(async () => {}) };
-  source = { connect: vi.fn((node: unknown) => node), disconnect: vi.fn() };
+  source = { connect: vi.fn((node: unknown) => {
+    if (autoInput && this.workletOptions?.processorOptions?.reportInput)
+      queueMicrotask(() => this.port.onmessage?.({ data: "input" }));
+    return node;
+  }), disconnect: vi.fn() };
   createMediaStreamSource = vi.fn(() => this.source);
   createMediaStreamDestination = () => ({ stream: this.stream });
   port!: { postMessage: ReturnType<typeof vi.fn>; close: ReturnType<typeof vi.fn>;
@@ -19,6 +24,7 @@ class FakeCapture {
 }
 beforeEach(() => {
   graphs = [];
+  autoInput = true;
   vi.stubGlobal("AudioContext", FakeCapture);
   vi.stubGlobal("AudioWorkletNode", class {
     connect = vi.fn((node: unknown) => node);
@@ -596,13 +602,17 @@ it.each([
   ["pipeline", undefined],
   ["pipeline", "https://voice.example/custom/rtc/offer"],
   ["standard", undefined],
-] as const)("arms %s with offer URL %s and sends native audio only when ready", async (mode, offerUrl) => {
+] as const)("arms %s with offer URL %s and releases unshortened RTP only when ready", async (mode, offerUrl) => {
+  autoInput = false;
   const t = nativeSetup();
   await act(async () => { void t.result.current.start("browser", "scoped-token", mode, offerUrl); });
   const [start] = t.send.mock.calls[0];
   expect(start).toEqual({ type: "realtime.start", mode: "standard", startup_id: expect.any(Number) });
-  expect(t.peers[0].addTrack).toHaveBeenCalledWith(t.micTrack, t.stream);
-  expect(t.micTrack).toMatchObject({ enabled: false });
+  const graph = graphs[0];
+  expect(graph.workletOptions?.processorOptions?.quietSeconds).toBe(2.2);
+  expect(t.peers[0].addTrack).toHaveBeenCalledWith(graph.track, graph.stream);
+  expect(t.result.current.captureReady).toBe(false);
+  expect(graph.port.postMessage).not.toHaveBeenCalled();
   await t.control({ type: "realtime.armed" });
   expect(t.fetchOffer).not.toHaveBeenCalled();
   await t.control({ type: "realtime.armed", startup_id: start.startup_id });
@@ -611,9 +621,14 @@ it.each([
   expect(url).toBe(offerUrl ?? "/device/webrtc/offer");
   expect(init).toMatchObject({ credentials: "omit", headers: { Authorization: "Bearer scoped-token" } });
   expect(JSON.parse(init.body as string)).toMatchObject({ device_id: "browser", startup_id: start.startup_id });
-  expect(t.micTrack).toMatchObject({ enabled: false });
+  await act(async () => graph.port.onmessage?.({ data: "input" }));
+  expect(t.result.current.captureReady).toBe(true);
+  expect(t.result.current.state).toBe("connecting");
+  expect(graph.port.postMessage).not.toHaveBeenCalled();
   await t.senderReady();
-  expect(t.micTrack).toMatchObject({ enabled: true });
+  expect(graph.port.postMessage).toHaveBeenCalledExactlyOnceWith("release");
+  expect(t.result.current.state).toBe("listening");
+  expect(t.audio.play).not.toHaveBeenCalled();
   await t.control({ type: "transcript", text: "How are you?" });
   expect(t.result.current.state).toBe("processing");
   await t.control({ type: "audio.start" });
@@ -627,6 +642,9 @@ it.each([
   act(() => t.result.current.resume());
   expect(t.micTrack).toMatchObject({ enabled: true });
   expect(t.peers).toHaveLength(1);
+  expect(graph.port.postMessage.mock.calls.map(([message]) => message)).toContain("pause");
+  expect(graph.port.postMessage).toHaveBeenLastCalledWith("release");
   act(() => t.result.current.stop());
+  expect(t.result.current.captureReady).toBe(false);
   expect(t.micTrack.stop).toHaveBeenCalledOnce();
 });

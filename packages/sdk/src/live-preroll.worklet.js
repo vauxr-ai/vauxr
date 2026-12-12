@@ -9,7 +9,9 @@ const DIGITAL_ZERO = 1e-5;
 class LivePrerollProcessor extends AudioWorkletProcessor {
   constructor({ processorOptions } = {}) {
     super();
-    const { monitor, noiseFloorRms } = processorOptions ?? {};
+    const { monitor, noiseFloorRms, quietSeconds, reportInput } = processorOptions ?? {};
+    this.quietSeconds = Number.isFinite(quietSeconds) && quietSeconds >= QUIET_SECONDS ? quietSeconds : QUIET_SECONDS;
+    this.reportInput = reportInput;
     this.mode = monitor ? "monitor" : "hold";
     this.ring = new Float32Array(monitor ? 0 : sampleRate * 10);
     this.activity = new Uint8Array(this.ring.length);
@@ -77,6 +79,10 @@ class LivePrerollProcessor extends AudioWorkletProcessor {
     const input = inputs[0]?.[0];
     const output = outputs[0][0];
     if (this.mode === "paused") return true;
+    if (input?.length && this.reportInput) {
+      this.reportInput = false;
+      this.port.postMessage("input");
+    }
     let energy = 0;
     let peak = 0;
     if (input) for (const sample of input) {
@@ -121,7 +127,7 @@ class LivePrerollProcessor extends AudioWorkletProcessor {
       return false;
     }
 
-    const trigger = Math.ceil(sampleRate * QUIET_SECONDS);
+    const trigger = Math.ceil(sampleRate * this.quietSeconds);
     const skip = this.size > 0 && quiet && this.quietSamples >= trigger;
     this.quietSamples = this.size && quiet ? Math.min(trigger, this.quietSamples + output.length) : 0;
     for (let i = 0; i < output.length; i++) {

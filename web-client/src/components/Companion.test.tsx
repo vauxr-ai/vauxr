@@ -1,5 +1,5 @@
 import { act, render, screen } from "@testing-library/react";
-import Companion from "./Companion";
+import Assistant from "./Assistant";
 
 it("restores prior inert states only on owned management and navigation elements", () => {
   let matches = true;
@@ -33,7 +33,7 @@ it("restores prior inert states only on owned management and navigation elements
     connection: <button>Connect</button>,
     children: <button>Talk</button>,
   };
-  const view = render(<Companion {...props} open />, { container: host });
+  const view = render(<Assistant {...props} open />, { container: host });
   expect(management.inert).toBe(true);
   expect(sidebar.inert).toBe(true);
   expect(unrelated.inert).toBe(true);
@@ -49,7 +49,7 @@ it("restores prior inert states only on owned management and navigation elements
     matches = true;
     resize();
   });
-  view.rerender(<Companion {...props} open={false} />);
+  view.rerender(<Assistant {...props} open={false} />);
   expect(management.inert).toBe(true);
   expect(sidebar.inert).toBe(false);
   expect(unrelated.inert).toBe(true);
@@ -70,7 +70,7 @@ it("does not trap focus on controls inside collapsed advanced details", async ()
     .spyOn(HTMLElement.prototype, "getClientRects")
     .mockReturnValue([{}] as unknown as DOMRectList);
   const view = render(
-    <Companion
+    <Assistant
       open
       onOpen={vi.fn()}
       route="Shared helper"
@@ -83,7 +83,7 @@ it("does not trap focus on controls inside collapsed advanced details", async ()
       }
     >
       <button>Start voice</button>
-    </Companion>,
+    </Assistant>,
   );
   const close = screen.getByRole("button", {
     name: "Collapse Voice Assistant",
@@ -129,7 +129,7 @@ it("reserves the measured dock height as it grows and restores its owned style o
     connection: <button>Disconnect</button>,
     children: <button>Talk</button>,
   };
-  const view = render(<Companion {...props} open={false} />, {
+  const view = render(<Assistant {...props} open={false} />, {
     container: host,
   });
   expect(shell.style.getPropertyValue("--voice-dock-reserve")).toBe("144px");
@@ -138,7 +138,7 @@ it("reserves the measured dock height as it grows and restores its owned style o
     resizeCallbacks[0]([], {} as ResizeObserver);
   });
   expect(shell.style.getPropertyValue("--voice-dock-reserve")).toBe("224px");
-  view.rerender(<Companion {...props} open />);
+  view.rerender(<Assistant {...props} open />);
   expect(shell.style.getPropertyValue("--voice-dock-reserve")).toBe("0px");
   view.unmount();
   expect(shell.style.getPropertyValue("--voice-dock-reserve")).toBe("72px");
@@ -150,13 +150,13 @@ it("reserves the measured dock height as it grows and restores its owned style o
 
 it("removes the heading and status from the minimized dock and labels the icon-only expander", () => {
   const props = { onOpen: vi.fn(), route: "Agent", state: "Ready", connection: null, children: null };
-  const view = render(<Companion {...props} open={false} />);
+  const view = render(<Assistant {...props} open={false} />);
   expect(screen.queryByRole("heading")).not.toBeInTheDocument();
   expect(screen.queryByRole("status")).not.toBeInTheDocument();
   const expand = screen.getByRole("button", { name: "Expand Voice Assistant" });
   expect(expand).toHaveTextContent(/^$/);
   expect(expand.querySelector("svg")).toHaveAttribute("aria-hidden", "true");
-  view.rerender(<Companion {...props} open />);
+  view.rerender(<Assistant {...props} open />);
   expect(screen.getByRole("heading", { name: "Agent" })).toBeVisible();
   expect(screen.getByRole("status")).toHaveTextContent("Ready");
 });

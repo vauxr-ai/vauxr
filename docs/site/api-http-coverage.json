@@ -187,7 +187,7 @@
       "path": "/api/companion/{action}",
       "classification": "internal-browser",
       "reference": "api-http-settings.md",
-      "source": "src/vauxr/web/companion.py",
+      "source": "src/vauxr/web/voice_assistant.py",
       "line": 77,
       "handler": "boundary(operation)",
       "source_url": "https://github.com/vauxr-ai/vauxr/blob/6d57a87c2ae8e0d442822482c58a041e1dbd1634/src/vauxr/web/companion.py#L88",
@@ -799,7 +799,7 @@
       "web-client/src/auth/OwnerGate.tsx",
       "web-client/src/auth/api.ts",
       "web-client/src/components/ProviderSettings.tsx",
-      "web-client/src/components/CompanionControls.tsx",
+      "web-client/src/components/AssistantControls.tsx",
       "web-client/src/components/AddAgent.tsx",
       "web-client/src/components/VoiceSample.tsx"
     ],

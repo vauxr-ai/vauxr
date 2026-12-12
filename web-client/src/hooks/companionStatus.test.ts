@@ -44,8 +44,12 @@ it("lets active Live media state take precedence over Pipeline WS state", () => 
   expect(companionStatus({ ...ready, realtime: "playback", state: "processing" })).toBe("Live reply · Mic off");
 });
 
-it("keeps the idle header brief and preserves the existing Live startup cue", () => {
+it("keeps the idle header brief and advertises RTC speech only once capture has started", () => {
   expect(companionStatus(ready)).toBe("Idle");
   expect(companionStatus({ ...ready, outputMuted: true })).toBe("Idle");
+  expect(companionStatus({ ...ready, realtime: "connecting" })).toBe("");
+  expect(companionStatus({ ...ready, realtime: "connecting", outputMuted: true })).toBe("");
+  expect(companionStatus({ ...ready, realtime: "mic-permission" })).toBe("");
+  expect(companionStatus({ ...ready, realtime: "connecting", receiveOnly: true })).toBe("Preparing reply · Mic off");
   expect(companionStatus({ ...ready, realtime: "connecting", capturing: true })).toBe("You can start speaking");
 });

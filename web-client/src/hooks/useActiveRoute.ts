@@ -1,10 +1,10 @@
 import { useEffect, useState } from "react";
-import { useAgents } from "./useAgents";
+import { useAgents, type ApiAgent } from "./useAgents";
 
 /** Observe shared routing metadata without changing conversation ownership. */
 export function useActiveRoute() {
   const { listAgents } = useAgents();
-  const [name, setName] = useState("Loading active route…");
+  const [route, setRoute] = useState<Pick<ApiAgent, "id" | "name" | "avatar_url" | "avatar_revision">>({id: "", name: "Loading active route…"});
 
   useEffect(() => {
     let alive = true;
@@ -17,12 +17,10 @@ export function useActiveRoute() {
       try {
         const agents = await listAgents(controller.signal);
         if (alive && attempt === revision) {
-          setName(
-            agents.find((agent) => agent.active)?.name || "No active route",
-          );
+          setRoute(agents.find(agent => agent.active) ?? {id: "", name: "No active route"});
         }
       } catch {
-        if (alive && attempt === revision) setName("Route unavailable");
+        if (alive && attempt === revision) setRoute({id: "", name: "Route unavailable"});
       }
     };
     const visible = () => {
@@ -42,5 +40,5 @@ export function useActiveRoute() {
     };
   }, [listAgents]);
 
-  return name;
+  return route;
 }

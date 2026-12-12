@@ -9,17 +9,17 @@ it("observes remote routing, refreshes on visibility, and cancels polling at unm
   listAgents.mockResolvedValue(agent("Original"));
   const view = renderHook(useActiveRoute);
   await act(async () => {});
-  expect(view.result.current).toBe("Original");
+  expect(view.result.current.name).toBe("Original");
   listAgents.mockResolvedValue(agent("Remote name"));
   await act(async () => {
     vi.advanceTimersByTime(5000);
   });
-  expect(view.result.current).toBe("Remote name");
+  expect(view.result.current.name).toBe("Remote name");
   listAgents.mockResolvedValue(agent("Another tab"));
   await act(async () => {
     document.dispatchEvent(new Event("visibilitychange"));
   });
-  expect(view.result.current).toBe("Another tab");
+  expect(view.result.current.name).toBe("Another tab");
   const signal = listAgents.mock.calls.at(-1)![0] as AbortSignal;
   const calls = listAgents.mock.calls.length;
   view.unmount();
@@ -44,8 +44,8 @@ it("ignores stale responses even when a transport ignores AbortSignal", async ()
   await act(async () => {
     window.dispatchEvent(new Event("agent-route-changed"));
   });
-  expect(view.result.current).toBe("Latest");
+  expect(view.result.current.name).toBe("Latest");
   await act(async () => resolveOld(agent("Stale")));
-  expect(view.result.current).toBe("Latest");
+  expect(view.result.current.name).toBe("Latest");
   view.unmount();
 });

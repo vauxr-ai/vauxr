@@ -176,7 +176,7 @@ test("B2 themes, reserved desktop companion, phone focus and authenticated scree
   await page.getByRole("button", { name: "Devices", exact: true }).click();
   await page.locator("main li").first().getByRole("button").first().click();
   await expect(
-    page.getByRole("region", { name: "Assigned agent", exact: true }),
+    page.getByRole("region", { name: "Available agents", exact: true }),
   ).toBeVisible();
   for (const size of ["desktop", "phone"]) {
     await page.setViewportSize(

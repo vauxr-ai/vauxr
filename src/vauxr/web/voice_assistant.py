@@ -43,9 +43,10 @@ def attach_companion(app: web.Application, boundary: Callable[[Handler], Handler
                 raise ValueError()
             action = request.match_info["action"]
             if action == "select":
-                if set(body) != {"agent_id"} or not isinstance(body["agent_id"], str):
+                inherit = body.pop("inherit_if_incompatible", False)
+                if type(inherit) is not bool or set(body) != {"agent_id"} or not isinstance(body["agent_id"], str):
                     raise ValueError()
-                speech_store().update(body, browser.subject)
+                speech_store().update(body, browser.subject, inherit_if_incompatible=inherit)
                 result = {"agent_id": body["agent_id"]}
             elif action == "chat":
                 from vauxr.chat import ChatError, run_chat

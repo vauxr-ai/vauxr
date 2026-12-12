@@ -13,6 +13,7 @@ interface Props extends EmulatorWakeProps {
   emulator?: boolean;
   deviceState?: VauxrState;
   bootAt?: number | null;
+  coldStart?: boolean;
   micMuted?: boolean;
   soundEffects?: boolean;
   onSoundEffects?: () => void;
@@ -32,6 +33,7 @@ interface Props extends EmulatorWakeProps {
   talking: boolean;
   playbackOnly?: boolean;
   microphonePending?: boolean;
+  rtcStarting?: boolean;
   followUpListening: boolean;
   inputLevel: number;
   outputVolume: number;
@@ -94,7 +96,7 @@ export default function TalkPanel(props: Props) {
     props.availableModes != null && !props.availableModes.includes(mode);
   const helper = !isConnected
     ? STATE_HELPER.disconnected
-    : props.status ||
+    : props.status ??
       (connectionState === "processing" || connectionState === "speaking"
         ? STATE_HELPER[connectionState]
         : !hold
@@ -111,7 +113,9 @@ export default function TalkPanel(props: Props) {
       {props.emulator ? <DeviceEmulator
         state={props.deviceState ?? VauxrState.DISCONNECTED}
         bootAt={props.bootAt ?? null}
+        coldStart={props.coldStart}
         mode={voice.mode}
+        rtcStarting={props.rtcStarting}
         powered={isConnected}
         disabled={buttonDisabled || !!props.micMuted}
         pushToTalk={hold}
@@ -119,9 +123,7 @@ export default function TalkPanel(props: Props) {
         micMuted={!!props.micMuted}
         soundEffects={props.soundEffects ?? true}
         onSoundEffects={props.onSoundEffects ?? (() => {})}
-        wakeStatus={props.wakeStatus}
         wakePack={props.wakePack}
-        wakeSettings={props.wakeSettings}
         onAction={props.onAction ?? onTalkStart}
         onActionPress={props.onActionPress}
         onStart={onTalkStart}

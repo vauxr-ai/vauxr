@@ -23,7 +23,7 @@ async def portal(tmp_path, monkeypatch):
     monkeypatch.setenv("REALTIME_HOST", "127.0.0.1")
     from vauxr.config import reset_config
     reset_config()
-    import vauxr.web.companion as http
+    import vauxr.web.voice_assistant as http
     monkeypatch.setattr(http, "speech_store", lambda: store)
     for identity in ("B1", "B2", "physical"):
         seed(identity + "-secret", Role.DEVICE, identity)

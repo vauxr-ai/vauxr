@@ -2,18 +2,14 @@ import { useId, useState } from "react";
 import { normalizeWakePhrase, wakePhraseLimit } from "../hooks/localWakeWord";
 
 export interface EmulatorWakeProps {
-  wakeStatus?: string;
   wakePack?: { downloading: boolean; installing: boolean; error: string; install: () => void };
-  wakeSettings?: { phrase: string; available: boolean; save: (phrase: string) => void };
 }
 
-function WakePhrase({ phrase, available, save }: NonNullable<EmulatorWakeProps["wakeSettings"]>) {
+export function WakePhrase({ phrase, save }: {phrase: string; save: (phrase: string) => void}) {
   const inputId = useId();
   const [draft, setDraft] = useState(phrase);
   const [error, setError] = useState(false);
-  return <details className="emulator-wake-settings" aria-hidden={!available || undefined}>
-    <summary>Wake phrase</summary>
-    <form onSubmit={event => {
+  return <form className="emulator-wake-settings" onSubmit={event => {
       event.preventDefault();
       const next = normalizeWakePhrase(draft);
       setError(!next);
@@ -27,17 +23,13 @@ function WakePhrase({ phrase, available, save }: NonNullable<EmulatorWakeProps["
         <button type="submit" disabled={draft === phrase}>Save</button>
       </div>
       {error && <p id={inputId + "-error"} role="alert">Use English words separated by spaces.</p>}
-    </form>
-  </details>;
+    </form>;
 }
 
-export default function EmulatorWake({ wakeStatus, wakePack, wakeSettings }: EmulatorWakeProps) {
-  // Keep the status row in the layout; the separate callout owns pack messages.
-  const status = wakePack ? undefined : wakeStatus;
+export default function EmulatorWake({ wakePack }: EmulatorWakeProps) {
+  if (!wakePack) return null;
   return <div className="emulator-wake">
-    <p className="voice-status-line" role="status" title={status}>{status}</p>
-    {wakeSettings && <WakePhrase {...wakeSettings} />}
-    {wakePack ? <div className="emulator-wake-callout rounded-lg border border-amber-500/30 bg-amber-500/10 text-amber-200">
+    <div className="emulator-wake-callout rounded-lg border border-amber-500/30 bg-amber-500/10 text-amber-200">
       <p>Chrome’s on-device English speech pack enables wake words. Action still works.</p>
       <button type="button" className="focus-ring rounded-lg border border-amber-500/30 bg-amber-500/10 hover:bg-amber-500/20"
         onClick={wakePack.install} disabled={wakePack.installing}>
@@ -46,6 +38,6 @@ export default function EmulatorWake({ wakeStatus, wakePack, wakeSettings }: Emu
       {(wakePack.downloading || wakePack.error) && <p role="status">
         {wakePack.error || (wakePack.installing ? "Download in progress." : "Chrome is downloading the pack.")}
       </p>}
-    </div> : null}
+    </div>
   </div>;
 }

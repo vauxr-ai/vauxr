@@ -14,8 +14,9 @@ export interface RingControls {
   hold: (down: boolean) => void;
 }
 
-export default function EmulatorRing({ state, mode, powered, muted, bootAt, controls }: {
+export default function EmulatorRing({ state, mode, powered, muted, bootAt, coldStart, controls }: {
   state: VauxrState; mode: VauxrMode; powered: boolean; muted: boolean; bootAt: number | null;
+  coldStart?: boolean;
   controls: MutableRefObject<RingControls | null>;
 }) {
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -60,7 +61,10 @@ export default function EmulatorRing({ state, mode, powered, muted, bootAt, cont
     const ctx = canvas.current?.getContext("2d");
     if (!ctx) return;
     const motion = window.matchMedia("(prefers-reduced-motion: reduce)");
-    const visibleState = !powered && state !== VauxrState.CONNECTING ? VauxrState.DISCONNECTED : state;
+    // Cold startup uses a dark diffuser until the cue; reconnect retains the red scan.
+    const visibleState = coldStart && state === VauxrState.CONNECTING ||
+      !powered && state !== VauxrState.CONNECTING && state !== VauxrState.ERROR
+      ? VauxrState.DISCONNECTED : state;
     const start = performance.now();
     let frame = 0;
     let lastPaint = -Infinity;
@@ -84,7 +88,7 @@ export default function EmulatorRing({ state, mode, powered, muted, bootAt, cont
         if (active && gestureAge >= gestureDuration(active.gesture)) effect.current = null;
         const progress = heldSince.current === null ? 0 : holdProgress(now - heldSince.current);
         const elapsed = Math.max(0, (now - start) / 1000);
-        const sinceBoot = bootAt === null ? Infinity : Math.max(0, (now - bootAt) / 1000);
+        const sinceBoot = bootAt === null ? Infinity : (now - bootAt) / 1000;
         const boot = visibleState === VauxrState.IDLE && sinceBoot < bootSeconds;
         if (visibleState === VauxrState.STANDBY && Math.floor(elapsed / standbySeconds) !== cycle) {
           cycle = Math.floor(elapsed / standbySeconds);
@@ -98,7 +102,7 @@ export default function EmulatorRing({ state, mode, powered, muted, bootAt, cont
           const { surface, distances } = lake.current;
           const drop = boot ? bootOrigin.current : origin;
           const age = boot ? sinceBoot : elapsed % standbySeconds;
-          surface.paint(age < bootSeconds
+          surface.paint(age >= 0 && age < bootSeconds
             ? (column, row) => lakeLight(lakeDistance(distances, column, row, drop), age, !boot)
             : null, 1);
         } else {
@@ -164,7 +168,7 @@ export default function EmulatorRing({ state, mode, powered, muted, bootAt, cont
       motion.removeEventListener("change", refresh);
       cancelAnimationFrame(frame);
     };
-  }, [state, mode, powered, muted, bootAt, controls]);
+  }, [state, mode, powered, muted, bootAt, coldStart, controls]);
   return <span className="emulator-ring" aria-hidden="true">
     <canvas ref={canvas} />
     <canvas ref={overlay} className="emulator-gesture-texture" />

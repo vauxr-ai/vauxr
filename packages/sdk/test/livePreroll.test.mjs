@@ -151,3 +151,46 @@ test("standby discards queued audio and resume passes only fresh samples", () =>
   pcm.message("release");
   assert.deepEqual(pcm.render([8, 0, 9]), [8, 0, 9]);
 });
+
+test("Pipeline RTP drops an all-quiet startup hold immediately on release", () => {
+  const pcm = processor(1000, { ...calibrated, quietSeconds: 2.2, reportInput: true });
+  assert.deepEqual(pcm.render(null, 10), block(0));
+  assert.equal(pcm.telemetry.includes("input"), false);
+  assert.deepEqual(play(pcm, repeat(20, noise)), block(0, 200));
+  assert.equal(pcm.telemetry.filter(value => value === "input").length, 1);
+  pcm.message("release");
+  assert.deepEqual(pcm.render(block(speech)), float(block(speech)));
+  play(pcm, repeat(6, noise));
+  assert.equal(pcm.telemetry.at(-1).prerollState, "idle");
+  assert.equal(pcm.telemetry.at(-1).prerollMs, 0);
+});
+
+test("Pipeline RTP preserves pauses through Silero stop window and drains during sustained quiet", () => {
+  const pcm = processor(1000, { ...calibrated, quietSeconds: 2.2, reportInput: true });
+  const held = [...block(speech, 40), ...block(noise, 250), ...block(-speech, 40)];
+  play(pcm, repeat(20, noise));
+  assert.deepEqual(pcm.render(held.slice(0, 40)), block(0, 40));
+  assert.deepEqual(pcm.render(held.slice(40, 290)), block(0, 250));
+  assert.deepEqual(pcm.render(held.slice(290)), block(0, 40));
+  pcm.message("release");
+  // Trim keeps 150 ms before onset + 330 ms speech/pause = 480 ms queued.
+  const midPause = [...repeat(150, noise), block(speech)];
+  const playedPause = play(pcm, midPause);
+  assert.equal(playedPause[0], 0);
+  assert.deepEqual(playedPause.slice(3, 150), float(block(noise, 147)));
+  assert.deepEqual(playedPause.slice(150, 480), float(held));
+  // 1.5 s mid-turn pause is shorter than 2.2 s, so lag stays intact without compressing Silero's silence.
+  assert.equal(pcm.telemetry.at(-1).prerollState, "holding");
+  assert.equal(pcm.telemetry.at(-1).prerollMs, 480);
+  // After 2.2 s of sustained quiet, the full silence boundary is preserved and the backlog drains to 0 ms.
+  play(pcm, repeat(220, noise));
+  assert.equal(pcm.telemetry.at(-1).prerollState, "holding");
+  assert.equal(pcm.telemetry.at(-1).prerollMs, 480);
+  play(pcm, repeat(20, noise));
+  assert.equal(pcm.telemetry.at(-1).prerollState, "draining");
+  assert.ok(pcm.telemetry.at(-1).prerollMs > 0 && pcm.telemetry.at(-1).prerollMs < 480);
+  play(pcm, repeat(34, noise));
+  assert.equal(pcm.telemetry.at(-1).prerollState, "idle");
+  assert.equal(pcm.telemetry.at(-1).prerollMs, 0);
+  assert.deepEqual(pcm.render([speech, 0, -speech]), float([speech, 0, -speech]));
+});

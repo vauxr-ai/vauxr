@@ -16,6 +16,7 @@ export type IconName =
   | "volume"
   | "volume-off"
   | "stop"
+  | "edit"
   | "refresh"
   | "plus"
   | "trash"
@@ -177,6 +178,8 @@ export default function Icon({ name, size = 18, className, ...rest }: Props) {
           <rect x="6" y="6" width="12" height="12" rx="1.5" />
         </svg>
       );
+    case "edit":
+      return <svg {...common}><path d="m15 4 5 5M4 20l5-1L21 7a2 2 0 0 0-5-5L4 14Z" /></svg>;
     case "refresh":
       return (
         <svg {...common}>

@@ -8,7 +8,7 @@ for (const width of [375, 1366]) {
     await login(page, server);
     async function connectBrowser() {
       await page.getByRole("switch", { name: "Power", checked: false }).click();
-      await expect(page.locator("#voice-companion").getByLabel("Conversation agent")).toBeEnabled();
+      await expect(page.getByRole("switch", {name: "Power", checked: true})).toBeVisible();
       await page.getByRole("button", { name: "Collapse Voice Assistant" }).click();
     }
     await connectBrowser();
@@ -16,8 +16,8 @@ for (const width of [375, 1366]) {
     async function openPipeline() {
       await page.getByRole("button", { name: "Devices", exact: true }).click();
       await page.locator("main li").first().getByRole("button").first().click({ timeout: 8000 });
-      const pipeline = page.getByRole("region", { name: "Assigned agent", exact: true });
-      await pipeline.getByRole("button", { name: "Override agent voice pipeline defaults" }).click();
+      await page.getByRole("button", { name: "Override agent voice pipeline defaults" }).click();
+      const pipeline = page.getByRole("dialog", { name: "Voice pipeline", exact: true });
       return pipeline;
     }
 

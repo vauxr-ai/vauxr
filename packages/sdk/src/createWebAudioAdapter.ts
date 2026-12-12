@@ -5,6 +5,8 @@ import type { AudioAdapter, AudioCaptureOptions, AudioCue } from "./adapters.js"
 
 const MIC_SAMPLE_RATE = 16000;
 const DEFAULT_PLAYBACK_SAMPLE_RATE = 22050;
+const BOOT_LEAD_SECONDS = .04;
+const BOOT_RESUME_TIMEOUT_MS = 250;
 const CHUNK_SAMPLES = 1600; // ~100ms at 16kHz
 
 // Ship the worklet as a standalone script: it runs in its own audio realm.
@@ -30,6 +32,8 @@ export function createWebAudioAdapter(arg: ((pcm: Int16Array) => void) | AudioCa
   const gainNodeRef = ref<GainNode | null>(null);
   const volumeRef = ref(1);
   const mutedRef = ref(false);
+  let bootBuffer: AudioBuffer | undefined;
+  let resumePending: Promise<void> | undefined;
 
   const stopCapture = () => {
     const capture = captureRef.current;
@@ -113,6 +117,8 @@ export function createWebAudioAdapter(arg: ((pcm: Int16Array) => void) | AudioCa
 
   const ensurePlayCtx = () => {
     if (!playCtxRef.current || playCtxRef.current.state === "closed") {
+      bootBuffer = undefined;
+      resumePending = undefined;
       const ctx = new AudioContext();
       const gain = ctx.createGain();
       gain.gain.value = mutedRef.current ? 0 : volumeRef.current;
@@ -134,6 +140,8 @@ export function createWebAudioAdapter(arg: ((pcm: Int16Array) => void) | AudioCa
     }
     playCtxRef.current = null;
     gainNodeRef.current = null;
+    bootBuffer = undefined;
+    resumePending = undefined;
   };
 
   const setOutputVolume = (value: number) => {
@@ -173,29 +181,86 @@ export function createWebAudioAdapter(arg: ((pcm: Int16Array) => void) | AudioCa
       nextStartRef.current = start + buf.duration;
     };
 
-  function preparePlayback() { void ensurePlayCtx().resume().catch(() => {}); }
+  function resume(ctx: AudioContext) {
+    if (ctx.state === "running") return Promise.resolve();
+    if (!resumePending) {
+      const pending = ctx.resume().catch(() => {}).finally(() => {
+        if (resumePending === pending) resumePending = undefined;
+      });
+      resumePending = pending;
+    }
+    return resumePending;
+  }
+
+  function getBootBuffer(ctx: AudioContext) {
+    if (!bootBuffer) {
+      const pcm = startupChimeSamples();
+      bootBuffer = ctx.createBuffer(1, pcm.length, STARTUP_CHIME_RATE);
+      bootBuffer.copyToChannel(pcm, 0);
+    }
+    return bootBuffer;
+  }
+
+  function preparePlayback(kind?: "boot") {
+    const ctx = ensurePlayCtx();
+    void resume(ctx);
+    // Copy the canonical PCM during the Power gesture, not on the hello frame.
+    if (kind === "boot") getBootBuffer(ctx);
+  }
+
+  function playBuffer(ctx: AudioContext, buffer: AudioBuffer, start: number) {
+    const source = ctx.createBufferSource();
+    source.buffer = buffer;
+    source.connect(gainNodeRef.current!);
+    source.onended = () => source.disconnect();
+    source.start(start);
+  }
+
+  async function scheduleStartupChime(canPlay: () => boolean): Promise<number | null> {
+    if (!canPlay()) return null;
+    const ctx = ensurePlayCtx();
+    const buffer = getBootBuffer(ctx);
+    if (ctx.state !== "running") {
+      // Autoplay can leave resume() unresolved. Never replay a stale boot cue
+      // when a later user gesture finally unlocks the context.
+      let deadline: ReturnType<typeof setTimeout> | undefined;
+      try {
+        await Promise.race([
+          resume(ctx),
+          new Promise<void>(resolve => { deadline = setTimeout(resolve, BOOT_RESUME_TIMEOUT_MS); }),
+        ]);
+      } finally { clearTimeout(deadline); }
+    }
+    if (playCtxRef.current !== ctx || ctx.state !== "running" || !canPlay()) return null;
+    const start = ctx.currentTime + BOOT_LEAD_SECONDS;
+    const now = performance.now();
+    const stamp = ctx.getOutputTimestamp?.();
+    // Use the device's output clock when available, not the JS dispatch time.
+    const at = stamp?.performanceTime && stamp.contextTime !== undefined
+      ? Math.max(now, stamp.performanceTime + (start - stamp.contextTime) * 1000)
+      : now + BOOT_LEAD_SECONDS * 1000;
+    playBuffer(ctx, buffer, start);
+    return at;
+  }
 
   function cue(kind: AudioCue) {
+    if (kind === "boot") { void scheduleStartupChime(() => true).catch(() => {}); return; }
     const ctx = ensurePlayCtx();
     const play = () => {
       if (playCtxRef.current !== ctx || ctx.state !== "running") return;
-      const rate = kind === "boot" ? STARTUP_CHIME_RATE : ctx.sampleRate;
-      const pcm = kind === "boot" ? startupChimeSamples() : synthesizeCue(kind, rate);
-      const buffer = ctx.createBuffer(1, pcm.length, rate);
+      const pcm = synthesizeCue(kind, ctx.sampleRate);
+      const buffer = ctx.createBuffer(1, pcm.length, ctx.sampleRate);
       buffer.copyToChannel(pcm, 0);
-      const source = ctx.createBufferSource();
-      source.buffer = buffer;
-      source.connect(gainNodeRef.current!);
-      source.onended = () => source.disconnect();
-      source.start();
+      playBuffer(ctx, buffer, ctx.currentTime);
     };
     if (ctx.state === "running") play();
-    else void ctx.resume().then(play).catch(() => {});
+    else void resume(ctx).then(play);
   }
 
   return {
     configure(next) { callbacks = next; },
     preparePlayback,
+    scheduleStartupChime,
     cue,
     startCapture,
     stopCapture,

@@ -490,8 +490,8 @@ test("non-loopback HTTP administration works while browser microphone remains re
   }] }));
   await page.getByRole("button", { name: "Devices", exact: true }).click();
   await page.getByText("Speech offline device", { exact: true }).click();
-  const deviceSpeech = page.getByRole("region", { name: "Assigned agent", exact: true });
-  await deviceSpeech.getByRole("button", { name: "Override agent voice pipeline defaults", exact: true }).click();
+  await page.getByRole("button", { name: "Override agent voice pipeline defaults", exact: true }).click();
+  const deviceSpeech = page.getByRole("dialog", { name: "Voice pipeline", exact: true });
   await expect(deviceSpeech.getByText("Effective: parakeet / kokoro / bf")).toBeVisible();
   await expect(deviceSpeech.getByLabel("TTS backend")).toHaveValue("");
   await deviceSpeech.getByRole("combobox", { name: "Voice", exact: true }).selectOption("af");
@@ -501,6 +501,7 @@ test("non-loopback HTTP administration works while browser microphone remains re
   await expect(deviceSpeech.getByRole("button", { name: "Reset voice overrides" })).toBeEnabled();
   await deviceSpeech.getByRole("button", { name: "Reset voice overrides" }).click();
   await expect(deviceSpeech.getByText("Effective: parakeet / kokoro / bf")).toBeVisible();
+  await deviceSpeech.getByRole("button", {name:"Close dialog"}).click();
   expect(speechRequests.length).toBeGreaterThan(6);
   expect(speechRequests.every(r => r.url.startsWith(lan + "/api/") && !r.authorization && Boolean(r.csrf))).toBe(true);
   await page.getByText("Log out on this browser").click();

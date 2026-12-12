@@ -189,20 +189,14 @@ for (const width of [375, 390])
           .getByRole("button", { name: "Devices", exact: true })
           .click();
         await page.getByText(device.device_id, { exact: true }).first().click();
+        const availability = page.getByRole("region", {name:"Available agents"});
+        const assignedAgent = availability.getByRole("checkbox", {name:"Household agent with a long populated display name"});
+        await assignedAgent.click();
+        await expect(assignedAgent).toBeChecked();
+        await expect(availability.getByRole("status")).toHaveText("Saved");
+        await expect(availability.getByText("Using the assigned agent’s voice defaults.")).toBeVisible();
         await page.getByRole("button", {name:"Override agent voice pipeline defaults"}).click();
-        const card = page.getByRole("region", {
-          name: "Assigned agent",
-          exact: true,
-        });
-        await card
-          .getByLabel("Assigned agent", { exact: true })
-          .selectOption(request.agent_id);
-        await expect(card.getByRole("status")).toHaveText("Saved");
-        await expect(
-          card.getByText("Using the assigned agent’s voice defaults.", {
-            exact: true,
-          }),
-        ).toBeVisible();
+        const card = page.getByRole("dialog", {name:"Voice pipeline", exact:true});
         await expect(
           card.getByText(`Effective: ${stt} / ${tts} / alternate_voice`, {
             exact: true,
@@ -322,7 +316,9 @@ for (const width of [375, 390])
             ),
           )
           .toBe(true);
-        await card.getByRole("button", { name: "Refresh device voice configuration" }).click();
+        await closeAgentDetail(page);
+        await page.getByRole("button", { name: "Refresh device voice configuration" }).click();
+        await page.getByRole("button", { name: "Override agent voice pipeline defaults" }).click();
         await expect(card.getByRole("alert")).toContainText("unavailable");
         await capture(page, `${width}-${theme}-capability-conflict`, card);
         await card.getByRole("button", { name: "Reset voice overrides" }).click();
@@ -340,10 +336,8 @@ for (const width of [375, 390])
           .getByRole("button", { name: "Devices", exact: true })
           .click();
         await page.getByText(device.device_id, { exact: true }).first().click();
+        await expect(assignedAgent).toBeChecked();
         await page.getByRole("button", {name:"Override agent voice pipeline defaults"}).click();
-        await expect(
-          card.getByLabel("Assigned agent", { exact: true }),
-        ).toHaveValue(request.agent_id);
         await expect(
           card.getByLabel("Voice mode", { exact: true }),
         ).toHaveValue("");
@@ -373,6 +367,7 @@ for (const width of [375, 390])
         await page
           .getByRole("button", { name: "Expand Voice Assistant" })
           .click();
+        await page.getByRole("button", { name: "Override agent voice pipeline defaults" }).click();
         await bounds(card);
         await capture(page, `${width}-${theme}-desktop-expanded`, card);
         expect(await page.evaluate(() => (window as any).micCalls)).toBe(0);

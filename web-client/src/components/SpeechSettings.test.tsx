@@ -581,3 +581,14 @@ it("signals modal success only after a completed save and keeps rejected edits o
   finish({ok:true,json:async()=>({...view,policy:previewPolicy})});
   await waitFor(()=>expect(onSaved).toHaveBeenCalledTimes(1));
 });
+
+it("starts the agent pipeline editor on the legacy realtime default", async () => {
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValue({
+    ok: true, json: async () => ({...view, policy: {
+      ...view.policy, integration_modes:["standard","realtime"], enabled_modes:["standard","realtime"],
+      default_mode:"realtime", available_modes:["standard","realtime"],
+    }}),
+  }));
+  render(<SpeechSettings agentId="agent" />);
+  expect(await screen.findByRole("tab", {name:"Live", selected:true})).toBeVisible();
+});

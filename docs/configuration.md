@@ -134,7 +134,8 @@ adapter uses the environment key.
 | `providers` | Registry entries with unique `id`, `kind` (`stt`, `tts`, `realtime`), `adapter`, `model`, `host`, `port`, and `voices` for TTS/realtime. No credentials. |
 | `defaults` | `mode` (legacy `standard` for Pipeline or `realtime` for Live; canonical names are also accepted), `stt_backend`, `tts_backend`, and `voices` (TTS provider ID → voice). For realtime, `realtime_backend` selects the provider and model; `realtime_voice` must belong to it. |
 | `agents` | Per-agent policy: `enabled_modes`, `default_mode`, and partial `selection`. |
-| `assignments` / `capabilities` | Device-to-agent assignments and device capabilities. |
+| `assignments` / `capabilities` | Default agent assignments and device capabilities. |
+| `available_agent_ids` | Ordered list of selected agent IDs per device. Older assignments still appear in the list. Only the default is used to route voice. |
 | `devices` | Partial overrides by stable device ID. Send `null` through the API to remove an override. |
 
 New installs list Whisper, Piper, Parakeet v3, Kokoro, OpenAI TTS and OpenAI

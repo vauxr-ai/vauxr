@@ -231,6 +231,13 @@ feedback. Secondary controls are quieter, using panel/line/raised tokens. Neutra
 Refresh actions are small icon-only controls with accessible names/tooltips,
 adequate touch targets, and retained loading/error feedback.
 
+Speaker controls keep the neutral **Test** and edit actions beside the Output
+volume slider. The editor opens an anchored, non-modal popover without moving the
+card. Focus the message on open, dismiss with Escape or the shared close control,
+and restore focus to the edit action on save or explicit dismissal. Settings →
+Text to speech contains the Announcement message field for the same saved
+browser preference.
+
 ### Dialogs and loading
 
 Use [Modal](web-client/src/components/Modal.tsx): center horizontally **and**
@@ -289,19 +296,29 @@ cap inside a 46 px radial diffuser with a subtle inner lip and soft smoked
 outer falloff. Keep the compact dock dimensions unchanged. Set twelve
 virtual LEDs behind one recessed smoked diffuser, with no
 individual dots or spill over the bezel. Keep the unlit channel visible in both
-themes and layouts. A red scan indicates connecting; the 1.5-second boot ripple
-starts with the first authenticated connection after Power On, even when Sound
-Effects are disabled. Automatic reconnect keeps the connecting indication but
-does not replay the chime or ripple.
+themes and layouts. Keep the diffuser dark while first powering on; show **Starting** in text.
+The 1.5-second boot ripple follows the chime's scheduled onset after the first
+authenticated connection, or starts silently when Sound Effects or the
+browser-local Startup chime preference is off, or playback is unavailable.
+Keep Startup chime under the current browser’s Devices → Device features, separate from the
+companion's Sound Effects control. Automatic reconnect keeps the red connecting scan
+but does not replay the chime or ripple. Reserve the red scan for the device
+socket. During WebRTC media setup, say **You can start speaking** once the
+microphone is buffering audio; don't show a listening ring before input.
+Connection errors retain their error
+indication during startup.
 Startup and standby launch damped, concentric lake crests from seeded points
 midway across the diffuser, shifting aqua → cerulean → violet → magenta.
+Keep troughs dark; add a narrow refracted sheen ahead of each broader crest
+and ease the wave train back into the unlit channel.
 Standby leaves a quiet pause between impacts, about 3.55 seconds apart.
 Retain the Pipeline rainbow sweep, organic Live wave, three purple processing
 lobes, blue speaking, orange follow-up, magenta announcement, steady red mute,
 and three red error blinks. Keep the state
 readable in text without relying on the LEDs. Reserve a single line for the
-header status and wheel state. Show **Idle** in the idle header; show wake
-readiness separately below the wheel and keep its slot when detection is disarmed. Truncate only visually; keep the full live status
+header status and wheel state. Show **Idle** in the idle header. Wake-word
+recognition runs without a visible readiness label; show the Chrome speech pack
+callout only when needed. Truncate only visually; keep the full live status
 text. With reduced motion, use steady channel colors and instant switch changes. Play
 local boot and gesture feedback through the same volume and output-mute
 controls as regular playback.
@@ -319,8 +336,8 @@ Advect, churn, and cool the seeded heat field across 64 wrapped angles and
 24 depth samples; blend it smoothly through the diffuser without a visible seam. Suppress
 both the hold arc and gesture animation on error or with reduced motion.
 An active turn stops without waiting for a gesture.
-Keyboard and assistive activation invoke the primary action directly; the
-expanded gesture menu provides untimed alternatives. The microphone mute stops listening and disables wake, without
+Keyboard and assistive activation invoke the primary action directly. Use the
+push control itself for timed gestures. The microphone mute stops listening and disables wake, without
 changing output volume. On-device **hey vauxr** is optional. When Chrome offers
 an English speech pack, use the compact amber warning callout with an explicit
 install button, visible progress, and Action as a fallback. Do not download
@@ -347,7 +364,10 @@ name **Message** and the placeholder **Message…**, with a paper-airplane submi
 control inside. Enter submits except during text composition. Disable send for
 blank text or a disconnected browser.
 
-Use a compact Show Log toggle rather than inline browser diagnostics. Dock the
+Use a fixed-size blue terminal icon rather than inline browser diagnostics.
+Label it **Show log** or **Hide log** and accent hover, press, and open without
+moving the control. Reserve the header status line when initially disconnected,
+but leave it blank. Dock the
 Log at the bottom of the center workspace on desktop, below the voice controls
 on mobile. Use Log and Monitor tabs without changing the pane size. Keep Copy
 and Clear on the Log tab and Close available on both. Auto-scroll only the
@@ -540,3 +560,9 @@ Long agent names retain their full stored/accessibility text and hover title; vo
 Agent overflow actions use native currentColor SVGs at the shared 20px size: Voice pipeline is a wide flanged warp pipe; Runtime settings combines two gears with circular loop arrows. Labels, focus behavior and actions remain unchanged in both themes.
 
 Agents places Add Agent beside the page title in a single centered header row on phone and desktop, above the description and visible divider.
+
+### Agent selection and wake words
+
+Device details use wrapping avatar tiles with native checkboxes to configure Available agents. Only selected tiles show a Default control, and only when there is more than one selection. The Voice pipeline opens below the tiles in a dialog showing the effective Pipeline or Live configuration.
+
+The green Talk button on an agent row opens Voice Assistant for that agent without powering it on. The assistant header shows the current agent’s avatar and name as display-only identity. Configure each agent’s browser-local Wake word from its overflow menu; wake detection listens for the current agent’s phrase only.

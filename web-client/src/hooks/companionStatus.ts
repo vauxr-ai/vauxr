@@ -8,16 +8,16 @@ export function companionStatus({
   realtime,
   error,
   outputMuted,
-  canSpeakWhileConnecting = true,
+  receiveOnly = false,
 }: {
   connected: boolean;
   capturing: boolean;
   enrolling: boolean;
   state: ConnectionState;
-  realtime: "stopped" | "connecting" | "listening" | "playback" | "standby" | "follow-up" | "speaking" | "processing";
+  realtime: "stopped" | "connecting" | "mic-permission" | "listening" | "playback" | "standby" | "follow-up" | "speaking" | "processing";
   error?: string;
   outputMuted: boolean;
-  canSpeakWhileConnecting?: boolean;
+  receiveOnly?: boolean;
 }) {
   let label: string;
   if (!connected && capturing) label = "Stopping voice";
@@ -25,8 +25,12 @@ export function companionStatus({
     label = `Connection failed · Mic ${capturing ? "active" : "off"}`;
   else if (enrolling || state === "connecting")
     label = `Connecting · Mic ${capturing ? "active" : "off"}`;
-  else if (!connected) label = "Disconnected · Mic off";
-  else if (realtime === "connecting") label = canSpeakWhileConnecting ? "You can start speaking" : "Connecting microphone";
+  else if (!connected) return "";
+  else if (realtime === "mic-permission") return "";
+  else if (realtime === "connecting") {
+    if (!capturing && !receiveOnly) return "";
+    label = capturing ? "You can start speaking" : "Preparing reply · Mic off";
+  }
   else if (realtime === "playback") label = "Live reply · Mic off";
   else if (realtime === "standby") label = "Standby · Voice input paused";
   else if (realtime === "processing") label = "Thinking";

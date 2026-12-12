@@ -1,3 +1,4 @@
+import { loadStartupChime, saveStartupChime } from "../hooks/soundEffects";
 import type { BrowserVoiceProps } from "./VoiceSample";
 import RefreshButton from "./RefreshButton";
 import AccessPanel from "./AccessPanel";
@@ -5,6 +6,8 @@ import EventLog from "./EventLog";
 import DeviceVoicePipeline from "./DeviceVoicePipeline";
 import DeviceMetrics from "./DeviceMetrics";
 import Modal from "./Modal";
+import CloseButton from "./CloseButton";
+import AnnouncementMessage, { readAnnouncementMessage } from "./AnnouncementMessage";
 import "./DevicesPanel.css";
 import { ownerFetch } from "../auth/api";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -63,7 +66,6 @@ const STATE_DOT: Record<string, string> = {
 };
 
 const FOLLOW_UP_OPTIONS: FollowUpMode[] = ["auto", "always", "never"];
-const DEFAULT_ANNOUNCEMENT = "Hello world! this is the vauxr speaker test announcement. I sure hope you can hear me";
 const GESTURE_ROWS: { id: GestureId; label: string }[] = [
   { id: "double_press", label: "Double press" },
   { id: "triple_press", label: "Triple press" },
@@ -322,6 +324,7 @@ function DeviceCard({
   webhooks,
   ...browserVoice
 }: DeviceCardProps) {
+  const [startupChime, setStartupChime] = useState(loadStartupChime);
   const [effectiveMode, setEffectiveMode] = useState<"pipeline" | "live" | null | "unknown">("unknown");
   const chatOnly = effectiveMode === null || (effectiveMode === "unknown" && device.chat_only === true);
   const pill = STATE_PILL[device.state] ?? STATE_PILL.offline;
@@ -350,7 +353,26 @@ function DeviceCard({
   const [diagnosticsOpen, setDiagnosticsOpen] = useState(false);
   const diagnosticsButton = useRef<HTMLButtonElement>(null);
   const nameButton = useRef<HTMLButtonElement>(null);
-  const [annText, setAnnText] = useState(DEFAULT_ANNOUNCEMENT);
+  const [editingAnnouncement, setEditingAnnouncement] = useState(false);
+  const announcementEditor = useRef<HTMLButtonElement>(null);
+  const announcementArea = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!expanded || !editingAnnouncement) return;
+    const dismissOutside = (event: PointerEvent) => {
+      if (event.target instanceof Node && !announcementArea.current?.contains(event.target)) {
+        setEditingAnnouncement(false);
+      }
+    };
+    document.addEventListener("pointerdown", dismissOutside);
+    return () => document.removeEventListener("pointerdown", dismissOutside);
+  }, [expanded, editingAnnouncement]);
+  useEffect(() => {
+    if (!expanded) setEditingAnnouncement(false);
+  }, [expanded]);
+  const closeAnnouncement = () => {
+    setEditingAnnouncement(false);
+    announcementEditor.current?.focus();
+  };
   const [announcementBusy, setAnnouncementBusy] = useState(false);
   const [commandStatus, setCommandStatus] = useState("");
   const [commandBusy, setCommandBusy] = useState(false);
@@ -364,7 +386,7 @@ function DeviceCard({
 
   const handleAnnounce = async () => {
     setAnnError("");
-    const text = annText.trim() || DEFAULT_ANNOUNCEMENT;
+    const text = readAnnouncementMessage();
     setAnnouncementBusy(true);
     try {
       await api.announce(device.id, text);
@@ -394,7 +416,7 @@ function DeviceCard({
               : undefined;
       await api.command(device.id, ctlCommand, params);
       addLog("sys", `Command ${ctlCommand} sent to ${device.id}`, device.id);
-      setCommandStatus(`${ctlCommand.replace(/_/g, " ")} command sent`);
+      if (ctlCommand !== "set_volume") setCommandStatus(`${ctlCommand.replace(/_/g, " ")} command sent`);
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       setCtlError(msg);
@@ -459,18 +481,48 @@ function DeviceCard({
           <header className="device-detail-heading">
             {editingName ? <form onSubmit={event => { event.preventDefault(); handleNameBlur(); setEditingName(false); nameButton.current?.focus(); }}>
               <input aria-label="Device name" autoFocus value={nameDraft} onChange={event => setNameDraft(event.target.value)} onBlur={() => { handleNameBlur(); setEditingName(false); }} onKeyDown={event => { if (event.key === "Escape") { event.preventDefault(); cancelName.current = true; setNameDraft(device.config?.name || device.name); setEditingName(false); nameButton.current?.focus(); } }} />
-            </form> : <h3>{device.config?.name || device.name || device.id}<button ref={nameButton} type="button" className="device-pencil" aria-label="Edit device name" disabled={saving} onClick={() => { cancelName.current = false; setEditingName(true); }}><svg aria-hidden="true" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.7"><path d="m15 4 5 5M4 20l5-1L21 7a2 2 0 0 0-5-5L4 14Z"/></svg></button></h3>}
+            </form> : <h3>{device.config?.name || device.name || device.id}<button ref={nameButton} type="button" className="device-pencil" aria-label="Edit device name" disabled={saving} onClick={() => { cancelName.current = false; setEditingName(true); }}><Icon name="edit" size={16} /></button></h3>}
             <SaveBadge status={saveStatus}/>
           </header>
           <section className="device-section device-audio" aria-label="Speaker controls">
             <div className="device-volume">
               <label htmlFor={`${panelId}-volume`}>Output volume <span>{ctlVolume}%</span></label>
-              <input id={`${panelId}-volume`} aria-label="Output volume" type="range" min="0" max="100" step="1" className="vauxr-volume-range" value={ctlVolume} disabled={commandBusy || chatOnly} onChange={event => setCtlVolume(event.target.value)} onPointerUp={() => void handleCommand("set_volume")} onKeyUp={event => { if (["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End", "PageUp", "PageDown"].includes(event.key)) void handleCommand("set_volume"); }} />
-              <small className="device-muted">Sends on release. Device volume readback is unavailable.</small>
-            </div>
-            <div className="device-announcement">
-              <label className="device-field">Announcement message<input value={annText} onChange={event => setAnnText(event.target.value)} /></label>
-              <button className="button-primary" type="button" disabled={announcementBusy || chatOnly} onClick={() => void handleAnnounce()}><Icon name="volume" size={16}/> {announcementBusy ? "Sending…" : "Test Announce"}</button>
+              <div className="device-volume-row">
+                <input id={`${panelId}-volume`} aria-label="Output volume" type="range" min="0" max="100" step="1" className="vauxr-volume-range" value={ctlVolume} disabled={commandBusy || chatOnly} onChange={event => setCtlVolume(event.target.value)} onPointerUp={() => void handleCommand("set_volume")} onKeyUp={event => { if (["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End", "PageUp", "PageDown"].includes(event.key)) void handleCommand("set_volume"); }} />
+                <button className="neutral-action" type="button" aria-busy={announcementBusy}
+                  disabled={announcementBusy || chatOnly} onClick={() => void handleAnnounce()}>
+                  <Icon name="volume" size={16} /> Test
+                </button>
+                <div ref={announcementArea} className="device-announcement-editor"
+                  onBlur={event => {
+                    if (event.relatedTarget instanceof Node && !event.currentTarget.contains(event.relatedTarget)) {
+                      setEditingAnnouncement(false);
+                    }
+                  }}
+                  onKeyDown={event => {
+                    if (editingAnnouncement && event.key === "Escape") {
+                      event.preventDefault();
+                      closeAnnouncement();
+                    }
+                  }}>
+                  <button ref={announcementEditor} className="neutral-action" type="button"
+                    aria-label="Edit announcement message" aria-haspopup="dialog" aria-expanded={editingAnnouncement}
+                    aria-controls={editingAnnouncement ? `${panelId}-announcement` : undefined}
+                    title="Edit announcement message" onClick={() => setEditingAnnouncement(!editingAnnouncement)}>
+                    <Icon name="edit" size={16} />
+                  </button>
+                  {editingAnnouncement && (
+                    <div id={`${panelId}-announcement`} className="device-announcement-popover"
+                      role="dialog" aria-labelledby={`${panelId}-announcement-heading`}>
+                      <header>
+                        <h4 id={`${panelId}-announcement-heading`}>Edit test message</h4>
+                        <CloseButton label="Close message editor" onClick={closeAnnouncement} />
+                      </header>
+                      <AnnouncementMessage focusInput onSave={closeAnnouncement} />
+                    </div>
+                  )}
+                </div>
+              </div>
             </div>
             {annError && <p role="alert">{annError}</p>}
             {commandStatus && <p role="status">{commandStatus}</p>}
@@ -479,6 +531,19 @@ function DeviceCard({
           <DeviceVoicePipeline {...browserVoice} deviceId={device.id} onModeChange={setEffectiveMode} transport={<label className="device-field">Voice transport<select aria-label="Voice transport" value={voiceMode === "websocket" ? "websocket" : "webrtc"} disabled={saving || chatOnly} onChange={event => onPatch(device.id, {transport_mode:event.target.value as "websocket" | "webrtc"}, `Voice transport → ${event.target.value}`)}><option value="websocket">WebSocket only · no barge-in</option><option value="webrtc">WebRTC · Pipeline or Live</option></select></label>} />
           <section aria-label="Device features" className="device-section space-y-3">
             <h3>Device features</h3>
+            {device.id === browserVoice.browserDeviceId && <>
+              <label className="device-switch">
+                <input type="checkbox" role="switch" checked={startupChime}
+                  aria-describedby={`${panelId}-startup-chime-help`} onChange={event => {
+                    setStartupChime(event.target.checked);
+                    saveStartupChime(event.target.checked);
+                  }} />
+                Startup chime
+              </label>
+              <p className="device-muted" id={`${panelId}-startup-chime-help`}>
+                Play a chime when Voice Assistant powers on in this browser. Sound effects must also be on.
+              </p>
+            </>}
             <fieldset disabled={saving || chatOnly} className="device-follow-up"><legend>Follow-up</legend><div className="segmented-control" role="group" aria-label="Follow-up mode">{FOLLOW_UP_OPTIONS.map(value => <button key={value} type="button" className="segmented-option" aria-pressed={mode === value} onClick={() => onPatch(device.id, {follow_up_mode:value}, `follow_up_mode → ${value}`)}>{value === "auto" ? "Auto" : value === "always" ? "Always" : "Never"}</button>)}</div></fieldset>
             {voiceMode === "webrtc" && effectiveMode !== "live" && <label className="device-switch"><input type="checkbox" role="switch" aria-label="Barge-in" checked={bargeIn} disabled={saving || chatOnly} onChange={event => onPatch(device.id, {barge_in:event.target.checked}, `barge_in → ${event.target.checked}`)}/> Barge-in</label>}
             <p className="device-muted">{chatOnly ? "Chat-only: voice features are inactive." : voiceMode === "websocket" ? "WebSocket uses turn-based audio without barge-in." : effectiveMode === "live" ? "Realtime handles interruptions through the selected provider." : "Barge-in lets you interrupt a spoken response."} Changes apply when the device reconnects.</p>

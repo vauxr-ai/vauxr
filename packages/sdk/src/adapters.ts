@@ -11,7 +11,9 @@ export interface AudioAdapter {
   configure(options: AudioCaptureOptions): void;
   startCapture(): Promise<void>;
   stopCapture(): void;
-  preparePlayback(): void;
+  preparePlayback(cue?: "boot"): void;
+  /** Schedule the prewarmed cue and return its start in performance.now() time. */
+  scheduleStartupChime?(canPlay: () => boolean): Promise<number | null>;
   queuePlayback(pcm: ArrayBuffer): void;
   resetPlayback(): void;
   playbackRemainingMs?(): number;

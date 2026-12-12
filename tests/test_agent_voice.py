@@ -100,6 +100,41 @@ async def test_assignment_modes_distinct_providers_reset_and_restart(voice):
     assert restored.available_modes("speaker") == ["pipeline", "live"]
 
 
+async def test_available_agents_round_trip_and_legacy_assignment(voice):
+    store, first, second = voice
+    # An old document with only an assignment still presents a selected tile.
+    stored = json.loads(store.path.read_text())
+    stored["assignments"] = {"speaker": second.id}
+    store.path.write_text(json.dumps(stored))
+    store = SpeechStore(store.path.parent, ())
+    assert store.policy_view("speaker", None)["available_agent_ids"] == [second.id]
+    store.update({"available_agent_ids": [first.id, second.id, first.id]}, "speaker")
+    assert store.agent_id("speaker") == second.id
+    store.update({"agent_id": first.id}, "speaker")
+    store.update({"reset": True}, "speaker")
+    restored = SpeechStore(store.path.parent, ())
+    assert restored.available_agents("speaker") == [first.id, second.id]
+    assert restored.agent_id("speaker") == first.id
+    with pytest.raises(ValueError, match="Choose available agents"):
+        restored.update({"available_agent_ids": ["missing"]}, "speaker")
+    assert restored.available_agents("speaker") == [first.id, second.id]
+    restored.update({"available_agent_ids": [second.id]}, "speaker")
+    assert restored.agent_id("speaker") == second.id
+    restored.update({"available_agent_ids": []}, "speaker")
+    assert restored.available_agents("speaker") == []
+    assert not restored.policy_view("speaker", None)["assigned"]
+    assert restored.agent_id("speaker") == first.id
+
+
+async def test_removed_agent_is_dropped_and_next_selected_agent_promoted(voice):
+    store, first, second = voice
+    store.update({"available_agent_ids": [second.id, first.id]}, "speaker")
+    store.update({"available_agent_ids": [first.id, second.id]}, "other")
+    store.detach_agent(second.id)
+    assert store.available_agents("speaker") == store.available_agents("other") == [first.id]
+    assert store.agent_id("speaker") == store.agent_id("other") == first.id
+
+
 async def test_conflicts_reject_atomically_and_name_device(voice):
     store, first, second = voice
     store.record_capabilities("speaker", ["ws", "webrtc"])

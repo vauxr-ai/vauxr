@@ -20,7 +20,7 @@ from vauxr.web.server import make_http_app
 @pytest.fixture
 async def portal(tmp_path, monkeypatch):
     store, first, second = await test_agent_voice.voice.__wrapped__(tmp_path, monkeypatch)
-    import vauxr.web.companion as http
+    import vauxr.web.voice_assistant as http
     monkeypatch.setattr(http, "speech_store", lambda: store)
     for identity in ("B1", "B2", "physical"):
         seed(identity + "-secret", Role.DEVICE, identity)
@@ -77,6 +77,14 @@ async def test_selector_persistence_isolation_and_conflict(portal):
     store.update({"mode": "standard"}, "B1")
     assert (await post(portal, "select", {"browser_id": "B1", "agent_id": first.id})).status == 409
     assert store.assignments["B1"] == second.id
+    store.update({"realtime_output_gain_db": 0}, "B1")
+    assert (await post(portal, "select", {
+        "browser_id": "B1", "agent_id": first.id, "inherit_if_incompatible": True,
+    })).status == 200
+    restored = SpeechStore(store.path.parent, ())
+    assert restored.assignments == {"B1": first.id}
+    assert restored.devices["B1"] == {"realtime_output_gain_db": 0}
+    assert restored.voice_settings("B1")["mode"] == "live"
 
 
 @pytest.mark.parametrize(("method", "path"), [

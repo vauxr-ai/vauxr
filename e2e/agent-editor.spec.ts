@@ -228,7 +228,8 @@ for (const width of [390, 1366]) for (const theme of ['light', 'dark']) {
       const card = page.locator('main li').first();
       await card.getByRole('button').first().click();
       await card.getByRole('button',{name:'Override agent voice pipeline defaults'}).click();
-      const graph = card.getByRole('group',{name:'Pipeline voice pipeline',exact:true});
+      const devicePipeline = page.getByRole('dialog', {name:'Voice pipeline', exact:true});
+      const graph = devicePipeline.getByRole('group',{name:'Pipeline voice pipeline',exact:true});
       const sample = graph.getByRole('button',{name:'Test selected voice'});
       await expect(sample).toBeEnabled();
       const persisted = readFileSync(resolve(server.data,'speech.json'),'utf8');
@@ -243,7 +244,9 @@ for (const width of [390, 1366]) for (const theme of ['light', 'dark']) {
       await expect.poll(()=>page.evaluate(()=>(window as any).decodedSamples.filter((s:any)=>s.src.startsWith('blob:') && s.duration>0).length)).toBeGreaterThan(1);
       expect(readFileSync(resolve(server.data,'speech.json'),'utf8')).toBe(persisted);
       await graph.screenshot({path:resolve(artifactDir,`device-tts-${width}-${theme}.png`)});
+      await devicePipeline.getByRole("button", {name:"Close dialog"}).click();
       await page.getByRole("switch", { name: "Power", checked: true }).click();
+      await card.getByRole("button", {name:"Override agent voice pipeline defaults"}).click();
       await expect(sample).toBeDisabled();
       const tooltipTrigger = graph.locator('.pipeline-sample-trigger');
       await tooltipTrigger.focus();

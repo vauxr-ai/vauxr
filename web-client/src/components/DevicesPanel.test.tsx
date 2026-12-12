@@ -1,6 +1,8 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import DevicesPanel from "./DevicesPanel";
+import SettingsPanel from "./SettingsPanel";
+import { DEFAULT_ANNOUNCEMENT } from "./AnnouncementMessage";
 
 const announce = vi.fn(), command = vi.fn();
 const api = { announce, command };
@@ -9,6 +11,8 @@ let devices: any[], speech: any, calls: {url:string; body:any}[];
 let fail = "";
 function response(body: unknown, status = 200) { return {ok:status === 200, status, json:async () => body} as Response; }
 beforeEach(() => {
+  vi.spyOn(HTMLDialogElement.prototype, "showModal").mockImplementation(function (this: HTMLDialogElement) { this.open = true; });
+  vi.spyOn(HTMLDialogElement.prototype, "close").mockImplementation(function (this: HTMLDialogElement) { this.open = false; });
   vi.clearAllMocks(); fail = ""; calls = [];
   devices = [{id:"d1",name:"Living Room",state:"idle",lastSeen:"2026-01-01T12:00:00Z",config:{name:"Living Room",follow_up_mode:"auto",voice_mode:"webrtc"}}, {id:"d2",name:"Kitchen",state:"offline",lastSeen:"2026-01-01T12:00:00Z",config:{}}];
   speech = {defaults:{mode:"standard",stt_backend:"whisper",tts_backend:"piper",voices:{piper:"amy"}},overrides:{},effective:{stt_backend:"whisper",tts_backend:"piper",voice_id:"amy"},voice:{mode:"standard"},backends:[{id:"whisper",kind:"stt",model:"base",voices:[],readiness:"ready"},{id:"piper",kind:"tts",model:"en",voices:["amy"],readiness:"ready"}],policy:{assigned:false,agent_id:"nova",fallback_agent:"Nova",agents:[{id:"nova",name:"Nova"},{id:"ada",name:"Ada"}],available_modes:["standard"]}};
@@ -17,6 +21,7 @@ beforeEach(() => {
     if (body) calls.push({url:path,body});
     if (fail && path.includes(fail)) return response({error:"Cannot save now"},503);
     if (path.endsWith("/speech")) {
+      if (body?.available_agent_ids) speech.policy.available_agent_ids = body.available_agent_ids;
       if (body?.agent_id !== undefined) { speech.policy.assigned = !!body.agent_id; speech.policy.agent_id = body.agent_id || "nova"; }
       if (body && !("agent_id" in body)) speech.overrides = body.reset ? {} : {...speech.overrides,...body};
       return response(structuredClone(speech));
@@ -28,23 +33,40 @@ beforeEach(() => {
     return response({});
   }) as typeof fetch;
 });
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 function panel(extra = {}) { return render(<DevicesPanel wsUrl="ws://localhost" token="" wsState="connected" addLog={vi.fn()} {...extra}/>); }
-async function open() { await userEvent.click(await screen.findByRole("button",{name:/Living Room.*idle/})); await screen.findByRole("combobox",{name:"Assigned agent"}); }
+async function open() { await userEvent.click(await screen.findByRole("button",{name:/Living Room.*idle/})); await screen.findByRole("checkbox",{name:"Ada"}); }
 it("shows disconnected and empty states", async () => {
   const view=panel({wsState:"disconnected"}); expect(screen.getByText(/Connect to a server/)).toBeVisible(); view.unmount(); devices=[]; panel(); expect(await screen.findByText("No devices yet")).toBeVisible();
 });
 it("selects complete rows, opens one device at a time and keeps administration independent of voice", async () => {
-  panel(); await open(); expect(screen.getByRole("heading",{name:"Device features"})).toBeVisible(); await userEvent.click(screen.getByRole("button",{name:/Kitchen.*offline/})); expect(screen.getAllByRole("region",{name:"Assigned agent"})).toHaveLength(1);
+  panel(); await open(); expect(screen.getByRole("heading",{name:"Device features"})).toBeVisible(); await userEvent.click(screen.getByRole("button",{name:/Kitchen.*offline/})); expect(screen.getAllByRole("region",{name:"Available agents"})).toHaveLength(1);
 });
 it("autosaves agent assignment, names the default, and hides overrides until requested", async () => {
-  panel(); await open(); expect(screen.getByRole("option",{name:"Use default agent (Nova)"})).toBeVisible(); expect(screen.queryByRole("combobox",{name:"STT backend"})).toBeNull(); expect(screen.queryByRole("button",{name:"Save agent assignment"})).toBeNull();
-  await userEvent.selectOptions(screen.getByRole("combobox",{name:"Assigned agent"}),"ada"); await waitFor(() => expect(calls).toContainEqual({url:"/api/devices/d1/speech",body:{agent_id:"ada"}})); expect(await screen.findByText("Saved")).toBeVisible();
+  panel(); await open(); expect(screen.getByText("Using server default (Nova).")).toBeVisible(); expect(screen.queryByRole("combobox",{name:"STT backend"})).toBeNull(); expect(screen.queryByRole("button",{name:"Save agent assignment"})).toBeNull();
+  await userEvent.click(screen.getByRole("checkbox",{name:"Ada"})); await waitFor(() => expect(calls).toContainEqual({url:"/api/devices/d1/speech",body:{agent_id:"ada",available_agent_ids:["ada"]}})); expect(await screen.findByText("Saved")).toBeVisible();
   await userEvent.click(screen.getByRole("button",{name:"Override agent voice pipeline defaults"})); expect(screen.getByRole("combobox",{name:"Voice transport"})).toBeVisible(); expect(screen.getByRole("combobox",{name:"TTS backend"})).toBeVisible();
   await userEvent.selectOptions(screen.getByRole("combobox",{name:"Voice transport"}),"websocket"); await waitFor(() => expect(calls.some(c=>c.body.transport_mode==="websocket")).toBe(true));
 });
+it("promotes the remaining agent and clears all selection after removing the last", async () => {
+  panel(); await open();
+  const ada = screen.getByRole("checkbox", {name:"Ada"});
+  const nova = screen.getByRole("checkbox", {name:"Nova"});
+  await userEvent.click(ada);
+  await waitFor(() => expect(ada).toBeChecked());
+  await userEvent.click(nova);
+  const makeNovaDefault = await screen.findByRole("button", {name:"Default: Nova"});
+  await userEvent.click(makeNovaDefault);
+  await waitFor(() => expect(makeNovaDefault).toHaveAttribute("aria-pressed", "true"));
+  await userEvent.click(nova);
+  await waitFor(() => expect(nova).not.toBeChecked());
+  expect(calls.at(-1)?.body).toEqual({available_agent_ids:["ada"], agent_id:"ada"});
+  await userEvent.click(ada);
+  await waitFor(() => expect(ada).not.toBeChecked());
+  expect(calls.at(-1)?.body).toEqual({available_agent_ids:[], agent_id:null});
+});
 it("preserves saved selection and presents errors on rejected autosaves", async () => {
-  panel(); await open(); fail="/speech"; await userEvent.selectOptions(screen.getByRole("combobox",{name:"Assigned agent"}),"ada"); expect(await screen.findByRole("alert")).toHaveTextContent("Cannot save now"); expect(screen.getByRole("combobox",{name:"Assigned agent"})).toHaveValue("");
+  panel(); await open(); fail="/speech"; await userEvent.click(screen.getByRole("checkbox",{name:"Ada"})); expect(await screen.findByRole("alert")).toHaveTextContent("Cannot save now"); expect(screen.getByRole("checkbox",{name:"Ada"})).not.toBeChecked();
 });
 it("renames inline on Enter and leaves the pencil next to title", async () => {
   panel(); await open(); await userEvent.click(screen.getByRole("button",{name:"Edit device name"})); const input=screen.getByRole("textbox",{name:"Device name"}); await userEvent.clear(input); await userEvent.type(input,"Studio{Enter}"); await waitFor(() => expect(calls.some(c=>c.body.name==="Studio")).toBe(true)); expect(await screen.findByRole("heading",{name:"Studio"})).toContainElement(screen.getByRole("button",{name:"Edit device name"}));
@@ -57,12 +79,84 @@ it.each(["websocket","realtime"])("does not offer unsupported barge-in for %s", 
 it("preserves webhook gesture mappings after save", async () => {
   panel(); await open(); await userEvent.selectOptions(screen.getByRole("combobox",{name:"Double press action"}),"webhook"); await waitFor(() => expect(calls.some(c=>c.body.button_actions?.double_press?.webhook_id==="w1")).toBe(true)); expect(screen.getByRole("combobox",{name:"Double press webhook"})).toHaveValue("w1");
 });
-it("uses the requested announcement default, retains edited text, and targets the correct device", async () => {
-  panel(); await open(); const input=screen.getByRole("textbox",{name:"Announcement message"}); expect(input).toHaveValue("Hello world! this is the vauxr speaker test announcement. I sure hope you can hear me");
-  await userEvent.clear(input); await userEvent.type(input,"Testing the kitchen"); await userEvent.click(screen.getByRole("button",{name:"Test Announce"})); expect(announce).toHaveBeenCalledWith("d1","Testing the kitchen"); expect(input).toHaveValue("Testing the kitchen");
+it("shares the saved message between Settings and the device editor, even after remount", async () => {
+  const storage = new Map<string, string>();
+  vi.stubGlobal("localStorage", {
+    getItem: (key: string) => storage.get(key) ?? null,
+    setItem: (key: string, value: string) => storage.set(key, value),
+  });
+  const user = userEvent.setup();
+  const settings = () => render(<SettingsPanel wsUrl="" token="" wsState="connected" addLog={vi.fn()} />);
+  const openTtsSettings = () => user.click(screen.getByRole("button", {name:/^Text to speech/}));
+  const message = () => screen.getByRole("textbox", {name:"Announcement message"});
+  const replaceMessage = async (text: string) => {
+    await user.clear(message());
+    await user.type(message(), text);
+  };
+  const testButton = () => screen.getByRole("button", {name:"Test", exact:true});
+  const editButton = () => screen.getByRole("button", {name:"Edit announcement message"});
+
+  let view = panel();
+  await open();
+  expect(screen.queryByRole("textbox", {name:"Announcement message"})).not.toBeInTheDocument();
+  await user.click(testButton());
+  expect(announce).toHaveBeenLastCalledWith("d1", DEFAULT_ANNOUNCEMENT);
+  view.unmount();
+
+  view = settings();
+  await openTtsSettings();
+  expect(message()).toHaveValue(DEFAULT_ANNOUNCEMENT);
+  await replaceMessage("From Settings");
+  await user.click(screen.getByRole("button", {name:"Save message"}));
+  expect(screen.getByText("Message saved")).toHaveAttribute("role", "status");
+  view.unmount();
+
+  view = panel();
+  await open();
+  await user.click(testButton());
+  expect(announce).toHaveBeenLastCalledWith("d1", "From Settings");
+  await user.click(editButton());
+  expect(screen.getByRole("dialog", {name:"Edit test message"})).toContainElement(message());
+  expect(message()).toHaveFocus();
+  expect(message()).toHaveValue("From Settings");
+  await replaceMessage("Discard this");
+  await user.keyboard("{Escape}");
+  expect(editButton()).toHaveFocus();
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  await user.click(editButton());
+  expect(message()).toHaveValue("From Settings");
+  await replaceMessage("From device");
+  await user.keyboard("{Enter}");
+  expect(editButton()).toHaveFocus();
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  await user.click(testButton());
+  expect(announce).toHaveBeenLastCalledWith("d1", "From device");
+  await user.click(screen.getByRole("button", {name:/Kitchen.*offline/}));
+  await user.click(testButton());
+  expect(announce).toHaveBeenLastCalledWith("d2", "From device");
+  view.unmount();
+
+  view = settings();
+  await openTtsSettings();
+  expect(message()).toHaveValue("From device");
+  await user.clear(message());
+  await user.click(screen.getByRole("button", {name:"Save message"}));
+  expect(message()).toHaveValue(DEFAULT_ANNOUNCEMENT);
 });
 it("sends slider volume on release rather than every input change", async () => {
   panel(); await open(); const range=screen.getByRole("slider",{name:"Output volume"}); fireEvent.change(range,{target:{value:"72"}}); expect(command).not.toHaveBeenCalled(); fireEvent.pointerUp(range); await waitFor(() => expect(command).toHaveBeenCalledWith("d1","set_volume",{volume:72}));
+});
+it("keeps volume success quiet but shows command errors", async () => {
+  panel(); await open();
+  const range = screen.getByRole("slider", {name:"Output volume"});
+  expect(screen.queryByText(/Sends on release/)).not.toBeInTheDocument();
+  fireEvent.pointerUp(range);
+  await waitFor(() => expect(command).toHaveBeenCalled());
+  await waitFor(() => expect(range).toBeEnabled());
+  expect(screen.queryByText("set volume command sent")).not.toBeInTheDocument();
+  command.mockRejectedValueOnce(new Error("Volume failed"));
+  fireEvent.pointerUp(range);
+  expect(await screen.findByRole("alert")).toHaveTextContent("Volume failed");
 });
 it("exposes all diagnostics simultaneously in a separate modal and sends validated controls", async () => {
   panel(); await open(); expect(screen.queryByRole("button",{name:"Reboot device"})).toBeNull(); await userEvent.click(screen.getByRole("button",{name:"Device Diagnostics"})); const dialog=screen.getByRole("dialog",{name:"Device Diagnostics"});

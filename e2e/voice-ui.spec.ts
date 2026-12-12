@@ -3,7 +3,7 @@ import { resolve } from "node:path";
 import type { Page } from "@playwright/test";
 // Synthetic oscillator input; real Chromium AudioContext, worklet and PCM conversion.
 // Local WS response stub avoids any speech inference or paid provider.
-import { test, expect, login, seedRealtimeAgent } from "./auth-fixture";
+import { test, expect, login, seedRealtimeAgent, openAgentAction } from "./auth-fixture";
 
 // Optional authenticated state captures; automatic auth snapshots remain disabled.
 async function capture(page: Page, state: string) {
@@ -45,7 +45,10 @@ for (const width of [390, 1280]) {
       class LocalSpeech extends EventTarget {
         static async available() { return "available"; }
         processLocally = false;
-        start() { this.dispatchEvent(new Event("start")); }
+        start() {
+          (window as any).wakeRecognitionStarted = true;
+          this.dispatchEvent(new Event("start"));
+        }
         abort() {}
       }
       Object.defineProperty(window, "SpeechRecognition", { configurable: true, value: LocalSpeech });
@@ -74,7 +77,7 @@ for (const width of [390, 1280]) {
     const mute = panel.getByRole("button", { name: /^(Mute|Unmute) microphone$/ });
     const sfx = panel.getByRole("button", { name: "Disable sound effects" });
     await expect(sfx).toHaveAttribute("aria-pressed", "true");
-    const log = page.getByRole("button", { name: "Show Log" });
+    const log = page.getByRole("button", { name: "Show log" });
     const top = (locator: typeof push) => locator.evaluate(el => el.getBoundingClientRect().top);
     const face = panel.locator(".emulator-face");
     const ring = panel.locator(".emulator-ring");
@@ -82,19 +85,19 @@ for (const width of [390, 1280]) {
     expect(await face.boundingBox()).toMatchObject({ width: 204, height: 204 });
     expect(await push.boundingBox()).toMatchObject({ width: 112, height: 112 });
     await expect(ring).toHaveCSS("--channel-width", "46px");
-    await expect(header).toHaveText(/Disconnected/);
+    await expect(header).toBeEmpty();
     const off = await geometry();
     const power = page.getByRole("switch", { name: "Power" });
     await power.click();
     await expect(header).toHaveText("Idle");
-    await expect(panel.getByText(/On-device wake word ready/)).toBeVisible();
+    await expect.poll(() => page.evaluate(() => (window as any).wakeRecognitionStarted)).toBe(true);
+    await expect(panel.getByText(/On-device wake word ready/)).toHaveCount(0);
+    await expect(panel.getByRole("button", { name: "Install English speech pack" })).toHaveCount(0);
     expect(await geometry()).toEqual(off);
-    const settingsTop = await top(panel.getByText("Wake phrase", { exact: true }));
     await push.click();
     await expect(header).toHaveText("Listening");
     await expect(panel.getByText(/On-device wake word ready/)).toHaveCount(0);
     expect(await geometry()).toEqual(off);
-    expect(await top(panel.locator(".emulator-wake-settings summary"))).toBe(settingsTop);
     await page.evaluate(() => { (window as any).voiceTest.gain.gain.value = 0.2; });
     await expect.poll(() => voiceStarted).toBe(true);
     await page.evaluate(() => { (window as any).voiceTest.gain.gain.value = 0; });
@@ -219,14 +222,17 @@ test("Talk segments real worklet PCM, barges in, persists modes and keeps button
   }] }));
   await page.getByRole("button", { name: "Devices", exact: true }).click();
   await page.getByText("Saved browser display name", { exact: true }).click();
-  const settings = page.getByRole("region", { name: "Assigned agent", exact: true });
-  await settings.getByRole("button", { name: "Override agent voice pipeline defaults", exact: true }).click();
+  await page.getByRole("button", { name: "Override agent voice pipeline defaults", exact: true }).click();
+  const settings = page.getByRole("dialog", { name: "Voice pipeline", exact: true });
   await expect(settings.getByRole("combobox", { name: "Voice", exact: true })).toHaveValue(pipelineVoice);
+  await settings.getByRole("button", {name:"Close dialog"}).click();
   await talk.getByRole("radio", { name: "Live", exact: true }).click();
+  await page.getByRole("button", {name:"Override agent voice pipeline defaults"}).click();
   await expect(settings.getByRole("combobox", { name: "Realtime voice", exact: true })).toHaveValue("cedar");
   await settings.getByLabel("Voice mode").selectOption("pipeline");
-  await expect(talk.getByRole("radio", { name: "Pipeline" })).toHaveAttribute("aria-checked", "true");
   await expect(settings.getByRole("combobox", { name: "Voice", exact: true })).toHaveValue(pipelineVoice);
+  await settings.getByRole("button", {name:"Close dialog"}).click();
+  await expect(talk.getByRole("radio", { name: "Pipeline" })).toHaveAttribute("aria-checked", "true");
   await start.click();
   await expect.poll(() => page.evaluate(() => (window as any).voiceTest.tracks.length)).toBe(1);
   await page.getByRole("button", { name: "Settings", exact: true }).click();
@@ -297,8 +303,9 @@ test("device Action cancels a turn and microphone mute stops capture without mut
   await login(page, server);
   await page.getByRole("switch", { name: "Power", checked: false }).click();
   const panel = page.getByRole("complementary", {name: "Talk panel"});
-  await expect(panel.getByText("On-device wake word is not supported here. Use Action.")).toBeVisible();
   const wake = panel.getByRole("button", {name: "Action: Wake device"});
+  await expect(wake).toBeEnabled();
+  await expect(panel.getByText(/On-device wake word/)).toHaveCount(0);
   await wake.click();
   await expect.poll(() => page.evaluate(() => Boolean((window as any).voiceTest.gain))).toBe(true);
   await page.evaluate(() => { (window as any).voiceTest.gain.gain.value = 0.2; });
@@ -364,12 +371,7 @@ test("Power stays in the upper-right and Action recognizes physical-style gestur
   await expect(action).toBeEnabled();
   await expect.poll(() => page.evaluate(() => (window as any).voiceTest.tracks.length)).toBe(0);
 
-  const menu = page.getByText("Action gestures", {exact: true});
-  await menu.focus();
-  await page.keyboard.press("Enter");
-  await page.getByRole("button", {name: "Double press", exact: true}).focus();
-  await page.keyboard.press("Enter");
-  await expect.poll(() => gestures.slice()).toEqual(["double_press", "triple_press", "long_press", "double_press"]);
+  await expect(page.getByText("Action gestures", {exact: true})).toHaveCount(0);
   await action.focus();
   await page.keyboard.press("Space");
   await expect(page.getByRole("button", {name: "Action: Stop listening"})).toBeEnabled();
@@ -506,11 +508,17 @@ test("local speech pack requires an explicit install and respects mute while dow
       await capture(page, `wake-pack-${width}-${theme}`);
     }
   }
-  await panel.getByText("Wake phrase", { exact: true }).click();
-  await panel.getByLabel("English wake phrase").fill("hello computer");
-  await panel.getByRole("button", { name: "Save", exact: true }).click();
-  await expect.poll(() => page.evaluate(() => localStorage.getItem("vauxr.browser.wakePhrase")))
+  await page.getByRole("button", {name:"Collapse Voice Assistant"}).click();
+  const active = page.locator("[data-agent-id]").filter({has:page.locator(".pill", {hasText:/^Default$/})});
+  const name = await active.getByRole("button", {name:/^Talk with /}).getAttribute("aria-label");
+  await openAgentAction(page, `Wake word for ${name!.slice("Talk with ".length)}`);
+  const wakeDialog = page.getByRole("dialog", {name:"Wake word"});
+  await wakeDialog.getByLabel("English wake phrase").fill("hello computer");
+  await wakeDialog.getByRole("button", { name: "Save", exact: true }).click();
+  const activeId = await active.getAttribute("data-agent-id");
+  await expect.poll(() => page.evaluate(id => localStorage.getItem(`vauxr.browser.wakePhrase.${encodeURIComponent(id!)}`), activeId))
     .toBe("hello computer");
+  await page.getByRole("button", {name:"Expand Voice Assistant"}).click();
   await install.click();
   await expect(panel.getByRole("button", { name: "Installing English speech pack…" })).toBeDisabled();
   expect(await stats()).toMatchObject({
@@ -530,10 +538,10 @@ test("local speech pack requires an explicit install and respects mute while dow
   await expect(panel.getByText(/wake word ready/)).toHaveCount(0);
   expect(await stats()).toMatchObject({ installs: 3, starts: 0 });
   await mute.click();
-  await expect(panel.getByText(/wake word ready · Say “hello computer”/)).toBeVisible();
-  expect(await stats()).toMatchObject({ installs: 3, starts: 1, remoteStarts: 0 });
+  await expect.poll(() => stats()).toMatchObject({ installs: 3, starts: 1, remoteStarts: 0 });
+  await expect(panel.getByText(/wake word ready/)).toHaveCount(0);
   await page.setViewportSize({ width: 1280, height: 844 });
-  await page.getByRole("button", { name: "Show Log" }).click();
+  await page.getByRole("button", { name: "Show log" }).click();
   const log = page.getByRole("region", { name: "Log", exact: true });
   await expect(log).toContainText("install() rejected: NotAllowedError: Installation blocked");
   await expect(log).toContainText("install() returned false; availability: downloadable");
@@ -544,19 +552,22 @@ test("Log docks in the center on desktop and below Voice Assistant controls on m
   await page.setViewportSize({ width: 1280, height: 844 });
   await login(page, server);
   const assistant = page.locator("#voice-companion");
-  const toggle = assistant.getByRole("button", { name: "Show Log" });
+  const toggle = assistant.getByRole("button", { name: "Show log" });
   const log = page.getByRole("region", { name: "Log", exact: true });
   await expect(log).toHaveCount(0);
   if (!(await toggle.isVisible())) await page.getByRole("button", { name: "Expand Voice Assistant" }).click();
   await expect(toggle).toHaveAttribute("aria-expanded", "false");
   await capture(page, "log-1280-closed");
   await page.getByRole("switch", { name: "Power", checked: false }).click();
-  await expect(assistant.getByLabel("Conversation agent")).toBeEnabled();
+  await expect(page.getByRole("switch", {name: "Power", checked: true})).toBeVisible();
   await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
   await toggle.click();
   const close = log.getByRole("button", { name: "Close Log" });
   await expect(close).toBeFocused();
-  for (const button of [close, assistant.getByRole("button", { name: "Collapse Voice Assistant" })]) {
+  const hideToggle = assistant.getByRole("button", { name: "Hide log" });
+  await expect(hideToggle).toHaveAttribute("aria-expanded", "true");
+  await expect(hideToggle).toHaveAttribute("title", "Hide log");
+  for (const button of [hideToggle, close, assistant.getByRole("button", { name: "Collapse Voice Assistant" })]) {
     const icon = button.locator('svg[viewBox="0 0 16 16"][aria-hidden="true"]');
     await expect(icon).toHaveCSS("display", "block");
     const buttonBox = (await button.boundingBox())!;
@@ -649,8 +660,8 @@ test("Monitor reads local idle calibration only with permission and clears on mu
   await page.setViewportSize({ width: 1280, height: 844 });
   await login(page, server);
   await page.getByRole("switch", { name: "Power", checked: false }).click();
-  await expect(page.getByLabel("Conversation agent")).toBeEnabled();
-  await page.getByRole("button", { name: "Show Log" }).click();
+  await expect(page.getByRole("switch", {name: "Power", checked: true})).toBeVisible();
+  await page.getByRole("button", { name: "Show log" }).click();
   await page.getByRole("tab", { name: "Monitor" }).click();
   const monitor = page.getByRole("tabpanel", { name: "Monitor" });
   await expect(monitor.getByText("—")).toHaveCount(4);
@@ -758,6 +769,87 @@ test("Chat opens at the latest message and follows only near the bottom", async 
       await capture(page, `chat-${width}-${theme}`);
     }
   }
+});
+
+test("cold startup prewarms once, stays dark until hello, and reconnects silently", async ({ page, server }) => {
+  await page.addInitScript(() => {
+    const boot = { buffers: 0, starts: [] as number[] };
+    Object.assign(window, { boot });
+    const create = BaseAudioContext.prototype.createBuffer;
+    BaseAudioContext.prototype.createBuffer = function(channels, length, rate) {
+      if (length === 24000 && rate === 16000) boot.buffers++;
+      return create.call(this, channels, length, rate);
+    };
+    const start = AudioBufferSourceNode.prototype.start;
+    AudioBufferSourceNode.prototype.start = function(when, offset, duration) {
+      if (this.buffer?.length === 24000 && this.buffer.sampleRate === 16000)
+        boot.starts.push((when ?? 0) - this.context.currentTime);
+      if (duration !== undefined) start.call(this, when, offset, duration);
+      else if (offset !== undefined) start.call(this, when, offset);
+      else start.call(this, when);
+    };
+  });
+  let helloCount = 0;
+  let hello!: () => void;
+  let drop!: () => void;
+  let deny!: () => void;
+  await page.routeWebSocket(/\/device$/, ws => {
+    ws.onMessage(raw => {
+      if (typeof raw !== "string" || JSON.parse(raw).type !== "hello") return;
+      helloCount++;
+      hello = () => ws.send(JSON.stringify({ type: "hello" }));
+      drop = () => { void ws.close({ code: 1011 }); };
+      deny = () => ws.send(JSON.stringify({ type: "error", code: "UNAUTHORIZED", message: "Startup rejected" }));
+    });
+  });
+  await login(page, server);
+  const power = page.getByRole("switch", { name: "Power" });
+  const wheel = page.locator(".emulator-face");
+  const ring = wheel.locator(".emulator-ring canvas").first();
+  const lit = () => ring.evaluate((canvas: HTMLCanvasElement) => {
+    const pixels = canvas.getContext("2d")!.getImageData(0, 0, canvas.width, canvas.height).data;
+    return pixels.some((alpha, i) => i % 4 === 3 && alpha > 10);
+  });
+  const boot = () => page.evaluate(() => (window as unknown as { boot: { buffers: number; starts: number[] } }).boot);
+  await power.click();
+  await expect.poll(() => helloCount).toBe(1);
+  expect(await boot()).toEqual({ buffers: 1, starts: [] });
+  expect(await lit()).toBe(false);
+  const before = await wheel.boundingBox();
+  hello();
+  await expect.poll(async () => (await boot()).starts.length).toBe(1);
+  expect((await boot()).starts[0]).toBeGreaterThan(.02);
+  await expect.poll(lit).toBe(true);
+  const after = await wheel.boundingBox();
+  expect(after).toEqual(before);
+
+  drop();
+  await expect.poll(() => helloCount).toBe(2);
+  await expect.poll(lit).toBe(true); // Reconnect retains its red scan.
+  hello();
+  await expect.poll(lit).toBe(false);
+  expect((await boot()).starts).toHaveLength(1);
+
+  await power.click();
+  await expect(power).not.toBeChecked();
+  await power.click();
+  await expect.poll(() => helloCount).toBe(3);
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  hello();
+  await expect.poll(async () => (await boot()).starts.length).toBe(2);
+  // Allow the scheduled lead to elapse. Reduced motion still plays the cue,
+  // but must not paint any frames of the startup ripple.
+  await page.waitForTimeout(120);
+  expect(await lit()).toBe(false);
+
+  await power.click();
+  await expect(power).not.toBeChecked();
+  await power.click();
+  await expect.poll(() => helloCount).toBe(4);
+  deny();
+  await expect(page.getByText("Voice needs attention", { exact: true })).toBeVisible();
+  await expect.poll(lit).toBe(true);
+  expect((await boot()).starts).toHaveLength(2);
 });
 
 test("local sound effects stay off across reload without muting Pipeline voice", async ({ page, server }) => {

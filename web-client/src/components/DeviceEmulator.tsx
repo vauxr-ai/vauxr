@@ -24,6 +24,8 @@ const clickGapMs = 250;
 interface Props extends EmulatorWakeProps {
   state: VauxrState;
   bootAt: number | null;
+  coldStart?: boolean;
+  rtcStarting?: boolean;
   mode: VauxrMode;
   disabled: boolean;
   powered: boolean;
@@ -108,23 +110,20 @@ export default function DeviceEmulator(props: Props) {
   const cancelPress = (event: PointerEvent<HTMLButtonElement>) => {
     if (pending.current.pointer === event.pointerId) reset();
   };
-  const explicitGesture = (gesture: DeviceGesture) => {
-    reset();
-    emitGesture(gesture);
-  };
-  const label = props.state === VauxrState.CONNECTING && stopping ? "Cancel startup"
+  const label = (props.rtcStarting || props.state === VauxrState.CONNECTING) && stopping ? "Cancel startup"
     : props.state === VauxrState.PROCESSING ? "Cancel processing" :
     [VauxrState.SPEAKING, VauxrState.ANNOUNCING].includes(props.state) ? "Stop reply" :
     stopping ? "Stop listening" : "Wake device";
   const micLabel = props.micMuted ? "Unmute microphone" : "Mute microphone";
   const soundLabel = props.soundEffects ? "Disable sound effects" : "Enable sound effects";
-  const stateText = (props.state === VauxrState.LISTENING && props.mode === "live"
-    ? "Live listening" : stateLabel[props.state]) + (props.micMuted ? " · Mic muted" : "");
+  const stateText = props.rtcStarting && props.state === VauxrState.IDLE ? ""
+    : (props.state === VauxrState.LISTENING && props.mode === "live"
+      ? "Live listening" : stateLabel[props.state]) + (props.micMuted ? " · Mic muted" : "");
 
   return (
     <div className="voice-stage emulator-stage" data-state={props.state}>
       <div className="emulator-face">
-        <EmulatorRing controls={ring} state={props.state} mode={props.mode} powered={props.powered} muted={props.micMuted} bootAt={props.bootAt} />
+        <EmulatorRing controls={ring} state={props.state} mode={props.mode} powered={props.powered} muted={props.micMuted} bootAt={props.bootAt} coldStart={props.coldStart} />
         {props.pushToTalk && !stopping ? (
           <TalkButton emulatorFace disabled={props.disabled} active={false}
             onTalkStart={props.onStart} onTalkEnd={props.onEnd} />
@@ -167,16 +166,7 @@ export default function DeviceEmulator(props: Props) {
           <Icon name={props.soundEffects ? "music-note" : "music-note-off"} />
         </button>
       </div>
-      <details className="emulator-gestures" key={String(props.powered)} aria-hidden={!props.powered || undefined}>
-        <summary>Action gestures</summary>
-        <div>
-          <button type="button" onClick={() => explicitGesture("double_press")}>Double press</button>
-          <button type="button" onClick={() => explicitGesture("triple_press")}>Triple press</button>
-          <button type="button" onClick={() => explicitGesture("long_press")}>Long press</button>
-        </div>
-      </details>
-      <EmulatorWake wakeStatus={props.micMuted ? undefined : props.wakeStatus}
-        wakePack={props.micMuted ? undefined : props.wakePack} wakeSettings={props.wakeSettings} />
+      <EmulatorWake wakePack={props.micMuted ? undefined : props.wakePack} />
     </div>
   );
 }

@@ -98,6 +98,7 @@ export class VauxrClient {
       onControl: message => {
         if (message.type === "hello" && !this.authenticated) {
           this.realtime.setStandbyDuration(message.realtime?.taper?.t_idle2_ms);
+          this.realtime.setVadStopSeconds(message.realtime?.vad?.stop_secs);
           this.authenticated = true;
           this.reportVolume();
         }
@@ -196,7 +197,7 @@ export class VauxrClient {
     if (socket === "connecting") return VauxrState.CONNECTING;
     // Device WebSocket controls still arrive during Live; peer state wins while media is active.
     switch (this.realtime.state) {
-      case "connecting": return VauxrState.LISTENING;
+      case "connecting": return this.realtime.captureReady ? VauxrState.LISTENING : VauxrState.CONNECTING;
       case "listening": return VauxrState.LISTENING;
       case "follow-up": return VauxrState.FOLLOW_UP;
       case "playback": return VauxrState.ANNOUNCING;
