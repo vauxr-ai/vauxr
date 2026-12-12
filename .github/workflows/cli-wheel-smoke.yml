@@ -127,6 +127,8 @@ jobs:
     timeout-minutes: 15
     env:
       REALTIME_ENABLED: "0"
+      # Smoke-test the installed CLI without relying on the hosted runner's GUI session.
+      VAUXR_SERVICE_BACKEND: daemon
     steps:
       - name: Checkout
         uses: actions/checkout@v6
@@ -158,7 +160,11 @@ jobs:
           cd "${{ runner.temp }}"
           vauxr --help | grep -q "serve"
           vauxr | grep -q "up"
-          vauxr up --timeout 20
+          if ! vauxr up --timeout 20; then
+            vauxr status || true
+            vauxr logs -n 50 || true
+            exit 1
+          fi
           STATUS_OUT="$(vauxr status)"
           echo "$STATUS_OUT"
           echo "$STATUS_OUT" | grep -q "Service: running ("
@@ -177,7 +183,7 @@ jobs:
           test -d "$XDG_CONFIG_HOME/vauxr"
           test -d "$XDG_DATA_HOME/vauxr/data"
 
-      - name: Teardown service and LaunchAgent
+      - name: Teardown service
         if: always()
         run: |
           export XDG_CONFIG_HOME="$RUNNER_TEMP/vauxr-smoke/config"
@@ -187,4 +193,3 @@ jobs:
           if command -v vauxr >/dev/null 2>&1; then
             vauxr down || true
           fi
-          rm -f "$HOME/Library/LaunchAgents/ai.vauxr.plist"
