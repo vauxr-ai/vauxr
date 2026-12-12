@@ -7,10 +7,10 @@ from vauxr.auth.service import get_store
 from vauxr.auth.owner import OwnerAuth, OwnerError, configured_origin, environment_token, generate_token
 
 
-def main() -> None:
+def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description="Local owner console; run as the server OS account")
     parser.add_argument("command", choices=["generate-token", "claim", "recover"])
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     # Secrets must never enter redirected logs/files. No --force/stdout bypass.
     if not sys.stdout.isatty() or not sys.stdin.isatty():
         parser.exit(2, "An interactive private terminal is required; disable terminal/session recording.\n")

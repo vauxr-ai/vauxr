@@ -52,7 +52,7 @@ realtime = [
 ]
 
 [project.scripts]
-vauxr = "vauxr.server:main"
+vauxr = "vauxr.cli:main"
 vauxr-owner = "vauxr.auth.cli:main"
 
 [project.urls]
@@ -60,6 +60,9 @@ Homepage = "https://github.com/vauxr-ai/vauxr"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/vauxr"]
+
+[tool.hatch.build.hooks.custom]
+path = "src/vauxr/_hatch_build.py"
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
