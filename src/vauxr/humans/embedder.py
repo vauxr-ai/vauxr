@@ -1,4 +1,4 @@
-"""In-process CPU-only ONNX speaker embedder (WeSpeaker ResNet34-LM).
+"""In-process CPU-only ONNX human voiceprint embedder (WeSpeaker ResNet34-LM).
 
 Extracts 80-dim log-mel filterbank features in pure NumPy and runs inference
 via onnxruntime on CPU. Model weights (~25 MB) are cached under
@@ -22,7 +22,7 @@ from typing import Any, Protocol
 
 from vauxr.config import get_config
 
-log = logging.getLogger("vauxr.users.embedder")
+log = logging.getLogger("vauxr.humans.embedder")
 
 DEFAULT_MODEL_FILENAME = "wespeaker_en_voxceleb_resnet34_LM.onnx"
 DEFAULT_MODEL_URL = (
@@ -34,8 +34,8 @@ MAX_AUDIO_SECONDS = 15.0
 MIN_EMBED_SECONDS = 0.25
 
 
-class SpeakerEmbedder(Protocol):
-    """Protocol for in-process speaker embedding extractors."""
+class HumanEmbedder(Protocol):
+    """Protocol for in-process human voiceprint embedding extractors."""
 
     def is_ready(self) -> bool: ...
 
@@ -240,8 +240,8 @@ def extract_fbank(pcm16: bytes, sample_rate: int = TARGET_SAMPLE_RATE, n_mels: i
     return log_mel
 
 
-class OnnxSpeakerEmbedder:
-    """Thread-safe lazy-loading ONNX speaker embedder."""
+class OnnxHumanEmbedder:
+    """Thread-safe lazy-loading ONNX human voiceprint embedder."""
 
     def __init__(self, weights_path: Path | None = None, model_url: str | None = None) -> None:
         self._explicit_path = weights_path
@@ -370,17 +370,17 @@ class OnnxSpeakerEmbedder:
             return None
 
 
-_default_embedder: SpeakerEmbedder | None = None
+_default_embedder: HumanEmbedder | None = None
 
 
-def get_embedder() -> SpeakerEmbedder:
+def get_embedder() -> HumanEmbedder:
     global _default_embedder
     if _default_embedder is None:
-        _default_embedder = OnnxSpeakerEmbedder()
+        _default_embedder = OnnxHumanEmbedder()
     return _default_embedder
 
 
-def set_embedder(embedder: SpeakerEmbedder | None) -> None:
+def set_embedder(embedder: HumanEmbedder | None) -> None:
     """Override the process-wide embedder (primarily for tests)."""
     global _default_embedder
     _default_embedder = embedder

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type RefObject } from "react";
 import Modal from "./Modal";
 import Icon from "./Icon";
 import { encodePcm16ToWavBase64 } from "../hooks/wavEncoder";
-import type { ApiUser } from "../hooks/useUsers";
+import type { ApiHuman } from "../hooks/useHumans";
 
 export const ENROLL_PHRASES = [
   "Hey Vauxr, what is on my calendar today?",
@@ -15,7 +15,7 @@ const MIN_RECORD_MS = 1200;
 const MAX_RECORD_MS = 8000;
 
 interface Props {
-  human: ApiUser;
+  human: ApiHuman;
   returnFocus: RefObject<HTMLElement>;
   onClose: () => void;
   onSave: (samplesBase64: string[]) => Promise<void>;

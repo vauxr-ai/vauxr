@@ -97,14 +97,14 @@ class AgentServer:
         self._realtime_requests[request_id] = (conn, device_id, future)
         self._realtime_origins.append((request_id, conn, device_id))
         try:
-            from vauxr.users.tracker import get_tracker
+            from vauxr.humans.identifier import get_human_identifier
 
-            speaker_ctx = get_tracker().get_state(device_id).agent_payload()
+            human_ctx = get_human_identifier().get_state(device_id).agent_payload()
             frame = {"type": "agent.realtime.request", "requestId": request_id,
                      "deviceId": device_id, "session": session, "operation": operation,
                      "payload": payload or {},
-                     "speaker": speaker_ctx["speaker"],
-                     "active_speakers": speaker_ctx["active_speakers"]}
+                     "human": human_ctx["human"],
+                     "active_humans": human_ctx["active_humans"]}
             # Match Pipeline: reread committed display metadata on every request,
             # never derive identity or titles from hello labels or caller payloads.
             name = load_device_display_name(get_config().data_dir, device_id)
@@ -136,8 +136,8 @@ class AgentServer:
         text: str,
         *,
         listener: DeviceResponseListener | None = None,
-        speaker: dict[str, object] | str | None = None,
-        active_speakers: list[dict[str, object]] | None = None,
+        human: dict[str, object] | str | None = None,
+        active_humans: list[dict[str, object]] | None = None,
     ) -> bool:
         active = agent_registry.get_for_device(device_id)
         if active is None:
@@ -188,21 +188,21 @@ class AgentServer:
 
         # device_id comes from the authenticated device turn. Display metadata
         # must never replace it in sessions, response listeners or routing.
-        if speaker is None or active_speakers is None:
-            from vauxr.users.tracker import get_tracker
+        if human is None or active_humans is None:
+            from vauxr.humans.identifier import get_human_identifier
 
-            speaker_ctx = get_tracker().get_state(device_id).agent_payload()
-            if speaker is None:
-                speaker = speaker_ctx["speaker"]
-            if active_speakers is None:
-                active_speakers = speaker_ctx["active_speakers"]  # type: ignore[assignment]
+            human_ctx = get_human_identifier().get_state(device_id).agent_payload()
+            if human is None:
+                human = human_ctx["human"]
+            if active_humans is None:
+                active_humans = human_ctx["active_humans"]  # type: ignore[assignment]
         frame: dict[str, Any] = {
             "type": "agent.transcript",
             "deviceId": device_id,
             "sessionKey": f"vauxr:{device_id}",
             "text": text,
-            "speaker": speaker,
-            "active_speakers": active_speakers,
+            "human": human,
+            "active_humans": active_humans,
         }
         name = load_device_display_name(get_config().data_dir, device_id)
         if name is not None:

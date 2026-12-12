@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { useUsers, type ApiUser } from "../hooks/useUsers";
+import { useHumans, type ApiHuman } from "../hooks/useHumans";
 import Icon from "./Icon";
 import Modal from "./Modal";
 import RefreshButton from "./RefreshButton";
@@ -48,8 +48,8 @@ export default function HumansPanel({
 }: {
   refreshVersion?: number;
 }) {
-  const api = useUsers();
-  const [humans, setHumans] = useState<ApiUser[]>([]);
+  const api = useHumans();
+  const [humans, setHumans] = useState<ApiHuman[]>([]);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -78,7 +78,7 @@ export default function HumansPanel({
 
   const refresh = async () => {
     try {
-      setHumans(await api.listUsers());
+      setHumans(await api.listHumans());
       setError("");
     } catch {
       setError("Unable to load humans. Try refreshing.");
@@ -127,7 +127,7 @@ export default function HumansPanel({
     setAvatarBusy(true);
     setAvatarError("");
     try {
-      const meta = await api.uploadUserAvatar(selected.id, file);
+      const meta = await api.uploadHumanAvatar(selected.id, file);
       setHumans((current) =>
         current.map((h) => (h.id === selected.id ? { ...h, ...meta } : h)),
       );
@@ -145,7 +145,7 @@ export default function HumansPanel({
     setAvatarBusy(true);
     setAvatarError("");
     try {
-      await api.deleteUserAvatar(selected.id);
+      await api.deleteHumanAvatar(selected.id);
       setHumans((current) =>
         current.map((h) =>
           h.id === selected.id
@@ -192,7 +192,7 @@ export default function HumansPanel({
             <Icon name="users" size={32} />
             <h3>No humans yet</h3>
             <p>
-              Add a human profile and enroll a voiceprint to enable speaker recognition.
+              Add a human profile and enroll a voiceprint to enable voice identification.
             </p>
           </div>
         ) : (
@@ -232,7 +232,7 @@ export default function HumansPanel({
                           setError("");
                           setSaved("");
                           try {
-                            const renamed = await api.renameUser(
+                            const renamed = await api.renameHuman(
                               selected.id,
                               nameDraft.trim(),
                             );
@@ -568,7 +568,7 @@ export default function HumansPanel({
                 setDeleting(true);
                 setDeleteError("");
                 try {
-                  await api.deleteUser(deletingHuman.id);
+                  await api.deleteHuman(deletingHuman.id);
                   await refresh();
                   setDeleteId("");
                   setSelectedId("");

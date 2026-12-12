@@ -1,9 +1,9 @@
-"""Non-blocking parallel speaker ID audio taps for WebRTC Pipeline and Live sessions.
+"""Non-blocking parallel human identification audio taps for WebRTC Pipeline and Live sessions.
 
 Buffers *contiguous* PCM once speech begins (only trimming leading silence before
 the first speech frame — never dropping quiet syllables mid-speech). Runs an early
 identification pass at ~1.0s of buffered speech plus a refinement pass at ~2.5s or
-turn end so the Voice Assistant speaker indicator updates in ~1 second.
+turn end so the Voice Assistant human indicator updates in ~1 second.
 """
 
 from __future__ import annotations
@@ -15,9 +15,13 @@ import struct
 from collections.abc import Awaitable, Callable
 from typing import Any
 
-from vauxr.users.tracker import MAX_TAP_DURATION_S, MIN_LATCH_DURATION_S, get_tracker
+from vauxr.humans.identifier import (
+    MAX_TAP_DURATION_S,
+    MIN_LATCH_DURATION_S,
+    get_human_identifier,
+)
 
-log = logging.getLogger("vauxr.realtime.speaker_tap")
+log = logging.getLogger("vauxr.realtime.human_tap")
 
 SendControlFn = Callable[[dict[str, Any]], Awaitable[bool]]
 
@@ -118,12 +122,14 @@ class _ContiguousSpeechTap:
                 except Exception:  # noqa: BLE001
                     pass
             try:
-                result = await asyncio.to_thread(get_tracker().identify_pcm, self._device_id, pcm, sample_rate)
+                result = await asyncio.to_thread(
+                    get_human_identifier().identify_pcm, self._device_id, pcm, sample_rate
+                )
                 await self._send_control(result.control_event())
             except asyncio.CancelledError:
                 raise
             except Exception as err:  # noqa: BLE001
-                log.debug("Speaker ID skipped for %s: %s", self._device_id, err)
+                log.debug("Human ID skipped for %s: %s", self._device_id, err)
 
         try:
             self._task = asyncio.create_task(_run())
@@ -131,14 +137,14 @@ class _ContiguousSpeechTap:
             pass
 
 
-class LiveSpeakerTap(_ContiguousSpeechTap):
+class LiveHumanTap(_ContiguousSpeechTap):
     """Tap contiguous user speech PCM in Live WebRTC mode in parallel."""
 
     def __init__(self, device_id: str, send_control: SendControlFn) -> None:
         super().__init__(device_id, send_control, trim_leading_silence=True)
 
 
-def make_pipeline_speaker_tap(device_id: str, send_control: SendControlFn) -> Any:
+def make_pipeline_human_tap(device_id: str, send_control: SendControlFn) -> Any:
     """Create a Pipecat FrameProcessor that taps contiguous VAD speech with early ~1.0s + refinement passes."""
     from pipecat.frames.frames import (
         CancelFrame,
@@ -150,7 +156,7 @@ def make_pipeline_speaker_tap(device_id: str, send_control: SendControlFn) -> An
     )
     from pipecat.processors.frame_processor import FrameDirection, FrameProcessor
 
-    class _PipelineSpeakerTap(FrameProcessor):
+    class _PipelineHumanTap(FrameProcessor):
         def __init__(self) -> None:
             super().__init__()
             self._collecting = False
@@ -171,4 +177,4 @@ def make_pipeline_speaker_tap(device_id: str, send_control: SendControlFn) -> An
                 self._tap.close()
             await self.push_frame(frame, direction)
 
-    return _PipelineSpeakerTap()
+    return _PipelineHumanTap()

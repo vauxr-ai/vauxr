@@ -1,6 +1,6 @@
 import AgentAvatar from "./AgentAvatar";
 import HumanAvatar from "./HumanAvatar";
-import type { IdentifiedSpeaker } from "../hooks/useUsers";
+import type { IdentifiedHuman } from "../hooks/useHumans";
 import { useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import CloseButton from "./CloseButton";
 
@@ -10,7 +10,7 @@ interface Props {
   route: string;
   closeRef?: RefObject<HTMLButtonElement>;
   avatar?: {url?: string; revision?: string};
-  speaker?: IdentifiedSpeaker | null;
+  human?: IdentifiedHuman | null;
   state: string;
   connection: ReactNode | ((powerSlot: HTMLDivElement | null) => ReactNode);
   children: ReactNode;
@@ -26,7 +26,7 @@ export default function Assistant({
   route,
   closeRef,
   avatar,
-  speaker,
+  human,
   state,
   connection,
   children,
@@ -156,14 +156,14 @@ export default function Assistant({
           <div className="companion-heading">
             <span className="eyebrow">Voice Assistant</span>
             <div className="companion-route">{avatar && <AgentAvatar {...avatar}/>}<h2>{route}</h2></div>
-            <div className="companion-speaker-slot" aria-live="polite">
-              {speaker ? (
-                <span className="companion-speaker-badge" title={speaker.name}>
-                  <HumanAvatar url={speaker.avatar_url} revision={speaker.avatar_revision} size={14} className="companion-speaker-avatar" />
-                  <span className="companion-speaker-name">{speaker.name}</span>
+            <div className="companion-human-slot" aria-live="polite">
+              {human ? (
+                <span className="companion-human-badge" title={human.name}>
+                  <HumanAvatar url={human.avatar_url} revision={human.avatar_revision} size={14} className="companion-human-avatar" />
+                  <span className="companion-human-name">{human.name}</span>
                 </span>
               ) : (
-                <span className="companion-speaker-placeholder" aria-hidden="true" />
+                <span className="companion-human-placeholder" aria-hidden="true" />
               )}
             </div>
             <p role="status" className="voice-status-line" title={state}>{state}</p>

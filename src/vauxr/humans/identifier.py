@@ -1,11 +1,13 @@
-"""3-zone confidence speaker identification and per-device multi-speaker sticky state.
+"""3-zone confidence human identification and per-device sticky state.
 
 3-zone confidence rules (calibrated for WeSpeaker ResNet34-LM over WebRTC Opus):
-  - confidence >= 0.52 on >= 1.0s speech (and runner-up margin >= 0.08 when 2+ users
-    are enrolled) -> latch speaker
+  - confidence >= 0.52 on >= 1.0s speech (and runner-up margin >= 0.08 when 2+ humans
+    are enrolled) -> latch human
   - duration < 1.0s, 0.35 <= confidence < 0.52, or ambiguous runner-up margin ->
-    hold active sticky speaker mid-conversation, or "unknown" on cold wake
-  - confidence < 0.35 on >= 2.0s speech -> "unknown" (clears latched speaker)
+    hold active sticky human mid-conversation, or "unknown" on cold wake
+  - confidence < 0.35 on >= 2.0s speech -> "unknown" (clears latched human)
+  - sticky state expires after 180s (3 minutes) since last heard, or immediately on
+    Standby / disconnect.
 """
 
 from __future__ import annotations
@@ -19,16 +21,16 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 
-from vauxr.users import avatars
-from vauxr.users import store as user_store
-from vauxr.users.embedder import (
+from vauxr.humans import avatars
+from vauxr.humans import store as human_store
+from vauxr.humans.embedder import (
     TARGET_SAMPLE_RATE,
-    SpeakerEmbedder,
+    HumanEmbedder,
     get_embedder,
     pcm16_duration_seconds,
 )
 
-log = logging.getLogger("vauxr.users.tracker")
+log = logging.getLogger("vauxr.humans.identifier")
 
 LATCH_CONFIDENCE = 0.52
 HOLD_CONFIDENCE = 0.35
@@ -39,11 +41,10 @@ MAX_TAP_DURATION_S = 3.0
 STICKY_WINDOW_S = 180.0
 
 _LEADING_SILENCE_RMS = 200.0
-_LEADING_FRAME_BYTES = 640  # 20 ms @ 16 kHz mono int16
 
 
 @dataclass(frozen=True)
-class IdentifiedSpeaker:
+class IdentifiedHuman:
     id: str
     name: str
     confidence: float
@@ -74,7 +75,7 @@ class IdentifiedSpeaker:
 
 
 @dataclass(frozen=True)
-class ActiveSpeaker:
+class ActiveHuman:
     id: str
     name: str
     last_heard_at: str
@@ -95,29 +96,34 @@ class ActiveSpeaker:
 
 @dataclass
 class _DeviceConversationState:
-    current_speaker: IdentifiedSpeaker | None = None
+    current_human: IdentifiedHuman | None = None
     current_heard_at: float = 0.0
-    active_speakers: dict[str, ActiveSpeaker] = field(default_factory=dict)
+    active_humans: dict[str, ActiveHuman] = field(default_factory=dict)
     active_heard_at: dict[str, float] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
 class IdentificationResult:
-    speaker: IdentifiedSpeaker | None
-    active_speakers: tuple[ActiveSpeaker, ...]
+    human: IdentifiedHuman | None
+    active_humans: tuple[ActiveHuman, ...]
 
     def agent_payload(self) -> dict[str, object]:
         return {
-            "speaker": self.speaker.agent_dict() if self.speaker is not None else "unknown",
-            "active_speakers": [s.to_dict() for s in self.active_speakers],
+            "human": self.human.agent_dict() if self.human is not None else "unknown",
+            "active_humans": [h.to_dict() for h in self.active_humans],
         }
 
     def control_event(self) -> dict[str, object]:
         return {
-            "type": "speaker.identified",
-            "speaker": self.speaker.control_dict() if self.speaker is not None else "unknown",
-            "active_speakers": [s.to_dict() for s in self.active_speakers],
+            "type": "human.identified",
+            "human": self.human.control_dict() if self.human is not None else "unknown",
+            "active_humans": [h.to_dict() for h in self.active_humans],
         }
+
+
+def cleared_control_event() -> dict[str, object]:
+    """Control event clearing any displayed human on the device/browser."""
+    return {"type": "human.identified", "human": "unknown", "active_humans": []}
 
 
 def cosine_similarity(a: tuple[float, ...] | list[float], b: tuple[float, ...] | list[float]) -> float:
@@ -135,7 +141,7 @@ def cosine_similarity(a: tuple[float, ...] | list[float], b: tuple[float, ...] |
     return max(-1.0, min(1.0, dot / math.sqrt(norm_a * norm_b)))
 
 
-def _user_best_score(embedding: list[float], voiceprints: tuple[tuple[float, ...], ...]) -> float:
+def _human_best_score(embedding: list[float], voiceprints: tuple[tuple[float, ...], ...]) -> float:
     if not voiceprints:
         return 0.0
     best = max(cosine_similarity(embedding, vp) for vp in voiceprints)
@@ -147,17 +153,12 @@ def _user_best_score(embedding: list[float], voiceprints: tuple[tuple[float, ...
     return best
 
 
-def cleared_control_event() -> dict[str, object]:
-    """Control event clearing any displayed speaker on the device/browser."""
-    return {"type": "speaker.identified", "speaker": "unknown", "active_speakers": []}
-
-
-class SpeakerTracker:
-    """In-memory per-device multi-speaker sticky state & 3-zone classifier."""
+class HumanIdentifier:
+    """In-memory per-device multi-human sticky state & 3-zone classifier."""
 
     def __init__(
         self,
-        embedder: SpeakerEmbedder | None = None,
+        embedder: HumanEmbedder | None = None,
         *,
         clock: Callable[[], float] | None = None,
         sticky_window_s: float = STICKY_WINDOW_S,
@@ -168,24 +169,24 @@ class SpeakerTracker:
         self._lock = threading.Lock()
         self._devices: dict[str, _DeviceConversationState] = {}
 
-    def _get_embedder(self) -> SpeakerEmbedder:
+    def _get_embedder(self) -> HumanEmbedder:
         return self._embedder if self._embedder is not None else get_embedder()
 
     def _prune_expired(self, state: _DeviceConversationState, now: float) -> None:
-        if state.current_speaker is not None and (now - state.current_heard_at) >= self._sticky_window_s:
-            state.current_speaker = None
+        if state.current_human is not None and (now - state.current_heard_at) >= self._sticky_window_s:
+            state.current_human = None
             state.current_heard_at = 0.0
         expired = [
-            uid for uid, heard_at in state.active_heard_at.items()
+            hid for hid, heard_at in state.active_heard_at.items()
             if (now - heard_at) >= self._sticky_window_s
         ]
-        for uid in expired:
-            state.active_heard_at.pop(uid, None)
-            state.active_speakers.pop(uid, None)
+        for hid in expired:
+            state.active_heard_at.pop(hid, None)
+            state.active_humans.pop(hid, None)
 
-    def _ordered_active(self, state: _DeviceConversationState) -> tuple[ActiveSpeaker, ...]:
+    def _ordered_active(self, state: _DeviceConversationState) -> tuple[ActiveHuman, ...]:
         return tuple(
-            sorted(state.active_speakers.values(), key=lambda s: s.last_heard_at, reverse=True)
+            sorted(state.active_humans.values(), key=lambda h: h.last_heard_at, reverse=True)
         )
 
     def get_state(self, device_id: str) -> IdentificationResult:
@@ -193,26 +194,26 @@ class SpeakerTracker:
         with self._lock:
             state = self._devices.get(device_id)
             if state is None:
-                return IdentificationResult(speaker=None, active_speakers=())
+                return IdentificationResult(human=None, active_humans=())
             self._prune_expired(state, now)
             return IdentificationResult(
-                speaker=state.current_speaker,
-                active_speakers=self._ordered_active(state),
+                human=state.current_human,
+                active_humans=self._ordered_active(state),
             )
 
     def reset_device(self, device_id: str) -> None:
         with self._lock:
             self._devices.pop(device_id, None)
 
-    def remove_user(self, user_id: str) -> None:
-        """Drop a deleted or cleared user from all active device states."""
+    def remove_human(self, human_id: str) -> None:
+        """Drop a deleted or cleared human from all active device states."""
         with self._lock:
             for state in self._devices.values():
-                if state.current_speaker and state.current_speaker.id == user_id:
-                    state.current_speaker = None
+                if state.current_human and state.current_human.id == human_id:
+                    state.current_human = None
                     state.current_heard_at = 0.0
-                state.active_speakers.pop(user_id, None)
-                state.active_heard_at.pop(user_id, None)
+                state.active_humans.pop(human_id, None)
+                state.active_heard_at.pop(human_id, None)
 
     def identify_pcm(
         self,
@@ -222,17 +223,17 @@ class SpeakerTracker:
         *,
         cold_wake: bool = False,
     ) -> IdentificationResult:
-        """Identify speaker from up to 3s of contiguous PCM16 speech and update sticky state."""
-        enrolled = [u for u in user_store.get_all() if u.has_voiceprint]
+        """Identify human from up to 3s of contiguous PCM16 speech and update sticky state."""
+        enrolled = [h for h in human_store.get_all() if h.has_voiceprint]
         if not enrolled:
             log.info(
-                "speaker_id: device=%s dur=%.2fs best=none score=0.000 runner_up=none zone=no_enrolled",
+                "human_id: device=%s dur=%.2fs best=none score=0.000 runner_up=none zone=no_enrolled",
                 device_id,
                 pcm16_duration_seconds(pcm16, sample_rate),
             )
             if cold_wake:
                 self.reset_device(device_id)
-                return IdentificationResult(speaker=None, active_speakers=())
+                return IdentificationResult(human=None, active_humans=())
             return self.get_state(device_id)
 
         max_bytes = int(MAX_TAP_DURATION_S * sample_rate) * 2
@@ -242,13 +243,13 @@ class SpeakerTracker:
         embedder = self._get_embedder()
         if not embedder.is_ready():
             log.info(
-                "speaker_id: device=%s dur=%.2fs best=none score=0.000 runner_up=none zone=model_not_ready",
+                "human_id: device=%s dur=%.2fs best=none score=0.000 runner_up=none zone=model_not_ready",
                 device_id,
                 duration_s,
             )
             if cold_wake:
                 self.reset_device(device_id)
-                return IdentificationResult(speaker=None, active_speakers=())
+                return IdentificationResult(human=None, active_humans=())
             return self.get_state(device_id)
 
         embedding = (
@@ -257,32 +258,32 @@ class SpeakerTracker:
             else None
         )
 
-        scored: list[tuple[float, user_store.User]] = []
+        scored: list[tuple[float, human_store.Human]] = []
         if embedding is not None:
-            for user in enrolled:
-                scored.append((_user_best_score(embedding, user.voiceprints), user))
+            for human in enrolled:
+                scored.append((_human_best_score(embedding, human.voiceprints), human))
             scored.sort(key=lambda item: item[0], reverse=True)
 
-        best_user = scored[0][1] if scored else None
+        best_human = scored[0][1] if scored else None
         best_score = scored[0][0] if scored else 0.0
-        runner_up_user = scored[1][1] if len(scored) > 1 else None
+        runner_up_human = scored[1][1] if len(scored) > 1 else None
         runner_up_score = scored[1][0] if len(scored) > 1 else None
 
         return self.apply_observation(
             device_id,
-            matched_user=best_user,
+            matched_human=best_human,
             confidence=best_score,
             duration_s=duration_s,
             cold_wake=cold_wake,
             runner_up_confidence=runner_up_score,
-            runner_up_name=runner_up_user.name if runner_up_user is not None else None,
+            runner_up_name=runner_up_human.name if runner_up_human is not None else None,
         )
 
     def apply_observation(
         self,
         device_id: str,
         *,
-        matched_user: user_store.User | None,
+        matched_human: human_store.Human | None,
         confidence: float,
         duration_s: float,
         cold_wake: bool = False,
@@ -291,7 +292,7 @@ class SpeakerTracker:
     ) -> IdentificationResult:
         """Apply the 3-zone confidence decision and update per-device sticky state."""
         now_iso = datetime.now(tz=UTC).isoformat().replace("+00:00", "Z")
-        best_label = matched_user.name if matched_user is not None else "none"
+        best_label = matched_human.name if matched_human is not None else "none"
         runner_label = (
             f"{runner_up_name}:{runner_up_confidence:.3f}"
             if runner_up_confidence is not None and runner_up_name
@@ -311,36 +312,36 @@ class SpeakerTracker:
                 state = self._devices.setdefault(device_id, _DeviceConversationState())
                 self._prune_expired(state, now_mono)
 
-            # Zone 1: Sufficient speech + high confidence + runner-up margin -> latch speaker
+            # Zone 1: Sufficient speech + high confidence + runner-up margin -> latch human
             if (
-                matched_user is not None
+                matched_human is not None
                 and duration_s >= MIN_LATCH_DURATION_S
                 and confidence >= LATCH_CONFIDENCE
                 and margin_ok
             ):
-                meta = avatars.metadata(matched_user.id)
+                meta = avatars.metadata(matched_human.id)
                 avatar_url = meta.get("avatar_url")
                 avatar_rev = meta.get("avatar_revision")
-                identified = IdentifiedSpeaker(
-                    id=matched_user.id,
-                    name=matched_user.name,
+                identified = IdentifiedHuman(
+                    id=matched_human.id,
+                    name=matched_human.name,
                     confidence=confidence,
                     sticky=False,
                     avatar_url=avatar_url,
                     avatar_revision=avatar_rev,
                 )
-                state.current_speaker = identified
+                state.current_human = identified
                 state.current_heard_at = now_mono
-                state.active_speakers[matched_user.id] = ActiveSpeaker(
-                    id=matched_user.id,
-                    name=matched_user.name,
+                state.active_humans[matched_human.id] = ActiveHuman(
+                    id=matched_human.id,
+                    name=matched_human.name,
                     avatar_url=avatar_url,
                     last_heard_at=now_iso,
                     confidence=confidence,
                 )
-                state.active_heard_at[matched_user.id] = now_mono
+                state.active_heard_at[matched_human.id] = now_mono
                 log.info(
-                    "speaker_id: device=%s dur=%.2fs best=%s score=%.3f runner_up=%s zone=latch",
+                    "human_id: device=%s dur=%.2fs best=%s score=%.3f runner_up=%s zone=latch",
                     device_id,
                     duration_s,
                     best_label,
@@ -348,16 +349,16 @@ class SpeakerTracker:
                     runner_label,
                 )
                 return IdentificationResult(
-                    speaker=identified,
-                    active_speakers=self._ordered_active(state),
+                    human=identified,
+                    active_humans=self._ordered_active(state),
                 )
 
             # Zone 3: Low confidence on >= 2.0s speech -> unknown
             if duration_s >= MIN_REJECT_DURATION_S and confidence < HOLD_CONFIDENCE:
-                state.current_speaker = None
+                state.current_human = None
                 state.current_heard_at = 0.0
                 log.info(
-                    "speaker_id: device=%s dur=%.2fs best=%s score=%.3f runner_up=%s zone=reject_unknown",
+                    "human_id: device=%s dur=%.2fs best=%s score=%.3f runner_up=%s zone=reject_unknown",
                     device_id,
                     duration_s,
                     best_label,
@@ -365,19 +366,19 @@ class SpeakerTracker:
                     runner_label,
                 )
                 return IdentificationResult(
-                    speaker=None,
-                    active_speakers=self._ordered_active(state),
+                    human=None,
+                    active_humans=self._ordered_active(state),
                 )
 
             # Zone 2: Short clip (< 1.0s), medium confidence (0.35-0.52), ambiguous
             # runner-up margin, or low confidence on < 2.0s -> hold active sticky
-            # speaker mid-conversation, or unknown on cold wake.
-            if not cold_wake and state.current_speaker is not None:
-                prev = state.current_speaker
-                fresh = user_store.get_by_id(prev.id)
+            # human mid-conversation, or unknown on cold wake.
+            if not cold_wake and state.current_human is not None:
+                prev = state.current_human
+                fresh = human_store.get_by_id(prev.id)
                 if fresh is not None:
                     meta = avatars.metadata(fresh.id)
-                    held = IdentifiedSpeaker(
+                    held = IdentifiedHuman(
                         id=fresh.id,
                         name=fresh.name,
                         confidence=prev.confidence,
@@ -385,9 +386,9 @@ class SpeakerTracker:
                         avatar_url=meta.get("avatar_url"),
                         avatar_revision=meta.get("avatar_revision"),
                     )
-                    state.current_speaker = held
+                    state.current_human = held
                     log.info(
-                        "speaker_id: device=%s dur=%.2fs best=%s score=%.3f runner_up=%s zone=hold_sticky(%s)",
+                        "human_id: device=%s dur=%.2fs best=%s score=%.3f runner_up=%s zone=hold_sticky(%s)",
                         device_id,
                         duration_s,
                         best_label,
@@ -396,13 +397,14 @@ class SpeakerTracker:
                         held.name,
                     )
                     return IdentificationResult(
-                        speaker=held,
-                        active_speakers=self._ordered_active(state),
+                        human=held,
+                        active_humans=self._ordered_active(state),
                     )
-                state.current_speaker = None
+                state.current_human = None
+                state.current_heard_at = 0.0
 
             log.info(
-                "speaker_id: device=%s dur=%.2fs best=%s score=%.3f runner_up=%s zone=hold_unknown",
+                "human_id: device=%s dur=%.2fs best=%s score=%.3f runner_up=%s zone=hold_unknown",
                 device_id,
                 duration_s,
                 best_label,
@@ -410,24 +412,24 @@ class SpeakerTracker:
                 runner_label,
             )
             return IdentificationResult(
-                speaker=None,
-                active_speakers=self._ordered_active(state),
+                human=None,
+                active_humans=self._ordered_active(state),
             )
 
 
-_tracker: SpeakerTracker | None = None
+_identifier: HumanIdentifier | None = None
 
 
-def get_tracker() -> SpeakerTracker:
-    global _tracker
-    if _tracker is None:
-        _tracker = SpeakerTracker()
-    return _tracker
+def get_human_identifier() -> HumanIdentifier:
+    global _identifier
+    if _identifier is None:
+        _identifier = HumanIdentifier()
+    return _identifier
 
 
-def reset_tracker() -> None:
-    global _tracker
-    _tracker = None
+def reset_human_identifier() -> None:
+    global _identifier
+    _identifier = None
 
 
 def _pcm16_rms(pcm: bytes) -> float:
@@ -450,7 +452,6 @@ def select_speech_pcm(audio_chunks: list[bytes], sample_rate: int = TARGET_SAMPL
     if not raw:
         return b""
     max_bytes = int(MAX_TAP_DURATION_S * sample_rate) * 2
-    # Trim only leading silence before first voiced frame; never splice out mid-speech frames.
     start = 0
     frame_bytes = max(2, int(0.02 * sample_rate) * 2)
     while start + frame_bytes <= len(raw):

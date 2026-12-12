@@ -29,7 +29,7 @@ import AgentsPanel from "./components/AgentsPanel";
 import AddAgent from "./components/AddAgent";
 import HumansPanel from "./components/HumansPanel";
 import AddHuman from "./components/AddHuman";
-import type { IdentifiedSpeaker } from "./hooks/useUsers";
+import type { IdentifiedHuman } from "./hooks/useHumans";
 import DevicesPanel from "./components/DevicesPanel";
 import SettingsPanel from "./components/SettingsPanel";
 import { useWebSocket } from "./hooks/useWebSocket";
@@ -78,7 +78,7 @@ function subscribeMobileWorkspace(notify: () => void) {
 function OwnerApp() {
   const [agentsRefreshVersion, setAgentsRefreshVersion] = useState(0);
   const [humansRefreshVersion, setHumansRefreshVersion] = useState(0);
-  const [identifiedSpeaker, setIdentifiedSpeaker] = useState<IdentifiedSpeaker | null>(null);
+  const [identifiedHuman, setIdentifiedHuman] = useState<IdentifiedHuman | null>(null);
   const [settingsDirty, setSettingsDirty] = useState(false);
   const [activeSection, setActiveSection] = useState<SectionId>("agents");
   const [companionOpen, setCompanionOpen] = useState(false);
@@ -167,7 +167,7 @@ function OwnerApp() {
   const offerUrl = useRef<string | undefined | null>(undefined);
 
   const [deviceId, setDeviceId] = useState("");
-  useEffect(() => { setPipelineChat([]); setIdentifiedSpeaker(null); }, [deviceId]);
+  useEffect(() => { setPipelineChat([]); setIdentifiedHuman(null); }, [deviceId]);
 
   const [voice, setVoice] = useState(DEFAULT_VOICE);
   const voiceRef = useRef(voice);
@@ -322,12 +322,12 @@ function OwnerApp() {
     if (message.type === "hello") {
       offerUrl.current = resolveOfferUrl(message.realtime?.offer_url, window.location.origin);
       bootHello.current = true;
-    } else if (message.type === "speaker.identified") {
-      const spk = message.speaker;
-      if (spk && typeof spk === "object" && typeof (spk as { id?: unknown }).id === "string" && typeof (spk as { name?: unknown }).name === "string") {
-        setIdentifiedSpeaker(spk as IdentifiedSpeaker);
+    } else if (message.type === "human.identified") {
+      const hum = message.human;
+      if (hum && typeof hum === "object" && typeof (hum as { id?: unknown }).id === "string" && typeof (hum as { name?: unknown }).name === "string") {
+        setIdentifiedHuman(hum as IdentifiedHuman);
       } else {
-        setIdentifiedSpeaker(null);
+        setIdentifiedHuman(null);
       }
     } else if (message.type === "transcript.reply") {
       if (!isLive && typeof message.text === "string") appendPipelineChat("assistant", message.text);
@@ -821,7 +821,7 @@ function OwnerApp() {
   const liveState = realtime.state;
   useEffect(() => {
     if (!isConnected || liveState === "standby") {
-      setIdentifiedSpeaker(null);
+      setIdentifiedHuman(null);
     }
   }, [isConnected, liveState]);
   const rtcStarting = usesRtc && (liveState === "connecting" || liveState === "mic-permission");
@@ -948,7 +948,7 @@ function OwnerApp() {
           closeRef={companionClose}
           route={route.name}
           avatar={route.id ? {url: route.avatar_url, revision: route.avatar_revision} : undefined}
-          speaker={isConnected && realtime.state !== "standby" ? identifiedSpeaker : null}
+          human={isConnected && realtime.state !== "standby" ? identifiedHuman : null}
           state={chatOnly ? "Chat-only · Voice unavailable" : voiceStatus}
           connection={powerSlot => (
             <ConfigPanel
@@ -964,7 +964,7 @@ function OwnerApp() {
                   bootPending.current = false;
                   bootAttempt.current?.abort();
                   setBootAt(null);
-                  setIdentifiedSpeaker(null);
+                  setIdentifiedHuman(null);
                 }
                 setPowerRequested(on);
               }}

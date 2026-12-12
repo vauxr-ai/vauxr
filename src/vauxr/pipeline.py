@@ -101,9 +101,9 @@ async def _send_binary(ws: Any, device_id: str, msg_type: int, payload: bytes) -
 
 async def _send_audio_end(ws: Any, follow_up: bool, *, device_id: str | None = None) -> None:
     if not follow_up and device_id:
-        from vauxr.users.tracker import get_tracker
+        from vauxr.humans.identifier import get_human_identifier
 
-        get_tracker().reset_device(device_id)
+        get_human_identifier().reset_device(device_id)
     await _send_json(ws, {"type": "audio.end", "follow_up": follow_up})
 
 
@@ -390,17 +390,17 @@ async def _route_via_agent(
         await queue.done()
 
 
-async def _identify_turn_speaker(device_id: str, audio_chunks: list[bytes]) -> dict[str, object] | None:
-    from vauxr.users.tracker import get_tracker, select_speech_pcm
+async def _identify_turn_human(device_id: str, audio_chunks: list[bytes]) -> dict[str, object] | None:
+    from vauxr.humans.identifier import get_human_identifier, select_speech_pcm
 
     pcm = select_speech_pcm(audio_chunks)
     if not pcm:
         return None
     try:
-        result = await asyncio.to_thread(get_tracker().identify_pcm, device_id, pcm)
+        result = await asyncio.to_thread(get_human_identifier().identify_pcm, device_id, pcm)
         return result.control_event()
     except Exception as err:  # noqa: BLE001
-        log.debug("Speaker identification skipped for %s: %s", device_id, err)
+        log.debug("Human identification skipped for %s: %s", device_id, err)
         return None
 
 
@@ -415,7 +415,7 @@ async def run_voice_turn(
     *,
     selection: Selection | None = None,
 ) -> None:
-    """Drive a full voice turn: parallel STT + speaker ID, route to active agent, TTS, audio.end."""
+    """Drive a full voice turn: parallel STT + human ID, route to active agent, TTS, audio.end."""
 
     if abort.is_set():
         return
@@ -425,8 +425,8 @@ async def run_voice_turn(
         stt_task = asyncio.create_task(
             transcribe(audio_chunks, backend=selection.stt, device_id=device_id)
         )
-        speaker_task = asyncio.create_task(_identify_turn_speaker(device_id, audio_chunks))
-        transcript_text, speaker_event = await asyncio.gather(stt_task, speaker_task)
+        human_task = asyncio.create_task(_identify_turn_human(device_id, audio_chunks))
+        transcript_text, human_event = await asyncio.gather(stt_task, human_task)
     except Exception as err:  # noqa: BLE001
         log.error("STT error for %s: %s", device_id, err)
         await _send_json(ws, {"type": "error", "code": "STT_ERROR", "message": str(err)})
@@ -435,8 +435,8 @@ async def run_voice_turn(
     if abort.is_set():
         return
 
-    if speaker_event is not None:
-        await _send_json(ws, speaker_event)
+    if human_event is not None:
+        await _send_json(ws, human_event)
 
     if not transcript_text or not transcript_text.strip():
         log.info("Empty transcript for %s — ending turn", device_id)

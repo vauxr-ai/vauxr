@@ -1,13 +1,13 @@
 import { useRef, useState } from "react";
 import Modal from "./Modal";
-import { useUsers, type ApiUser } from "../hooks/useUsers";
+import { useHumans, type ApiHuman } from "../hooks/useHumans";
 
 export default function AddHuman({
   onCreated,
 }: {
-  onCreated: (human: ApiUser) => Promise<void> | void;
+  onCreated: (human: ApiHuman) => Promise<void> | void;
 }) {
-  const api = useUsers();
+  const api = useHumans();
   const trigger = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
   const [name, setName] = useState("");
@@ -21,7 +21,7 @@ export default function AddHuman({
     setBusy(true);
     setError("");
     try {
-      const created = await api.createUser(trimmed);
+      const created = await api.createHuman(trimmed);
       setName("");
       setOpen(false);
       await onCreated(created);

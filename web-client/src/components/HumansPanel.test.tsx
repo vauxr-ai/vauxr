@@ -4,16 +4,16 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import HumansPanel from "./HumansPanel";
 import Assistant from "./Assistant";
 
-const mockUsers = [
+const mockHumans = [
   {
-    id: "usr_1",
+    id: "hum_1",
     name: "Alex",
     created_at: "2026-01-01T00:00:00Z",
     has_voiceprint: true,
     sample_count: 4,
   },
   {
-    id: "usr_2",
+    id: "hum_2",
     name: "Sam",
     created_at: "2026-01-02T00:00:00Z",
     has_voiceprint: false,
@@ -29,15 +29,15 @@ describe("HumansPanel", () => {
   it("renders humans list with voiceprint status and inline rename", async () => {
     const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
       const url = typeof input === "string" ? input : input.toString();
-      if (url.endsWith("/api/users") && (!init?.method || init.method === "GET")) {
-        return new Response(JSON.stringify(mockUsers), {
+      if (url.endsWith("/api/humans") && (!init?.method || init.method === "GET")) {
+        return new Response(JSON.stringify(mockHumans), {
           status: 200,
           headers: { "Content-Type": "application/json" },
         });
       }
-      if (url.endsWith("/api/users/usr_1") && init?.method === "PATCH") {
+      if (url.endsWith("/api/humans/hum_1") && init?.method === "PATCH") {
         return new Response(
-          JSON.stringify({ ...mockUsers[0], name: "Alex R." }),
+          JSON.stringify({ ...mockHumans[0], name: "Alex R." }),
           { status: 200, headers: { "Content-Type": "application/json" } },
         );
       }
@@ -77,24 +77,24 @@ describe("HumansPanel", () => {
   });
 });
 
-describe("Assistant speaker indicator", () => {
-  it("reserves a fixed speaker slot when unknown and displays speaker name when identified", () => {
+describe("Assistant human indicator", () => {
+  it("reserves a fixed human slot when unknown and displays human name when identified", () => {
     const { container, rerender } = render(
       <Assistant
         open
         onOpen={() => {}}
         route="Support"
         state="Idle"
-        speaker={null}
+        human={null}
         connection={null}
       >
         <div>body</div>
       </Assistant>,
     );
 
-    const slot = container.querySelector(".companion-speaker-slot");
+    const slot = container.querySelector(".companion-human-slot");
     expect(slot).toBeInTheDocument();
-    expect(container.querySelector(".companion-speaker-badge")).not.toBeInTheDocument();
+    expect(container.querySelector(".companion-human-badge")).not.toBeInTheDocument();
 
     rerender(
       <Assistant
@@ -102,14 +102,14 @@ describe("Assistant speaker indicator", () => {
         onOpen={() => {}}
         route="Support"
         state="Listening"
-        speaker={{ id: "usr_1", name: "Alex", confidence: 0.91, sticky: false }}
+        human={{ id: "hum_1", name: "Alex", confidence: 0.91, sticky: false }}
         connection={null}
       >
         <div>body</div>
       </Assistant>,
     );
 
-    expect(container.querySelector(".companion-speaker-badge")).toBeInTheDocument();
+    expect(container.querySelector(".companion-human-badge")).toBeInTheDocument();
     expect(screen.getByText("Alex")).toBeInTheDocument();
   });
 });
