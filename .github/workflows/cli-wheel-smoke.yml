@@ -67,7 +67,7 @@ jobs:
       - name: Build and inspect wheel
         run: |
           python -m pip install --upgrade pip build hatchling
-          python -m build --wheel --no-isolation --outdir dist-wheels
+          python -m build --outdir dist-wheels
           python - <<'PY'
           import glob, zipfile
 
