@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "vauxr"
-version = "2.0.0a0"
+version = "2026.12.12"
 description = "Vauxr voice gateway — STT/LLM/TTS pipeline server"
 readme = "README.md"
 requires-python = ">=3.12"
