@@ -3,7 +3,7 @@ import { createLivePreroll, type MicTelemetry } from "./livePreroll.js";
 import { observePlayback } from "./realtimeDiagnostics.js";
 
 export type Control = { type: string; startup_id?: unknown; code?: string; message?: string; role?: string; text?: string; turn_id?: string; final?: boolean;
-  request_id?: unknown; path?: unknown; expect_user?: unknown; follow_up?: unknown; command?: string; params?: { volume?: number }; realtime?: { offer_url?: unknown; taper?: { t_idle2_ms?: unknown }; vad?: { stop_secs?: unknown } } };
+  request_id?: unknown; path?: unknown; expect_user?: unknown; follow_up?: unknown; command?: string; params?: { volume?: number }; human?: unknown; active_humans?: unknown; realtime?: { offer_url?: unknown; taper?: { t_idle2_ms?: unknown }; vad?: { stop_secs?: unknown } } };
 export type Wake = { id: string; path: "cold" | "warm"; ready: boolean; ended?: boolean; deviceId: string; token: string; offerUrl?: string };
 type TranscriptTurn = { id: string; role: string; text: string; final: boolean };
 const DEFAULT_STANDBY_MS = 180_000;

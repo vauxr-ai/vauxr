@@ -124,7 +124,11 @@ def test_route_inventory_complete():
                  ("POST", "/api/companion/{action}"), ("GET", "/api/support"), ("POST", "/api/support"),
                  ("GET", "/api/plugins"), ("GET", "/api/plugins/openclaw/package"),
                  ("GET", "/api/local-agents"), ("POST", "/api/local-agents"),
-                 ("GET", "/api/local-agents/{agent_id}/runtime"), ("POST", "/api/local-agents/{agent_id}/runtime"), ("DELETE", "/api/local-agents/{agent_id}")}
+                 ("GET", "/api/local-agents/{agent_id}/runtime"), ("POST", "/api/local-agents/{agent_id}/runtime"), ("DELETE", "/api/local-agents/{agent_id}"),
+                 ("GET", "/api/humans"), ("POST", "/api/humans"),
+                 ("PATCH", "/api/humans/{human_id}"), ("DELETE", "/api/humans/{human_id}"),
+                 ("GET", "/api/humans/{human_id}/avatar"), ("POST", "/api/humans/{human_id}/avatar"), ("DELETE", "/api/humans/{human_id}/avatar"),
+                 ("POST", "/api/humans/{human_id}/voiceprint"), ("DELETE", "/api/humans/{human_id}/voiceprint")}
     expected |= {
         ("GET", "/api/settings/telemetry"),
         ("PUT", "/api/settings/telemetry"),

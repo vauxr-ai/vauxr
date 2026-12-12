@@ -3,7 +3,7 @@ import { useOwnerActions } from "../auth/OwnerGate";
 import Icon, { type IconName } from "./Icon";
 import type { ConnectionState } from "../hooks/useWebSocket";
 
-export type SectionId = "agents" | "devices" | "settings";
+export type SectionId = "agents" | "humans" | "devices" | "settings";
 
 interface NavItem {
   id: SectionId;
@@ -13,6 +13,7 @@ interface NavItem {
 
 const NAV_ITEMS: NavItem[] = [
   { id: "agents", label: "Agents", icon: "agents" },
+  { id: "humans", label: "Humans", icon: "users" },
   { id: "devices", label: "Devices", icon: "devices" },
   { id: "settings", label: "Settings", icon: "settings" },
 ];

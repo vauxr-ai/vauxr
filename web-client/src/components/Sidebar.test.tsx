@@ -18,18 +18,21 @@ describe("Sidebar", () => {
     return { onSelect };
   }
 
-  it("renders the three management destinations", () => {
+  it("renders the four management destinations with Humans below Agents", () => {
     renderSidebar();
     expect(
       screen.queryByRole("button", { name: /^connection$/i }),
     ).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /agents/i })).toBeInTheDocument();
-    expect(
-      screen.getByRole("button", { name: /devices/i }),
-    ).toBeInTheDocument();
-    expect(
-      screen.getByRole("button", { name: /settings/i }),
-    ).toBeInTheDocument();
+    const agents = screen.getByRole("button", { name: /agents/i });
+    const humans = screen.getByRole("button", { name: /humans/i });
+    const devices = screen.getByRole("button", { name: /devices/i });
+    const settings = screen.getByRole("button", { name: /settings/i });
+    expect(agents).toBeInTheDocument();
+    expect(humans).toBeInTheDocument();
+    expect(devices).toBeInTheDocument();
+    expect(settings).toBeInTheDocument();
+    expect(agents.compareDocumentPosition(humans) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(humans.compareDocumentPosition(devices) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
   it("does not render an 'HTTP API' nav entry", () => {

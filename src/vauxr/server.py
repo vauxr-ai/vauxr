@@ -469,6 +469,9 @@ async def _voice_end(state: AppState, ws: web.WebSocketResponse, ctx: Connection
 def _voice_abort(ctx: ConnectionCtx) -> None:
     ctx.turn_id += 1
     if ctx.device_id:
+        from vauxr.humans.identifier import get_human_identifier
+
+        get_human_identifier().reset_device(ctx.device_id)
         registry.abort_active_turn(ctx.device_id)
         registry.set_state(ctx.device_id, "idle")
         ctx.state = ConnectionState.IDLE
@@ -651,9 +654,17 @@ def _realtime_pause(ctx: ConnectionCtx) -> None:
     if not ctx.device_id:
         return
     from vauxr.realtime.session import get_manager
+    from vauxr.humans.identifier import cleared_control_event, get_human_identifier
+
+    had_human = get_human_identifier().reset_device(ctx.device_id)
 
     get_manager().set_mic_paused(ctx.device_id, True)
     entry = registry.get(ctx.device_id)
+    if had_human and entry is not None and entry.ws is not None and not getattr(entry.ws, "closed", True):
+        try:
+            asyncio.create_task(send_json(entry.ws, cleared_control_event()))
+        except RuntimeError:
+            pass
     if entry is not None and entry.state == "listening":
         registry.set_state(ctx.device_id, "idle")
     log.info("realtime.pause from %s", ctx.device_id)
@@ -745,6 +756,9 @@ async def device_ws_handler(request: web.Request) -> web.WebSocketResponse:
             live = registry.get(ctx.device_id)
             # Skip if a newer hello already owns this device_id (OTA reboot).
             if live is None or live.ws is ws:
+                from vauxr.humans.identifier import get_human_identifier
+
+                get_human_identifier().reset_device(ctx.device_id)
                 registry.abort_active_turn(ctx.device_id)
                 if ctx.realtime:
                     from vauxr.realtime.session import get_manager

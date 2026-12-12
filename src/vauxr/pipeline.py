@@ -99,7 +99,11 @@ async def _send_binary(ws: Any, device_id: str, msg_type: int, payload: bytes) -
         pass
 
 
-async def _send_audio_end(ws: Any, follow_up: bool) -> None:
+async def _send_audio_end(ws: Any, follow_up: bool, *, device_id: str | None = None) -> None:
+    if not follow_up and device_id:
+        from vauxr.humans.identifier import get_human_identifier
+
+        get_human_identifier().reset_device(device_id)
     await _send_json(ws, {"type": "audio.end", "follow_up": follow_up})
 
 
@@ -179,7 +183,7 @@ async def _route_via_openclaw_direct(
     selection = selection or resolve(device_id)
     if send_audio_end is None:
         async def send_audio_end(follow_up: bool) -> None:
-            await _send_audio_end(ws, follow_up)
+            await _send_audio_end(ws, follow_up, device_id=device_id)
 
     session_key = f"vauxr:{device_id}"
     full_reply = ""
@@ -233,7 +237,7 @@ async def _route_via_agent(
     selection = selection or resolve(device_id)
     if send_audio_end is None:
         async def send_audio_end(follow_up: bool) -> None:
-            await _send_audio_end(ws, follow_up)
+            await _send_audio_end(ws, follow_up, device_id=device_id)
 
     log.info("Awaiting agent response for %s", device_id)
     idle_pause_ms = get_config().streaming_tts.idle_pause_ms
@@ -386,6 +390,25 @@ async def _route_via_agent(
         await queue.done()
 
 
+async def _identify_turn_human(device_id: str, audio_chunks: list[bytes]) -> dict[str, object] | None:
+    from vauxr.humans import store as human_store
+    from vauxr.humans.identifier import get_human_identifier, select_speech_pcm
+
+    identifier = get_human_identifier()
+    prior = identifier.get_state(device_id)
+    if not human_store.has_enrolled_humans() and prior.human is None and not prior.active_humans:
+        return None
+    pcm = select_speech_pcm(audio_chunks)
+    if not pcm:
+        return None
+    try:
+        result = await asyncio.to_thread(identifier.identify_pcm, device_id, pcm)
+        return result.control_event()
+    except Exception as err:  # noqa: BLE001
+        log.debug("Human identification skipped for %s: %s", device_id, err)
+        return None
+
+
 async def run_voice_turn(
     device_id: str,
     audio_chunks: list[bytes],
@@ -397,14 +420,18 @@ async def run_voice_turn(
     *,
     selection: Selection | None = None,
 ) -> None:
-    """Drive a full voice turn: STT, route to active agent, TTS, audio.end."""
+    """Drive a full voice turn: parallel STT + human ID, route to active agent, TTS, audio.end."""
 
     if abort.is_set():
         return
 
     try:
         selection = selection or resolve(device_id)
-        transcript_text = await transcribe(audio_chunks, backend=selection.stt, device_id=device_id)
+        stt_task = asyncio.create_task(
+            transcribe(audio_chunks, backend=selection.stt, device_id=device_id)
+        )
+        human_task = asyncio.create_task(_identify_turn_human(device_id, audio_chunks))
+        transcript_text, human_event = await asyncio.gather(stt_task, human_task)
     except Exception as err:  # noqa: BLE001
         log.error("STT error for %s: %s", device_id, err)
         await _send_json(ws, {"type": "error", "code": "STT_ERROR", "message": str(err)})
@@ -413,9 +440,12 @@ async def run_voice_turn(
     if abort.is_set():
         return
 
+    if human_event is not None:
+        await _send_json(ws, human_event)
+
     if not transcript_text or not transcript_text.strip():
         log.info("Empty transcript for %s — ending turn", device_id)
-        await _send_audio_end(ws, False)
+        await _send_audio_end(ws, False, device_id=device_id)
         return
 
     await run_text_turn(
@@ -442,7 +472,7 @@ async def run_text_turn(
     selection = selection or resolve(device_id)
     if send_audio_end is None:
         async def send_audio_end(follow_up: bool) -> None:
-            await _send_audio_end(ws, follow_up)
+            await _send_audio_end(ws, follow_up, device_id=device_id)
 
     if abort.is_set():
         return

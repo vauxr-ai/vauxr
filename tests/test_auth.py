@@ -27,6 +27,8 @@ MATRIX = {
     O.FIRMWARE_PUBLISH: "o",
     O.AGENT_LIST: "o",
     O.AGENT_CONFIG: "o",
+    O.HUMAN_LIST: "o",
+    O.HUMAN_CONFIG: "o",
     O.CREDENTIAL_CREATE: "o",
     O.CREDENTIAL_DISCLOSE: "o",
     O.CREDENTIAL_ROTATE: "o",

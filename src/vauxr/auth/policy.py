@@ -27,6 +27,8 @@ class Operation(StrEnum):
     FIRMWARE_PUBLISH = "firmware.publish"
     AGENT_LIST = "agent.list"
     AGENT_CONFIG = "agent.configure"
+    HUMAN_LIST = "human.list"
+    HUMAN_CONFIG = "human.configure"
     CREDENTIAL_CREATE = "credential.create"
     CREDENTIAL_DISCLOSE = "credential.disclose"
     CREDENTIAL_ROTATE = "credential.rotate"
@@ -93,6 +95,8 @@ _OWNER = frozenset(
         Operation.FIRMWARE_PUBLISH,
         Operation.AGENT_LIST,
         Operation.AGENT_CONFIG,
+        Operation.HUMAN_LIST,
+        Operation.HUMAN_CONFIG,
         Operation.CREDENTIAL_CREATE,
         Operation.CREDENTIAL_DISCLOSE,
         Operation.CREDENTIAL_ROTATE,
