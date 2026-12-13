@@ -83,6 +83,7 @@ class Enrollment:
             now = time.time()
             attempts = [at for at in state["attempts"] if now - at < 60]
             if len(attempts) >= 60:
+                log.warning("enrollment rejected (429): rate limited")
                 raise EnrollmentError("rate_limited")
             state["attempts"] = [*attempts, now]
             self.store.save_enrollment(state)
@@ -119,6 +120,7 @@ class Enrollment:
         # expiry and epoch here, not pass an earlier middleware principal.
         principal = resolve()
         if principal is None:
+            log.warning("enrollment rejected (401): unauthorized or revoked credential")
             raise EnrollmentError("unauthorized")
         if (
             principal.role not in (Role.OWNER, Role.INTEGRATION)
@@ -126,11 +128,19 @@ class Enrollment:
             or (principal.role == Role.OWNER and not self._actor_current(asdict(principal)))
             or (kind == "browser" and principal.role != Role.OWNER)
         ):
+            reason = (
+                "revoked or stale credential"
+                if (principal.role == Role.INTEGRATION and not self.store.current(principal))
+                or (principal.role == Role.OWNER and not self._actor_current(asdict(principal)))
+                else "wrong role"
+            )
+            log.warning("enrollment rejected (403): %s", reason)
             raise EnrollmentError("forbidden")
         return principal
 
     def _failure(self, state: dict, row: dict) -> None:
         if self._status(row) in TERMINAL:
+            log.warning("enrollment rejected: invalid proof for terminal request")
             raise EnrollmentError("invalid_proof")
         row["attempts"] = min(5, row["attempts"] + 1)
         if row["attempts"] == 5:
@@ -138,6 +148,7 @@ class Enrollment:
             if not row["code_hash"]:
                 row["code_hash"] = "0" * 64
         self.store.save_enrollment(state)
+        log.warning("enrollment rejected: invalid proof (attempt %d/5)", row["attempts"])
         raise EnrollmentError("invalid_proof")
 
     def _signature(self, state: dict, row: dict, action: str, signature: object) -> None:
@@ -188,6 +199,7 @@ class Enrollment:
                 raise EnrollmentError("invalid_request")
             row = state["requests"].get(body["request_id"])
             if row is None:
+                log.warning("enrollment %s rejected (404): unknown request", action)
                 raise EnrollmentError("not_found")
             principal = None
             if action in ("initiate", "approve", "deny"):
@@ -198,6 +210,7 @@ class Enrollment:
                 self._signature(state, row, action, body["signature"])
                 return self._public(row)
             if status in TERMINAL:
+                log.warning("enrollment %s rejected (409): invalid state (%s)", action, status)
                 raise EnrollmentError("unavailable")
             if action in ("prove", "redeem", "cancel"):
                 self._signature(state, row, action, body["signature"])
@@ -210,6 +223,8 @@ class Enrollment:
             if action in ("initiate", "approve"):
                 expected = "ready" if action == "initiate" else "initiated"
                 if status != expected:
+                    log.warning("enrollment %s rejected (409): invalid state (%s, expected %s)",
+                                action, status, expected)
                     raise EnrollmentError("unavailable")
                 code = body["code"]
                 if (
@@ -246,7 +261,8 @@ class Enrollment:
                     extra = {"operation_id": recovery["operation_id"], "save_required": True}
                 row["state"] = "consumed"
                 self.store.save_enrollment(state, records)
-                log.info("enrollment consumed")
+                milestone = "recovered" if recovery else "enrolled"
+                log.info("%s device %s: %s", row["kind"], milestone, row["device_id"])
                 return {
                     "version": 1,
                     "status": "consumed",
@@ -261,6 +277,7 @@ class Enrollment:
                 if not row["code_hash"]:
                     row["code_hash"] = "0" * 64
             else:
+                log.warning("enrollment %s rejected (409): invalid state (%s)", action, status)
                 raise EnrollmentError("unavailable")
             self.store.save_enrollment(state)
             log.info("enrollment %s", row["state"])
@@ -319,6 +336,8 @@ class Enrollment:
             or not self.origin.isascii()
             or self.store.owner.get("mode") not in ("generated", "environment")
         ):
+            log.warning("enrollment request rejected (409): invalid state (owner mode=%s)",
+                        self.store.owner.get("mode", "unclaimed"))
             raise EnrollmentError("unavailable")
         now = int(time.time())
         # Retain terminal results until original expiry; never evict live requests.
@@ -346,6 +365,7 @@ class Enrollment:
             other["device_id"] == row["device_id"] and self._status(other) not in TERMINAL
             for other in state["requests"].values()
         ):
+            log.warning("enrollment request rejected (409): active enrollment conflict")
             raise EnrollmentError("conflict")
         recovery = self.store.lifecycle.get("recovery", {}).get(row["device_id"])
         if recovery:

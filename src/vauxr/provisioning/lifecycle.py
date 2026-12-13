@@ -39,7 +39,10 @@ class Lifecycle:
             raise
         for key, row in state["operations"].items():
             if previous.get(key, {}).get("state") != row["state"]:
-                log.info("lifecycle %s %s", row["action"], row["state"])
+                if row["action"] == "revoke" and row["state"] == "revoked":
+                    log.info("%s retired: %s", row["role"], row["subject"])
+                else:
+                    log.info("lifecycle %s %s (%s %s)", row["action"], row["state"], row["role"], row["subject"])
 
     def _retire(self, state: dict, ids: set[str], records: tuple[Credential, ...]) -> tuple[Credential, ...]:
         blocked = set(state["blocked"])
@@ -114,19 +117,23 @@ class Lifecycle:
             self.sweep()
             principal = resolve()
             if principal is None:
+                log.warning("lifecycle %s rejected (401): unauthorized or revoked credential", action)
                 raise EnrollmentError("unauthorized")
             owner = (principal.role == Role.OWNER and principal.subject == "owner"
                      and principal.credential_id == self.store.owner.get("generation")
                      and self.store.owner.get("mode") in ("generated", "environment"))
             if not owner and not self.store.current(principal):
+                log.warning("lifecycle %s rejected (401): retired or revoked credential", action)
                 raise EnrollmentError("unauthorized")
             state = self._state()
             if action in ("rotate", "revoke", "recover"):
                 if not owner:
+                    log.warning("lifecycle %s rejected (403): owner role required", action)
                     raise EnrollmentError("forbidden")
                 return self._control(state, action, body)
             if action == "poll":
                 if principal.role not in (Role.DEVICE, Role.INTEGRATION):
+                    log.warning("lifecycle poll rejected (403): device or integration role required")
                     raise EnrollmentError("forbidden")
                 row = next((r for r in state["operations"].values()
                             if (r["role"], r["subject"]) == (principal.role, principal.subject)
@@ -139,18 +146,22 @@ class Lifecycle:
                 return self.public(row)
             row = state["operations"].get(body["operation_id"])
             if row is None:
+                log.warning("lifecycle %s rejected (404): unknown operation", action)
                 raise EnrollmentError("not_found")
             subject = (principal.role, principal.subject) == (row["role"], row["subject"])
             if not subject and not (owner and action == "status"):
+                log.warning("lifecycle %s rejected (403): credential does not own operation", action)
                 raise EnrollmentError("forbidden")
             if action == "status":
                 return self.public(row)
             if action == "ack":
                 if body["saved"] is not True or principal.credential_id != row["credential_id"]:
+                    log.warning("lifecycle ack rejected (400): invalid acknowledgement")
                     raise EnrollmentError("invalid_ack")
                 if row["state"] in ("acknowledged", "completed"):
                     return self.public(row)
                 if row["state"] != "delivered":
+                    log.warning("lifecycle ack rejected (409): invalid state (%s, expected delivered)", row["state"])
                     raise EnrollmentError("unavailable")
                 ids = set(row["old_ids"])
                 records = self._retire(state, ids, self.store.records)
@@ -158,6 +169,8 @@ class Lifecycle:
                 self._save(state, records, self._invalidate_approvals(ids))
                 return self.public(row)
             if row["state"] != "pending" or row["action"] != "rotate":
+                log.warning("lifecycle deliver rejected (409): invalid state (%s for %s)",
+                            row["state"], row["action"])
                 raise EnrollmentError("unavailable")
             if len(self.store.records) >= LIMIT:
                 raise EnrollmentError("capacity")
@@ -181,6 +194,7 @@ class Lifecycle:
         records = self.store.records
         matching = [r for r in records if (r.role, r.subject) == (body["role"], body["subject"])]
         if not matching:
+            log.warning("lifecycle %s rejected (404): unknown %s subject", action, body["role"])
             raise EnrollmentError("not_found")
         active = [r for r in state["operations"].values() if r["subject"] == body["subject"]
                   and r["state"] not in TERMINAL]
@@ -191,9 +205,12 @@ class Lifecycle:
         ):
             raise EnrollmentError("capacity")
         if action == "rotate" and (active or not any(self.store.usable(r) for r in matching)):
+            reason = "active operation in progress" if active else "credential retired/revoked"
+            log.warning("lifecycle rotate rejected (409): %s", reason)
             raise EnrollmentError("conflict")
         # Integration recovery needs its own participation proof in package #51.
         if action == "recover" and (body["role"] != "device" or body["subject"] not in state["bindings"]):
+            log.warning("lifecycle recover rejected (409): recovery unavailable for %s", body["role"])
             raise EnrollmentError("recovery_unavailable")
         row = {**body, "action": action, "state": "queued", "expires_at": time.time() + QUEUE_SECONDS,
                "overlap_until": 0, "credential_id": "", "old_ids": [r.id for r in matching],

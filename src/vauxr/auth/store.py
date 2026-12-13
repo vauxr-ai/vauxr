@@ -344,6 +344,21 @@ class CredentialStore:
                 return Principal(record.role, record.subject, record.id, record.generation)
         return None
 
+    def diagnose_token(self, token: object) -> str:
+        """Return a non-secret rejection reason when authenticate(token) returned None."""
+        if not isinstance(token, str) or not token:
+            return "missing token"
+        if len(token) > 512:
+            return "invalid token"
+        try:
+            digest = verifier(token)
+        except UnicodeError:
+            return "invalid token"
+        for record in self.records:
+            if hmac.compare_digest(digest, record.verifier):
+                return "valid" if self.usable(record) else "revoked"
+        return "invalid token"
+
     def current(self, principal: Principal | None) -> bool:
         return principal is not None and any(
             (r.id, r.role, r.subject) == (principal.credential_id, principal.role, principal.subject)

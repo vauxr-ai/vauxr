@@ -2,6 +2,7 @@
 
 import hmac
 import ipaddress
+import logging
 import re
 import secrets
 import time
@@ -10,6 +11,8 @@ from urllib.parse import urlsplit
 
 from vauxr.auth.policy import Principal, Role
 from vauxr.auth.store import CredentialStore, verifier
+
+log = logging.getLogger("vauxr.owner")
 
 TOKEN_PATTERN = re.compile(r"vx_op_[A-Za-z0-9_-]{43}\Z")
 # Persistent owner sessions use the recommended 30-day lifetime. Individual
@@ -108,6 +111,7 @@ class OwnerAuth:
     def _sessions(self, state: dict) -> dict:
         sessions = state.get("sessions", {})
         if sessions.get("origin") != verifier(self._origin):
+            log.warning("owner auth rejected: origin binding mismatch")
             raise OwnerError("invalid_login")
         return sessions["entries"]
 
@@ -161,14 +165,16 @@ class OwnerAuth:
             self._save_authority({"version": 1, "mode": "recovery" if recover else "unclaimed",
                                    "generation": secrets.token_hex(16), "claim": verifier(code),
                                    "claim_attempts": 0})
+            log.info("owner %s code generated in %s", "recovery" if recover else "claim", self.store.path.parent)
             return code
 
-    def rate_limit(self) -> None:
+    def rate_limit(self, *, action: str = "auth") -> None:
         with self.store.transaction():
             state = dict(self._state())
             now = time.time()
             attempts = [at for at in state.get("attempts", []) if now - at < 60]
             if len(attempts) >= 10:
+                log.warning("owner %s rejected: rate limited", action)
                 raise OwnerError("rate_limited")
             state["attempts"] = [*attempts, now]
             self.store.save_owner(state)
@@ -185,46 +191,73 @@ class OwnerAuth:
     def claim(self, code: object) -> dict:
         with self.store.transaction():
             state = dict(self._state())
-            valid = (state.get("mode") in {"unclaimed", "recovery"}
-                     and state.get("claim_attempts", 0) < 5
-                     and self._matches(code, state.get("claim")))
-            if not valid:
-                if "claim" in state:
-                    state["claim_attempts"] = min(5, state.get("claim_attempts", 0) + 1)
-                    self.store.save_owner(state)
+            mode = state.get("mode", "unclaimed")
+            if mode not in {"unclaimed", "recovery"}:
+                log.warning("owner claim rejected: already claimed (mode=%s)", mode)
+                raise OwnerError("invalid_claim")
+            if "claim" not in state:
+                log.warning(
+                    "owner claim rejected: no active claim in %s (run 'vauxr owner claim' to generate a claim code)",
+                    self.store.path.parent,
+                )
+                raise OwnerError("invalid_claim")
+            if state.get("claim_attempts", 0) >= 5:
+                state["claim_attempts"] = 5
+                self.store.save_owner(state)
+                log.warning("owner claim rejected: claim attempts exhausted (5/5); generate a new claim code")
+                raise OwnerError("invalid_claim")
+            if not self._matches(code, state.get("claim")):
+                attempts = min(5, state.get("claim_attempts", 0) + 1)
+                state["claim_attempts"] = attempts
+                self.store.save_owner(state)
+                log.warning("owner claim rejected: invalid claim code (attempt %d/5)", attempts)
                 raise OwnerError("invalid_claim")
             token, acknowledgement = generate_token(), secrets.token_urlsafe(32)
             state.pop("claim")
             state.pop("claim_expires", None)
             state["pending"] = {"verifier": verifier(token), "ack": verifier(acknowledgement)}
             self.store.save_owner(state)
+            log.debug("owner %s code verified; awaiting token save acknowledgement",
+                      "recovery" if mode == "recovery" else "claim")
             return {"version": 1, "operator_token": token, "save_acknowledgement": acknowledgement,
                     "save_required": True}
 
     def acknowledge(self, acknowledgement: object, saved: object) -> None:
         with self.store.transaction():
             state = self._state()
-            pending = state.get("pending", {})
-            if saved is not True or not self._matches(acknowledgement, pending.get("ack")):
+            pending = state.get("pending")
+            if not isinstance(pending, dict) or not pending:
+                log.warning("owner save rejected: no pending save acknowledgement")
                 raise OwnerError("invalid_acknowledgement")
+            if saved is not True or not self._matches(acknowledgement, pending.get("ack")):
+                log.warning("owner save rejected: invalid acknowledgement")
+                raise OwnerError("invalid_acknowledgement")
+            action = "recovered" if state.get("mode") == "recovery" else "claimed"
             self._save_authority({"version": 1, "mode": "generated", "generation": state["generation"],
                                    "verifier": pending["verifier"]})
+            log.info("owner %s", action)
 
     def login(self, token: object) -> tuple[str, Session]:
         with self.store.transaction():
             state = self._state()
-            if state.get("mode") not in {"generated", "environment"} or not self._matches(
-                    token, state.get("verifier")):
+            mode = state.get("mode", "unclaimed")
+            if mode not in {"generated", "environment"}:
+                log.warning("owner login rejected: server is %s (not claimed)", mode)
+                raise OwnerError("invalid_login")
+            if not self._matches(token, state.get("verifier")):
+                log.warning("owner login rejected: invalid operator token")
                 raise OwnerError("invalid_login")
             now = time.time()
             entries = {key: value for key, value in self._sessions(state).items()
                        if value["expires"] > now}
             if len(entries) >= 100:
+                log.warning("owner login rejected: rate limited (active session limit reached)")
                 raise OwnerError("rate_limited")
             cookie = secrets.token_urlsafe(32)
             session = Session(state["generation"], now + SESSION_SECONDS, self._csrf(cookie))
             entries[verifier(cookie)] = {"expires": session.expires}
             self.store.save_owner({**state, "sessions": {**state["sessions"], "entries": entries}})
+            log.info("owner login succeeded (active_sessions=%d)", len(entries))
             return cookie, session
 
     def session(self, cookie: str) -> tuple[Principal, Session] | None:
@@ -247,3 +280,4 @@ class OwnerAuth:
             entries = dict(self._sessions(state))
             if entries.pop(verifier(cookie), None) is not None:
                 self.store.save_owner({**state, "sessions": {**state["sessions"], "entries": entries}})
+                log.info("owner logout succeeded (active_sessions=%d)", len(entries))
