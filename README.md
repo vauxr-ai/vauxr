@@ -52,11 +52,11 @@ docker exec -it vauxr vauxr owner claim
 
 | Command | Purpose |
 | --- | --- |
-| `vauxr up` | Install/start the background service (systemd / launchd) and wait for readiness |
+| `vauxr up [--log-level LEVEL]` | Install/start the background service (systemd / launchd) and wait for readiness |
 | `vauxr down` | Stop the background service |
 | `vauxr status` | Show service health, portal URL, registered devices, and active agent |
-| `vauxr logs -f` | Stream gateway logs |
-| `vauxr serve` | Run the gateway in the foreground |
+| `vauxr logs [-f] [--level LEVEL]` | Show or stream gateway logs, optionally filtered by minimum level |
+| `vauxr serve [--log-level LEVEL]` | Run the gateway in the foreground |
 | `vauxr update` | Upgrade to the latest release and restart the service |
 | `vauxr owner` | Manage owner claim/authentication (`vauxr owner claim`) |
 

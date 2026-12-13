@@ -110,8 +110,11 @@ export default function OwnerGate({ children }: { children: ReactNode }) {
     let active = true;
     const attempt = ++generation.current;
     void refresh(attempt)
-      .catch(() => {
+      .catch((err) => {
         if (!active || attempt !== generation.current) return;
+        console.error(
+          `[vauxr] Owner auth status check failed: ${err instanceof Error ? err.message : String(err)}`,
+        );
         setError(
           "Cannot reach the configured owner origin. Check the server address and try again.",
         );
@@ -120,6 +123,11 @@ export default function OwnerGate({ children }: { children: ReactNode }) {
         if (active) setInitializing(false);
       });
     const expire = () => {
+      if (loggedInRef.current) {
+        console.warn(
+          "[vauxr] Owner session expired; signed out and stopped browser voice.",
+        );
+      }
       generation.current++;
       loggedInRef.current = false;
       setLoggedIn(false);
@@ -155,6 +163,9 @@ export default function OwnerGate({ children }: { children: ReactNode }) {
       await action(attempt);
     } catch (e) {
       if (attempt !== generation.current) return;
+      console.error(
+        `[vauxr] Owner auth action failed: ${e instanceof Error ? e.message : "Request failed."}`,
+      );
       setError(e instanceof Error ? e.message : "Request failed.");
     } finally {
       setBusy(false);

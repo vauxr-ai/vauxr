@@ -84,7 +84,8 @@
     "device.button",
     "realtime.followup.ready",
     "realtime.followup.rejected",
-    "device.status"
+    "device.status",
+    "text.input"
   ],
   "agent_authenticated_operations": [
     "agent.response.delta",

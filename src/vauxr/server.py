@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import re
 import signal
 from dataclasses import dataclass, field
 from enum import Enum
@@ -20,8 +21,8 @@ import vauxr.auth.connections as auth_connections
 import vauxr.devices.registry as registry
 from vauxr.agents.openclaw import OpenClawClient
 from vauxr.agents.server import AgentServer
-from vauxr.auth.policy import WS_OPERATIONS, Operation, Principal, allowed, audit_denial
-from vauxr.auth.service import authenticate, current, get_store
+from vauxr.auth.policy import WS_OPERATIONS, Operation, Principal, Role, allowed, audit_denial
+from vauxr.auth.service import authenticate, current, diagnose_token, get_store
 from vauxr.config import EnvVars, get_config
 from vauxr.devices.config import pipeline_mode, transport_mode
 from vauxr.devices.settings import realtime_policy_extras
@@ -62,6 +63,7 @@ class ConnectionCtx:
     realtime_media: bool = False
     turn_id: int = 0
     startup: Any = None
+    chat_tasks: set[asyncio.Task[None]] = field(default_factory=set)
 
 
 @dataclass
@@ -149,6 +151,8 @@ async def handle_text(
         await _realtime_stop(ctx, message=msg)
     elif msg_type == "device.button":
         await _device_button(state, ctx, msg)
+    elif msg_type == "text.input":
+        await _text_input(state, ws, ctx, msg)
     else:
         await send_json(
             ws,
@@ -170,6 +174,24 @@ async def _authorize_message(ws: web.WebSocketResponse, ctx: ConnectionCtx, msg:
         live = registry.get(ctx.device_id)
         valid = valid and live is not None and live.ws is ws
     if not valid or (is_status and not ctx.hello_received):
+        if not authenticated:
+            if "token" in msg:
+                reason = diagnose_token(msg.get("token"))
+            elif ctx.principal is not None:
+                reason = "revoked"
+            else:
+                reason = "missing token"
+        elif operation is None:
+            reason = "wrong role/scope"
+        elif principal is not None and principal.role != Role.DEVICE:
+            reason = "wrong role/scope"
+        elif principal is not None and (not resource or resource != principal.subject):
+            reason = "wrong role/scope"
+        elif is_status and not ctx.hello_received:
+            reason = "wrong role/scope"
+        else:
+            reason = "wrong role/scope"
+        log.warning("device ws auth rejected: %s", reason)
         audit_denial(authenticated)
         await send_json(ws, {"type": "error", "code": "FORBIDDEN" if authenticated else "UNAUTHORIZED",
                              "message": "Access denied"})
@@ -177,6 +199,7 @@ async def _authorize_message(ws: web.WebSocketResponse, ctx: ConnectionCtx, msg:
         return False
     if ctx.principal is None:
         if msg.get("type") not in {"hello", "voice.start", "realtime.start"}:
+            log.warning("device ws auth rejected: wrong role/scope")
             audit_denial(True)
             await send_json(ws, {"type": "error", "code": "FORBIDDEN", "message": "Access denied"})
             await ws.close()
@@ -313,6 +336,75 @@ async def _device_button(state: AppState, ctx: ConnectionCtx, msg: dict[str, Any
             agent_server=state.agent_server,
         )
     )
+
+
+_TEXT_REQUEST_ID_RE = re.compile(r"[a-f0-9]{32}")
+
+
+async def _text_input(
+    state: AppState, ws: web.WebSocketResponse, ctx: ConnectionCtx, msg: dict[str, Any]
+) -> None:
+    principal = ctx.principal
+    if principal is None or not ctx.device_id:
+        await send_json(ws, {"type": "error", "code": "UNAUTHORIZED", "message": "Access denied"})
+        return
+    request_id = msg.get("request_id")
+    if not isinstance(request_id, str) or not _TEXT_REQUEST_ID_RE.fullmatch(request_id):
+        await send_json(
+            ws,
+            {"type": "error", "code": "INVALID_MESSAGE", "message": "Invalid request_id"},
+        )
+        return
+    raw_text = msg.get("text")
+    if not isinstance(raw_text, str):
+        await send_json(
+            ws,
+            {
+                "type": "error",
+                "request_id": request_id,
+                "code": "INVALID_MESSAGE",
+                "message": "Text must be a string",
+            },
+        )
+        return
+    text = raw_text.strip()
+    if not 1 <= len(text) <= 2000:
+        await send_json(
+            ws,
+            {
+                "type": "error",
+                "request_id": request_id,
+                "code": "INVALID_MESSAGE",
+                "message": "Text must be 1 to 2000 characters",
+            },
+        )
+        return
+
+    async def _run() -> None:
+        from vauxr.chat import ChatError, run_chat
+
+        try:
+            reply = await run_chat(
+                principal, request_id, text, state.agent_server, state.openclaw_client
+            )
+        except ChatError as error:
+            await send_json(
+                ws,
+                {
+                    "type": "error",
+                    "request_id": request_id,
+                    "code": "CHAT_ERROR",
+                    "message": str(error),
+                },
+            )
+            return
+        except asyncio.CancelledError:
+            return
+        await send_json(ws, {"type": "chat.reply", "request_id": request_id, "text": reply})
+
+    task = asyncio.create_task(_run())
+    ctx.chat_tasks.add(task)
+    task.add_done_callback(ctx.chat_tasks.discard)
 
 
 async def _voice_start(
@@ -743,6 +835,12 @@ async def device_ws_handler(request: web.Request) -> web.WebSocketResponse:
             elif msg.type == WSMsgType.BINARY:
                 live = registry.get(ctx.device_id) if ctx.device_id else None
                 if live is None or live.ws is not ws or not current(ctx.principal):
+                    reason = (
+                        "missing token"
+                        if ctx.principal is None
+                        else ("revoked" if not current(ctx.principal) else "wrong role/scope")
+                    )
+                    log.warning("device ws binary auth rejected: %s", reason)
                     audit_denial(ctx.principal is not None)
                     await ws.close()
                     break
@@ -750,6 +848,11 @@ async def device_ws_handler(request: web.Request) -> web.WebSocketResponse:
             elif msg.type == WSMsgType.ERROR:
                 log.warning("ws error: %s", ws.exception())
     finally:
+        if ctx.chat_tasks:
+            tasks = list(ctx.chat_tasks)
+            for task in tasks:
+                task.cancel()
+            await asyncio.gather(*tasks, return_exceptions=True)
         auth_connections.release(ctx.authority)
         log.info("device disconnected: %s", ctx.device_id or "unknown")
         if ctx.device_id:
@@ -770,13 +873,26 @@ async def device_ws_handler(request: web.Request) -> web.WebSocketResponse:
 
 @transport_boundary
 async def agent_ws_handler(request: web.Request) -> web.WebSocketResponse:
-    from vauxr.web.owner import ORIGIN, secure_request
+    from vauxr.web.owner import ORIGIN, secure_request_failure
 
     origin = request.app[ORIGIN]
-    if (request.query_string or len(request.headers.getall("Origin", [])) > 1
-            or request.headers.get("Origin", origin) != origin
-            or (origin.startswith("https://") and not secure_request(request))):
+    if request.query_string:
+        log.warning("agent ws rejected (403): unexpected query string")
         raise web.HTTPForbidden()
+    origins = request.headers.getall("Origin", [])
+    if len(origins) > 1:
+        log.warning("agent ws rejected (403): multiple Origin headers (expected owner.origin=%r)", origin)
+        raise web.HTTPForbidden()
+    req_origin = request.headers.get("Origin", origin)
+    if req_origin != origin:
+        log.warning("agent ws rejected (403): Origin mismatch (Origin=%r, expected owner.origin=%r)",
+                    req_origin, origin)
+        raise web.HTTPForbidden()
+    if origin.startswith("https://"):
+        failure = secure_request_failure(request)
+        if failure is not None:
+            log.warning("agent ws rejected (403): %s", failure)
+            raise web.HTTPForbidden()
     state: AppState = request.app[APP_STATE]
     ws = web.WebSocketResponse()
     await ws.prepare(request)
@@ -861,7 +977,11 @@ def main() -> None:
         pass
 
     cfg = get_config()
-    logging.basicConfig(level=cfg.log_level.upper())
+    logging.basicConfig(
+        level=cfg.log_level.upper(),
+        format="%(asctime)s %(levelname)s:%(name)s:%(message)s",
+        datefmt="%Y-%m-%d %H:%M:%S",
+    )
     log.info("Starting Vauxr WS+HTTP server on ws=%d http=%d", cfg.ws.port, cfg.http.port)
 
     app = make_app()
@@ -891,11 +1011,11 @@ async def run_server(app: web.Application) -> None:
             await tls.prepare()
         await runner.setup()
         # Preserve the existing HTTP and device listeners on the same app.
-        await web.TCPSite(runner, host="0.0.0.0", port=cfg.ws.port).start()
-        await web.TCPSite(runner, host="0.0.0.0", port=cfg.http.port).start()
+        await web.TCPSite(runner, host="0.0.0.0", port=cfg.ws.port, reuse_address=True).start()
+        await web.TCPSite(runner, host="0.0.0.0", port=cfg.http.port, reuse_address=True).start()
         if tls:
             await web.TCPSite(runner, host="0.0.0.0", port=cfg.tls.port,
-                              ssl_context=tls.context.listener).start()
+                              ssl_context=tls.context.listener, reuse_address=True).start()
             tls.start()
             log.info("HTTPS/WSS listening on port %d", cfg.tls.port)
         log.info("listening on ws=%d, http=%d", cfg.ws.port, cfg.http.port)

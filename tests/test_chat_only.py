@@ -1,8 +1,9 @@
-"""Accepted chat-only policy through real owner APIs and authenticated plugin WS."""
+"""Accepted chat-only policy through real owner APIs, device WS, and authenticated plugin WS."""
 import asyncio
 from unittest.mock import AsyncMock
 
 import pytest
+from aiohttp import WSMsgType
 from aiohttp.test_utils import TestClient, TestServer
 
 from tests import test_agent_voice
@@ -23,8 +24,6 @@ async def portal(tmp_path, monkeypatch):
     monkeypatch.setenv("REALTIME_HOST", "127.0.0.1")
     from vauxr.config import reset_config
     reset_config()
-    import vauxr.web.voice_assistant as http
-    monkeypatch.setattr(http, "speech_store", lambda: store)
     for identity in ("B1", "B2", "physical"):
         seed(identity + "-secret", Role.DEVICE, identity)
     seed("agent-secret", Role.INTEGRATION, first.id)
@@ -36,7 +35,7 @@ async def portal(tmp_path, monkeypatch):
     devices.reset()
     app = make_app()
     async with TestClient(TestServer(app)) as client:
-        headers = {**owner_headers(client), "X-Vauxr-Browser": "B1-secret"}
+        headers = owner_headers(client)
         yield client, headers, store, first, second
     chat._active.clear()
     chat._seen.clear()
@@ -51,6 +50,14 @@ async def policy(portal):
     return await result.json()
 
 
+async def connect_device(client, device_id="B1", token="B1-secret"):
+    ws = await client.ws_connect("/device", headers=TRANSPORT_HEADERS)
+    await ws.send_json({"type": "hello", "device_id": device_id, "token": token, "caps": ["ws", "webrtc"]})
+    hello = await ws.receive_json()
+    assert hello["type"] == "hello"
+    return ws
+
+
 async def test_empty_modes_api_persistence_and_explicit_default_no_fallback(portal):
     client, headers, store, first, second = portal
     data = await policy(portal)
@@ -60,8 +67,8 @@ async def test_empty_modes_api_persistence_and_explicit_default_no_fallback(port
     assert data["voice"]["mode"] is None
     assert data["effective"] is None and data["error"] is None
     assert not data["realtime"]["configured"]
-    result = await client.post("/api/companion/select", headers=headers,
-                               json={"browser_id": "B1", "agent_id": first.id})
+    result = await client.patch("/api/devices/B1/speech", headers=headers,
+                                json={"agent_id": first.id, "inherit_if_incompatible": True})
     assert result.status == 200
     data = await (await client.get("/api/devices/B1/speech", headers=headers)).json()
     assert data["policy"]["chat_only"] and data["policy"]["conflict"] is None
@@ -154,80 +161,103 @@ async def test_text_uses_actual_dispatcher_correlations_and_no_voice(portal, mon
     agent = await client.ws_connect("/agent", headers=TRANSPORT_HEADERS)
     await agent.send_json({"type": "agent.auth", "token": "agent-secret"})
     assert (await agent.receive_json())["type"] == "agent.ready"
-    # A detached earlier transcript must not be mistaken for this HTTP request.
+    ws = await connect_device(client, "B1", "B1-secret")
+    # A detached earlier transcript must not be mistaken for this WS text request.
     assert client.app[APP_STATE].agent_server.send_transcript("B1", "Earlier detached transcript")
     assert (await agent.receive_json())["deviceId"] == "B1"
-    body = {"browser_id": "B1", "request_id": "aa" * 16, "text": "Explain this name"}
-    pending = asyncio.create_task(client.post("/api/companion/chat", headers=headers, json=body))
+    request_id = "aa" * 16
+    await ws.send_json({"type": "text.input", "request_id": request_id, "text": "Explain this name"})
     frame = await agent.receive_json()
     assert frame["type"] == "agent.transcript" and frame["deviceId"] == "B1"
     assert frame["text"] == "Explain this name"
     assert "uiContext" not in frame
     assert "B1-secret" not in frame["text"] and "agent-secret" not in frame["text"]
     # Request locking reuses #100's active change protection.
-    assert (await client.post("/api/companion/select", headers=headers,
-            json={"browser_id": "B1", "agent_id": second.id})).status == 409
+    assert (await client.patch("/api/devices/B1/speech", headers=headers,
+            json={"agent_id": second.id})).status == 409
     await agent.send_json({"type": "agent.response.delta", "deviceId": "B2", "runId": "wrong", "text": "private"})
     await agent.send_json({"type": "agent.response.delta", "deviceId": "B1", "runId": "earlier", "text": "stale earlier text"})
     await agent.send_json({"type": "agent.response.end", "deviceId": "B1", "runId": "earlier"})
     # Neither another device nor an earlier unbound transcript completes this request.
     await asyncio.sleep(0)
-    assert not pending.done()
     await agent.send_json({"type": "agent.response.delta", "deviceId": "B1", "runId": "run", "text": "Text only response"})
     await agent.send_json({"type": "agent.response.end", "deviceId": "B1", "runId": "run"})
-    response = await pending
-    assert response.status == 200
-    assert await response.json() == {"request_id": body["request_id"], "text": "Text only response"}
+    reply = await ws.receive_json()
+    assert reply == {"type": "chat.reply", "request_id": request_id, "text": "Text only response"}
     assert not client.app[APP_STATE].agent_server.get_response_listener("B1")
     assert not chat.is_active("B1")
-    assert (await client.post("/api/companion/chat", headers=headers, json=body)).status == 409
+    # Replaying the same request_id is rejected with CHAT_ERROR.
+    await ws.send_json({"type": "text.input", "request_id": request_id, "text": "Explain this name"})
+    replay_error = await ws.receive_json()
+    assert replay_error["type"] == "error"
+    assert replay_error["request_id"] == request_id
+    assert replay_error["code"] == "CHAT_ERROR"
     no_voice.assert_not_called()
+    await ws.close()
     await agent.close()
 
 
-@pytest.mark.parametrize("patch,body_id,status", [
-    ({"Cookie": ""}, "B1", 401), ({"X-CSRF-Token": "wrong"}, "B1", 403),
-    ({"X-Vauxr-Browser": "physical-secret"}, "physical", 403),
-    ({"X-Vauxr-Browser": "agent-secret"}, "B1", 403),
-    ({"X-Vauxr-Browser": "B2-secret"}, "B1", 409),
-    ({"Origin": "https://foreign.example"}, "B1", 403),
-])
-async def test_text_owner_browser_identity_and_csrf_negatives(portal, patch, body_id, status):
-    client, headers, *_ = portal
-    response = await client.post("/api/companion/chat", headers={**headers, **patch},
-        json={"browser_id": body_id, "request_id": "ab" * 16, "text": "denied"})
-    assert response.status == status
-    assert "secret" not in await response.text()
+async def test_text_input_validation_and_auth_negatives(portal):
+    client, _headers, *_ = portal
+    # Unauthenticated text.input is rejected before hello.
+    unauth = await client.ws_connect("/device", headers=TRANSPORT_HEADERS)
+    await unauth.send_json({"type": "text.input", "request_id": "ab" * 16, "text": "denied"})
+    err = await unauth.receive_json()
+    assert err["type"] == "error" and err["code"] == "UNAUTHORIZED"
+    await unauth.close()
+
+    # Cross-device text.input is rejected with FORBIDDEN.
+    ws = await connect_device(client, "B1", "B1-secret")
+    await ws.send_json({"type": "text.input", "device_id": "B2", "request_id": "ab" * 16, "text": "denied"})
+    err = await ws.receive_json()
+    assert err["type"] == "error" and err["code"] == "FORBIDDEN"
+    await ws.close()
+
+    # Invalid request_id and invalid text lengths return INVALID_MESSAGE without closing the socket.
+    ws = await connect_device(client, "B1", "B1-secret")
+    await ws.send_json({"type": "text.input", "request_id": "not-hex", "text": "hi"})
+    err = await ws.receive_json()
+    assert err["type"] == "error" and err["code"] == "INVALID_MESSAGE"
+    await ws.send_json({"type": "text.input", "request_id": "ab" * 16, "text": "   "})
+    err = await ws.receive_json()
+    assert err["type"] == "error" and err["code"] == "INVALID_MESSAGE" and err["request_id"] == "ab" * 16
+    await ws.send_json({"type": "text.input", "request_id": "ac" * 16, "text": "x" * 2001})
+    err = await ws.receive_json()
+    assert err["type"] == "error" and err["code"] == "INVALID_MESSAGE" and err["request_id"] == "ac" * 16
+    await ws.close()
 
 
 async def test_text_credential_retirement_and_detached_reply_do_not_reach_replacement(portal):
-    client, headers, _store, _first, _second = portal
+    client, _headers, _store, _first, _second = portal
     await policy(portal)
     agent = await client.ws_connect("/agent", headers=TRANSPORT_HEADERS)
     await agent.send_json({"type": "agent.auth", "token": "agent-secret"})
     assert (await agent.receive_json())["type"] == "agent.ready"
-    pending = asyncio.create_task(client.post("/api/companion/chat", headers=headers,
-        json={"browser_id": "B1", "request_id": "01" * 16, "text": "First request"}))
+    ws = await connect_device(client, "B1", "B1-secret")
+    await ws.send_json({"type": "text.input", "request_id": "01" * 16, "text": "First request"})
     assert (await agent.receive_json())["deviceId"] == "B1"
     # Revoke exact browser authority, preserving the shared agent connection.
     from vauxr.auth.connections import disconnect_stale
     get_store().replace(tuple(record for record in get_store().records if record.subject != "B1"))
     await disconnect_stale(get_store())
-    response = await pending
-    assert response.status == 409
+    # Socket is closed with 4003 (and/or receives retirement error before close).
+    closed = False
+    async for msg in ws:
+        if msg.type in (WSMsgType.CLOSE, WSMsgType.CLOSED, WSMsgType.CLOSING):
+            closed = True
+            break
+    assert closed or ws.closed
     assert not chat.is_active("B1")
-    assert "retired" in (await response.json())["error"]
-    # A later, newly authenticated B1 request cannot inherit the old run's output.
+    # A later, newly authenticated B1 connection cannot inherit the old run's output.
     seed("replacement-secret", Role.DEVICE, "B1")
-    new_headers = {**headers, "X-Vauxr-Browser": "replacement-secret"}
-    pending = asyncio.create_task(client.post("/api/companion/chat", headers=new_headers,
-        json={"browser_id": "B1", "request_id": "02" * 16, "text": "Replacement request"}))
+    ws2 = await connect_device(client, "B1", "replacement-secret")
+    await ws2.send_json({"type": "text.input", "request_id": "02" * 16, "text": "Replacement request"})
     assert (await agent.receive_json())["deviceId"] == "B1"
     await agent.send_json({"type": "agent.response.delta", "deviceId": "B1", "runId": "old", "text": "stale private response"})
     await agent.send_json({"type": "agent.response.end", "deviceId": "B1", "runId": "old"})
     await agent.send_json({"type": "agent.response.delta", "deviceId": "B1", "runId": "new", "text": "Replacement response"})
     await agent.send_json({"type": "agent.response.end", "deviceId": "B1", "runId": "new"})
-    response = await pending
-    assert response.status == 200
-    assert (await response.json())["text"] == "Replacement response"
+    reply = await ws2.receive_json()
+    assert reply == {"type": "chat.reply", "request_id": "02" * 16, "text": "Replacement response"}
+    await ws2.close()
     await agent.close()

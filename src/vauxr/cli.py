@@ -21,12 +21,24 @@ from typing import TextIO
 
 from vauxr.config_files import seed_json
 from vauxr.service import (
+    LOG_LEVEL_VALUES,
     BackendKind,
     ServiceManager,
     ServicePaths,
     apply_service_path_defaults,
     is_linger_enabled,
 )
+from vauxr.update_check import check_for_update, should_check_for_updates
+
+LOG_LEVELS: tuple[str, ...] = tuple(LOG_LEVEL_VALUES.keys())
+
+
+def _parse_log_level(value: str) -> str:
+    normalized = value.strip().lower()
+    if normalized not in LOG_LEVEL_VALUES:
+        choices = ", ".join(LOG_LEVELS)
+        raise argparse.ArgumentTypeError(f"invalid log level {value!r} (choose from {choices})")
+    return normalized
 
 
 @dataclass(frozen=True)
@@ -123,6 +135,26 @@ def render_logo(style: _Style) -> str:
 
 def _style(stream: TextIO | None = None) -> _Style:
     return _Style(colors_enabled(stream=stream))
+
+
+def _maybe_print_update_notice(
+    paths: ServicePaths,
+    style: _Style,
+    *,
+    env: Mapping[str, str] | None = None,
+    json_output: bool = False,
+) -> None:
+    merged_env = {**os.environ, **(env or {})}
+    if not should_check_for_updates(stream=sys.stdout, env=merged_env, json_output=json_output):
+        return
+    update = check_for_update(paths.state_dir)
+    if update is None:
+        return
+    print(
+        f"{style.yellow('Update available:')} "
+        f"{style.dim(update.current_version)} {style.dim('->')} {style.bold(update.latest_version)} "
+        f"{style.dim('—')} run {style.cyan('vauxr update')}"
+    )
 
 
 def _package_version() -> str:
@@ -339,6 +371,9 @@ def _cmd_up(
     if logo:
         print(logo)
     svc = manager if manager is not None else ServiceManager()
+    log_level = getattr(args, "log_level", None)
+    if log_level:
+        svc.env["LOG_LEVEL"] = log_level
     initialize_default_files(svc.paths)
     try:
         status = svc.start()
@@ -369,6 +404,7 @@ def _cmd_up(
             user = getpass.getuser()
             cmd = st.cyan(f"loginctl enable-linger {user}")
             print(f"{st.yellow('Tip:')} run '{cmd}' so Vauxr keeps running after you log out.")
+    _maybe_print_update_notice(svc.paths, st, env=svc.env)
     return 0
 
 
@@ -449,12 +485,17 @@ def _cmd_status(
     print(f"{st.purple('Agent:')}   {agent_label}")
     print(f"{st.dim('Config:')}  {st.dim(str(svc.paths.config_file))}")
     print(f"{st.dim('Data:')}    {st.dim(str(svc.paths.data_dir))}")
+    _maybe_print_update_notice(svc.paths, st, env=svc.env, json_output=bool(args.json))
     return 0
 
 
 def _cmd_logs(args: argparse.Namespace, *, manager: ServiceManager | None = None) -> int:
     svc = manager if manager is not None else ServiceManager()
-    return svc.read_logs(lines=args.lines, follow=args.follow)
+    return svc.read_logs(
+        lines=args.lines,
+        follow=args.follow,
+        level=getattr(args, "level", None),
+    )
 
 
 def _cmd_update(
@@ -550,7 +591,12 @@ def build_parser() -> argparse.ArgumentParser:
     serve.add_argument("--data-dir", help="Directory for persistent state")
     serve.add_argument("--http-port", type=int, help="HTTP API and portal port")
     serve.add_argument("--ws-port", type=int, help="Device WebSocket port")
-    serve.add_argument("--log-level", help="Log level (debug, info, warning, error, critical)")
+    serve.add_argument(
+        "--log-level",
+        type=_parse_log_level,
+        metavar="LEVEL",
+        help="Log level (debug, info, warning, error, critical)",
+    )
 
     up = sub.add_parser("up", help="Initialize config/data and start Vauxr in the background")
     up.add_argument(
@@ -558,6 +604,12 @@ def build_parser() -> argparse.ArgumentParser:
         type=float,
         default=10.0,
         help="Seconds to wait for HTTP readiness (default: 10)",
+    )
+    up.add_argument(
+        "--log-level",
+        type=_parse_log_level,
+        metavar="LEVEL",
+        help="Log level persisted to the background service (debug, info, warning, error, critical)",
     )
 
     sub.add_parser("down", help="Stop the background Vauxr service")
@@ -568,6 +620,12 @@ def build_parser() -> argparse.ArgumentParser:
     logs = sub.add_parser("logs", help="Show or follow Vauxr server logs")
     logs.add_argument("-f", "--follow", action="store_true", help="Follow live log output")
     logs.add_argument("-n", "--lines", type=int, default=50, help="Number of recent lines (default: 50)")
+    logs.add_argument(
+        "--level",
+        type=_parse_log_level,
+        metavar="LEVEL",
+        help="Minimum log level to display (debug, info, warning, error, critical)",
+    )
 
     update = sub.add_parser("update", help="Upgrade Vauxr in place and restart if running")
     update.add_argument("--spec", help="Optional package specifier, wheel path, or VCS URL")

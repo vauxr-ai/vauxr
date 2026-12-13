@@ -200,4 +200,5 @@ WS_OPERATIONS = {
     "realtime.stop": Operation.DEVICE_CONTROL,
     "device.button": Operation.DEVICE_BUTTON,
     "device.status": Operation.DEVICE_CONTROL,
+    "text.input": Operation.DEVICE_CONTROL,
 }

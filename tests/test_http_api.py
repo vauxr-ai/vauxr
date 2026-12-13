@@ -184,3 +184,28 @@ async def test_voice_mode_takes_precedence_over_overlapping_fields(
         "pipeline_mode": expected_pipeline,
         "barge_in": expected_barge_in,
     }
+
+
+async def test_routine_get_list_polling_logs_at_debug_not_info(client, caplog):
+    import logging
+
+    caplog.set_level(logging.DEBUG, logger="vauxr.http")
+    caplog.clear()
+    resp_agents = await client.get("/api/agents", headers=owner_headers(client))
+    assert resp_agents.status == 200
+    resp_devices = await client.get("/api/devices", headers=owner_headers(client))
+    assert resp_devices.status == 200
+
+    http_records = [r for r in caplog.records if r.name == "vauxr.http"]
+    assert not any(
+        r.levelno >= logging.INFO and ("agents listed" in r.getMessage() or "devices listed" in r.getMessage())
+        for r in http_records
+    )
+    assert any(
+        r.levelno == logging.DEBUG and "200 agents listed:" in r.getMessage()
+        for r in http_records
+    )
+    assert any(
+        r.levelno == logging.DEBUG and "200 devices listed:" in r.getMessage()
+        for r in http_records
+    )

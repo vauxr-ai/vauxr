@@ -226,7 +226,7 @@ for (const width of [320, 390, 1440])
       .click();
     await page.getByRole("button", { name: "Show log" }).click();
     await expect(page.getByRole("region", { name: "Log", exact: true })).toBeVisible();
-    await capture("companion-diagnostics");
+    await capture("assistant-diagnostics");
     await page.keyboard.press("Escape");
     await server.restart();
     await page.reload();

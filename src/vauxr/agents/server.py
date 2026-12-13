@@ -22,7 +22,7 @@ import vauxr.agents.registry as agent_registry
 import vauxr.auth.connections as auth_connections
 from vauxr.agents.followup import Followups
 from vauxr.auth.policy import Operation, Principal, allowed, audit_denial
-from vauxr.auth.service import authenticate, current
+from vauxr.auth.service import authenticate, current, diagnose_token
 from vauxr.config import get_config
 from vauxr.devices.config import load_device_display_name
 
@@ -336,6 +336,7 @@ class AgentServer:
                         await self._handle_auth(conn, payload.get("token", ""))
                         auth_done.set()
                     else:
+                        log.warning("agent ws auth rejected: missing token")
                         audit_denial(False)
                         await _send_json(
                             ws,
@@ -366,6 +367,13 @@ class AgentServer:
         principal = authenticate(token)
         agent = agent_registry.get_by_id(principal.subject) if principal else None
         if not allowed(principal, Operation.AGENT_CONNECT) or agent is None:
+            if principal is None:
+                reason = diagnose_token(token)
+            elif not allowed(principal, Operation.AGENT_CONNECT):
+                reason = "wrong role/scope"
+            else:
+                reason = "unknown subject"
+            log.warning("agent ws auth rejected: %s", reason)
             audit_denial(principal is not None)
             await _send_json(
                 conn.ws,
@@ -440,6 +448,7 @@ class AgentServer:
                 "agent.ui.action",
             }
         ):
+            log.warning("agent ws message rejected: %s", "revoked" if not authenticated else "wrong role/scope")
             audit_denial(authenticated)
             await _send_json(
                 conn.ws,

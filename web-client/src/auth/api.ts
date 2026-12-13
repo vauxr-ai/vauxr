@@ -54,31 +54,71 @@ function ownerErrorMessage(error: unknown, reason: unknown): string | null {
   return null;
 }
 
-export async function jsonResponse(response: Response) {
+const SAFE_ERROR_CODE = /^[a-z0-9_]{1,48}$/;
+
+export class ApiError extends Error {
+  readonly status: number;
+  readonly code?: string;
+  readonly path?: string;
+
+  constructor(message: string, status: number, code?: string, path?: string) {
+    super(message);
+    this.name = "ApiError";
+    this.status = status;
+    this.code = code;
+    this.path = path;
+  }
+}
+
+function safeResponsePath(url: string | undefined): string | undefined {
+  if (!url) return undefined;
+  try {
+    return new URL(url, location.origin).pathname;
+  } catch {
+    return undefined;
+  }
+}
+
+export async function jsonResponse(response: Response, path?: string) {
   if (!response.ok) {
     // Only map allowlisted fixed error codes; never reflect response bodies, identifiers, or credentials.
     let mapped: string | null = null;
+    let code: string | undefined;
     try {
       const data = await response.json();
       if (data && typeof data === "object") {
+        const rawCode = (data as Record<string, unknown>).error;
+        if (typeof rawCode === "string" && SAFE_ERROR_CODE.test(rawCode)) {
+          code = rawCode;
+        }
         mapped = ownerErrorMessage(
-          (data as Record<string, unknown>).error,
+          rawCode,
           (data as Record<string, unknown>).reason,
         );
       }
     } catch {
       /* ignore non-JSON error responses */
     }
-    if (mapped) throw new Error(mapped);
-    throw new Error(
-      `Request failed (${response.status}). ${response.status === 429 ? "Wait one minute before retrying." : "Refresh status before retrying a change; its outcome may be uncertain."}`,
-    );
+    const target = path ?? safeResponsePath(response.url);
+    const message =
+      mapped ??
+      `Request failed (${response.status}). ${response.status === 429 ? "Wait one minute before retrying." : "Refresh status before retrying a change; its outcome may be uncertain."}`;
+    const context = [
+      `status=${response.status}`,
+      code ? `code=${code}` : "",
+      target ? `path=${target}` : "",
+    ]
+      .filter(Boolean)
+      .join(" ");
+    console.warn(`[vauxr] API request failed (${context}): ${message}`);
+    throw new ApiError(message, response.status, code, target);
   }
   return response.json();
 }
 export async function ownerPost(path: string, body: object = {}) {
   return jsonResponse(
     await ownerFetch(path, { method: "POST", body: JSON.stringify(body) }),
+    path,
   );
 }
 export async function clientPost(
@@ -86,8 +126,9 @@ export async function clientPost(
   token: string,
   body: object = {},
 ) {
+  const path = `/api/lifecycle/v1/${action}`;
   return jsonResponse(
-    await fetch(`/api/lifecycle/v1/${action}`, {
+    await fetch(path, {
       method: "POST",
       credentials: "omit",
       cache: "no-store",
@@ -99,6 +140,7 @@ export async function clientPost(
       },
       body: JSON.stringify(body),
     }),
+    path,
   );
 }
 export function randomId() {

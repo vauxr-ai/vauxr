@@ -1,12 +1,11 @@
 # Coverage and verification
 
-The HTTP ledger records a route inventory of **56 registration calls, 60 expanded registrations, 59 unique method/path pairs**. The speech loop expands three paths; the static fallback is registered twice. GET implicitly supports HEAD unless explicitly disabled. Action multiplexers are expanded separately in the ledger: owner (6), enrollment (11), integration (8), lifecycle (7), companion (2).
+The HTTP ledger records a route inventory of **55 registration calls, 59 expanded registrations, 58 unique method/path pairs**. The speech loop expands three paths; the static fallback is registered twice. GET implicitly supports HEAD unless explicitly disabled. Action multiplexers are expanded separately in the ledger: owner (6), enrollment (11), integration (8), lifecycle (7).
 
 | Classification | Expanded registrations | Reference |
 | --- | ---: | --- |
 | HTTP management and binary delivery | 51 | [Control](api-http-control.md), [authentication](api-http-auth.md), [settings](api-http-settings.md) |
 | Reserved legacy handlers (501) | 2 | [Control](api-http-control.md) |
-| Browser companion multiplexer | 1 | [Settings](api-http-settings.md) |
 | WebSocket upgrades and conditional WebRTC signaling | 3 | [Transports](api-transports.md) |
 | Static fallback | 2 | [API conventions](api.md#non-api-registrations) |
 | OPTIONS preflight | 1 | [API conventions](api.md#non-api-registrations) |

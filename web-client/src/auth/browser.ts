@@ -1,4 +1,11 @@
-import { clientPost, ownerPost, randomId } from "./api";
+import { ApiError, clientPost, ownerPost, randomId } from "./api";
+
+class DeviceRecoveryRequiredError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "DeviceRecoveryRequiredError";
+  }
+}
 
 export interface BrowserIdentity {
   privateKey: CryptoKey;
@@ -53,7 +60,7 @@ export async function saveIdentity(identity: BrowserIdentity) {
       tx.onerror = tx.onabort = () =>
         reject(
           new Error(
-            "Cannot durably save browser identity. Recovery may be required.",
+            "Cannot durably save browser identity. Re-enrollment may be required.",
           ),
         );
     });
@@ -68,6 +75,46 @@ export async function saveIdentity(identity: BrowserIdentity) {
   )
     throw new Error("Browser credential readback failed.");
 }
+export async function clearIdentity(): Promise<void> {
+  const db = await database();
+  try {
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction("identity", "readwrite", {
+        durability: "strict",
+      });
+      tx.objectStore("identity").delete("current");
+      tx.oncomplete = () => resolve();
+      tx.onerror = tx.onabort = () =>
+        reject(new Error("Cannot clear browser identity."));
+    });
+  } finally {
+    db.close();
+  }
+}
+
+async function createFreshIdentity(): Promise<BrowserIdentity> {
+  const pair = (await crypto.subtle.generateKey("Ed25519", false, [
+    "sign",
+    "verify",
+  ])) as CryptoKeyPair;
+  const raw = await crypto.subtle.exportKey("raw", pair.publicKey);
+  const identity: BrowserIdentity = {
+    privateKey: pair.privateKey,
+    publicKey: hex(raw),
+    deviceId: `dev_${hex(await crypto.subtle.digest("SHA-256", raw))}`,
+    origin: location.origin,
+  };
+  await saveIdentity(identity);
+  return identity;
+}
+
+function isRetiredDeviceError(error: unknown): boolean {
+  if (error instanceof DeviceRecoveryRequiredError) return true;
+  // clientPost uses device bearer auth (credentials: "omit"), so 401/403 reflects
+  // a retired/revoked/unknown browser device credential, never owner session expiry.
+  return error instanceof ApiError && (error.status === 401 || error.status === 403);
+}
+
 export function transcript(action: string, c: Record<string, unknown>) {
   return JSON.stringify([
     "vauxr-enrollment",
@@ -92,28 +139,35 @@ export async function browserIdentity(
 ): Promise<BrowserIdentity> {
   let identity = await readIdentity();
   if (!identity) {
-    const pair = (await crypto.subtle.generateKey("Ed25519", false, [
-      "sign",
-      "verify",
-    ])) as CryptoKeyPair;
-    const raw = await crypto.subtle.exportKey("raw", pair.publicKey);
-    identity = {
-      privateKey: pair.privateKey,
-      publicKey: hex(raw),
-      deviceId: `dev_${hex(await crypto.subtle.digest("SHA-256", raw))}`,
-      origin: location.origin,
-    };
-    await saveIdentity(identity);
+    identity = await createFreshIdentity();
   }
   if (identity.origin !== location.origin)
     throw new Error(
       "Browser identity belongs to another origin. Explicit setup required.",
     );
-  if (identity.token && !recover) {
-    await maintainIdentity(identity); // Validate and finish a saved ACK before using voice.
-    return identity;
+
+  let needsRecover = recover;
+
+  if (identity.token && !needsRecover) {
+    try {
+      await maintainIdentity(identity); // Validate and finish a saved ACK before using voice.
+      return identity;
+    } catch (error) {
+      if (!isRetiredDeviceError(error)) throw error;
+      const reason =
+        error instanceof ApiError
+          ? `status=${error.status}${error.code ? ` code=${error.code}` : ""}`
+          : error instanceof Error
+            ? error.message
+            : "device credential rejected";
+      console.warn(
+        `[vauxr] Browser device identity was retired (${reason}); re-enrolling automatically...`,
+      );
+      needsRecover = true;
+    }
   }
-  if (identity.enrolled && !recover && identity.pendingRedemption) {
+
+  if (identity.enrolled && !needsRecover && identity.pendingRedemption) {
     const c = identity.pendingRedemption;
     const signature = hex(
       await crypto.subtle.sign(
@@ -122,17 +176,40 @@ export async function browserIdentity(
         new TextEncoder().encode(transcript("status", c)),
       ),
     );
-    const status = await ownerPost("/api/enrollment/v1/status", {
-      request_id: c.request_id,
-      signature,
-    });
-    if (status.status === "approved") return redeemIdentity(identity, c);
+    try {
+      const status = await ownerPost("/api/enrollment/v1/status", {
+        request_id: c.request_id,
+        signature,
+      });
+      if (status.status === "approved") return redeemIdentity(identity, c);
+      console.warn(
+        `[vauxr] Pending browser enrollment is no longer active (status=${String(status.status)}); re-enrolling automatically...`,
+      );
+      needsRecover = true;
+    } catch (error) {
+      // Preserve owner authority boundary: never auto-recover on 401/403/429/5xx.
+      if (
+        error instanceof ApiError &&
+        (error.status === 404 || error.status === 409)
+      ) {
+        console.warn(
+          `[vauxr] Pending browser enrollment status unavailable (status=${error.status}); re-enrolling automatically...`,
+        );
+        needsRecover = true;
+      } else {
+        throw error;
+      }
+    }
   }
-  if (identity.enrolled && !recover)
-    throw new Error(
-      "Browser access retired or enrollment outcome uncertain. Choose Recover browser identity.",
+
+  if (identity.enrolled && !needsRecover) {
+    console.warn(
+      "[vauxr] Browser device identity was retired; re-enrolling automatically...",
     );
-  if (recover) {
+    needsRecover = true;
+  }
+
+  if (needsRecover) {
     const operation = {
       operation_id: randomId(),
       role: "device",
@@ -145,11 +222,30 @@ export async function browserIdentity(
       JSON.stringify([...rows, operation]),
     );
     window.dispatchEvent(new Event("lifecycle-operation"));
-    await ownerPost("/api/lifecycle/v1/recover", {
-      operation_id: operation.operation_id,
-      role: operation.role,
-      subject: operation.subject,
-    });
+    try {
+      await ownerPost("/api/lifecycle/v1/recover", {
+        operation_id: operation.operation_id,
+        role: operation.role,
+        subject: operation.subject,
+      });
+    } catch (error) {
+      // Owner authentication runs before subject lookup on the server; 404 means
+      // the owner is authenticated but this device ID is unknown (e.g. wiped server data).
+      // 401/403 must always bubble up untouched to preserve owner authority boundaries.
+      if (
+        error instanceof ApiError &&
+        error.status === 404 &&
+        (!error.code || error.code === "not_found")
+      ) {
+        console.warn(
+          "[vauxr] Stored browser device identity is unknown on this server; clearing stale local identity and enrolling fresh...",
+        );
+        await clearIdentity();
+        identity = await createFreshIdentity();
+      } else {
+        throw error;
+      }
+    }
   }
   const name = "Browser voice";
   const c = await ownerPost("/api/enrollment/v1/request", {
@@ -223,7 +319,7 @@ async function redeemIdentity(
     !/^vx_dev_[A-Za-z0-9_-]{43}$/.test(result.device_token)
   )
     throw new Error(
-      "Invalid browser credential response. Recover browser identity.",
+      "Invalid browser credential response. Choose Re-enroll this browser.",
     );
   identity.pendingRedemption = undefined;
   identity.token = result.device_token;
@@ -254,7 +350,7 @@ export async function maintainIdentity(identity: BrowserIdentity) {
       !/^vx_dev_[A-Za-z0-9_-]{43}$/.test(result.credential)
     )
       throw new Error(
-        "Invalid credential delivery. Explicit recovery required.",
+        "Invalid credential delivery. Choose Re-enroll this browser.",
       );
     const replacement = {
       ...identity,
@@ -265,8 +361,8 @@ export async function maintainIdentity(identity: BrowserIdentity) {
     Object.assign(identity, replacement);
     await acknowledge(identity);
   } else if (operation.state === "delivered" || operation.state === "expired") {
-    throw new Error(
-      "Credential delivery was not acknowledged. Recover browser identity.",
+    throw new DeviceRecoveryRequiredError(
+      "Credential delivery was not acknowledged. Choose Re-enroll this browser.",
     );
   }
 }
@@ -278,11 +374,25 @@ export async function retireBrowser() {
     const key = "vauxr-browser-revoke";
     const id = sessionStorage.getItem(key) || randomId();
     sessionStorage.setItem(key, id); // Public operation metadata only, retained before POST.
-    await ownerPost("/api/lifecycle/v1/revoke", {
-      operation_id: id,
-      role: "device",
-      subject: identity.deviceId,
-    });
+    try {
+      await ownerPost("/api/lifecycle/v1/revoke", {
+        operation_id: id,
+        role: "device",
+        subject: identity.deviceId,
+      });
+    } catch (error) {
+      if (
+        error instanceof ApiError &&
+        error.status === 404 &&
+        (!error.code || error.code === "not_found")
+      ) {
+        console.warn(
+          "[vauxr] Stored browser device identity was already absent on server during logout; clearing local token.",
+        );
+      } else {
+        throw error;
+      }
+    }
     identity.token = undefined;
     identity.operationId = undefined;
     await saveIdentity(identity);

@@ -225,7 +225,7 @@ async def test_json_config_starts_server_and_owner_uses_same_origin(
         "telemetry": {"enabled": False},
     })
     monkeypatch.setenv("HTTP_PORT", "invalid-but-overridden")
-    monkeypatch.setenv("LOG_LEVEL", "invalid-but-overridden")
+    monkeypatch.delenv("LOG_LEVEL", raising=False)
     monkeypatch.setenv("OWNER_HTTP_ORIGIN", "http://legacy.example")
     source = Path(__file__).resolve().parents[1] / "src"
     proc = await asyncio.create_subprocess_exec(

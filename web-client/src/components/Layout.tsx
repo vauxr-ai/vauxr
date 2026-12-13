@@ -9,7 +9,7 @@ interface Props {
 /** Management and the stable voice owner occupy separate desktop space. */
 export default function Layout({ sidebar, main, talk, expanded, log }: Props) {
   return (
-    <div className={`app-shell ${expanded ? "companion-expanded" : ""}`}>
+    <div className={`app-shell ${expanded ? "assistant-expanded" : ""}`}>
       {sidebar}
       <div className="workspace">
         <main id="management" className="management">{main}</main>

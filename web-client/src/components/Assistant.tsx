@@ -144,44 +144,44 @@ export default function Assistant({
 
   return (
     <section
-      id="voice-companion"
+      id="voice-assistant"
       ref={panel}
-      className={`companion ${open ? "is-open" : "is-collapsed"}${log ? " with-log" : ""}`}
+      className={`assistant ${open ? "is-open" : "is-collapsed"}${log ? " with-log" : ""}`}
       aria-label="Voice Assistant"
       role={open && mobile ? "dialog" : "region"}
       aria-modal={open && mobile ? true : undefined}
     >
-      <header className="companion-header">
+      <header className="assistant-header">
         {open && (
-          <div className="companion-heading">
+          <div className="assistant-heading">
             <span className="eyebrow">Voice Assistant</span>
-            <div className="companion-route">{avatar && <AgentAvatar {...avatar}/>}<h2>{route}</h2></div>
-            <div className="companion-human-slot" aria-live="polite">
+            <div className="assistant-route">{avatar && <AgentAvatar {...avatar}/>}<h2>{route}</h2></div>
+            <div className="assistant-human-slot" aria-live="polite">
               {human ? (
-                <span className="companion-human-badge" title={human.name}>
-                  <HumanAvatar url={human.avatar_url} revision={human.avatar_revision} size={14} className="companion-human-avatar" />
-                  <span className="companion-human-name">{human.name}</span>
+                <span className="assistant-human-badge" title={human.name}>
+                  <HumanAvatar url={human.avatar_url} revision={human.avatar_revision} size={14} className="assistant-human-avatar" />
+                  <span className="assistant-human-name">{human.name}</span>
                 </span>
               ) : (
-                <span className="companion-human-placeholder" aria-hidden="true" />
+                <span className="assistant-human-placeholder" aria-hidden="true" />
               )}
             </div>
             <p role="status" className="voice-status-line" title={state}>{state}</p>
           </div>
         )}
-        <div className="companion-header-actions">
+        <div className="assistant-header-actions">
           <div ref={setPowerSlot} />
           {open && <CloseButton ref={close} label="Collapse Voice Assistant" onClick={() => onOpen(false)} />}
         </div>
       </header>
       {/* Both owners stay mounted when collapsed or navigating. */}
-      <div className="companion-body">
+      <div className="assistant-body">
         {children}
-        <div className="companion-connection">{typeof connection === "function" ? connection(powerSlot) : connection}</div>
+        <div className="assistant-connection">{typeof connection === "function" ? connection(powerSlot) : connection}</div>
       </div>
       {!open && (
-        <button type="button" className="companion-expand focus-ring" ref={trigger}
-          onClick={() => onOpen(true)} aria-expanded={false} aria-controls="voice-companion"
+        <button type="button" className="assistant-expand focus-ring" ref={trigger}
+          onClick={() => onOpen(true)} aria-expanded={false} aria-controls="voice-assistant"
           aria-label="Expand Voice Assistant">
           <svg width="16" height="16" viewBox="0 0 16 16" fill="none"
             stroke="currentColor" strokeWidth="1.5" strokeLinecap="round"

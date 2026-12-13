@@ -2,13 +2,16 @@
 
 import asyncio
 import json
+import logging
 
 from aiohttp import web
 
 from vauxr.auth.policy import Principal, Role
 from vauxr.provisioning.enrollment import Enrollment, EnrollmentError
 from vauxr.provisioning.pairing_audio import AUDIO_SLOTS, load_prompts, proof_response, save_prompts
-from vauxr.web.owner import ORIGIN, OWNER, cookie_name, secure_request, session_principal
+from vauxr.web.owner import ORIGIN, OWNER, cookie_name, secure_request_failure, session_principal
+
+log = logging.getLogger("vauxr.enrollment")
 
 ENROLLMENT = web.AppKey("enrollment", Enrollment)
 CLIENT_ACTIONS = {"request", "prove", "redeem", "cancel", "status"}
@@ -25,12 +28,22 @@ def unique_object(pairs: list[tuple[str, object]]) -> dict:
 
 async def enrollment_endpoint(request: web.Request) -> web.Response:
     try:
-        if (
-            not secure_request(request)
-            or request.query_string
-            or len(request.headers.getall("Origin", [])) > 1
-            or request.headers.get("Origin", request.app[ORIGIN]) != request.app[ORIGIN]
-        ):
+        failure = secure_request_failure(request)
+        if failure is not None:
+            log.warning("enrollment request rejected (403): %s", failure)
+            raise EnrollmentError("forbidden")
+        if request.query_string:
+            log.warning("enrollment request rejected (403): unexpected query string")
+            raise EnrollmentError("forbidden")
+        origins = request.headers.getall("Origin", [])
+        if len(origins) > 1:
+            log.warning("enrollment request rejected (403): multiple Origin headers (expected owner.origin=%r)",
+                        request.app[ORIGIN])
+            raise EnrollmentError("forbidden")
+        origin = request.headers.get("Origin", request.app[ORIGIN])
+        if origin != request.app[ORIGIN]:
+            log.warning("enrollment request rejected (403): Origin mismatch (Origin=%r, expected owner.origin=%r)",
+                        origin, request.app[ORIGIN])
             raise EnrollmentError("forbidden")
         service = request.app[ENROLLMENT]
         service.rate_limit()
@@ -61,6 +74,7 @@ async def enrollment_endpoint(request: web.Request) -> web.Response:
         if action in {"prompts", "save-prompts"}:
             principal = resolve()
             if principal is None or principal.role != Role.OWNER:
+                log.warning("enrollment %s rejected (403): owner role required", action)
                 raise EnrollmentError("forbidden")
             if action == "prompts" and body != {}:
                 raise EnrollmentError("invalid_request")
@@ -85,6 +99,7 @@ async def enrollment_endpoint(request: web.Request) -> web.Response:
         }.get(code, 400)
         response = web.json_response({"error": code}, status=status)
     except (json.JSONDecodeError, UnicodeError, TimeoutError, RecursionError):
+        log.debug("enrollment request rejected (400): invalid JSON body")
         response = web.json_response({"error": "invalid_request"}, status=400)
     except (OSError, ValueError):
         response = web.json_response({"error": "enrollment_unavailable"}, status=503)

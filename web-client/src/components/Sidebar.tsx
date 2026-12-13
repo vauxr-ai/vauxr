@@ -1,3 +1,4 @@
+import type { RefObject } from "react";
 import Appearance, { useAppearance } from "./Appearance";
 import { useOwnerActions } from "../auth/OwnerGate";
 import Icon, { type IconName } from "./Icon";
@@ -23,6 +24,9 @@ interface Props {
   onSelect: (id: SectionId) => void;
   connectionState: ConnectionState;
   deviceId: string;
+  connectionError?: string;
+  onOpenConnection?: () => void;
+  connectionButtonRef?: RefObject<HTMLButtonElement>;
 }
 
 const CONNECTED_STATES: ConnectionState[] = [
@@ -37,6 +41,9 @@ export default function Sidebar({
   onSelect,
   connectionState,
   deviceId,
+  connectionError,
+  onOpenConnection,
+  connectionButtonRef,
 }: Props) {
   const { theme, setTheme } = useAppearance();
   const { logout, busy, error } = useOwnerActions();
@@ -100,23 +107,39 @@ export default function Sidebar({
           Log out on this browser
         </button>
         {error && <p role="alert">{error}</p>}
-        <div
-          className={`pill ${
-            isConnected
-              ? "connection-status-connected"
-              : "border-zinc-700/50 bg-zinc-800/40 text-zinc-400"
+        <button
+          ref={connectionButtonRef}
+          type="button"
+          onClick={onOpenConnection}
+          aria-haspopup="dialog"
+          title={
+            connectionError
+              ? `Browser connection error: ${connectionError}`
+              : "Browser voice connection settings"
+          }
+          className={`pill connection-status-pill focus-ring ${
+            connectionError
+              ? "connection-status-error"
+              : isConnected
+                ? "connection-status-connected"
+                : "border-zinc-700/50 bg-zinc-800/40 text-zinc-400"
           }`}
         >
           <span
             aria-hidden
             className={`h-1.5 w-1.5 rounded-full ${
-              isConnected
-                ? "connection-status-dot"
-                : "bg-zinc-500"
+              connectionError
+                ? ""
+                : isConnected
+                  ? "connection-status-dot"
+                  : "bg-zinc-500"
             }`}
           />
-          {isConnected ? "Connected" : "Disconnected"}
-        </div>
+          <span>{isConnected ? "Connected" : "Disconnected"}</span>
+          {connectionError && (
+            <span className="sr-only"> (connection error)</span>
+          )}
+        </button>
         {isConnected && deviceId && (
           <p
             className="px-1 text-[11px] text-zinc-500 truncate"

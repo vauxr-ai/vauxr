@@ -1,9 +1,29 @@
 {
   "name": "@vauxr/sdk",
-  "version": "0.1.0",
+  "version": "0.0.0",
   "type": "module",
   "license": "AGPL-3.0-only AND Apache-2.0",
   "description": "Vauxr platform SDK for JavaScript and TypeScript",
+  "homepage": "https://vauxr.ai/docs",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/vauxr-ai/vauxr.git",
+    "directory": "packages/sdk"
+  },
+  "bugs": {
+    "url": "https://github.com/vauxr-ai/vauxr/issues"
+  },
+  "keywords": [
+    "vauxr",
+    "voice",
+    "ai",
+    "sdk",
+    "webrtc",
+    "websocket",
+    "realtime"
+  ],
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
@@ -12,10 +32,14 @@
     "./pcm-capture.worklet.js": "./dist/pcm-capture.worklet.js"
   },
   "files": [
-    "dist"
+    "dist",
+    "README.md"
   ],
+  "publishConfig": {
+    "access": "public"
+  },
   "scripts": {
-    "build": "tsc && cp ../../LICENSE ../../NOTICE LICENSE-startup-chime dist/ && cp src/*.worklet.js dist/",
+    "build": "tsc && cp ../../LICENSE ../../NOTICE dist/ && cp src/*.worklet.js dist/",
     "prepack": "npm run build",
     "test": "npm run build && node --test"
   },

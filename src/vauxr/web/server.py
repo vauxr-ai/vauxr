@@ -174,7 +174,7 @@ def _device_dict(d: registry.DeviceEntry) -> dict[str, Any]:
 @_require_auth
 async def list_devices(_request: web.Request) -> web.Response:
     devices = [_device_dict(d) for d in registry.get_all()]
-    log.info("200 devices listed: %d", len(devices))
+    log.debug("200 devices listed: %d", len(devices))
     return web.json_response(devices)
 
 
@@ -380,7 +380,7 @@ async def list_agents(_request: web.Request) -> web.Response:
         }
         for c in agent_registry.get_all()
     ]
-    log.info("200 agents listed: %d", len(agents))
+    log.debug("200 agents listed: %d", len(agents))
     return web.json_response(agents)
 
 
@@ -683,9 +683,6 @@ def attach_http_routes(app: web.Application) -> None:
     from vauxr.telemetry.http import attach_telemetry
     attach_telemetry(app, transport_boundary)
     attach_owner(app)
-    from vauxr.web.voice_assistant import attach_companion
-
-    attach_companion(app, transport_boundary)
     from vauxr.agents.support import attach_support
     attach_support(app, transport_boundary)
     from vauxr.plugins import attach_plugins

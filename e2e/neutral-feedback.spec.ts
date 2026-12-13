@@ -45,11 +45,11 @@ for (const theme of ['light', 'dark']) {
     await primary.hover();
     expect(await primary.evaluate(el=>getComputedStyle(el).backgroundImage)).toContain('gradient');
     expect(gradient).toContain('gradient');
-    const companion=page.locator('#voice-companion');
+    const assistant=page.locator('#voice-assistant');
     // Power enables the otherwise disabled audio toggles.
-    await companion.getByRole('switch',{name:'Power'}).click();
+    await assistant.getByRole('switch',{name:'Power'}).click();
     await page.waitForTimeout(700);
-    for (const button of await companion.locator('.emulator-audio-toggle').all()) await check(button);
+    for (const button of await assistant.locator('.emulator-audio-toggle').all()) await check(button);
     const summary=page.getByLabel('Actions for Vauxr Support',{exact:true});
     await summary.click();
     await check(page.getByRole('button',{name:'Voice pipeline for Vauxr Support',exact:true}));

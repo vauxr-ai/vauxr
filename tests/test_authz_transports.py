@@ -121,7 +121,7 @@ def test_route_inventory_complete():
     expected |= {("GET", "/api/auth/{action}"), ("POST", "/api/auth/{action}"),
                  ("POST", "/api/enrollment/v1/{action}"), ("POST", "/api/lifecycle/v1/{action}"),
                  ("POST", "/api/integrations/v1/{action}"),
-                 ("POST", "/api/companion/{action}"), ("GET", "/api/support"), ("POST", "/api/support"),
+                 ("GET", "/api/support"), ("POST", "/api/support"),
                  ("GET", "/api/plugins"), ("GET", "/api/plugins/openclaw/package"),
                  ("GET", "/api/local-agents"), ("POST", "/api/local-agents"),
                  ("GET", "/api/local-agents/{agent_id}/runtime"), ("POST", "/api/local-agents/{agent_id}/runtime"), ("DELETE", "/api/local-agents/{agent_id}"),

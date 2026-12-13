@@ -36,7 +36,7 @@ test('collect foreground pipeline and background scroll evidence',async({page,se
  expect(rows.find(r=>r.rule==='token-colors')?.status).toBe('PASS');
 });
 
-test('collect phone Webhooks and dark expanded companion evidence',async({page,server})=>{
+test('collect phone Webhooks and dark expanded assistant evidence',async({page,server})=>{
  await page.setViewportSize({width:390,height:844});
  await login(page,server);
  await page.getByRole('button',{name:'Settings',exact:true}).click();
@@ -51,7 +51,7 @@ test('collect phone Webhooks and dark expanded companion evidence',async({page,s
  await expect(page.getByRole('dialog',{name:"Voice Assistant"})).toHaveCount(1);
  rows.push(...await auditPage(page,tokens,'390/dark/Voice Assistant'));
  await page.waitForTimeout(200);
- await page.screenshot({path:'/tmp/vauxr-design-triage/companion-390-dark.png'});
+ await page.screenshot({path:'/tmp/vauxr-design-triage/assistant-390-dark.png'});
  mkdirSync('/tmp/vauxr-design-triage',{recursive:true});
  writeFileSync('/tmp/vauxr-design-triage/phone-states.json',JSON.stringify(rows,null,2));
  expect(rows.filter(r=>['contrast','token-colors'].includes(r.rule)&&r.status==='FAIL')).toEqual([]);

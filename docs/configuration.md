@@ -62,6 +62,7 @@ corresponding environment variables, and restart. Vauxr does not load dotenv fil
 | `openclaw.url` | `OPENCLAW_URL` | Unset | OpenClaw Direct endpoint; no embedded credentials |
 
 - Use distinct listener ports (1–65535). Update Docker port mappings if you change its internal ports.
+- Log verbosity follows `--log-level` (CLI) > `LOG_LEVEL` (env) > `server.log_level` (`config.json`) > `info`. Pass `--log-level` to `vauxr up` to persist `LOG_LEVEL` into the background service, or filter output on the fly with `vauxr logs --level <level>`.
 - Without `owner.origin`, a set `OWNER_HTTPS_ORIGIN` or a nonempty proxy list requires a valid HTTPS origin. Invalid HTTPS settings do not fall back to HTTP.
 - To clear proxy trust, use `"trusted_proxies": []` in the `owner` object. An empty legacy proxy variable is invalid.
 

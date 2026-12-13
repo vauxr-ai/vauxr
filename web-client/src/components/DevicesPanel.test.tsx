@@ -173,7 +173,7 @@ it("cancels an inline name draft without saving", async () => {
  panel(); await open(); await userEvent.click(screen.getByRole("button",{name:"Edit device name"})); const input=screen.getByRole("textbox",{name:"Device name"}); await userEvent.clear(input); await userEvent.type(input,"Cancel this{Escape}"); expect(calls.filter(c=>c.body.name)).toHaveLength(0); expect(screen.getByRole("heading",{name:"Living Room"})).toBeVisible();
 });
 
-it("refreshes open voice overrides after companion mode changes without saving configuration", async () => {
+it("refreshes open voice overrides after assistant mode changes without saving configuration", async () => {
   panel(); await open();
   await userEvent.click(screen.getByRole("button", {name:"Override agent voice pipeline defaults"}));
   expect(screen.getByRole("combobox", {name:"TTS backend"})).toBeVisible();

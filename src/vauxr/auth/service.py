@@ -21,5 +21,9 @@ def authenticate(token: object) -> Principal | None:
     return get_store().authenticate(token)
 
 
+def diagnose_token(token: object) -> str:
+    return get_store().diagnose_token(token)
+
+
 def current(principal: Principal | None) -> bool:
     return get_store().current(principal)

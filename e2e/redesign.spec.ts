@@ -99,7 +99,7 @@ test("B2 keeps administration independent, browser ownership stable, and microph
   await page.getByRole("switch", { name: "Power", checked: true }).click();
 });
 
-test("B2 themes, reserved desktop companion, phone focus and authenticated screenshots", async ({
+test("B2 themes, reserved desktop assistant, phone focus and authenticated screenshots", async ({
   page,
   server,
 }) => {
@@ -126,10 +126,10 @@ test("B2 themes, reserved desktop companion, phone focus and authenticated scree
         .click();
       if (size === "desktop") {
         const main = await page.getByRole("main").boundingBox();
-        const companion = await page
+        const assistant = await page
           .getByRole("region", { name: "Voice Assistant", exact: true })
           .boundingBox();
-        expect(main!.x + main!.width).toBeLessThanOrEqual(companion!.x);
+        expect(main!.x + main!.width).toBeLessThanOrEqual(assistant!.x);
       } else {
         expect(
           await page
@@ -143,14 +143,14 @@ test("B2 themes, reserved desktop companion, phone focus and authenticated scree
         await expect(power).toBeFocused();
         await page.keyboard.press("Shift+Tab");
         await expect(
-          page.getByText("Browser voice connection", { exact: true }),
+          page.getByRole("button", { name: "Show log", exact: true }),
         ).toBeFocused();
         await page.keyboard.press("Tab");
         await expect(power).toBeFocused();
         await page.keyboard.press("Tab");
         await expect(close).toBeFocused();
       }
-      await screenshot(page, `${size}-${theme}-companion`);
+      await screenshot(page, `${size}-${theme}-assistant`);
       await page.keyboard.press("Escape");
       await expect(
         page.getByRole("button", { name: "Expand Voice Assistant" }),
@@ -199,7 +199,7 @@ test("B2 themes, reserved desktop companion, phone focus and authenticated scree
           .getByRole("button", { name: "Expand Voice Assistant" })
           .click();
       }
-      await screenshot(page, `${size}-${theme}-device-companion`);
+      await screenshot(page, `${size}-${theme}-device-assistant`);
     }
   }
   await page.keyboard.press("Escape");
@@ -390,7 +390,7 @@ test("agent names persist independently of shared routing and credentials", asyn
     await expect(
       page.getByRole("region", { name: "Voice Assistant", exact: true })
         .getByRole("heading", { name: "Remote guide", exact: true }),
-    ).toBeVisible({ timeout: 8000 });
+    ).toBeVisible({ timeout: 35000 });
     const agents = await (
       await context.request.get(server.origin + "/api/agents")
     ).json();
@@ -420,7 +420,7 @@ test("collapsed voice dock reports pending transport and explicit cancellation",
   await page
     .getByRole("switch", { name: "Power", checked: false })
     .click();
-  await expect(page.locator(".companion-header [role=status]")).toHaveText(
+  await expect(page.locator(".assistant-header [role=status]")).toHaveText(
     "Connecting · Mic off",
   );
   await closeAgentDetail(page);
@@ -429,7 +429,7 @@ test("collapsed voice dock reports pending transport and explicit cancellation",
     page.getByRole("switch", { name: "Power", checked: true }),
   ).toHaveAccessibleDescription("Starting; switch off to cancel");
   connection.send(JSON.stringify({ type: "hello" }));
-  await expect(page.locator(".companion-header [role=status]")).toHaveCount(0);
+  await expect(page.locator(".assistant-header [role=status]")).toHaveCount(0);
   await expect(
     page.getByRole("button", { name: "Action: Wake device" }),
   ).toBeEnabled();

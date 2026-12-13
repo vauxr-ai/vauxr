@@ -4,6 +4,7 @@ import asyncio
 import hmac
 import ipaddress
 import json
+import logging
 from collections.abc import Awaitable, Callable
 
 from aiohttp import web
@@ -12,6 +13,8 @@ from vauxr.auth.owner import SESSION_SECONDS, OwnerAuth, OwnerError, environment
 from vauxr.auth.policy import Principal
 from vauxr.auth.service import get_store
 from vauxr.config import get_config
+
+log = logging.getLogger("vauxr.owner")
 
 OWNER = web.AppKey("owner", OwnerAuth)
 ORIGIN = web.AppKey("owner_origin", str)
@@ -25,26 +28,39 @@ def cookie_name(request: web.Request) -> str:
     return COOKIE if request.app[ORIGIN].startswith("https://") else LAN_COOKIE
 
 
-def secure_request(request: web.Request) -> bool:
+def secure_request_failure(request: web.Request) -> str | None:
+    """Return a non-secret reason if Host/scheme/proxy checks fail, else None."""
     origin = request.app[ORIGIN]
-    if not origin or request.headers.getall("Host", []) != [origin.split("://", 1)[1]]:
-        return False
+    expected_host = origin.split("://", 1)[1] if "://" in origin else ""
+    hosts = request.headers.getall("Host", [])
+    if not origin or hosts != [expected_host]:
+        return f"Host mismatch (Host={hosts!r}, expected={expected_host!r} for owner.origin={origin!r})"
     # Never accept arbitrary forwarding chains or Forwarded in addition to our contract.
     if "Forwarded" in request.headers:
-        return False
+        return f"unexpected Forwarded header (owner.origin={origin!r})"
     forwarded = request.headers.getall("X-Forwarded-Proto", [])
     if origin.startswith("http://"):
-        return not request.secure and not forwarded
+        if request.secure or forwarded:
+            return f"unexpected TLS or X-Forwarded-Proto={forwarded!r} for HTTP owner.origin={origin!r}"
+        return None
     if request.secure:
-        return not forwarded
+        if forwarded:
+            return f"unexpected X-Forwarded-Proto={forwarded!r} on direct TLS request (owner.origin={origin!r})"
+        return None
     peer = request.transport.get_extra_info("peername") if request.transport else None
     if not peer or forwarded != ["https"]:
-        return False
+        return f"untrusted HTTP request for HTTPS owner.origin={origin!r} (X-Forwarded-Proto={forwarded!r})"
     try:
         address = ipaddress.ip_address(peer[0])
-        return any(address in network for network in request.app[PROXIES])
+        if any(address in network for network in request.app[PROXIES]):
+            return None
+        return f"untrusted proxy peer {peer[0]!r} for HTTPS owner.origin={origin!r}"
     except ValueError:
-        return False
+        return f"invalid proxy peer address for HTTPS owner.origin={origin!r}"
+
+
+def secure_request(request: web.Request) -> bool:
+    return secure_request_failure(request) is None
 
 
 def session_principal(request: web.Request) -> Principal | None:
@@ -63,25 +79,40 @@ async def owner_middleware(request: web.Request, handler: Handler) -> web.Stream
     if not owner_path and not any(name in request.cookies for name in (COOKIE, LAN_COOKIE)):
         return await handler(request)
     try:
-        if not secure_request(request):
+        failure = secure_request_failure(request)
+        if failure is not None:
+            log.warning("owner request rejected (403): %s", failure)
             raise web.HTTPForbidden()
         other_cookie = LAN_COOKIE if cookie_name(request) == COOKIE else COOKIE
         if other_cookie in request.cookies:
+            log.warning("owner request rejected (403): mismatched cookie scheme for owner.origin=%r",
+                        request.app[ORIGIN])
             raise web.HTTPForbidden()
         origins = request.headers.getall("Origin", [])
         if len(origins) > 1:
+            log.warning("owner request rejected (403): multiple Origin headers (expected owner.origin=%r)",
+                        request.app[ORIGIN])
             raise web.HTTPForbidden()
         origin = request.headers.get("Origin")
         if origin is not None and origin != request.app[ORIGIN]:
+            log.warning("owner request rejected (403): Origin mismatch (Origin=%r, expected owner.origin=%r)",
+                        origin, request.app[ORIGIN])
             raise web.HTTPForbidden()
         if request.method not in {"GET", "HEAD", "OPTIONS"}:
             if origin != request.app[ORIGIN]:
+                log.warning("owner request rejected (403): missing Origin on %s (expected owner.origin=%r)",
+                            request.method, request.app[ORIGIN])
                 raise web.HTTPForbidden()
             if not owner_path or request.path.endswith("/logout"):
                 result = request.app[OWNER].session(cookie)
                 csrf = request.headers.get("X-CSRF-Token", "")
-                if result is None or not hmac.compare_digest(
-                        csrf.encode("utf-8"), result[1].csrf.encode("utf-8")):
+                if result is None:
+                    log.warning("owner request rejected (403): invalid or expired owner session on %s",
+                                request.method)
+                    raise web.HTTPForbidden()
+                if not hmac.compare_digest(csrf.encode("utf-8"), result[1].csrf.encode("utf-8")):
+                    log.warning("owner request rejected (403): CSRF token %s on %s",
+                                "missing" if not csrf else "mismatch", request.method)
                     raise web.HTTPForbidden()
         response = await handler(request)
     except web.HTTPException as exc:
@@ -97,7 +128,10 @@ async def owner_middleware(request: web.Request, handler: Handler) -> web.Stream
 async def owner_endpoint(request: web.Request) -> web.Response:
     service = request.app[OWNER]
     action = request.match_info["action"]
+    safe_action = action if action in {"status", "session", "claim", "save", "login", "logout"} else "unknown"
+    log.debug("owner endpoint %s action=%s", request.method, safe_action)
     if request.query_string:
+        log.debug("owner endpoint rejected (400): unexpected query string (action=%s)", safe_action)
         return web.json_response({"error": "invalid_request"}, status=400)
     if request.method in {"GET", "HEAD"}:
         if action == "status":
@@ -110,7 +144,7 @@ async def owner_endpoint(request: web.Request) -> web.Response:
             return web.json_response({"error": "unauthorized"}, status=401)
         return web.json_response({"error": "not_found"}, status=404)
     try:
-        service.rate_limit()
+        service.rate_limit(action=safe_action)
         if request.content_type != "application/json":
             raise OwnerError("invalid_request")
         raw = bytearray()
@@ -150,6 +184,7 @@ async def owner_endpoint(request: web.Request) -> web.Response:
                 payload["reason"] = state
         return web.json_response(payload, status=429 if code == "rate_limited" else 400)
     except (json.JSONDecodeError, UnicodeError, TimeoutError):
+        log.debug("owner endpoint rejected (400): invalid JSON body (action=%s)", safe_action)
         return web.json_response({"error": "invalid_request"}, status=400)
 
 

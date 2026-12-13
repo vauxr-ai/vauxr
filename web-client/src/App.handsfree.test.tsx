@@ -5,7 +5,7 @@ const mocks = vi.hoisted(() => ({
   pcm: undefined as undefined | ((pcm: Int16Array) => void),
   control: {} as any,
   audio: { startCapture: vi.fn(), stopCapture: vi.fn(), stopPlayback: vi.fn(), setOutputVolume: vi.fn(), setMuted: vi.fn(), queuePlayback: vi.fn(), setPlaybackRate: vi.fn(), resetPlayback: vi.fn() },
-  ws: { state: "connected", connect: vi.fn(), disconnect: vi.fn(), sendVoiceStart: vi.fn(), sendAudioFrame: vi.fn(), sendJson: vi.fn(), setState: vi.fn(), addLog: vi.fn(), log: [] },
+  ws: { state: "connected", connect: vi.fn(), disconnect: vi.fn(), sendVoiceStart: vi.fn(), sendAudioFrame: vi.fn(), sendJson: vi.fn(), sendText: vi.fn(), setState: vi.fn(), addLog: vi.fn(), log: [] },
   request: vi.fn(),
   startRealtime: vi.fn(async () => {}),
 }));
@@ -225,11 +225,9 @@ it("keeps consecutive Pipeline voice and typed turns in one bounded chronologica
     mocks.control.onTranscript(speech);
     mocks.control.onControl({ type: "transcript.reply", text: reply });
   });
-  mocks.request.mockImplementation(async (path: string, init?: RequestInit) => ({
-    ok: true,
-    json: async () => path === "/api/companion/chat"
-      ? { text: `Reply to ${JSON.parse(String(init?.body)).text}` }
-      : path === "/api/agents" ? [] : { voice: { mode: "standard" } },
+  mocks.ws.sendText.mockImplementation(async (text: string) => ({
+    requestId: "a".repeat(32),
+    text: `Reply to ${text}`,
   }));
   const disclosure = screen.getByText("Chat", { exact: true });
   fireEvent.click(disclosure);
