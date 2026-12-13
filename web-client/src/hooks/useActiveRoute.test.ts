@@ -12,7 +12,7 @@ it("observes remote routing, refreshes on visibility, and cancels polling at unm
   expect(view.result.current.name).toBe("Original");
   listAgents.mockResolvedValue(agent("Remote name"));
   await act(async () => {
-    vi.advanceTimersByTime(5000);
+    vi.advanceTimersByTime(30000);
   });
   expect(view.result.current.name).toBe("Remote name");
   listAgents.mockResolvedValue(agent("Another tab"));
@@ -25,7 +25,7 @@ it("observes remote routing, refreshes on visibility, and cancels polling at unm
   view.unmount();
   expect(signal.aborted).toBe(true);
   await act(async () => {
-    vi.advanceTimersByTime(10000);
+    vi.advanceTimersByTime(30000);
     document.dispatchEvent(new Event("visibilitychange"));
   });
   expect(listAgents).toHaveBeenCalledTimes(calls);

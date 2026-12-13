@@ -27,7 +27,7 @@ export function useActiveRoute() {
       if (document.visibilityState === "visible") void refresh();
     };
     void refresh();
-    const timer = window.setInterval(visible, 5000);
+    const timer = window.setInterval(visible, 30000);
     window.addEventListener("agent-route-changed", visible);
     document.addEventListener("visibilitychange", visible);
     return () => {
