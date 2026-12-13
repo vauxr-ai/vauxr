@@ -90,9 +90,8 @@ test("owner setup, signed pairing, scoped browser lifecycle, tabs, reload and lo
   await page.goto("/");
   await expect(page.getByRole("main")).toHaveCount(0);
   expect((await context.request.get("/api/devices")).status()).toBe(401);
-  const field = page.getByLabel("Operator token or console code");
-  await field.fill(consoleCode());
-  await page.getByText("Submit console setup/recovery code").click();
+  await page.getByLabel("Console claim code", { exact: true }).fill(consoleCode());
+  await page.getByRole("button", { name: "Claim server" }).click();
   const token = await page.locator("output").textContent();
   expect(Boolean(token?.startsWith("vx_op_"))).toBe(true);
   expect(
@@ -103,10 +102,10 @@ test("owner setup, signed pairing, scoped browser lifecycle, tabs, reload and lo
       })
     ).status(),
   ).toBe(400);
-  await page.getByText("I saved this in my password manager").click();
+  await page.getByRole("button", { name: "I saved this in my password manager" }).click();
   await expect(page.locator("output")).toHaveCount(0);
-  await field.fill(token!);
-  await page.getByText("Log in with saved operator token").click();
+  await page.getByLabel("Operator token", { exact: true }).fill(token!);
+  await page.getByRole("button", { name: "Sign in" }).click();
   await expect(page.getByRole("main")).toBeVisible();
   const cookie = (await context.cookies()).find(
     (c) => c.name === "vauxr_owner",
@@ -403,13 +402,15 @@ test("owner setup, signed pairing, scoped browser lifecycle, tabs, reload and lo
   expect(JSON.stringify(residue).includes(identity.token)).toBe(false);
   expect((await context.request.get("/api/devices")).status()).toBe(401);
   // Console recovery replaces owner access and survives the UI's separate claim/save/login steps.
-  await field.fill(consoleCode(true));
-  await page.getByText("Submit console setup/recovery code").click();
+  await page.getByRole("button", { name: "Lost access?" }).click();
+  await page.getByLabel("Recovery code", { exact: true }).fill(consoleCode(true));
+  await page.getByRole("button", { name: "Recover access" }).click();
   await expect(page.locator("output")).toBeVisible();
   const replacement = await page.locator("output").textContent();
-  await page.getByText("I saved this in my password manager").click();
-  await field.fill(replacement!);
-  await page.getByText("Log in with saved operator token").click();
+  await page.getByRole("button", { name: "I saved this in my password manager" }).click();
+  await expect(page.locator("output")).toHaveCount(0);
+  await page.getByLabel("Operator token", { exact: true }).fill(replacement!);
+  await page.getByRole("button", { name: "Sign in" }).click();
   await expect(page.getByRole("main")).toBeVisible();
 });
 
@@ -439,14 +440,13 @@ test("non-loopback HTTP administration works while browser microphone remains re
     })
     .toBe(200);
   await page.goto(lan);
-  await page
-    .getByLabel("Operator token or console code")
-    .fill(consoleCode(true));
-  await page.getByText("Submit console setup/recovery code").click();
+  await page.getByLabel("Console claim code", { exact: true }).fill(consoleCode());
+  await page.getByRole("button", { name: "Claim server" }).click();
   const token = await page.locator("output").textContent();
-  await page.getByText("I saved this in my password manager").click();
-  await page.getByLabel("Operator token or console code").fill(token!);
-  await page.getByText("Log in with saved operator token").click();
+  await page.getByRole("button", { name: "I saved this in my password manager" }).click();
+  await expect(page.locator("output")).toHaveCount(0);
+  await page.getByLabel("Operator token", { exact: true }).fill(token!);
+  await page.getByRole("button", { name: "Sign in" }).click();
   await expect(page.getByRole("main")).toBeVisible();
   expect(await page.evaluate(() => isSecureContext)).toBe(false);
   await page.getByRole("button", { name: "Expand Voice Assistant" }).click();

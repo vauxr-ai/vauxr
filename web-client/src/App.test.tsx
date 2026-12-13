@@ -49,9 +49,10 @@ function response(body: object, status = 200) {
 }
 function mockServer() {
   let authenticated = false;
+  let ownerState = "unclaimed";
   const fetcher = vi.fn(async (path: string, init?: RequestInit) => {
     if (path === "/api/auth/status")
-      return response({ state: "unclaimed", environment_managed: false });
+      return response({ state: ownerState, environment_managed: false });
     if (path === "/api/auth/session")
       return response(
         authenticated ? { csrf_token: "csrf" } : {},
@@ -62,7 +63,10 @@ function mockServer() {
         operator_token: "generated-only-once",
         save_acknowledgement: "ack",
       });
-    if (path === "/api/auth/save") return response({ state: "generated" });
+    if (path === "/api/auth/save") {
+      ownerState = "generated";
+      return response({ state: "generated" });
+    }
     if (path === "/api/auth/login") {
       authenticated = true;
       return response({ csrf_token: "csrf" });
@@ -82,28 +86,28 @@ it("denies administration without an owner session and requires deliberate save 
   const fetcher = mockServer();
   const user = userEvent.setup();
   render(<App />);
-  await screen.findByText("Owner state: unclaimed");
+  await screen.findByRole("heading", { name: "Welcome to Vauxr" });
   expect(screen.queryByRole("main")).not.toBeInTheDocument();
   await user.type(
-    screen.getByLabelText("Operator token or console code"),
+    screen.getByLabelText("Console claim code"),
     "console-code",
   );
-  await user.click(screen.getByText("Submit console setup/recovery code"));
+  await user.click(screen.getByRole("button", { name: "Claim server" }));
   await screen.findByText("generated-only-once");
   expect(fetcher.mock.calls.some(([p]) => p === "/api/auth/save")).toBe(false);
   expect(localStorage.getItem("vauxr-appearance")).toBe("system");
   expect(localStorage.length).toBe(1);
   expect(sessionStorage.length).toBe(0);
-  await user.click(screen.getByText("I saved this in my password manager"));
+  await user.click(screen.getByRole("button", { name: "I saved this in my password manager" }));
   await waitFor(() =>
     expect(screen.queryByText("generated-only-once")).not.toBeInTheDocument(),
   );
   expect(screen.queryByRole("main")).not.toBeInTheDocument();
   await user.type(
-    screen.getByLabelText("Operator token or console code"),
+    await screen.findByLabelText("Operator token"),
     "generated-only-once",
   );
-  await user.click(screen.getByText("Log in with saved operator token"));
+  await user.click(screen.getByRole("button", { name: "Sign in" }));
   await screen.findByRole("main");
   expect(screen.getByText("Browser voice connection")).toBeInTheDocument();
   await user.click(screen.getByRole("button", { name: "Devices", exact: true }));
@@ -131,6 +135,9 @@ it("shows environment-managed status and no generated setup action", async () =>
   render(<App />);
   await screen.findByText(/Environment-managed owner access/);
   expect(
-    screen.queryByText("Submit console setup/recovery code"),
+    screen.queryByRole("button", { name: "Lost access?" }),
+  ).not.toBeInTheDocument();
+  expect(
+    screen.queryByRole("button", { name: "Claim server" }),
   ).not.toBeInTheDocument();
 });

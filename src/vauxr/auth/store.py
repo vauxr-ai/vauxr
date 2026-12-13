@@ -106,7 +106,7 @@ def validate_owner_state(state: object) -> None:
     elif "verifier" in state:
         raise ValueError("Invalid owner state")
     if "claim" in state and (not digest(state["claim"]) or "pending" in state
-                             or "claim_expires" not in state or "claim_attempts" not in state):
+                             or "claim_attempts" not in state):
         raise ValueError("Invalid owner state")
     if "claim_expires" in state and not timestamp(state["claim_expires"]):
         raise ValueError("Invalid owner state")
@@ -115,9 +115,11 @@ def validate_owner_state(state: object) -> None:
         raise ValueError("Invalid owner state")
     if "pending" in state:
         pending = state["pending"]
-        if (not isinstance(pending, dict) or pending.keys() != {"verifier", "ack", "expires"}
+        if (not isinstance(pending, dict)
+                or not {"verifier", "ack"} <= pending.keys()
+                or not pending.keys() <= {"verifier", "ack", "expires"}
                 or not digest(pending["verifier"]) or not digest(pending["ack"])
-                or not timestamp(pending["expires"])):
+                or ("expires" in pending and not timestamp(pending["expires"]))):
             raise ValueError("Invalid owner state")
     if "sessions" in state:
         sessions = state["sessions"]

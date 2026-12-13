@@ -29,9 +29,47 @@ export async function ownerFetch(path: string, init: RequestInit = {}) {
     window.dispatchEvent(new Event("owner-expired"));
   return response;
 }
+function ownerErrorMessage(error: unknown, reason: unknown): string | null {
+  if (error === "invalid_claim") {
+    return "Console claim code is invalid or no longer active. Run the command in your server console to generate a fresh code.";
+  }
+  if (error === "invalid_login") {
+    if (reason === "unclaimed") {
+      return "This server has not been claimed yet. Run vauxr owner claim in your server console first.";
+    }
+    if (reason === "recovery") {
+      return "Owner access is awaiting recovery. Run vauxr owner recover in your server console and submit the code.";
+    }
+    return "Invalid operator token. Check that you pasted the full saved token, or use Lost access to recover.";
+  }
+  if (error === "invalid_acknowledgement") {
+    return "This operator token save step is no longer active. Run the console command again to generate a fresh token.";
+  }
+  if (error === "rate_limited") {
+    return "Too many attempts. Wait one minute before trying again.";
+  }
+  if (error === "owner_unavailable") {
+    return "Owner storage is temporarily unavailable. Check the server logs and try again.";
+  }
+  return null;
+}
+
 export async function jsonResponse(response: Response) {
   if (!response.ok) {
-    // Do not reflect response bodies, submitted identifiers, or credentials into logs/UI.
+    // Only map allowlisted fixed error codes; never reflect response bodies, identifiers, or credentials.
+    let mapped: string | null = null;
+    try {
+      const data = await response.json();
+      if (data && typeof data === "object") {
+        mapped = ownerErrorMessage(
+          (data as Record<string, unknown>).error,
+          (data as Record<string, unknown>).reason,
+        );
+      }
+    } catch {
+      /* ignore non-JSON error responses */
+    }
+    if (mapped) throw new Error(mapped);
     throw new Error(
       `Request failed (${response.status}). ${response.status === 429 ? "Wait one minute before retrying." : "Refresh status before retrying a change; its outcome may be uncertain."}`,
     );

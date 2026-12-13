@@ -62,7 +62,7 @@ def main(argv: list[str] | None = None) -> None:
             print(f"First establish browser-trusted HTTPS at {origin}; never bypass a certificate warning.")
         else:
             print(f"Use the intended LAN endpoint {origin}; HTTP exposes credentials to on-path LAN peers.")
-        print("Enter this single-use claim code within 5 minutes in the trusted setup flow:")
+        print("Enter this single-use claim code in the trusted setup flow:")
         print(code)
     except (ValueError, OSError, OwnerError) as exc:
         message = str(exc) if isinstance(exc, (ValueError, OwnerError)) else "Owner storage unavailable"

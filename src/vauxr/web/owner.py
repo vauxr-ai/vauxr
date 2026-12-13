@@ -143,7 +143,12 @@ async def owner_endpoint(request: web.Request) -> web.Response:
         raise OwnerError("invalid_request")
     except OwnerError as exc:
         code = str(exc)
-        return web.json_response({"error": code}, status=429 if code == "rate_limited" else 400)
+        payload: dict[str, str] = {"error": code}
+        if code == "invalid_login":
+            state = service.status().get("state")
+            if state in {"unclaimed", "recovery"}:
+                payload["reason"] = state
+        return web.json_response(payload, status=429 if code == "rate_limited" else 400)
     except (json.JSONDecodeError, UnicodeError, TimeoutError):
         return web.json_response({"error": "invalid_request"}, status=400)
 
