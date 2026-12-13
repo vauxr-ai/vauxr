@@ -23,13 +23,18 @@ on:
         description: Existing published CalVer tag (YYYY.M.D or YYYY.M.D-N)
         required: true
         type: string
+      run_checks:
+        description: Run test and check jobs before manual publish
+        required: false
+        type: boolean
+        default: false
 
 env:
   VAUXR_TELEMETRY_ENABLED: "false"
 
 jobs:
   design-lint:
-    if: github.event_name != 'workflow_dispatch'
+    if: github.event_name != 'workflow_dispatch' || inputs.run_checks
     name: DESIGN.md lint
     runs-on: ubuntu-latest
     steps:
@@ -43,7 +48,7 @@ jobs:
       - run: npm run design:lint -w web-client
 
   design-check:
-    if: github.event_name != 'workflow_dispatch'
+    if: github.event_name != 'workflow_dispatch' || inputs.run_checks
     name: Management design finish gate
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -70,7 +75,7 @@ jobs:
 
   # On every push/PR: run the Python test suite
   pytest:
-    if: github.event_name != 'workflow_dispatch'
+    if: github.event_name != 'workflow_dispatch' || inputs.run_checks
     name: Unit tests (pytest)
     runs-on: ubuntu-latest
     steps:
@@ -106,7 +111,7 @@ jobs:
   # Keep the container ownership smoke and exercise the owner/browser contract
   # against isolated aiohttp servers. Legacy shared-token channel forms are gone.
   e2e-container:
-    if: github.event_name != 'workflow_dispatch'
+    if: github.event_name != 'workflow_dispatch' || inputs.run_checks
     name: E2E container ownership smoke
     runs-on: ubuntu-latest
     needs: [pytest]
@@ -171,7 +176,7 @@ jobs:
           npm test -w web-client -- --run
 
   e2e-domains:
-    if: github.event_name != 'workflow_dispatch'
+    if: github.event_name != 'workflow_dispatch' || inputs.run_checks
     name: Playwright (${{ matrix.domain }})
     runs-on: ubuntu-latest
     needs: [pytest, e2e-container]
@@ -246,7 +251,7 @@ jobs:
   e2e:
     name: E2E UI smoke (Playwright)
     runs-on: ubuntu-latest
-    if: always() && github.event_name != 'workflow_dispatch'
+    if: always() && (github.event_name != 'workflow_dispatch' || inputs.run_checks)
     needs: [pytest, e2e-container, e2e-domains]
     steps:
       - name: Require every browser domain and container smoke
@@ -343,7 +348,10 @@ jobs:
         needs.design-check.result == 'success') ||
        (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' &&
         inputs.target == 'dockerhub' &&
-        needs.manual-release.result == 'success'))
+        needs.manual-release.result == 'success' &&
+        (!inputs.run_checks ||
+         (needs.pytest.result == 'success' && needs.e2e.result == 'success' &&
+          needs.design-lint.result == 'success' && needs.design-check.result == 'success'))))
     runs-on: ubuntu-latest
     environment: Production
     concurrency:
@@ -409,7 +417,10 @@ jobs:
         needs.design-check.result == 'success') ||
        (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' &&
         inputs.target == 'pypi' &&
-        needs.manual-release.result == 'success'))
+        needs.manual-release.result == 'success' &&
+        (!inputs.run_checks ||
+         (needs.pytest.result == 'success' && needs.e2e.result == 'success' &&
+          needs.design-lint.result == 'success' && needs.design-check.result == 'success'))))
     runs-on: ubuntu-latest
     environment: pypi
     concurrency:
