@@ -34,7 +34,7 @@ env:
 
 jobs:
   design-lint:
-    if: github.event_name != 'workflow_dispatch' || inputs.run_checks
+    if: (github.event_name != 'workflow_dispatch' && github.event_name != 'release') || inputs.run_checks
     name: DESIGN.md lint
     runs-on: ubuntu-latest
     steps:
@@ -48,7 +48,7 @@ jobs:
       - run: npm run design:lint -w web-client
 
   design-check:
-    if: github.event_name != 'workflow_dispatch' || inputs.run_checks
+    if: (github.event_name != 'workflow_dispatch' && github.event_name != 'release') || inputs.run_checks
     name: Management design finish gate
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -75,7 +75,7 @@ jobs:
 
   # On every push/PR: run the Python test suite
   pytest:
-    if: github.event_name != 'workflow_dispatch' || inputs.run_checks
+    if: (github.event_name != 'workflow_dispatch' && github.event_name != 'release') || inputs.run_checks
     name: Unit tests (pytest)
     runs-on: ubuntu-latest
     steps:
@@ -111,7 +111,7 @@ jobs:
   # Keep the container ownership smoke and exercise the owner/browser contract
   # against isolated aiohttp servers. Legacy shared-token channel forms are gone.
   e2e-container:
-    if: github.event_name != 'workflow_dispatch' || inputs.run_checks
+    if: (github.event_name != 'workflow_dispatch' && github.event_name != 'release') || inputs.run_checks
     name: E2E container ownership smoke
     runs-on: ubuntu-latest
     needs: [pytest]
@@ -176,7 +176,7 @@ jobs:
           npm test -w web-client -- --run
 
   e2e-domains:
-    if: github.event_name != 'workflow_dispatch' || inputs.run_checks
+    if: (github.event_name != 'workflow_dispatch' && github.event_name != 'release') || inputs.run_checks
     name: Playwright (${{ matrix.domain }})
     runs-on: ubuntu-latest
     needs: [pytest, e2e-container]
@@ -251,7 +251,7 @@ jobs:
   e2e:
     name: E2E UI smoke (Playwright)
     runs-on: ubuntu-latest
-    if: always() && (github.event_name != 'workflow_dispatch' || inputs.run_checks)
+    if: always() && ((github.event_name != 'workflow_dispatch' && github.event_name != 'release') || inputs.run_checks)
     needs: [pytest, e2e-container, e2e-domains]
     steps:
       - name: Require every browser domain and container smoke
@@ -337,15 +337,69 @@ jobs:
           echo "tag=$RELEASE_TAG" >> "$GITHUB_OUTPUT"
           printf 'Publishing %s to %s from main commit `%s`.\n' "$RELEASE_TAG" "$TARGET" "$GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
 
-  # Automatic releases keep the CI gates; manual publishing runs just the selected job.
+  verify-release-ci:
+    name: Verify existing CI on release commit
+    if: github.event_name == 'release'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      checks: read
+    steps:
+      - name: Checkout full history
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+
+      - name: Verify release commit is on main and all required CI checks passed
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git fetch --no-tags origin main
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
+            echo "::error::Release commit $GITHUB_SHA is not on origin/main."
+            exit 1
+          fi
+
+          CHECKS_NDJSON=$(gh api --paginate \
+            "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/check-runs?per_page=100" \
+            --jq '.check_runs[] | {name, status, conclusion}')
+
+          CHECKS_NDJSON="$CHECKS_NDJSON" python3 - <<'PY'
+          import json
+          import os
+          import sys
+
+          required = [
+              "DESIGN.md lint",
+              "Management design finish gate",
+              "Unit tests (pytest)",
+              "E2E UI smoke (Playwright)",
+          ]
+          runs = [json.loads(line) for line in os.environ["CHECKS_NDJSON"].splitlines() if line.strip()]
+          failures = []
+          for name in required:
+              matching = [r for r in runs if r.get("name") == name]
+              if any(r.get("status") == "completed" and r.get("conclusion") == "success" for r in matching):
+                  continue
+              if not matching:
+                  failures.append(f"{name}: missing")
+              else:
+                  states = ", ".join(f"{r.get('status')}/{r.get('conclusion')}" for r in matching)
+                  failures.append(f"{name}: not passing ({states})")
+
+          if failures:
+              print("::error::Release CI verification failed: " + "; ".join(failures), file=sys.stderr)
+              sys.exit(1)
+          print(f"Verified all {len(required)} required CI check-runs succeeded on {os.environ['GITHUB_SHA']}.")
+          PY
+
+  # Automatic releases verify existing green CI; manual publishing runs just the selected job.
   publish:
     name: Publish Docker image
-    needs: [pytest, e2e, design-lint, design-check, manual-release]
+    needs: [pytest, e2e, design-lint, design-check, verify-release-ci, manual-release]
     if: >-
       !cancelled() &&
-      ((github.event_name == 'release' && needs.pytest.result == 'success' &&
-        needs.e2e.result == 'success' && needs.design-lint.result == 'success' &&
-        needs.design-check.result == 'success') ||
+      ((github.event_name == 'release' && needs.verify-release-ci.result == 'success') ||
        (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' &&
         inputs.target == 'dockerhub' &&
         needs.manual-release.result == 'success' &&
@@ -409,12 +463,10 @@ jobs:
   # Build bundled wheel + sdist and publish via PyPI Trusted Publishing.
   publish-pypi:
     name: Publish package to PyPI
-    needs: [pytest, e2e, design-lint, design-check, manual-release]
+    needs: [pytest, e2e, design-lint, design-check, verify-release-ci, manual-release]
     if: >-
       !cancelled() &&
-      ((github.event_name == 'release' && needs.pytest.result == 'success' &&
-        needs.e2e.result == 'success' && needs.design-lint.result == 'success' &&
-        needs.design-check.result == 'success') ||
+      ((github.event_name == 'release' && needs.verify-release-ci.result == 'success') ||
        (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' &&
         inputs.target == 'pypi' &&
         needs.manual-release.result == 'success' &&
