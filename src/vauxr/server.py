@@ -20,8 +20,8 @@ import vauxr.auth.connections as auth_connections
 import vauxr.devices.registry as registry
 from vauxr.agents.openclaw import OpenClawClient
 from vauxr.agents.server import AgentServer
-from vauxr.auth.policy import WS_OPERATIONS, Operation, Principal, allowed, audit_denial
-from vauxr.auth.service import authenticate, current, get_store
+from vauxr.auth.policy import WS_OPERATIONS, Operation, Principal, Role, allowed, audit_denial
+from vauxr.auth.service import authenticate, current, diagnose_token, get_store
 from vauxr.config import EnvVars, get_config
 from vauxr.devices.config import pipeline_mode, transport_mode
 from vauxr.devices.settings import realtime_policy_extras
@@ -170,6 +170,24 @@ async def _authorize_message(ws: web.WebSocketResponse, ctx: ConnectionCtx, msg:
         live = registry.get(ctx.device_id)
         valid = valid and live is not None and live.ws is ws
     if not valid or (is_status and not ctx.hello_received):
+        if not authenticated:
+            if "token" in msg:
+                reason = diagnose_token(msg.get("token"))
+            elif ctx.principal is not None:
+                reason = "revoked"
+            else:
+                reason = "missing token"
+        elif operation is None:
+            reason = "wrong role/scope"
+        elif principal is not None and principal.role != Role.DEVICE:
+            reason = "wrong role/scope"
+        elif principal is not None and (not resource or resource != principal.subject):
+            reason = "wrong role/scope"
+        elif is_status and not ctx.hello_received:
+            reason = "wrong role/scope"
+        else:
+            reason = "wrong role/scope"
+        log.warning("device ws auth rejected: %s", reason)
         audit_denial(authenticated)
         await send_json(ws, {"type": "error", "code": "FORBIDDEN" if authenticated else "UNAUTHORIZED",
                              "message": "Access denied"})
@@ -177,6 +195,7 @@ async def _authorize_message(ws: web.WebSocketResponse, ctx: ConnectionCtx, msg:
         return False
     if ctx.principal is None:
         if msg.get("type") not in {"hello", "voice.start", "realtime.start"}:
+            log.warning("device ws auth rejected: wrong role/scope")
             audit_denial(True)
             await send_json(ws, {"type": "error", "code": "FORBIDDEN", "message": "Access denied"})
             await ws.close()
@@ -743,6 +762,12 @@ async def device_ws_handler(request: web.Request) -> web.WebSocketResponse:
             elif msg.type == WSMsgType.BINARY:
                 live = registry.get(ctx.device_id) if ctx.device_id else None
                 if live is None or live.ws is not ws or not current(ctx.principal):
+                    reason = (
+                        "missing token"
+                        if ctx.principal is None
+                        else ("revoked" if not current(ctx.principal) else "wrong role/scope")
+                    )
+                    log.warning("device ws binary auth rejected: %s", reason)
                     audit_denial(ctx.principal is not None)
                     await ws.close()
                     break
@@ -770,13 +795,26 @@ async def device_ws_handler(request: web.Request) -> web.WebSocketResponse:
 
 @transport_boundary
 async def agent_ws_handler(request: web.Request) -> web.WebSocketResponse:
-    from vauxr.web.owner import ORIGIN, secure_request
+    from vauxr.web.owner import ORIGIN, secure_request_failure
 
     origin = request.app[ORIGIN]
-    if (request.query_string or len(request.headers.getall("Origin", [])) > 1
-            or request.headers.get("Origin", origin) != origin
-            or (origin.startswith("https://") and not secure_request(request))):
+    if request.query_string:
+        log.warning("agent ws rejected (403): unexpected query string")
         raise web.HTTPForbidden()
+    origins = request.headers.getall("Origin", [])
+    if len(origins) > 1:
+        log.warning("agent ws rejected (403): multiple Origin headers (expected owner.origin=%r)", origin)
+        raise web.HTTPForbidden()
+    req_origin = request.headers.get("Origin", origin)
+    if req_origin != origin:
+        log.warning("agent ws rejected (403): Origin mismatch (Origin=%r, expected owner.origin=%r)",
+                    req_origin, origin)
+        raise web.HTTPForbidden()
+    if origin.startswith("https://"):
+        failure = secure_request_failure(request)
+        if failure is not None:
+            log.warning("agent ws rejected (403): %s", failure)
+            raise web.HTTPForbidden()
     state: AppState = request.app[APP_STATE]
     ws = web.WebSocketResponse()
     await ws.prepare(request)

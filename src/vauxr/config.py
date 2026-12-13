@@ -364,6 +364,20 @@ def load_config(data_dir: str | None = None, *, config_dir: str | None = None) -
     if not voice:
         raise invalid(path, "speech.tts_voice", "expected a nonempty voice name")
 
+    # Precedence for log_level: CLI (--log-level sets LOG_LEVEL) > LOG_LEVEL env > config.json > default ("info").
+    raw_env_log_level = env.LOG_LEVEL.read()
+    server_section = settings.data.get("server", {})
+    assert isinstance(server_section, dict)
+    if raw_env_log_level is not None and raw_env_log_level.strip():
+        resolved_log_level = raw_env_log_level.strip().lower()
+    elif "log_level" in server_section:
+        raw_cfg_log_level = server_section["log_level"]
+        if not isinstance(raw_cfg_log_level, str):
+            raise invalid(path, "server.log_level", "expected str")
+        resolved_log_level = raw_cfg_log_level.strip().lower()
+    else:
+        resolved_log_level = "info"
+
     cfg = Config(
         openclaw=OpenClawConfig(
             value("openclaw", "url", env.OPENCLAW_URL, "", str), env.OPENCLAW_TOKEN.fallback(),
@@ -390,7 +404,7 @@ def load_config(data_dir: str | None = None, *, config_dir: str | None = None) -
                                     lambda raw: raw == "1"),
             record_dir=value("realtime", "record_dir", env.VAUXR_RECORD_DIR, "", str),
         ),
-        log_level=value("server", "log_level", env.LOG_LEVEL, "info", str).lower(),
+        log_level=resolved_log_level,
         device_id_length=length,
         tls=_tls(settings, data_dir, owner),
         owner=owner,

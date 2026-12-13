@@ -17,7 +17,7 @@ from aiohttp import web
 import vauxr.agents.registry as agent_registry
 import vauxr.auth.connections as auth_connections
 from vauxr.auth.policy import Operation, Principal, Role, allowed, audit_denial
-from vauxr.auth.service import authenticate, current, get_store
+from vauxr.auth.service import authenticate, current, diagnose_token, get_store
 from vauxr.config import get_config
 from vauxr.realtime.dtls import physical_device_offer
 from vauxr.web.server import transport_boundary
@@ -144,17 +144,24 @@ async def _offer_handler(request: web.Request) -> web.Response:
     token = body.get("token")
     header = request.headers.get("Authorization", "")
     # Existing device body-token signaling remains scoped; conflicting credentials fail closed.
-    principal = authenticate(
-        (header[7:] if header.startswith("Bearer ") else None) if header else token
-    )
+    presented_token = (header[7:] if header.startswith("Bearer ") else None) if header else token
+    principal = authenticate(presented_token)
     if (not allowed(principal, Operation.REALTIME_OFFER, resource=device_id)
             or (header and token is not None and authenticate(token) != principal)):
+        if principal is None:
+            reason = diagnose_token(presented_token)
+        elif header and token is not None and authenticate(token) != principal:
+            reason = "wrong role/scope"
+        else:
+            reason = "wrong role/scope"
+        log.warning("webrtc offer auth rejected: %s", reason)
         audit_denial(principal is not None)
         status = 401 if principal is None else 403
         return web.json_response({"error": "unauthorized" if status == 401 else "forbidden"}, status=status)
     # A client-supplied peer handle can select another device's connection in SmallWebRTC.
     # Re-offers by pc_id are unavailable until peer ownership is enforced in the manager.
     if body.get("pc_id") is not None or body.get("restart_pc"):
+        log.warning("webrtc offer auth rejected: wrong role/scope")
         audit_denial(True)
         return web.json_response({"error": "forbidden"}, status=403)
 

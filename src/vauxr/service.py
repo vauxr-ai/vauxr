@@ -5,6 +5,7 @@ from __future__ import annotations
 import getpass
 import os
 import plistlib
+import re
 import shutil
 import signal
 import subprocess
@@ -20,6 +21,45 @@ BackendKind = Literal["launchd", "systemd", "daemon"]
 
 LAUNCHD_LABEL = "ai.vauxr"
 SYSTEMD_UNIT_NAME = "vauxr.service"
+
+LOG_LEVEL_VALUES: dict[str, int] = {
+    "debug": 10,
+    "info": 20,
+    "warning": 30,
+    "error": 40,
+    "critical": 50,
+}
+_LOG_LEVEL_RE = re.compile(
+    r"(?:^|:\s+|\s+\[|\s+)(DEBUG|INFO|WARNING|WARN|ERROR|CRITICAL)(?=[:\]\s])"
+)
+
+
+def parse_log_line_level(line: str) -> int | None:
+    """Return the numeric log level for a formatted log line, or None if unleveled."""
+    match = _LOG_LEVEL_RE.search(line)
+    if match is None:
+        return None
+    token = match.group(1).lower()
+    if token == "warn":
+        token = "warning"
+    return LOG_LEVEL_VALUES.get(token)
+
+
+class _LogLevelFilter:
+    """Stateful line filter that keeps records >= min_level and their continuation lines."""
+
+    def __init__(self, level: str) -> None:
+        normalized = level.strip().lower()
+        if normalized not in LOG_LEVEL_VALUES:
+            raise ValueError(f"Unsupported log level: {level!r}")
+        self.min_level = LOG_LEVEL_VALUES[normalized]
+        self._last_included: bool = self.min_level <= LOG_LEVEL_VALUES["info"]
+
+    def accept(self, line: str) -> bool:
+        detected = parse_log_line_level(line)
+        if detected is not None:
+            self._last_included = detected >= self.min_level
+        return self._last_included
 
 _PASSTHROUGH_PREFIXES = (
     "VAUXR_",
@@ -428,19 +468,42 @@ class ServiceManager:
             return self._status_systemd()
         return self._status_daemon()
 
-    def read_logs(self, *, lines: int = 50, follow: bool = False, stream: TextIO | None = None) -> int:
-        """Print or follow service logs. Returns an exit code."""
+    def read_logs(
+        self,
+        *,
+        lines: int = 50,
+        follow: bool = False,
+        level: str | None = None,
+        stream: TextIO | None = None,
+    ) -> int:
+        """Print or follow service logs, optionally filtering by minimum log level."""
         out = sys.stdout if stream is None else stream
+        line_filter = _LogLevelFilter(level) if level is not None else None
         if self.backend == "systemd":
-            cmd = [
-                "journalctl",
-                "--user",
-                "-u",
-                SYSTEMD_UNIT_NAME,
-                "-n",
-                str(max(1, lines)),
-                "--no-pager",
-            ]
+            return self._read_systemd_logs(
+                lines=lines, follow=follow, line_filter=line_filter, stream=out
+            )
+        return self._read_file_logs(
+            lines=lines, follow=follow, line_filter=line_filter, stream=out
+        )
+
+    def _read_systemd_logs(
+        self,
+        *,
+        lines: int,
+        follow: bool,
+        line_filter: _LogLevelFilter | None,
+        stream: TextIO,
+    ) -> int:
+        cmd = [
+            "journalctl",
+            "--user",
+            "-u",
+            SYSTEMD_UNIT_NAME,
+            "--no-pager",
+        ]
+        if line_filter is None:
+            cmd.extend(["-n", str(max(1, lines))])
             if follow:
                 cmd.append("--follow")
             try:
@@ -451,7 +514,44 @@ class ServiceManager:
             except OSError as exc:
                 print(f"Failed to run journalctl: {exc}", file=sys.stderr)
                 return 1
-        return self._read_file_logs(lines=lines, follow=follow, stream=out)
+
+        if follow:
+            cmd.extend(["-n", str(max(1, lines)), "--follow"])
+        try:
+            proc = subprocess.Popen(
+                cmd,
+                stdout=subprocess.PIPE,
+                stderr=None,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+            )
+        except OSError as exc:
+            print(f"Failed to run journalctl: {exc}", file=sys.stderr)
+            return 1
+
+        assert proc.stdout is not None
+        try:
+            if follow:
+                for line in proc.stdout:
+                    if line_filter.accept(line):
+                        stream.write(line)
+                        stream.flush()
+            else:
+                tail: deque[str] = deque(maxlen=max(1, lines))
+                for line in proc.stdout:
+                    if line_filter.accept(line):
+                        tail.append(line)
+                stream.writelines(tail)
+                stream.flush()
+            return proc.wait()
+        except KeyboardInterrupt:
+            proc.terminate()
+            try:
+                proc.wait(timeout=2.0)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+            return 0
 
     # --- launchd backend ---
 
@@ -602,7 +702,14 @@ class ServiceManager:
             return ServiceStatus(running=False, backend="daemon", pid=None, detail="stale pid cleaned")
         return ServiceStatus(running=True, backend="daemon", pid=pid)
 
-    def _read_file_logs(self, *, lines: int, follow: bool, stream: TextIO) -> int:
+    def _read_file_logs(
+        self,
+        *,
+        lines: int,
+        follow: bool,
+        line_filter: _LogLevelFilter | None = None,
+        stream: TextIO,
+    ) -> int:
         if not self.paths.log_file.exists():
             if not follow:
                 print(f"No log file yet at {self.paths.log_file}", file=stream)
@@ -611,7 +718,10 @@ class ServiceManager:
             self.paths.log_file.touch(exist_ok=True)
 
         with self.paths.log_file.open("r", encoding="utf-8", errors="replace") as handle:
-            tail: deque[str] = deque(handle, maxlen=max(1, lines))
+            tail: deque[str] = deque(maxlen=max(1, lines))
+            for line in handle:
+                if line_filter is None or line_filter.accept(line):
+                    tail.append(line)
             stream.writelines(tail)
             stream.flush()
             if not follow:
@@ -620,8 +730,9 @@ class ServiceManager:
                 while True:
                     chunk = handle.readline()
                     if chunk:
-                        stream.write(chunk)
-                        stream.flush()
+                        if line_filter is None or line_filter.accept(chunk):
+                            stream.write(chunk)
+                            stream.flush()
                     else:
                         time.sleep(0.2)
             except KeyboardInterrupt:
