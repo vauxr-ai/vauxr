@@ -1008,6 +1008,57 @@ class TestUpdateCheck(unittest.TestCase):
                     self._strip_ansi(tty_up.getvalue()),
                 )
 
+    def test_launchd_restart_and_stop_wait_for_previous_process_exit(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp)
+            paths = service.resolve_paths(env={}, home=home)
+            events: list[str] = []
+            alive_checks = iter([True, True, False])
+
+            def fake_runner(cmd: list[str] | tuple[str, ...], _timeout: float) -> service.CommandResult:
+                argv = list(cmd)
+                if argv[:2] == ["launchctl", "print"]:
+                    return service.CommandResult(0, "state = running\npid = 98765\n", "")
+                events.append(argv[1])
+                return service.CommandResult(0, "", "")
+
+            mgr = service.ServiceManager(
+                paths=paths,
+                backend="launchd",
+                env={},
+                home=home,
+                command=["/usr/local/bin/python3.12", "-m", "vauxr"],
+                runner=fake_runner,
+            )
+
+            def fake_alive(_pid: int) -> bool:
+                alive = next(alive_checks, False)
+                events.append(f"alive:{alive}")
+                return alive
+
+            with (
+                mock.patch("vauxr.service.is_pid_alive", side_effect=fake_alive),
+                mock.patch("vauxr.service.time.sleep") as sleep_mock,
+            ):
+                mgr.start()
+
+            self.assertEqual(
+                events,
+                ["bootout", "alive:True", "alive:True", "alive:False", "bootstrap"],
+            )
+            self.assertEqual(sleep_mock.call_count, 2)
+
+            events.clear()
+            stop_checks = iter([True, False])
+            with (
+                mock.patch("vauxr.service.is_pid_alive", side_effect=lambda _pid: next(stop_checks, False)),
+                mock.patch("vauxr.service.time.sleep") as stop_sleep,
+            ):
+                was_running = mgr.stop()
+            self.assertTrue(was_running)
+            self.assertEqual(events, ["bootout"])
+            self.assertEqual(stop_sleep.call_count, 1)
+
 
 if __name__ == "__main__":
     unittest.main()

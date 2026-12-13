@@ -29,6 +29,11 @@ LOG_LEVEL_VALUES: dict[str, int] = {
     "error": 40,
     "critical": 50,
 }
+_LOG_PREFIX_RE = re.compile(
+    r"^(?:[A-Z][a-z]{2}\s+\d+\s+\d{2}:\d{2}:\d{2}\s+\S+?\s+\S+?:\s+)?"
+    r"(?:\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}(?:[.,]\d+)?(?:Z|[+-]\d{2}:?\d{2})?\s+)?"
+    r"\[?(DEBUG|INFO|WARNING|WARN|ERROR|CRITICAL)(?=[:\]\s])"
+)
 _LOG_LEVEL_RE = re.compile(
     r"(?:^|:\s+|\s+\[|\s+)(DEBUG|INFO|WARNING|WARN|ERROR|CRITICAL)(?=[:\]\s])"
 )
@@ -36,7 +41,7 @@ _LOG_LEVEL_RE = re.compile(
 
 def parse_log_line_level(line: str) -> int | None:
     """Return the numeric log level for a formatted log line, or None if unleveled."""
-    match = _LOG_LEVEL_RE.search(line)
+    match = _LOG_PREFIX_RE.match(line) or _LOG_LEVEL_RE.search(line)
     if match is None:
         return None
     token = match.group(1).lower()
@@ -558,13 +563,30 @@ class ServiceManager:
     def _launchd_domain(self) -> str:
         return f"gui/{os.getuid()}"
 
+    def _wait_for_launchd_exit(
+        self, prev_status: ServiceStatus, *, timeout: float = 5.0,
+    ) -> None:
+        if not prev_status.running:
+            return
+        deadline = time.monotonic() + max(0.1, timeout)
+        while time.monotonic() < deadline:
+            if prev_status.pid is not None:
+                if not is_pid_alive(prev_status.pid):
+                    return
+            elif not self._status_launchd().running:
+                return
+            time.sleep(0.05)
+
     def _start_launchd(self) -> ServiceStatus:
+        prev_status = self._status_launchd()
         plist = launchd_plist_path(self.home)
         plist.parent.mkdir(parents=True, exist_ok=True)
         plist.write_bytes(render_launchd_plist(self.paths, self.command, self._service_env()))
         domain = self._launchd_domain()
         target = f"{domain}/{LAUNCHD_LABEL}"
-        self.runner(["launchctl", "bootout", target], 5.0)
+        bootout_res = self.runner(["launchctl", "bootout", target], 5.0)
+        if bootout_res.returncode == 0:
+            self._wait_for_launchd_exit(prev_status)
         res = self.runner(["launchctl", "bootstrap", domain, str(plist)], 10.0)
         if res.returncode != 0:
             fallback = self.runner(["launchctl", "load", "-w", str(plist)], 10.0)
@@ -575,13 +597,15 @@ class ServiceManager:
         return self._status_launchd()
 
     def _stop_launchd(self) -> bool:
-        was_running = self._status_launchd().running
+        prev_status = self._status_launchd()
         plist = launchd_plist_path(self.home)
         target = f"{self._launchd_domain()}/{LAUNCHD_LABEL}"
         res = self.runner(["launchctl", "bootout", target], 10.0)
         if res.returncode != 0 and plist.exists():
-            self.runner(["launchctl", "unload", str(plist)], 10.0)
-        return was_running
+            res = self.runner(["launchctl", "unload", str(plist)], 10.0)
+        if res.returncode == 0:
+            self._wait_for_launchd_exit(prev_status)
+        return prev_status.running
 
     def _status_launchd(self) -> ServiceStatus:
         target = f"{self._launchd_domain()}/{LAUNCHD_LABEL}"

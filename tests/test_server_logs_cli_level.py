@@ -662,3 +662,84 @@ def test_logs_level_filter_static_and_follow_file_and_systemd(tmp_path: Path) ->
     assert "WARNING:" not in sys_follow_out.getvalue()
     assert "ERROR:vauxr.server:boom" in sys_follow_out.getvalue()
     assert "--follow" in popen_follow.call_args.args[0]
+
+
+def test_parse_log_line_level_and_logs_filter_with_timestamps_and_legacy(tmp_path: Path) -> None:
+    assert service.parse_log_line_level("2026-12-13 12:34:56 DEBUG:vauxr.http:200 agents listed: 1") == 10
+    assert service.parse_log_line_level("2026-12-13 12:34:56 INFO:vauxr.server:listening") == 20
+    assert service.parse_log_line_level("2026-12-13 12:34:56 WARNING:vauxr.owner:rejected") == 30
+    assert service.parse_log_line_level("2026-12-13 12:34:56 ERROR:vauxr.server:failed") == 40
+    assert service.parse_log_line_level("2026-12-13 12:34:56 CRITICAL:vauxr.server:fatal") == 50
+    assert service.parse_log_line_level("INFO:vauxr.server:legacy line") == 20
+    assert service.parse_log_line_level("Dec 13 11:02:01 host python3[10]: 2026-12-13 12:34:56 WARNING:vauxr.owner:warn") == 30
+    assert service.parse_log_line_level("Dec 13 11:02:01 host python3[10]: ERROR:vauxr.server:err") == 40
+    assert service.parse_log_line_level("  continuation traceback line") is None
+
+    paths = service.resolve_paths(env={"XDG_STATE_HOME": str(tmp_path / "state")}, home=tmp_path)
+    paths.log_file.parent.mkdir(parents=True, exist_ok=True)
+    paths.log_file.write_text(
+        "INFO:vauxr.server:legacy info\n"
+        "2026-12-13 12:34:56 INFO:vauxr.server:timestamped info\n"
+        "WARNING:vauxr.owner:legacy warn\n"
+        "2026-12-13 12:34:57 WARNING:vauxr.owner:timestamped warn\n"
+        "2026-12-13 12:34:58 ERROR:vauxr.server:timestamped error\n"
+        "  traceback detail\n",
+        encoding="utf-8",
+    )
+    mgr = service.ServiceManager(paths=paths, backend="daemon", env={}, home=tmp_path)
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out):
+        rc = cli.run(["logs", "-n", "20", "--level", "WARNING"], manager=mgr)
+    assert rc == 0
+    text = out.getvalue()
+    assert "legacy info" not in text
+    assert "timestamped info" not in text
+    assert "legacy warn" in text
+    assert "timestamped warn" in text
+    assert "timestamped error" in text
+    assert "  traceback detail" in text
+
+
+def test_server_main_configures_timestamped_logging(
+    isolated_env: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import asyncio
+    import vauxr.server as server_mod
+
+    basic_calls: list[dict[str, object]] = []
+
+    def fake_basic_config(**kwargs: object) -> None:
+        basic_calls.append(kwargs)
+
+    monkeypatch.setattr(logging, "basicConfig", fake_basic_config)
+    monkeypatch.setattr(asyncio, "run", lambda coro: coro.close())
+    server_mod.main()
+    assert len(basic_calls) == 1
+    assert basic_calls[0]["format"] == "%(asctime)s %(levelname)s:%(name)s:%(message)s"
+    assert basic_calls[0]["datefmt"] == "%Y-%m-%d %H:%M:%S"
+
+
+async def test_run_server_passes_reuse_address_true(
+    isolated_env: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import asyncio
+    import vauxr.server as server_mod
+
+    site_kwargs: list[dict[str, object]] = []
+
+    class FakeSite:
+        def __init__(self, _runner: object, **kwargs: object) -> None:
+            site_kwargs.append(kwargs)
+
+        async def start(self) -> None:
+            return None
+
+    class FakeEvent:
+        async def wait(self) -> None:
+            return None
+
+    monkeypatch.setattr(server_mod.web, "TCPSite", FakeSite)
+    monkeypatch.setattr(asyncio, "Event", FakeEvent)
+    await server_mod.run_server(make_app())
+    assert len(site_kwargs) >= 2
+    assert all(kw.get("reuse_address") is True for kw in site_kwargs)

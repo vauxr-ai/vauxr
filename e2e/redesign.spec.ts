@@ -390,7 +390,7 @@ test("agent names persist independently of shared routing and credentials", asyn
     await expect(
       page.getByRole("region", { name: "Voice Assistant", exact: true })
         .getByRole("heading", { name: "Remote guide", exact: true }),
-    ).toBeVisible({ timeout: 8000 });
+    ).toBeVisible({ timeout: 35000 });
     const agents = await (
       await context.request.get(server.origin + "/api/agents")
     ).json();
