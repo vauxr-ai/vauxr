@@ -37,7 +37,7 @@ it("boot plays the exact canonical 1.5-second startup PCM at its native rate", a
     const audio = withSoundEffects(createWebAudioAdapter(), () => true);
     audio.preparePlayback("boot");
     expect(start).not.toHaveBeenCalled();
-    expect(createBuffer).toHaveBeenCalledWith(1, 24000, 16000);
+    await vi.waitFor(() => expect(createBuffer).toHaveBeenCalledWith(1, 24000, 16000));
     const before = performance.now();
     const at = await audio.scheduleStartupChime!(() => true);
     expect(at).not.toBeNull();
