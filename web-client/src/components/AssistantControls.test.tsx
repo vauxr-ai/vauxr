@@ -1,30 +1,15 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import AssistantControls from "./AssistantControls";
-import { setCsrf } from "../auth/api";
-
-const credential = () => "browser-private";
-function setup() {
-  const fetcher = vi.fn(async (path: string, _init?: RequestInit) => {
-    const response = path.endsWith("/speech") ? { policy: { agent_id: "agent" } }
-      : {};
-    return new Response(JSON.stringify(response), { status: 200 });
-  });
-  vi.stubGlobal("fetch", fetcher); setCsrf("csrf");
-  return fetcher;
-}
-const props = { browserId: "B1", connected: true, credential };
 
 afterEach(() => { vi.unstubAllGlobals(); vi.clearAllMocks(); });
 
-test("sends real text operation with browser proof, shows response and never requests voice", async () => {
-  const fetcher = setup();
-  fetcher.mockImplementation(async (path: string, init?: RequestInit) => {
-    const body = JSON.parse(String(init?.body || "{}"));
-    return new Response(JSON.stringify(path.endsWith("/chat")
-      ? { request_id: body.request_id, text: "Text-only response" }
-      : path.endsWith("/speech") ? { policy: { agent_id: "agent" } } : { revision: "r" }), { status: 200 });
-  });
+test("sends real text operation over device WS, shows response and never requests voice", async () => {
+  const sendText = vi.fn(async (_text: string) => ({
+    requestId: "a".repeat(32),
+    text: "Text-only response",
+  }));
+  const props = { browserId: "B1", connected: true, sendText };
   const user = userEvent.setup();
   const getUserMedia = vi.fn();
   vi.stubGlobal("navigator", { mediaDevices: { getUserMedia } });
@@ -43,18 +28,16 @@ test("sends real text operation with browser proof, shows response and never req
   await user.type(input, "Explain the name");
   fireEvent.compositionStart(input);
   fireEvent.submit(input.closest("form")!);
-  expect(fetcher.mock.calls.some(([path]) => path.endsWith("/chat"))).toBe(false);
+  expect(sendText).not.toHaveBeenCalled();
   fireEvent.compositionEnd(input);
   await user.keyboard("{Enter}");
   expect(await screen.findByLabelText("Agent text response")).toHaveTextContent("Agent: Text-only response");
   expect(screen.getByText("You: Explain the name")).toBeVisible();
-  const call = fetcher.mock.calls.find(([path]) => path.endsWith("/chat"))!;
-  expect(JSON.parse(String(call[1]?.body))).toEqual({ browser_id: "B1", request_id: expect.stringMatching(/^[a-f0-9]{32}$/), text: "Explain the name" });
-  expect(new Headers(call[1]?.headers).get("X-Vauxr-Browser")).toBe("browser-private");
+  expect(sendText).toHaveBeenCalledWith("Explain the name", { signal: expect.any(AbortSignal) });
   expect(getUserMedia).not.toHaveBeenCalled();
-  expect(screen.queryByRole("combobox", {name: "Conversation agent"})).not.toBeInTheDocument();
+  expect(screen.queryByRole("combobox", { name: "Conversation agent" })).not.toBeInTheDocument();
   expect(screen.queryByText(/confirm/i)).not.toBeInTheDocument();
   await user.type(input, "One more");
   await user.click(send);
-  await waitFor(() => expect(fetcher.mock.calls.filter(([path]) => path.endsWith("/chat"))).toHaveLength(2));
+  await waitFor(() => expect(sendText).toHaveBeenCalledTimes(2));
 });

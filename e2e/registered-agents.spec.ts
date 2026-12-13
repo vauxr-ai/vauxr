@@ -49,26 +49,26 @@ for (const width of [390, 1366])
       .getByRole("switch", { name: "Power", checked: false })
       .click();
     console.log(`Registered agent ${width}: browser connected`);
-    const companion = page.locator("#voice-companion");
+    const assistant = page.locator("#voice-assistant");
     await closeAgentDetail(page);
     const agentId = await page.locator("[data-agent-id]").filter({has:page.getByRole("heading", {name:"Household assistant", exact:true})}).getAttribute("data-agent-id");
     await talkWithAgent(page, agentId!);
     console.log(`Registered agent ${width}: agent selected`);
     await closeAgentDetail(page);
-    await companion.getByText("Chat", { exact: true }).click();
-    await companion
+    await assistant.getByText("Chat", { exact: true }).click();
+    await assistant
       .getByLabel("Message", { exact: true })
       .fill("Help with the household");
     await closeAgentDetail(page);
-    await companion
+    await assistant
       .getByRole("button", { name: "Send text", exact: true })
       .click();
     console.log(`Registered agent ${width}: text sent`);
     await expect(
-      companion.getByLabel("Agent text response", { exact: true }),
+      assistant.getByLabel("Agent text response", { exact: true }),
     ).toContainText("needs setup");
     await closeAgentDetail(page);
-    await companion
+    await assistant
       .getByRole("button", { name: "Collapse Voice Assistant", exact: true })
       .click();
     const menu=page.locator('details.agent-actions').filter({hasText:'Voice pipeline'}).filter({has:page.getByRole('button',{name:'Runtime settings for Household assistant',includeHidden:true})});

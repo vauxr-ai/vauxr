@@ -159,7 +159,7 @@ for (const width of (designDir ? [390,768,1366] : [390,1366])) for (const theme 
   await cancel.click(); await expect(remove).not.toBeVisible();
   await page.getByRole("switch", { name: "Power", checked: false }).click();await expect(page.getByRole("switch", {name: "Power", checked: true})).toBeVisible();
   await expect(page.getByRole('button',{name:"Collapse Voice Assistant"})).toBeVisible();
-  if(width===390){const companion=page.getByRole('dialog',{name:"Voice Assistant"});await expect(companion).toHaveCount(1);await fits(companion,page);await shot('companion');}
+  if(width===390){const assistant=page.getByRole('dialog',{name:"Voice Assistant"});await expect(assistant).toHaveCount(1);await fits(assistant,page);await shot('assistant');}
   await page.getByRole('button',{name:"Collapse Voice Assistant"}).click();
   await page.getByRole('button',{name:'Agents',exact:true}).click();
   await openAgentAction(page,'Wake word for Vauxr Support');

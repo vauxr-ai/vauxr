@@ -92,9 +92,9 @@ describe("Assistant human indicator", () => {
       </Assistant>,
     );
 
-    const slot = container.querySelector(".companion-human-slot");
+    const slot = container.querySelector(".assistant-human-slot");
     expect(slot).toBeInTheDocument();
-    expect(container.querySelector(".companion-human-badge")).not.toBeInTheDocument();
+    expect(container.querySelector(".assistant-human-badge")).not.toBeInTheDocument();
 
     rerender(
       <Assistant
@@ -109,7 +109,7 @@ describe("Assistant human indicator", () => {
       </Assistant>,
     );
 
-    expect(container.querySelector(".companion-human-badge")).toBeInTheDocument();
+    expect(container.querySelector(".assistant-human-badge")).toBeInTheDocument();
     expect(screen.getByText("Alex")).toBeInTheDocument();
   });
 });

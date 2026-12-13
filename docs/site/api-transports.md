@@ -106,6 +106,7 @@ All rows require the bound device identity. Fields below are in addition to `typ
 | `realtime.stop` | Optional `reason: string` for [stop diagnostics](#realtime-stop-diagnostics). Stops peer/startup and aborts the local turn regardless of reason; no acknowledgement. |
 | `device.status` | After an authenticated `hello`, report speaker volume for this connection; no acknowledgement. |
 | `device.button` | Optional `button: string` (default `action`), `gesture: string` (default empty). Schedules configured button action using authenticated device identity; not an arbitrary webhook target. |
+| `text.input` | `request_id: string` (32 lowercase hex characters), `text: string` (1–2000 characters after trimming). Sends a bounded typed turn to the device's selected agent without starting voice/media; returns `chat.reply` or a request-scoped `error` (`INVALID_MESSAGE` or `CHAT_ERROR`) with the matching `request_id`. |
 
 Permissions map respectively to `device.connect`, `device.audio`,
 `device.self_control` and `device.button` in `auth/policy.py`. Owner and
@@ -163,10 +164,11 @@ The allowlist is:
 | `speech.start` | Realtime detected speech |
 | `transcript` | `text: string`, recognized user utterance |
 | `transcript.reply` | `text: string`, completed Pipeline agent reply for browser devices |
+| `chat.reply` | `request_id: string`, `text: string`, completed agent reply for a `text.input` request |
 | `audio.start` | Pipeline PCM output includes `sample_rate: integer` Hz; realtime control may omit it because media is on RTP |
 | `audio.end` | `follow_up: boolean`; server's next-listen policy, not proof the listener heard all output |
 | `device.control` | `command: string`, optional `params`; see below |
-| `error` | `code: string`, `message: string` |
+| `error` | `code: string`, `message: string`, optional `request_id: string` (echoed for request-scoped `text.input` errors) |
 
 Disabled hello realtime policy is `{"enabled":false,"transport":"ws"}`.
 Enabled policy has `enabled:true`, `transport:"webrtc"`, absolute same-origin

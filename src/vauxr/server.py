@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import re
 import signal
 from dataclasses import dataclass, field
 from enum import Enum
@@ -62,6 +63,7 @@ class ConnectionCtx:
     realtime_media: bool = False
     turn_id: int = 0
     startup: Any = None
+    chat_tasks: set[asyncio.Task[None]] = field(default_factory=set)
 
 
 @dataclass
@@ -149,6 +151,8 @@ async def handle_text(
         await _realtime_stop(ctx, message=msg)
     elif msg_type == "device.button":
         await _device_button(state, ctx, msg)
+    elif msg_type == "text.input":
+        await _text_input(state, ws, ctx, msg)
     else:
         await send_json(
             ws,
@@ -332,6 +336,75 @@ async def _device_button(state: AppState, ctx: ConnectionCtx, msg: dict[str, Any
             agent_server=state.agent_server,
         )
     )
+
+
+_TEXT_REQUEST_ID_RE = re.compile(r"[a-f0-9]{32}")
+
+
+async def _text_input(
+    state: AppState, ws: web.WebSocketResponse, ctx: ConnectionCtx, msg: dict[str, Any]
+) -> None:
+    principal = ctx.principal
+    if principal is None or not ctx.device_id:
+        await send_json(ws, {"type": "error", "code": "UNAUTHORIZED", "message": "Access denied"})
+        return
+    request_id = msg.get("request_id")
+    if not isinstance(request_id, str) or not _TEXT_REQUEST_ID_RE.fullmatch(request_id):
+        await send_json(
+            ws,
+            {"type": "error", "code": "INVALID_MESSAGE", "message": "Invalid request_id"},
+        )
+        return
+    raw_text = msg.get("text")
+    if not isinstance(raw_text, str):
+        await send_json(
+            ws,
+            {
+                "type": "error",
+                "request_id": request_id,
+                "code": "INVALID_MESSAGE",
+                "message": "Text must be a string",
+            },
+        )
+        return
+    text = raw_text.strip()
+    if not 1 <= len(text) <= 2000:
+        await send_json(
+            ws,
+            {
+                "type": "error",
+                "request_id": request_id,
+                "code": "INVALID_MESSAGE",
+                "message": "Text must be 1 to 2000 characters",
+            },
+        )
+        return
+
+    async def _run() -> None:
+        from vauxr.chat import ChatError, run_chat
+
+        try:
+            reply = await run_chat(
+                principal, request_id, text, state.agent_server, state.openclaw_client
+            )
+        except ChatError as error:
+            await send_json(
+                ws,
+                {
+                    "type": "error",
+                    "request_id": request_id,
+                    "code": "CHAT_ERROR",
+                    "message": str(error),
+                },
+            )
+            return
+        except asyncio.CancelledError:
+            return
+        await send_json(ws, {"type": "chat.reply", "request_id": request_id, "text": reply})
+
+    task = asyncio.create_task(_run())
+    ctx.chat_tasks.add(task)
+    task.add_done_callback(ctx.chat_tasks.discard)
 
 
 async def _voice_start(
@@ -775,6 +848,11 @@ async def device_ws_handler(request: web.Request) -> web.WebSocketResponse:
             elif msg.type == WSMsgType.ERROR:
                 log.warning("ws error: %s", ws.exception())
     finally:
+        if ctx.chat_tasks:
+            tasks = list(ctx.chat_tasks)
+            for task in tasks:
+                task.cancel()
+            await asyncio.gather(*tasks, return_exceptions=True)
         auth_connections.release(ctx.authority)
         log.info("device disconnected: %s", ctx.device_id or "unknown")
         if ctx.device_id:

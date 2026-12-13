@@ -90,7 +90,7 @@ test("realtime playback survives transcript overlap and restart with bounded dia
     expect((await micStats()).peak).toBeLessThan(0.005);
     const stage = talk.locator(".emulator-stage");
     const deviceState = stage.locator(".emulator-state");
-    const header = page.locator(".companion-header [role=status]");
+    const header = page.locator(".assistant-header [role=status]");
     await expect(stage).toHaveAttribute("data-state", "listening");
     await expect(deviceState).toHaveText("Live listening");
     await expect(header).toHaveText("You can start speaking");

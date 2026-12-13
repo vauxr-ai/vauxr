@@ -93,13 +93,13 @@ export default function AgentsPanel({
     const update = () => {
       void refresh();
     };
-    window.addEventListener("companion-resource-changed", update);
+    window.addEventListener("assistant-resource-changed", update);
     const policyUpdate = (event: Event) => {
       if ((event as CustomEvent).detail?.agentId) update();
     };
     window.addEventListener("speech-settings-changed", policyUpdate);
     return () => {
-      window.removeEventListener("companion-resource-changed", update);
+      window.removeEventListener("assistant-resource-changed", update);
       window.removeEventListener("speech-settings-changed", policyUpdate);
     };
   }, [refreshVersion]);

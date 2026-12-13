@@ -85,7 +85,7 @@ async function expectAboveDock(control: Locator, page: Page) {
     element.scrollTop = element.scrollHeight;
   });
   const box = (await control.boundingBox())!;
-  const dock = (await page.locator(".companion.is-collapsed").boundingBox())!;
+  const dock = (await page.locator(".assistant.is-collapsed").boundingBox())!;
   const main = (await page.locator("main").boundingBox())!;
   expect(box.y).toBeGreaterThanOrEqual(main.y);
   expect(box.y + box.height).toBeLessThan(dock.y - 8);

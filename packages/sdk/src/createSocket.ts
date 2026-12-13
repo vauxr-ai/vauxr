@@ -16,6 +16,22 @@ export interface LogEntry {
   deviceId?: string;
 }
 
+export interface SendTextOptions {
+  requestId?: string;
+  signal?: AbortSignal;
+}
+
+export interface ChatReply {
+  requestId: string;
+  text: string;
+}
+
+function randomRequestId(): string {
+  const bytes = new Uint8Array(16);
+  crypto.getRandomValues(bytes);
+  return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
 export interface UseWebSocketOpts {
   reconnect?: boolean | { initialDelayMs?: number; maxDelayMs?: number };
   onTransportLost?: () => void;
@@ -89,6 +105,9 @@ export function formatServerMessageLog(msg: Record<string, unknown>): string {
     const path = sanitizeLogText(msg.path, 24);
     if (path) return `Server message: realtime.followup (path=${path})`;
   }
+  if (type === "chat.reply") {
+    return "Server message: chat.reply";
+  }
   return `Server message: ${type}`;
 }
 
@@ -121,6 +140,17 @@ export function createSocket(opts: UseWebSocketOpts) {
   let terminal = false;
   let generation = 0;
   let authenticated = false;
+  const pendingText = new Map<
+    string,
+    { resolve: (reply: ChatReply) => void; reject: (err: Error) => void; cleanup: () => void }
+  >();
+  const rejectPendingText = (reason: string) => {
+    for (const [, entry] of pendingText) {
+      entry.cleanup();
+      entry.reject(new Error(reason));
+    }
+    pendingText.clear();
+  };
   const connect = (url: string, deviceId: string, token: string) => {
       if (wsRef.current || retry) return;
       stopped = false;
@@ -251,9 +281,30 @@ export function createSocket(opts: UseWebSocketOpts) {
                 opts.onAudioEnd(followUp);
                 break;
               }
+              case "chat.reply": {
+                if (typeof msg.request_id === "string" && typeof msg.text === "string") {
+                  const pending = pendingText.get(msg.request_id);
+                  if (pending) {
+                    pendingText.delete(msg.request_id);
+                    pending.cleanup();
+                    pending.resolve({ requestId: msg.request_id, text: msg.text });
+                  }
+                }
+                break;
+              }
               case "error": {
                 const errCode = sanitizeLogText(msg.code, 48) || "UNKNOWN";
                 const errMsg = sanitizeLogText(msg.message, 160) || "Unknown server error";
+                const reqId = typeof msg.request_id === "string" ? msg.request_id : undefined;
+                const pending = reqId ? pendingText.get(reqId) : undefined;
+                if (pending) {
+                  pendingText.delete(reqId!);
+                  pending.cleanup();
+                  const error = new Error(errMsg) as Error & { code?: string };
+                  error.code = errCode;
+                  pending.reject(error);
+                  if (msg.code !== "UNAUTHORIZED" && msg.code !== "FORBIDDEN") break;
+                }
                 console.error(`[vauxr] Device WebSocket server error (code=${errCode} url=${safeWsPath(url)}): ${errMsg}`);
                 if (msg.code === "UNAUTHORIZED" || msg.code === "FORBIDDEN") {
                   terminal = true;
@@ -273,6 +324,7 @@ export function createSocket(opts: UseWebSocketOpts) {
           if (wsRef.current !== ws) return;
           wsRef.current = null;
           authenticated = false;
+          rejectPendingText("Device WebSocket disconnected before reply arrived");
           const code = typeof event?.code === "number" ? event.code : undefined;
           const reason = sanitizeLogText(event?.reason, 120);
           const closeDetail = [
@@ -313,6 +365,7 @@ export function createSocket(opts: UseWebSocketOpts) {
     const ws = wsRef.current;
     wsRef.current = null;
     authenticated = false;
+    rejectPendingText("Device WebSocket disconnected");
     ws?.close();
     tokenRef.current = "";
     setState("disconnected");
@@ -354,6 +407,42 @@ export function createSocket(opts: UseWebSocketOpts) {
       addLog("tx", typeof msg.type === "string" ? msg.type : "Control message");
     };
 
+  const sendText = (text: string, options?: SendTextOptions): Promise<ChatReply> => {
+    const trimmed = text.trim();
+    if (!trimmed || trimmed.length > 2000) {
+      return Promise.reject(new Error("Text must be 1 to 2000 characters"));
+    }
+    const ws = wsRef.current;
+    if (!ws || !authenticated || ws.readyState !== WebSocket.OPEN) {
+      return Promise.reject(new Error("Device WebSocket is not connected"));
+    }
+    const requestId = options?.requestId ?? randomRequestId();
+    if (!/^[a-f0-9]{32}$/.test(requestId)) {
+      return Promise.reject(new Error("Invalid requestId"));
+    }
+    if (pendingText.has(requestId)) {
+      return Promise.reject(new Error("Duplicate text request ID"));
+    }
+    const signal = options?.signal;
+    if (signal?.aborted) {
+      return Promise.reject(new Error("Text request aborted"));
+    }
+    return new Promise<ChatReply>((resolve, reject) => {
+      const onAbort = () => {
+        if (pendingText.delete(requestId)) {
+          reject(new Error("Text request aborted"));
+        }
+      };
+      const cleanup = () => {
+        signal?.removeEventListener("abort", onAbort);
+      };
+      if (signal) signal.addEventListener("abort", onAbort, { once: true });
+      pendingText.set(requestId, { resolve, reject, cleanup });
+      ws.send(JSON.stringify({ type: "text.input", request_id: requestId, text: trimmed }));
+      addLog("tx", "text.input");
+    });
+  };
+
   return {
     get state() { return state(); },
     get connectionError() { return connectionError(); },
@@ -367,5 +456,7 @@ export function createSocket(opts: UseWebSocketOpts) {
     sendVoiceStart,
     sendAudioFrame,
     sendJson,
+    sendText,
+    chat: sendText,
   };
 }

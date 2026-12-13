@@ -1,6 +1,6 @@
 import type { ConnectionState } from "./useWebSocket";
 
-export function companionStatus({
+export function assistantStatus({
   connected,
   capturing,
   enrolling,
