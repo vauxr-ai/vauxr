@@ -899,7 +899,11 @@ def main() -> None:
         pass
 
     cfg = get_config()
-    logging.basicConfig(level=cfg.log_level.upper())
+    logging.basicConfig(
+        level=cfg.log_level.upper(),
+        format="%(asctime)s %(levelname)s:%(name)s:%(message)s",
+        datefmt="%Y-%m-%d %H:%M:%S",
+    )
     log.info("Starting Vauxr WS+HTTP server on ws=%d http=%d", cfg.ws.port, cfg.http.port)
 
     app = make_app()
@@ -929,11 +933,11 @@ async def run_server(app: web.Application) -> None:
             await tls.prepare()
         await runner.setup()
         # Preserve the existing HTTP and device listeners on the same app.
-        await web.TCPSite(runner, host="0.0.0.0", port=cfg.ws.port).start()
-        await web.TCPSite(runner, host="0.0.0.0", port=cfg.http.port).start()
+        await web.TCPSite(runner, host="0.0.0.0", port=cfg.ws.port, reuse_address=True).start()
+        await web.TCPSite(runner, host="0.0.0.0", port=cfg.http.port, reuse_address=True).start()
         if tls:
             await web.TCPSite(runner, host="0.0.0.0", port=cfg.tls.port,
-                              ssl_context=tls.context.listener).start()
+                              ssl_context=tls.context.listener, reuse_address=True).start()
             tls.start()
             log.info("HTTPS/WSS listening on port %d", cfg.tls.port)
         log.info("listening on ws=%d, http=%d", cfg.ws.port, cfg.http.port)
