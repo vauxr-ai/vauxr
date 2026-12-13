@@ -75,24 +75,29 @@ async def test_owner_auth_warnings_milestones_and_zero_secret_leakage(
         # 1. Host / Origin 403 rejections log rejected Host/Origin vs owner.origin.
         resp = await client.get("/api/auth/status", headers={"Host": "wrong.lan:8080"})
         assert resp.status == 403
+        expected_host_msg = (
+            f"owner request rejected (403): Host mismatch "
+            f"(Host=['wrong.lan:8080'], expected={HOST!r} for owner.origin={ORIGIN!r})"
+        )
         assert any(
-            r.levelno == logging.WARNING
-            and "wrong.lan:8080" in r.getMessage()
-            and ORIGIN in r.getMessage()
+            r.levelno == logging.WARNING and r.getMessage() == expected_host_msg
             for r in caplog.records
         )
 
         caplog.clear()
+        rejected_origin = "http://evil.example:8080"
         resp = await client.post(
             "/api/auth/claim",
-            headers={"Host": HOST, "Origin": "http://evil.example:8080"},
+            headers={"Host": HOST, "Origin": rejected_origin},
             json={"code": "not-a-secret-yet"},
         )
         assert resp.status == 403
+        expected_origin_msg = (
+            f"owner request rejected (403): Origin mismatch "
+            f"(Origin={rejected_origin!r}, expected owner.origin={ORIGIN!r})"
+        )
         assert any(
-            r.levelno == logging.WARNING
-            and "http://evil.example:8080" in r.getMessage()
-            and ORIGIN in r.getMessage()
+            r.levelno == logging.WARNING and r.getMessage() == expected_origin_msg
             for r in caplog.records
         )
 
