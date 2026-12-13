@@ -88,7 +88,10 @@ def _parse_version_fallback(
     if match is None:
         return None
     epoch = int(match.group("epoch") or 0)
-    release = tuple(int(part) for part in match.group("release").split("."))
+    release_parts = [int(part) for part in match.group("release").split(".")]
+    while len(release_parts) > 1 and release_parts[-1] == 0:
+        release_parts.pop()
+    release = tuple(release_parts)
 
     pre_tag = match.group("pre_tag")
     dev_tag = match.group("dev_tag")

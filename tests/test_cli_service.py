@@ -846,6 +846,43 @@ class TestUpdateCheck(unittest.TestCase):
             self.assertFalse(update_check.is_newer_version("2026.12.13", "2026.12.12"))
             self.assertFalse(update_check.is_newer_version("2026.12.12", "2026.12.12rc1"))
 
+    def test_version_comparison_vcs_dev_and_post_versions(self) -> None:
+        cases = [
+            # Dev build ahead of latest PyPI release: must NOT nag to downgrade.
+            ("2026.12.13.dev4+gabc1234", "2026.12.12", False),
+            # Dev build of the same release: final release on PyPI is newer.
+            ("2026.12.12.dev1+gabc1234", "2026.12.12", True),
+            # Post-release comparisons (from YYYY.M.D-N tags).
+            ("2026.12.12", "2026.12.12.post1", True),
+            ("2026.12.12.post1", "2026.12.12", False),
+            ("2026.12.12.post1", "2026.12.12.post2", True),
+            ("2026.12.12.post2.dev1+gabc1234", "2026.12.12.post1", False),
+            ("2026.12.12.post1.dev1+gabc1234", "2026.12.12.post1", True),
+            ("2026.12.12.post1.dev1+gabc1234", "2026.12.12", False),
+            # Fallback version when built without .git metadata.
+            ("0.0.0.dev0", "2026.12.12", True),
+            # Trailing zero normalization.
+            ("2026.12.12", "2026.12.12.0", False),
+        ]
+        for current, latest, expected in cases:
+            with self.subTest(mode="packaging", current=current, latest=latest):
+                self.assertEqual(update_check.is_newer_version(current, latest), expected)
+        with mock.patch.dict(sys.modules, {"packaging": None, "packaging.version": None}):
+            for current, latest, expected in cases:
+                with self.subTest(mode="fallback", current=current, latest=latest):
+                    self.assertEqual(update_check.is_newer_version(current, latest), expected)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            paths = service.resolve_paths(env={"XDG_STATE_HOME": tmp}, home=Path(tmp))
+            self.assertIsNone(
+                update_check.check_for_update(
+                    paths.state_dir,
+                    current_version="2026.12.13.dev4+gabc1234",
+                    now=1_000_000.0,
+                    fetcher=lambda _t: "2026.12.12",
+                )
+            )
+
     def test_network_timeout_and_error_silent_fallback(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             paths = service.resolve_paths(env={"XDG_STATE_HOME": tmp}, home=Path(tmp))
