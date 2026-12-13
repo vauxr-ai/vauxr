@@ -228,24 +228,11 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
-  # Retain the original required-check name and downstream dependency.
-  e2e:
-    name: E2E UI smoke (Playwright)
-    runs-on: ubuntu-latest
-    if: always()
-    needs: [pytest, e2e-container, e2e-domains]
-    steps:
-      - name: Require every browser domain and container smoke
-        env:
-          RESULTS: ${{ toJSON(needs) }}
-        run: |
-          node -e 'const jobs = JSON.parse(process.env.RESULTS); if (Object.values(jobs).some(job => job.result !== "success")) process.exit(1)'
-
   # On push to main: compute version and create a draft release
   draft-release:
     name: Draft release (main only)
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    needs: [pytest, e2e, design-lint, design-check]
+    needs: [pytest, e2e-container, e2e-domains, design-lint, design-check]
     runs-on: ubuntu-latest
     permissions:
       contents: write
