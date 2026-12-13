@@ -2,9 +2,9 @@
   "source_revision": "6d57a87c2ae8e0d442822482c58a041e1dbd1634",
   "repository": "https://github.com/vauxr-ai/vauxr",
   "scope": "Every explicit router registration under src, expanding the speech-path loop. Includes both composition roots; duplicate static fallback registrations retained. HEAD is implicit, not counted as an explicit registration.",
-  "registration_calls": 56,
-  "expanded_registrations": 60,
-  "unique_method_paths": 59,
+  "registration_calls": 55,
+  "expanded_registrations": 59,
+  "unique_method_paths": 58,
   "classification_counts": {
     "excluded-transport": 3,
     "http": 51,
@@ -181,18 +181,6 @@
       "source_url": "https://github.com/vauxr-ai/vauxr/blob/6d57a87c2ae8e0d442822482c58a041e1dbd1634/src/vauxr/web/owner.py#L167",
       "implicit_head": false,
       "conditional": null
-    },
-    {
-      "method": "POST",
-      "path": "/api/companion/{action}",
-      "classification": "internal-browser",
-      "reference": "api-http-settings.md",
-      "source": "src/vauxr/web/voice_assistant.py",
-      "line": 77,
-      "handler": "boundary(operation)",
-      "source_url": "https://github.com/vauxr-ai/vauxr/blob/6d57a87c2ae8e0d442822482c58a041e1dbd1634/src/vauxr/web/companion.py#L88",
-      "implicit_head": false,
-      "conditional": "Combined app state required for chat action"
     },
     {
       "method": "GET",
@@ -784,12 +772,6 @@
         "poll",
         "deliver",
         "ack"
-      ]
-    },
-    "/api/companion/{action}": {
-      "POST": [
-        "select",
-        "chat"
       ]
     }
   },

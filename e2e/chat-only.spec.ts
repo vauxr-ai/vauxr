@@ -8,7 +8,7 @@ import { mkdirSync } from "node:fs";
 import { resolve } from "node:path";
 import { test, expect, login, requestIntegration, client, socket } from "./auth-fixture";
 
-const artifacts = process.env.VAUXR_COMPANION_ARTIFACT_DIR;
+const artifacts = process.env.VAUXR_ASSISTANT_ARTIFACT_DIR;
 for (const width of [375, 390, 1366]) for (const theme of ["light", "dark"]) {
   test(`chat-only persists and browser sends real text without voice ${width} ${theme}`, async ({ page, server }) => {
     test.setTimeout(60000);
@@ -26,7 +26,7 @@ for (const width of [375, 390, 1366]) for (const theme of ["light", "dark"]) {
     }));
     await login(page, server);
     await page.getByLabel("Appearance").selectOption(theme);
-    const { request, secret } = await requestIntegration(server, "Household text companion");
+    const { request, secret } = await requestIntegration(server, "Household text assistant");
     const enrollment = page.getByRole("region", { name: "Integration enrollment", exact: true });
     await openIntegrations(page);
     await enrollment.getByRole("button", { name: "Refresh integration requests", exact: true }).click();
@@ -41,7 +41,7 @@ for (const width of [375, 390, 1366]) for (const theme of ["light", "dark"]) {
       await closeAgentDetail(page);
       await page.getByRole("button", {name:"Agents",exact:true}).click();
       await page.getByRole("button", {name: "Refresh agents", exact: true}).click();
-      await openAgentAction(page, "Voice pipeline for Household text companion");
+      await openAgentAction(page, "Voice pipeline for Household text assistant");
       const voice = page.getByRole("region", { name: "Agent voice", exact: true });
       await pipelineEnabled(voice, "Pipeline", false);
       await pipelineEnabled(voice, "Live", false);
@@ -50,19 +50,19 @@ for (const width of [375, 390, 1366]) for (const theme of ["light", "dark"]) {
       await expect(voice.getByText(/Chat-only · No voice modes enabled/)).toBeVisible();
       await closeAgentDetail(page);
       await page.getByRole("switch", { name: "Power", checked: false }).click();
-      const companion = page.locator("#voice-companion");
+      const assistant = page.locator("#voice-assistant");
       await expect(page.getByRole("switch", {name: "Power", checked: true})).toBeVisible();
       await closeAgentDetail(page);
       await talkWithAgent(page, `int_${request.request_id}`);
-      await companion.getByText("Chat", { exact: true }).click();
-      await expect(companion.getByLabel("Message", { exact: true })).toBeEnabled();
-      await expect(companion.getByRole("button", { name: /Hold to Talk|Action:/i })).toHaveCount(0);
-      await expect(companion.getByRole("slider", { name: "Output volume" })).toHaveCount(0);
-      await expect(companion.getByText("Chat-only · Voice unavailable", { exact: true })).toBeVisible();
+      await assistant.getByText("Chat", { exact: true }).click();
+      await expect(assistant.getByLabel("Message", { exact: true })).toBeEnabled();
+      await expect(assistant.getByRole("button", { name: /Hold to Talk|Action:/i })).toHaveCount(0);
+      await expect(assistant.getByRole("slider", { name: "Output volume" })).toHaveCount(0);
+      await expect(assistant.getByText("Chat-only · Voice unavailable", { exact: true })).toBeVisible();
       await closeAgentDetail(page);
-      await companion.getByLabel("Message").fill("Explain the selected display name");
+      await assistant.getByLabel("Message").fill("Explain the selected display name");
       await closeAgentDetail(page);
-      await companion.getByRole("button", { name: "Send text", exact: true }).click();
+      await assistant.getByRole("button", { name: "Send text", exact: true }).click();
       await expect.poll(() => agent.messages.some(frame => frame.type === "agent.transcript")).toBe(true);
       const frame = agent.messages.find(frame => frame.type === "agent.transcript")!;
       expect(frame.text).toBe("Explain the selected display name");
@@ -70,25 +70,25 @@ for (const width of [375, 390, 1366]) for (const theme of ["light", "dark"]) {
       expect(frame.text).not.toContain(delivery.credential);
       agent.ws.send(JSON.stringify({ type: "agent.response.delta", deviceId: frame.deviceId, runId: "text-run", text: "The display name identifies this agent. This is a text-only response." }));
       agent.ws.send(JSON.stringify({ type: "agent.response.end", deviceId: frame.deviceId, runId: "text-run" }));
-      await expect(companion.getByLabel("Agent text response")).toContainText("text-only response");
+      await expect(assistant.getByLabel("Agent text response")).toContainText("text-only response");
       expect(await page.evaluate(() => (window as any).micCalls)).toBe(0);
       expect(operations.filter(type => ["voice.start", "voice.end", "realtime.start"].includes(type))).toEqual([]);
       if (artifacts) {
         mkdirSync(artifacts, { recursive: true });
         await closeAgentDetail(page);
-        await companion.getByLabel("Agent text response").scrollIntoViewIfNeeded();
+        await assistant.getByLabel("Agent text response").scrollIntoViewIfNeeded();
         await page.screenshot({ path: resolve(artifacts, `chat-only-${width}-${theme}-text-response.png`) });
       }
       await page.keyboard.press("Escape");
       await server.restart();
       await page.reload();
-      await openAgentAction(page, "Voice pipeline for Household text companion");
+      await openAgentAction(page, "Voice pipeline for Household text assistant");
       await expectPipelineEnabled(voice, "Pipeline", false);
       await expectPipelineEnabled(voice, "Live", false);
       await closeAgentDetail(page);
       await page.getByRole("switch", { name: "Power", checked: false }).click();
-      await expect(companion.locator(".companion-route h2")).toHaveText('Household text companion');
-      await expect(companion.getByText("Chat-only · Voice unavailable", { exact: true })).toBeVisible();
+      await expect(assistant.locator(".assistant-route h2")).toHaveText('Household text assistant');
+      await expect(assistant.getByText("Chat-only · Voice unavailable", { exact: true })).toBeVisible();
       expect(await page.evaluate(() => (window as any).micCalls)).toBe(0);
       expect(operations.filter(type => ["voice.start", "voice.end", "realtime.start"].includes(type))).toEqual([]);
     } finally { agent.ws.close(); }

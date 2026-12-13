@@ -26,6 +26,7 @@ Omitted selection fields stay unchanged; IDs must come from registry GET.
 | realtime_voice | String belonging to selected realtime backend |
 | realtime_output_gain_db | Device route only; finite JSON number from −24 through +12 dB, or null to inherit |
 | agent_id | Device route only; the default agent, or null to clear a legacy assignment |
+| inherit_if_incompatible | Device route only; boolean (default `false`). When `true`, clears incompatible device mode overrides so switching agents inherits the target agent's policy |
 | available_agent_ids | Device route only; ordered array of registered agent IDs, or [] to clear selection |
 | reset | Boolean; true clears device overrides, not global/agent selections |
 | enabled_modes | Agent only; unique array of `pipeline`, `live` (same legacy aliases); [] means chat-only |
@@ -213,21 +214,3 @@ a referenced non-Ollama profile is unsupported. Example
 `{"provider":"ollama","endpoint":"http://ollama.lan:11434","model":"<installed-model>"}`.
 400 validation; 503 storage unavailable. Deletion is in [control reference](api-http-control.md).
 
-## Browser companion: POST /api/companion/{action} — internal portal contract
-
-Owner plus exact `X-Vauxr-Browser` device proof of kind browser. No queries;
-JSON duplicate keys rejected, 4096 bytes/10 seconds (chat 12288). Every body
-contains top-level `browser_id` equal to proof subject, plus exact fields below:
-
-| Action | Other fields | Success |
-| --- | --- | --- |
-| select | `agent_id:string` | `{agent_id}`, saved for this browser |
-| chat | `request_id:string,text:string` | `{request_id,text:string}` reply |
-
-Chat request IDs are 32 lowercase hex characters. Text is trimmed and must
-contain 1–2000 characters after trimming. Chat requires the combined application;
-it is unavailable in standalone `make_http_app`. The agent receives the text,
-not the current page or selected UI controls.
-
-401 absent owner; 403 invalid browser proof; 404 unknown action; 409 invalid
-request, voice conflict or chat conflict; 503 save/text transport unavailable.

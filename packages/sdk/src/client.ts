@@ -1,4 +1,4 @@
-import { createSocket, type UseWebSocketOpts } from "./createSocket.js";
+import { createSocket, type ChatReply, type SendTextOptions, type UseWebSocketOpts } from "./createSocket.js";
 import { createRealtime, type Control } from "./createRealtime.js";
 import { createWebAudioAdapter } from "./createWebAudioAdapter.js";
 import type { AudioAdapter, WakeWordAdapter } from "./adapters.js";
@@ -352,6 +352,14 @@ export class VauxrClient {
   button(gesture: DeviceGesture) {
     if (this.authenticated)
       this.socket.sendJson({ type: "device.button", button: "action", gesture });
+  }
+
+  sendText(text: string, options?: SendTextOptions): Promise<ChatReply> {
+    return this.socket.sendText(text, options);
+  }
+
+  chat(text: string, options?: SendTextOptions): Promise<ChatReply> {
+    return this.socket.sendText(text, options);
   }
 
   setVolume(volume: number, muted = this.outputMuted) {

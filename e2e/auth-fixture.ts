@@ -191,11 +191,11 @@ export async function talkWithAgent(page: Page, agentId: string) {
   const collapse = page.getByRole("button", {name: "Collapse Voice Assistant"});
   const talk = page.locator(`[data-agent-id="${agentId}"]`).getByRole("button", { name: /^Talk with / });
   const name = (await talk.getAttribute("aria-label"))!.slice("Talk with ".length);
-  const selected = page.waitForResponse(response => response.url().endsWith("/api/companion/select"));
+  const selected = page.waitForResponse(response => response.request().method() === "PATCH" && /\/api\/devices\/[^/]+\/speech$/.test(new URL(response.url()).pathname));
   await expect(async () => {
     if (await collapse.isVisible()) await collapse.click();
     await talk.click({ timeout: 2000 });
   }).toPass();
   expect((await selected).ok()).toBeTruthy();
-  await expect(page.locator("#voice-companion").getByRole("heading", {name, exact:true})).toBeVisible();
+  await expect(page.locator("#voice-assistant").getByRole("heading", {name, exact:true})).toBeVisible();
 }

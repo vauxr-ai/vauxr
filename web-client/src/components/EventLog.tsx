@@ -21,7 +21,7 @@ export default function EventLog({ entries }: { entries: LogEntry[] }) {
   const scroll = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    // Scroll the stream, never the workspace or the mobile companion around it.
+    // Scroll the stream, never the workspace or the mobile assistant around it.
     if (scroll.current) scroll.current.scrollTop = scroll.current.scrollHeight;
   }, [entries]);
 

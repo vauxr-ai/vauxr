@@ -21,7 +21,7 @@ import {
 import { AppearanceProvider } from "./components/Appearance";
 import AssistantControls, { type ChatLine } from "./components/AssistantControls";
 import Assistant from "./components/Assistant";
-import { companionStatus } from "./hooks/companionStatus";
+import { assistantStatus } from "./hooks/assistantStatus";
 import { useActiveRoute } from "./hooks/useActiveRoute";
 import LogPane from "./components/LogPane";
 import ConfigPanel from "./components/ConfigPanel";
@@ -81,7 +81,7 @@ function OwnerApp() {
   const humanControlRef = useRef<(message: { type: string; human?: unknown }) => boolean>(() => false);
   const [settingsDirty, setSettingsDirty] = useState(false);
   const [activeSection, setActiveSection] = useState<SectionId>("agents");
-  const [companionOpen, setCompanionOpen] = useState(false);
+  const [assistantOpen, setAssistantOpen] = useState(false);
   const [connectionModalOpen, setConnectionModalOpen] = useState(false);
   const [browserConnectionError, setBrowserConnectionError] = useState("");
   const connectionButtonRef = useRef<HTMLButtonElement>(null);
@@ -89,9 +89,9 @@ function OwnerApp() {
   const logToggleLabel = logOpen ? "Hide log" : "Show log";
   const logToggle = useRef<HTMLButtonElement>(null);
   const mobile = useSyncExternalStore(subscribeMobileWorkspace, isMobileWorkspace, () => false);
-  const changeCompanionOpen = useCallback((open: boolean) => {
+  const changeAssistantOpen = useCallback((open: boolean) => {
     if (!open) setLogOpen(false);
-    setCompanionOpen(open);
+    setAssistantOpen(open);
   }, []);
   const closeLog = () => {
     setLogOpen(false);
@@ -114,7 +114,7 @@ function OwnerApp() {
   const [talkTarget, setTalkTarget] = useState<ApiAgent>();
   const [talkBusy, setTalkBusy] = useState(false);
   const [talkError, setTalkError] = useState("");
-  const companionClose = useRef<HTMLButtonElement>(null);
+  const assistantClose = useRef<HTMLButtonElement>(null);
   const switching = useRef(false);
   const modeRequest = useRef(0);
   const segmenter = useRef(new SpeechSegmenter());
@@ -745,10 +745,9 @@ function OwnerApp() {
     switching.current = true;
     setTalkBusy(true);
     stopVoiceRef.current();
-    void ownerFetch("/api/companion/select", {
-      method: "POST",
-      headers: { "X-Vauxr-Browser": credential.current },
-      body: JSON.stringify({ browser_id: deviceId, agent_id: talkTarget.id, inherit_if_incompatible: true }),
+    void ownerFetch(`/api/devices/${encodeURIComponent(deviceId)}/speech`, {
+      method: "PATCH",
+      body: JSON.stringify({ agent_id: talkTarget.id, inherit_if_incompatible: true }),
     }).then(response => {
       if (response.status === 409) {
         setTalkError("Unable to switch. Stop any active conversation and confirm this browser supports the selected agent’s voice mode.");
@@ -853,7 +852,7 @@ function OwnerApp() {
               : pipelineTurn && ws.state === "processing" ? VauxrState.PROCESSING
                 : pipelineTurn && talking ? VauxrState.LISTENING
                   : isConnected ? VauxrState.IDLE : client.state;
-  const voiceStatus = companionStatus({
+  const voiceStatus = assistantStatus({
     connected: isConnected,
     capturing,
     enrolling: enrollingBrowser,
@@ -883,7 +882,7 @@ function OwnerApp() {
   const transcriptLines = isLive
     ? realtime.transcriptTurns.map(turn => ({ id: turn.id, text: `${turn.role === "user" ? "You" : "Agent"}: ${turn.text}` }))
     : pipelineChat;
-  const logPane = logOpen && companionOpen ? <LogPane entries={ws.log} state={ws.state}
+  const logPane = logOpen && assistantOpen ? <LogPane entries={ws.log} state={ws.state}
     transcript={isLive ? realtime.transcript : transcript} micHistory={micHistory} onClear={ws.clearLog} onClose={closeLog} /> : null;
 
   return (
@@ -903,7 +902,7 @@ function OwnerApp() {
           connectionButtonRef={connectionButtonRef}
         />
       }
-      expanded={companionOpen}
+      expanded={assistantOpen}
       main={
         <div className="resource-page">
           <header className="page-heading">
@@ -939,8 +938,8 @@ function OwnerApp() {
               talkBusy={talkBusy} onTalk={agent => {
                 setTalkError("");
                 setTalkTarget(agent);
-                setCompanionOpen(true);
-                if (companionOpen) companionClose.current?.focus();
+                setAssistantOpen(true);
+                if (assistantOpen) assistantClose.current?.focus();
               }} onWakePhraseChange={agentId => {
                 if (agentId === route.id) {
                   client.disarmWake();
@@ -953,10 +952,10 @@ function OwnerApp() {
       }
       talk={
         <Assistant
-          open={companionOpen}
-          onOpen={changeCompanionOpen}
+          open={assistantOpen}
+          onOpen={changeAssistantOpen}
           log={mobile ? logPane : undefined}
-          closeRef={companionClose}
+          closeRef={assistantClose}
           route={route.name}
           avatar={route.id ? {url: route.avatar_url, revision: route.avatar_revision} : undefined}
           human={identifiedHuman}
@@ -984,7 +983,7 @@ function OwnerApp() {
               }}
               onConnect={(url, id, token) => {
                 handleConnect(url, id, token);
-                setCompanionOpen(true);
+                setAssistantOpen(true);
               }}
               onPowerOn={() => {
                 bootHello.current = false;
@@ -1001,7 +1000,7 @@ function OwnerApp() {
         >
           {talkError && <p role="alert">{talkError}</p>}
           <AssistantControls key={`${connectionEpoch}:${route.id}:${talkTarget?.id ?? ""}`}
-            browserId={deviceId} credential={browserCredential}
+            browserId={deviceId} sendText={ws.sendText}
             connected={isConnected && !talkTarget} transcript={transcriptLines}
             onTextTurn={isLive ? undefined : appendPipelineChat} />
           {micUnavailable && !chatOnly && <MicWarning />}
@@ -1035,7 +1034,7 @@ function OwnerApp() {
               if (playbackEnabled.current) audio.cue(gesture);
             }}
             noVoice={chatOnly}
-            compact={!companionOpen}
+            compact={!assistantOpen}
             availableModes={availableVoiceModes}
             voiceConflict={!!voiceConflict}
             modeBusy={modeBusy || (!!deviceId && !modeLoaded)}
@@ -1071,7 +1070,7 @@ function OwnerApp() {
             onVoiceChange={changeMode}
             onInterrupt={handleInterrupt}
           />
-          {companionOpen && <button type="button" className="companion-log-toggle focus-ring" ref={logToggle}
+          {assistantOpen && <button type="button" className="assistant-log-toggle focus-ring" ref={logToggle}
             aria-label={logToggleLabel} title={logToggleLabel}
             aria-expanded={logOpen} aria-controls={logOpen ? "browser-session-log" : undefined}
             onClick={() => setLogOpen(value => !value)}>

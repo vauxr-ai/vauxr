@@ -40,7 +40,15 @@ def attach_speech_routes(
                 return web.json_response({"error": "Agent unavailable; refresh agents"}, status=404)
         if request.method == "PATCH":
             try:
-                store.update(await request.json(), device_id, agent_id)
+                body = await request.json()
+                inherit = False
+                if isinstance(body, dict) and "inherit_if_incompatible" in body:
+                    inherit = body.pop("inherit_if_incompatible")
+                    if type(inherit) is not bool:
+                        raise ValueError("inherit_if_incompatible must be a boolean")
+                    if device_id is None:
+                        raise ValueError("inherit_if_incompatible is only supported for device speech settings")
+                store.update(body, device_id, agent_id, inherit_if_incompatible=inherit)
             except VoiceConflict as error:
                 return web.json_response({"error": str(error)}, status=409)
             except (ValueError, TypeError) as error:

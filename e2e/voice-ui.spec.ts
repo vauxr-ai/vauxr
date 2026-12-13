@@ -73,7 +73,7 @@ for (const width of [390, 1280]) {
     if (await expand.isVisible()) await expand.click();
     const panel = page.getByRole("complementary", { name: "Talk panel" });
     const push = panel.locator("button.emulator-action", { hasText: /^push$/ });
-    const header = page.locator(".companion-header [role=status]");
+    const header = page.locator(".assistant-header [role=status]");
     const mute = panel.getByRole("button", { name: /^(Mute|Unmute) microphone$/ });
     const sfx = panel.getByRole("button", { name: "Disable sound effects" });
     await expect(sfx).toHaveAttribute("aria-pressed", "true");
@@ -144,21 +144,21 @@ test("Talk segments real worklet PCM, barges in, persists modes and keeps button
   expect((await talk.getByRole("button", { name: /Action: (Stop listening|Cancel startup|Cancel processing|Stop reply)/ }).boundingBox())?.width).toBe(box?.width);
   const tone = (value: number) => page.evaluate(v => { (window as any).voiceTest.gain.gain.value = v; }, value);
   await page.emulateMedia({ reducedMotion: "reduce" });
-  // Keep real capture active while navigating the companion's phone compositions.
+  // Keep real capture active while navigating the assistant's phone compositions.
   await expect.poll(() => page.evaluate(() => !!(window as any).voiceTest.gain)).toBe(true);
   for (const theme of ["dark", "light"]) {
     await page.getByLabel("Appearance").selectOption(theme);
     await page.setViewportSize({ width: 390, height: 844 });
-    await expect(page.locator(".companion-header [role=status]")).toHaveText("Listening");
+    await expect(page.locator(".assistant-header [role=status]")).toHaveText("Listening");
     await capture(page, `phone-${theme}-listening`);
     await page.keyboard.press("Escape");
-    await expect(page.locator(".companion-header [role=status]")).toHaveCount(0);
+    await expect(page.locator(".assistant-header [role=status]")).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Action: Stop listening", exact: true })).toBeVisible();
     await page.setViewportSize({ width: 1280, height: 720 });
     await page.getByRole("button", { name: "Expand Voice Assistant" }).click();
   }
   await talk.getByRole("button", { name: "Mute output" }).click();
-  await expect(page.locator(".companion-header [role=status]")).toHaveText("Listening · Output muted");
+  await expect(page.locator(".assistant-header [role=status]")).toHaveText("Listening · Output muted");
   await talk.getByRole("button", { name: "Unmute output" }).click();
 
   await expect.poll(() => page.evaluate(() => !!(window as any).voiceTest.gain)).toBe(true);
@@ -168,12 +168,12 @@ test("Talk segments real worklet PCM, barges in, persists modes and keeps button
   await expect.poll(() => frames).toBeGreaterThan(2);
   await tone(0);
   await expect.poll(() => messages.filter(x => x === "voice.end").length).toBe(1);
-  await expect(page.locator(".companion-header [role=status]")).toHaveText("Thinking");
+  await expect(page.locator(".assistant-header [role=status]")).toHaveText("Thinking");
   await capture(page, "thinking");
   socket.send(JSON.stringify({ type: "audio.start", sample_rate: 16000 }));
   const playback = Buffer.alloc(32003); playback[0] = 2;
   socket.send(playback);
-  await expect(page.locator(".companion-header [role=status]")).toHaveText("Speaking");
+  await expect(page.locator(".assistant-header [role=status]")).toHaveText("Speaking");
   await capture(page, "speaking");
   expect(nonzeroPcm).toBe(true);
   const playbackIndex = await page.evaluate(() => (window as any).voiceTest.all.length - 1);
@@ -345,7 +345,7 @@ test("Power stays in the upper-right and Action recognizes physical-style gestur
     });
   });
   await login(page, server);
-  const header = page.locator(".companion-header");
+  const header = page.locator(".assistant-header");
   await header.getByRole("switch", { name: "Power", checked: false }).click();
   const action = page.getByRole("button", {name: "Action: Wake device"});
   await expect(action).toBeEnabled();
@@ -551,7 +551,7 @@ test("local speech pack requires an explicit install and respects mute while dow
 test("Log docks in the center on desktop and below Voice Assistant controls on mobile", async ({ page, server }) => {
   await page.setViewportSize({ width: 1280, height: 844 });
   await login(page, server);
-  const assistant = page.locator("#voice-companion");
+  const assistant = page.locator("#voice-assistant");
   const toggle = assistant.getByRole("button", { name: "Show log" });
   const log = page.getByRole("region", { name: "Log", exact: true });
   await expect(log).toHaveCount(0);
