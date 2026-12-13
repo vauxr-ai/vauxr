@@ -12,7 +12,7 @@ from vauxr.auth.policy import Principal, Role
 from vauxr.auth.store import CredentialStore, verifier
 
 TOKEN_PATTERN = re.compile(r"vx_op_[A-Za-z0-9_-]{43}\Z")
-CLAIM_SECONDS = 300
+CLAIM_SECONDS = 900
 # Persistent owner sessions use the recommended 30-day lifetime. Individual
 # sessions remain revocable by logout, owner-key/recovery changes, or origin
 # changes.

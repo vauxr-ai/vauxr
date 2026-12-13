@@ -567,6 +567,10 @@ Device details use wrapping avatar tiles with native checkboxes to configure Ava
 
 The green Talk button on an agent row opens Voice Assistant for that agent without powering it on. The assistant header shows the current agent’s avatar and name as display-only identity, with a fixed-height reserved slot below for the recognized human’s compact avatar and name (zero vertical layout shift when idle or unknown). Configure each agent’s browser-local Wake word from its overflow menu; wake detection listens for the current agent’s phrase only.
 
+### Owner setup and login screen
+
+[OwnerGate](web-client/src/auth/OwnerGate.tsx) uses a dark editorial split frame on desktop (portrait Marianne artwork paired with the Vauxr wordmark and form) and a compact 16:9 widescreen banner above the form on narrow screens, with dark scrim framing and zero horizontal overflow. Keep the screen state-aware with one primary submit action per form so Enter submits the active step: **Claim server** (`vauxr owner claim`) when unclaimed, **Sign in** with a secondary **Lost access?** disclosure (`vauxr owner recover`) when claimed, and a 15-minute generated-token save step with Copy, **I saved this in my password manager**, and **Discard**. Keep the LAN HTTP notice as a compact expandable `<details>` callout and link **Setup guide** to `https://vauxr.ai/docs/start`.
+
 ### Humans and voiceprint enrollment
 
 The **Humans** navigation destination sits directly below **Agents** and reuses the Agents list row language: avatar button opening an upload/remove modal, inline pencil rename, voiceprint status pill, and ⋯ overflow menu (**Enroll voice** / **Re-enroll voice**, **Clear voiceprint** with an accessible disabled-reason tooltip when none is enrolled, and **Delete human**). **+ Add Human** sits beside the page title in the same header row as Agents. The **Enroll voice** modal records guided phrases from the browser microphone with step progress and discards raw audio after saving L2-normalized embeddings.

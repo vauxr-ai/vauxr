@@ -77,7 +77,7 @@ vauxr logs -f
 
 2. **Open the owner portal & claim access**
 
-   Open [`http://localhost:8080`](http://localhost:8080) and run `vauxr owner claim` in your terminal to complete first-time setup (or mint an `OPERATOR_TOKEN` with `vauxr owner generate-token`).
+   Open [`http://localhost:8080`](http://localhost:8080) and follow the [Owner setup & sign-in](#owner-setup--sign-in) flow below.
 
 3. **Pick your next guide**
 
@@ -88,6 +88,41 @@ vauxr logs -f
 | Understand agents & routing | [Agent concepts](concepts.md) |
 | Add voice to a web app | [Build a browser voice client](browser-client.md) |
 | Automate via HTTP | [HTTP API example](api.md) |
+
+## Owner setup & sign-in
+
+Vauxr protects administration with a single-use console claim flow and an operator token stored in your password manager.
+
+1. **Claim a new server**
+   - Open your Vauxr URL (for example `http://localhost:8080`).
+   - In your server terminal, run:
+
+   ```sh title="Terminal"
+   vauxr owner claim
+   ```
+
+   - Paste the printed single-use claim code into the browser and select **Claim server**. Claim codes remain valid for **15 minutes**.
+
+2. **Save your operator token**
+   - Copy the generated `vx_op_…` operator token into your password manager. It is shown once and remains valid to confirm for **15 minutes**.
+   - Select **I saved this in my password manager** to activate the token.
+
+3. **Sign in**
+   - Paste your saved operator token and select **Sign in**. Your browser receives an HttpOnly session cookie scoped to the configured owner origin.
+
+4. **Lost access recovery**
+   - If you lose your operator token, select **Lost access?** on the sign-in screen and run:
+
+   ```sh title="Terminal"
+   vauxr owner recover
+   ```
+
+   - Paste the recovery code to issue a replacement operator token. Paired devices, agents, and settings are preserved.
+
+:::note[Advanced configuration (`VAUXR_DATA_DIR`, origin, and `OPERATOR_TOKEN`)]
+- Run `vauxr owner claim` and `vauxr owner recover` with the same `VAUXR_DATA_DIR` and owner origin (`OWNER_HTTP_ORIGIN` or `OWNER_HTTPS_ORIGIN`) used by the running server.
+- For automated or headless deployments, generate a token with `vauxr owner generate-token` and set `OPERATOR_TOKEN` in the server environment. When `OPERATOR_TOKEN` is set, browser-driven claim and recovery are disabled until the environment variable is removed.
+:::
 
 :::note[Privacy & telemetry]
 Anonymous usage reporting is enabled by default. Turn it off anytime in **Settings → Privacy & telemetry**, or set `telemetry.enabled: false` in `config.json` (or `VAUXR_TELEMETRY_ENABLED=false`).

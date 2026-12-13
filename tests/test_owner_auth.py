@@ -239,21 +239,23 @@ def test_expiry_and_durable_attempt_limits(tmp_path, monkeypatch):
             service(tmp_path).claim("wrong")
     with pytest.raises(OwnerError):
         owner.claim(code)
+    assert owner_auth.CLAIM_SECONDS == 900
     code = owner.console_claim()
     now = owner_auth.time.time()
-    monkeypatch.setattr(owner_auth.time, "time", lambda: now + 301)
+    monkeypatch.setattr(owner_auth.time, "time", lambda: now + owner_auth.CLAIM_SECONDS + 1)
     with pytest.raises(OwnerError):
         owner.claim(code)
     code = owner.console_claim()
     result = owner.claim(code)
-    monkeypatch.setattr(owner_auth.time, "time", lambda: now + 602)
+    assert result["expires_in"] == 900
+    monkeypatch.setattr(owner_auth.time, "time", lambda: now + owner_auth.CLAIM_SECONDS * 2 + 2)
     with pytest.raises(OwnerError):
         owner.acknowledge(result["save_acknowledgement"], True)
     for _ in range(10):
         service(tmp_path).rate_limit()
     with pytest.raises(OwnerError, match="rate_limited"):
         service(tmp_path).rate_limit()
-    monkeypatch.setattr(owner_auth.time, "time", lambda: now + 663)
+    monkeypatch.setattr(owner_auth.time, "time", lambda: now + owner_auth.CLAIM_SECONDS * 2 + 63)
     owner.rate_limit()
 
 
@@ -376,6 +378,9 @@ async def test_http_malformed_rate_limit_and_secret_free_errors(caplog):
             assert TOKEN_A not in await response.text()
         response = await client.post("/api/auth/login", headers=HEADERS, data="x" * 5000)
         assert response.status == 400
+        unclaimed = await client.post("/api/auth/login", headers=HEADERS, json={"operator_token": TOKEN_A})
+        assert unclaimed.status == 400
+        assert await unclaimed.json() == {"error": "invalid_login", "reason": "unclaimed"}
         for _ in range(6):
             await client.post("/api/auth/login", headers=HEADERS, json={"operator_token": TOKEN_A})
         response = await client.post("/api/auth/login", headers=HEADERS, json={"operator_token": TOKEN_B})
