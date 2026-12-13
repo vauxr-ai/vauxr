@@ -105,3 +105,123 @@ async def test_consult_update_speaks_handoff_only_without_final_text(live, monke
         "one", {"text": expected, "is_final": True, "prefers_spoken": True},
     )
     worker.send_job_response.assert_awaited_once_with("one", {"text": expected})
+
+
+async def test_multiturn_delegation_survives_automatic_flush_delay(live, monkeypatch):
+    # Speed up the background flush delay without bypassing _flush_later itself.
+    real_sleep = asyncio.sleep
+    monkeypatch.setattr("vauxr.realtime.live.asyncio.sleep", lambda _delay: real_sleep(0))
+
+    calls: list[tuple[str, dict]] = []
+
+    async def realtime_request(_agent, _device, _scope, operation, payload, timeout):
+        calls.append((operation, payload))
+        if operation == "consult":
+            return {"text": f"handled: {payload['request']}"}
+        return {}
+
+    live.session._agent_server.realtime_request = AsyncMock(side_effect=realtime_request)
+    worker = BackendWorker(live)
+    monkeypatch.setattr(worker, "send_job_update", AsyncMock())
+    monkeypatch.setattr(worker, "send_job_response", AsyncMock())
+
+    # Turn 1: delegation arrives while the user turn is still open.
+    await live._open_turn("user")
+    turn1_consult = asyncio.create_task(worker.consult(SimpleNamespace(job_id="turn-1")))
+    await real_sleep(0)
+    await seal(live, "user", "Turn on the porch light.")
+    await turn1_consult
+    await live._open_turn("assistant")
+    await seal(live, "assistant", "The porch light is on.")
+    await live.flush_task
+
+    # Turn 2: user finishes speaking and automatic flush runs BEFORE delegation arrives.
+    await live._open_turn("user")
+    await seal(live, "user", "Now dim the living room.")
+    await live.flush_task
+    await worker.consult(SimpleNamespace(job_id="turn-2"))
+
+    # Duplicate delegation without a new user utterance must not re-send Turn 2.
+    await worker.consult(SimpleNamespace(job_id="turn-2-dup"))
+    assert worker.send_job_update.call_args.args == (
+        "turn-2-dup",
+        {
+            "text": "No new complete utterance is available for backend consultation.",
+            "is_final": True,
+            "prefers_spoken": False,
+        },
+    )
+
+    await live._open_turn("assistant")
+    await seal(live, "assistant", "Dimmed the living room.")
+    await live.flush_task
+
+    # Turn 3: assistant speaks a brief acknowledgment and automatic flush runs
+    # BEFORE delegation arrives.
+    await live._open_turn("user")
+    await seal(live, "user", "Check the thermostat.")
+    await live._open_turn("assistant")
+    await seal(live, "assistant", "Let me check that.")
+    await live.flush_task
+    await worker.consult(SimpleNamespace(job_id="turn-3"))
+    await live._open_turn("assistant")
+    await seal(live, "assistant", "It is set to 70 degrees.")
+    await live.flush_task
+
+    consults = [payload["request"] for op, payload in calls if op == "consult"]
+    recorded = [[f["text"] for f in payload["fragments"]] for op, payload in calls if op == "record"]
+    assert consults == [
+        "Turn on the porch light.",
+        "Now dim the living room.",
+        "Check the thermostat.",
+    ]
+    assert recorded == [
+        ["The porch light is on."],
+        ["Dimmed the living room."],
+        ["Let me check that.", "It is set to 70 degrees."],
+    ]
+    assert live.fragments == []
+
+
+async def test_automatic_flush_records_superseded_casual_turns_and_preserves_latest_utterance(live, monkeypatch):
+    real_sleep = asyncio.sleep
+    monkeypatch.setattr("vauxr.realtime.live.asyncio.sleep", lambda _delay: real_sleep(0))
+
+    # Casual Turn 1 (never delegated): stays buffered until superseded by Turn 2.
+    await live._open_turn("user")
+    await seal(live, "user", "Good morning.")
+    await live._open_turn("assistant")
+    await seal(live, "assistant", "Morning!")
+    await live.flush_task
+    live.session._agent_server.realtime_request.assert_not_awaited()
+
+    # Turn 2 supersedes Turn 1; automatic flush records Turn 1 but keeps Turn 2 consultable.
+    await live._open_turn("user")
+    await seal(live, "user", "What is on my calendar?")
+    await live.flush_task
+
+    record_batches = [
+        call.args[4]["fragments"]
+        for call in live.session._agent_server.realtime_request.call_args_list
+    ]
+    assert [[f["text"] for f in batch] for batch in record_batches] == [["Good morning.", "Morning!"]]
+    assert await live.claim_consultation() == "What is on my calendar?"
+    assert await live.claim_consultation() is None
+
+    # A final casual utterance with no delegation is still persisted on full flush.
+    await live._open_turn("assistant")
+    await seal(live, "assistant", "You have a meeting at two.")
+    await live._open_turn("user")
+    await seal(live, "user", "Thanks!")
+    await live.flush_task
+    await live.flush_transcript()
+    record_batches = [
+        call.args[4]["fragments"]
+        for call in live.session._agent_server.realtime_request.call_args_list
+    ]
+    assert [[f["text"] for f in batch] for batch in record_batches] == [
+        ["Good morning.", "Morning!"],
+        ["You have a meeting at two."],
+        ["Thanks!"],
+    ]
+    assert live.fragments == []

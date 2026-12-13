@@ -325,13 +325,11 @@ class LiveService(OpenAILiveLLMService):
 
     async def _flush_later(self) -> None:
         await asyncio.sleep(0.5)
-        while not self.finishing and self.consultable_user_ids and not self.user_turn_done.is_set():
-            # Give an already-started continuation time to seal and delegate
-            # before record can take ownership of its earlier fragments.
-            await self.user_turn_done.wait()
-            await asyncio.sleep(0.5)
         try:
-            await self.flush_transcript()
+            # Keep the latest un-superseded user utterance consultable until a
+            # delegation claims it, a newer user turn supersedes it, or teardown
+            # flushes the session.
+            await self.flush_transcript(include_consultable=False)
         except Exception:
             await self.session._send_control({"type": "error", "code": "REALTIME_HISTORY_FAILED",
                 "message": "Backend conversation could not be saved. Stop and check the Agent connection."})
@@ -411,12 +409,20 @@ class LiveService(OpenAILiveLLMService):
         await self.request("record", {"fragments": batch})
         del self.fragments[:len(batch)]
 
-    async def flush_transcript(self) -> None:
+    async def flush_transcript(self, *, include_consultable: bool = True) -> None:
         while True:
             async with self.flush_lock:
                 if not self.fragments:
                     return
-                await self._record_batch(64)
+                limit = 64
+                if not include_consultable and self.consultable_user_ids:
+                    start_id = self.consultable_user_ids[0]
+                    index = next((i for i, fragment in enumerate(self.fragments) if fragment["id"] == start_id), None)
+                    if index == 0:
+                        return
+                    if index is not None:
+                        limit = min(index, 64)
+                await self._record_batch(limit)
 
 
 class OutputGain(FrameProcessor):
