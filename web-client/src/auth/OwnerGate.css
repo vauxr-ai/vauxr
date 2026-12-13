@@ -1,3 +1,8 @@
+.owner-gate-boot {
+  min-height: 100dvh;
+  background: var(--canvas);
+}
+
 .owner-gate-shell {
   min-height: 100dvh;
   display: flex;

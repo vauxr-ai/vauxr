@@ -10,6 +10,43 @@ beforeEach(() => {
   vi.useRealTimers();
 });
 
+it("renders a quiet blank shell while checking an existing session and mounts children without flashing the gate", async () => {
+  let resolveStatus!: (response: Response) => void;
+  let resolveSession!: (response: Response) => void;
+  const statusPromise = new Promise<Response>((resolve) => { resolveStatus = resolve; });
+  const sessionPromise = new Promise<Response>((resolve) => { resolveSession = resolve; });
+  const fetcher = vi.fn((path: string) => {
+    if (path === "/api/auth/status") return statusPromise;
+    if (path === "/api/auth/session") return sessionPromise;
+    return Promise.resolve(Response.json({}));
+  });
+  vi.stubGlobal("fetch", fetcher);
+
+  const { container } = render(<OwnerGate><main>Administration</main></OwnerGate>);
+
+  // Both status and session are fetched in parallel on mount.
+  expect(fetcher).toHaveBeenCalledWith("/api/auth/status", expect.anything());
+  expect(fetcher).toHaveBeenCalledWith("/api/auth/session", expect.anything());
+
+  // While initializing, neither the gate card/form nor the Marianne artwork is rendered.
+  expect(container.querySelector(".owner-gate-boot")).toBeInTheDocument();
+  expect(container.querySelector(".owner-gate-frame")).not.toBeInTheDocument();
+  expect(container.querySelector("img")).not.toBeInTheDocument();
+  expect(screen.queryByRole("heading")).not.toBeInTheDocument();
+  expect(screen.queryByRole("main")).not.toBeInTheDocument();
+
+  await act(async () => {
+    resolveStatus(Response.json({ state: "generated", environment_managed: false }));
+    resolveSession(Response.json({ csrf_token: "valid-csrf" }));
+    await Promise.all([statusPromise, sessionPromise]);
+  });
+
+  // Valid session mounts children directly without showing the gate.
+  expect(screen.getByRole("main")).toHaveTextContent("Administration");
+  expect(container.querySelector(".owner-gate-frame")).not.toBeInTheDocument();
+  expect(container.querySelector("img")).not.toBeInTheDocument();
+});
+
 it.each(["broadcast", "expiry", "login"])("ignores delayed success after %s logout/expiry", async (mode) => {
   setCsrf("");
   let deliver: (() => void) | undefined;

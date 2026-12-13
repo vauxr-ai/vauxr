@@ -72,6 +72,7 @@ export default function OwnerGate({ children }: { children: ReactNode }) {
     state: string;
     environment_managed: boolean;
   }>();
+  const [initializing, setInitializing] = useState(true);
   const [loggedIn, setLoggedIn] = useState(false);
   const loggedInRef = useRef(loggedIn);
   loggedInRef.current = loggedIn;
@@ -88,12 +89,17 @@ export default function OwnerGate({ children }: { children: ReactNode }) {
   const generation = useRef(0);
 
   const refresh = async (attempt = ++generation.current) => {
-    const nextStatus = await jsonResponse(await ownerFetch("/api/auth/status"));
-    if (attempt !== generation.current) return;
+    const statusPromise = ownerFetch("/api/auth/status");
+    const sessionPromise = ownerFetch("/api/auth/session");
+    const [statusRes, sessionRes] = await Promise.all([
+      statusPromise,
+      sessionPromise,
+    ]);
+    const nextStatus = await jsonResponse(statusRes);
     setStatus(nextStatus);
-    const res = await ownerFetch("/api/auth/session");
-    if (res.ok) {
-      const session = await res.json();
+    if (attempt !== generation.current) return;
+    if (sessionRes.ok) {
+      const session = await sessionRes.json();
       if (attempt !== generation.current) return;
       setCsrf(session.csrf_token);
       setLoggedIn(true);
@@ -101,13 +107,18 @@ export default function OwnerGate({ children }: { children: ReactNode }) {
   };
 
   useEffect(() => {
+    let active = true;
     const attempt = ++generation.current;
-    void refresh(attempt).catch(() => {
-      if (attempt !== generation.current) return;
-      setError(
-        "Cannot reach the configured owner origin. Check the server address and try again.",
-      );
-    });
+    void refresh(attempt)
+      .catch(() => {
+        if (!active || attempt !== generation.current) return;
+        setError(
+          "Cannot reach the configured owner origin. Check the server address and try again.",
+        );
+      })
+      .finally(() => {
+        if (active) setInitializing(false);
+      });
     const expire = () => {
       generation.current++;
       loggedInRef.current = false;
@@ -128,6 +139,7 @@ export default function OwnerGate({ children }: { children: ReactNode }) {
       });
     }, 60000);
     return () => {
+      active = false;
       generation.current++;
       channel.close();
       clearInterval(timer);
@@ -226,6 +238,10 @@ export default function OwnerGate({ children }: { children: ReactNode }) {
         {children}
       </OwnerActions.Provider>
     );
+
+  if (initializing) {
+    return <div className="owner-gate-boot" aria-busy="true" />;
+  }
 
   const isUnclaimed = status?.state === "unclaimed";
   const isRecovery = status?.state === "recovery";
