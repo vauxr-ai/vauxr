@@ -16,21 +16,12 @@ on:
     inputs:
       target:
         description: Registry to publish to
+        required: true
         type: choice
         options: [pypi, dockerhub]
-        required: true
       release_tag:
-        description: Published release tag (YYYY.M.D or YYYY.M.D-N)
-        type: string
+        description: Existing published CalVer tag (YYYY.M.D or YYYY.M.D-N)
         required: true
-      source:
-        description: Build from the release tag, or explicitly use this main run's commit
-        type: choice
-        options: [release-tag, fixed-main]
-        default: release-tag
-        required: true
-      confirmation:
-        description: 'For fixed-main only, enter: fixed-main <target> <release tag>'
         type: string
 
 env:
@@ -317,86 +308,61 @@ jobs:
             --draft \
             --notes "## What's Changed\n\n<!-- Add release notes here before publishing -->"
 
-  prepare-manual:
-    name: Resolve manual release source
+  manual-release:
     if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     outputs:
-      tag: ${{ steps.resolve.outputs.tag }}
-      version: ${{ steps.resolve.outputs.version }}
-      source: ${{ steps.resolve.outputs.source }}
+      tag: ${{ steps.release.outputs.tag }}
     steps:
-      - name: Require main
-        run: |
-          if [ "$GITHUB_REF" != refs/heads/main ]; then
-            echo "::error::Run manual publishing from main."
-            exit 1
-          fi
-      - uses: actions/checkout@v6
-        with:
-          ref: ${{ github.sha }}
-          persist-credentials: false
-      - name: Verify the release and pin the build source
-        id: resolve
+      - name: Validate dispatch and published release
+        id: release
+        shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
-          TARGET: ${{ inputs.target }}
           RELEASE_TAG: ${{ inputs.release_tag }}
-          SOURCE_MODE: ${{ inputs.source }}
-          CONFIRMATION: ${{ inputs.confirmation }}
-        run: python3 scripts/release_publish.py prepare
+          TARGET: ${{ inputs.target }}
+        run: |
+          [[ "$GITHUB_REF" == refs/heads/main ]] || { echo "::error::Select main to publish."; exit 1; }
+          [[ "$TARGET" == pypi || "$TARGET" == dockerhub ]]
+          [[ "$RELEASE_TAG" =~ ^[1-9][0-9]{3}\.[1-9][0-9]?\.[1-9][0-9]?(-[1-9][0-9]*)?$ ]]
+          calver_date=${RELEASE_TAG%%-*}
+          date -u -d "${calver_date//./-}" +%F >/dev/null
+          gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json tagName,isDraft,publishedAt |
+            jq -e --arg tag "$RELEASE_TAG" '.tagName == $tag and .isDraft == false and (.publishedAt | type == "string" and length > 0)'
+          echo "tag=$RELEASE_TAG" >> "$GITHUB_OUTPUT"
+          printf 'Publishing %s to %s from main commit `%s`.\n' "$RELEASE_TAG" "$TARGET" "$GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
 
+  # Automatic releases keep the CI gates; manual publishing runs just the selected job.
   publish:
     name: Publish Docker image
-    needs: [pytest, e2e, design-lint, design-check, prepare-manual]
-    # Manual runs intentionally skip the release CI jobs; automatic runs must pass them.
+    needs: [pytest, e2e, design-lint, design-check, manual-release]
     if: >-
       !cancelled() &&
       ((github.event_name == 'release' && needs.pytest.result == 'success' &&
         needs.e2e.result == 'success' && needs.design-lint.result == 'success' &&
         needs.design-check.result == 'success') ||
        (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' &&
-        inputs.target == 'dockerhub' && needs.prepare-manual.result == 'success'))
+        inputs.target == 'dockerhub' &&
+        needs.manual-release.result == 'success'))
     runs-on: ubuntu-latest
     environment: Production
     concurrency:
-      group: dockerhub-vauxr-${{ needs.prepare-manual.outputs.tag || github.event.release.tag_name }}
+      group: dockerhub-publish-${{ needs.manual-release.outputs.tag || github.event.release.tag_name }}
       cancel-in-progress: false
-    steps:
-      - uses: actions/checkout@v6
-        with:
-          ref: ${{ needs.prepare-manual.outputs.source || github.sha }}
-          path: source
-          persist-credentials: false
+    env:
+      RELEASE_TAG: ${{ needs.manual-release.outputs.tag || github.event.release.tag_name }}
+    permissions:
+      contents: read
 
-      - name: Check out manual publish checks
-        if: github.event_name == 'workflow_dispatch'
+    steps:
+      - name: Checkout
         uses: actions/checkout@v6
         with:
           ref: ${{ github.sha }}
-          path: release-tools
           persist-credentials: false
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v4
-
-      - name: Build manual version locally
-        if: github.event_name == 'workflow_dispatch'
-        uses: docker/build-push-action@v7
-        with:
-          context: source
-          load: true
-          build-args: |
-            VAUXR_RELEASE_TAG=${{ needs.prepare-manual.outputs.tag }}
-          tags: vauxr/vauxr:${{ needs.prepare-manual.outputs.tag }}
-
-      - name: Verify local image and require an unused Docker Hub tag
-        if: github.event_name == 'workflow_dispatch'
-        env:
-          RELEASE_TAG: ${{ needs.prepare-manual.outputs.tag }}
-        run: |
-          docker image inspect "vauxr/vauxr:$RELEASE_TAG" >/dev/null
-          python3 release-tools/scripts/release_publish.py docker-absent "$RELEASE_TAG"
 
       - name: Log in to Docker Hub
         uses: docker/login-action@v4
@@ -404,124 +370,147 @@ jobs:
           username: ${{ secrets.DOCKERHUB_USERNAME }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
 
-      - name: Push manual version only
-        if: github.event_name == 'workflow_dispatch'
-        env:
-          RELEASE_TAG: ${{ needs.prepare-manual.outputs.tag }}
-        run: docker push "vauxr/vauxr:$RELEASE_TAG"
-
-      - name: Build and push release image
-        if: github.event_name == 'release'
+      - name: Build image
         uses: docker/build-push-action@v7
         with:
-          context: source
-          push: true
-          build-args: |
-            VAUXR_RELEASE_TAG=${{ github.event.release.tag_name }}
+          context: .
+          push: ${{ github.event_name == 'release' }}
+          load: ${{ github.event_name == 'workflow_dispatch' }}
+          build-args: VAUXR_RELEASE_TAG=${{ env.RELEASE_TAG }}
           tags: |
-            vauxr/${{ github.event.repository.name }}:${{ github.event.release.tag_name }}
-            vauxr/${{ github.event.repository.name }}:latest
+            vauxr/${{ github.event.repository.name }}:${{ env.RELEASE_TAG }}
+            ${{ github.event_name == 'release' && format('vauxr/{0}:latest', github.event.repository.name) || '' }}
 
-  build-pypi:
-    name: Build and verify Python distributions
-    needs: [pytest, e2e, design-lint, design-check, prepare-manual]
+      - name: Push only an unused Docker Hub version tag
+        shell: bash
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          IMAGE: vauxr/${{ github.event.repository.name }}
+        run: |
+          docker image inspect "$IMAGE:$RELEASE_TAG" >/dev/null
+          token=$(curl -fsS --max-time 30 "https://auth.docker.io/token?service=registry.docker.io&scope=repository:$IMAGE:pull" |
+            jq -er '.token | select(type == "string" and length > 0)')
+          status=$(curl -sS --max-time 30 -o "$RUNNER_TEMP/manifest.json" -w '%{http_code}' \
+            -H "Authorization: Bearer $token" \
+            -H 'Accept: application/vnd.oci.image.index.v1+json, application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.list.v2+json, application/vnd.docker.distribution.manifest.v2+json' \
+            "https://registry-1.docker.io/v2/$IMAGE/manifests/$RELEASE_TAG")
+          [[ "$status" == 404 ]] || { echo "::error::Expected absent Docker Hub tag, got HTTP $status."; exit 1; }
+          jq -e '([.errors[].code] | unique) == ["MANIFEST_UNKNOWN"]' "$RUNNER_TEMP/manifest.json"
+          docker push "$IMAGE:$RELEASE_TAG"
+
+  # Build bundled wheel + sdist and publish via PyPI Trusted Publishing.
+  publish-pypi:
+    name: Publish package to PyPI
+    needs: [pytest, e2e, design-lint, design-check, manual-release]
     if: >-
       !cancelled() &&
       ((github.event_name == 'release' && needs.pytest.result == 'success' &&
         needs.e2e.result == 'success' && needs.design-lint.result == 'success' &&
         needs.design-check.result == 'success') ||
        (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' &&
-        inputs.target == 'pypi' && needs.prepare-manual.result == 'success'))
+        inputs.target == 'pypi' &&
+        needs.manual-release.result == 'success'))
     runs-on: ubuntu-latest
-    steps:
-      - name: Check out build source
-        uses: actions/checkout@v6
-        with:
-          ref: ${{ needs.prepare-manual.outputs.source || github.sha }}
-          path: source
-          persist-credentials: false
+    environment: pypi
+    concurrency:
+      group: pypi-publish-${{ needs.manual-release.outputs.tag || github.event.release.tag_name }}
+      cancel-in-progress: false
+    env:
+      RELEASE_TAG: ${{ needs.manual-release.outputs.tag || github.event.release.tag_name }}
+    permissions:
+      contents: read
+      id-token: write
 
-      - name: Check out packaging checks from the workflow commit
+    steps:
+      - name: Checkout
         uses: actions/checkout@v6
         with:
           ref: ${{ github.sha }}
-          path: release-tools
           persist-credentials: false
 
-      - uses: actions/setup-node@v6
+      - name: Set up Node
+        uses: actions/setup-node@v6
         with:
           node-version: 22
           cache: npm
-          cache-dependency-path: source/package-lock.json
+          cache-dependency-path: package-lock.json
 
       - name: Build web client
-        working-directory: source
         run: |
           npm ci
           npm run build
 
-      - uses: actions/setup-python@v6
+      - name: Set up Python
+        uses: actions/setup-python@v6
         with:
           python-version: "3.12"
 
-      - name: Build and verify wheel and sdist
-        working-directory: source
-        env:
-          RELEASE_TAG: ${{ needs.prepare-manual.outputs.tag || github.event.release.tag_name }}
-          PYPI_VERSION: ${{ needs.prepare-manual.outputs.version }}
+      - name: Build wheel and sdist
         run: |
           python -m pip install --upgrade pip build hatchling
-          python ../release-tools/scripts/release_publish.py stamp
-          python -m build --outdir "$RUNNER_TEMP/python-dist"
-          python ../release-tools/scripts/release_publish.py verify-dist "$RUNNER_TEMP/python-dist"
+          PYPI_VERSION=$(python - <<'PY'
+          import os
+          import pathlib
+          import re
+          from packaging.version import Version
 
-      - uses: actions/upload-artifact@v6
-        with:
-          name: python-dist
-          path: ${{ runner.temp }}/python-dist/
-          if-no-files-found: error
+          raw_tag = os.environ["RELEASE_TAG"].strip()
+          tag = raw_tag.removeprefix("v")
+          tag = re.sub(r"-(\d+)$", r".post\1", tag)
+          pep440 = str(Version(tag))
 
-  publish-pypi:
-    name: Publish package to PyPI
-    needs: [build-pypi, prepare-manual]
-    if: >-
-      !cancelled() && needs.build-pypi.result == 'success' &&
-      (github.event_name == 'release' ||
-       (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' &&
-        inputs.target == 'pypi' && needs.prepare-manual.result == 'success'))
-    runs-on: ubuntu-latest
-    environment: pypi
-    permissions:
-      id-token: write
-    concurrency:
-      group: pypi-vauxr-${{ needs.prepare-manual.outputs.tag || github.event.release.tag_name }}
-      cancel-in-progress: false
-    steps:
-      - uses: actions/download-artifact@v7
-        with:
-          name: python-dist
-          path: dist
-
-      - name: Require the manual PyPI version to be absent
-        if: github.event_name == 'workflow_dispatch'
-        env:
-          PYPI_VERSION: ${{ needs.prepare-manual.outputs.version }}
-        run: |
-          status=$(curl -q --silent --show-error --max-time 30 --output "$RUNNER_TEMP/pypi-version.json" \
-            --write-out '%{http_code}' \
-            "https://pypi.org/pypi/vauxr/$PYPI_VERSION/json")
-          if [ "$status" != 404 ]; then
-            echo "::error::Expected HTTP 404 for vauxr $PYPI_VERSION; got $status"
-            exit 1
-          fi
-          python3 - "$RUNNER_TEMP/pypi-version.json" <<'PYTHON'
-          import json
-          import sys
+          pyproject_path = pathlib.Path("pyproject.toml")
+          text = pyproject_path.read_text(encoding="utf-8")
+          updated, count = re.subn(
+              r'(?m)^version\s*=\s*"[^"]*"$',
+              f'version = "{pep440}"',
+              text,
+              count=1,
+          )
+          assert count == 1, "Failed to locate version in pyproject.toml"
+          pyproject_path.write_text(updated, encoding="utf-8")
+          with open(os.environ["GITHUB_ENV"], "a") as env:
+              print(f"PYPI_VERSION={pep440}", file=env)
+          print(pep440)
+          PY
+          )
+          export PYPI_VERSION
+          echo "Building vauxr $PYPI_VERSION"
+          python -m build --outdir dist
+          python - <<'PYTHON'
+          import os
+          import tarfile
+          import zipfile
+          from email import message_from_bytes
           from pathlib import Path
 
-          if json.loads(Path(sys.argv[1]).read_text()) != {"message": "Not Found"}:
-              raise SystemExit("Unexpected PyPI 404 response")
+          version = os.environ["PYPI_VERSION"]
+          stem = f"vauxr-{version}"
+          portal = Path("web-client/dist")
+          files = {p.relative_to(portal).as_posix(): p for p in portal.rglob("*") if p.is_file()}
+          assert "index.html" in files and any(p.startswith("assets/") for p in files)
+
+          def verify(read, metadata_path, prefix):
+              metadata = message_from_bytes(read(metadata_path))
+              assert metadata["Name"] == "vauxr" and metadata["Version"] == version, metadata_path
+              for name, path in files.items():
+                  assert read(prefix + name) == path.read_bytes(), name
+
+          sdist, wheel = f"{stem}.tar.gz", f"{stem}-py3-none-any.whl"
+          assert {p.name for p in Path("dist").iterdir()} == {sdist, wheel}
+          with tarfile.open(f"dist/{sdist}") as archive:
+              verify(lambda name: archive.extractfile(name).read(), f"{stem}/PKG-INFO", f"{stem}/web-client/dist/")
+          with zipfile.ZipFile(f"dist/{wheel}") as archive:
+              verify(archive.read, f"{stem}.dist-info/METADATA", "vauxr/_web_dist/")
           PYTHON
+
+      - name: Require an unused PyPI version
+        if: github.event_name == 'workflow_dispatch'
+        run: |
+          status=$(curl -sS --max-time 30 -o "$RUNNER_TEMP/pypi.json" -w '%{http_code}' \
+            "https://pypi.org/pypi/vauxr/$PYPI_VERSION/json")
+          [[ "$status" == 404 ]] || { echo "::error::Expected absent PyPI version, got HTTP $status."; exit 1; }
+          jq -e '. == {"message": "Not Found"}' "$RUNNER_TEMP/pypi.json"
 
       - name: Publish to PyPI
         uses: pypa/gh-action-pypi-publish@release/v1
