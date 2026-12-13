@@ -378,7 +378,13 @@ function OwnerApp() {
   };
   wsOpts.onPushAudio = (pcm, rate) => {
     // Push audio is a separate wire frame; it must not open the turn-response gate.
-    if (chatOnly || talkingRef.current || responseExpected.current || realtime.state !== "stopped") return;
+    if (
+      chatOnly ||
+      talkingRef.current ||
+      responseExpected.current ||
+      (realtime.state !== "stopped" && realtime.state !== "standby")
+    )
+      return;
     client.disarmWake();
     acceptPush.current = true;
     audio.setPlaybackRate(rate);
@@ -845,8 +851,8 @@ function OwnerApp() {
     : deviceConnecting ? VauxrState.CONNECTING
       // Reserve the red scan for connecting the device socket, not a media peer.
       : rtcStarting ? (capturing ? VauxrState.LISTENING : VauxrState.IDLE)
+      : (liveState === "stopped" || liveState === "standby") && acceptPush.current ? VauxrState.ANNOUNCING
       : liveState !== "stopped" ? client.state
-        : acceptPush.current ? VauxrState.ANNOUNCING
           : pipelineTurn && followUpListening && ws.state === "connected" ? VauxrState.FOLLOW_UP
             : pipelineTurn && ws.state === "speaking" ? VauxrState.SPEAKING
               : pipelineTurn && ws.state === "processing" ? VauxrState.PROCESSING
@@ -1039,7 +1045,7 @@ function OwnerApp() {
             voiceConflict={!!voiceConflict}
             modeBusy={modeBusy || (!!deviceId && !modeLoaded)}
             status={
-              usesRtc
+              usesRtc && !(realtime.state === "standby" && acceptPush.current)
                 ? (realtime.state === "listening" || realtime.state === "follow-up")
                   ? (isLive ? "Listening — speak naturally to interrupt." : "Listening")
                   : realtime.state === "playback" ? "Live reply · mic off"
