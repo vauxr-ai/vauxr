@@ -82,6 +82,9 @@ function OwnerApp() {
   const [settingsDirty, setSettingsDirty] = useState(false);
   const [activeSection, setActiveSection] = useState<SectionId>("agents");
   const [companionOpen, setCompanionOpen] = useState(false);
+  const [connectionModalOpen, setConnectionModalOpen] = useState(false);
+  const [browserConnectionError, setBrowserConnectionError] = useState("");
+  const connectionButtonRef = useRef<HTMLButtonElement>(null);
   const [logOpen, setLogOpen] = useState(false);
   const logToggleLabel = logOpen ? "Hide log" : "Show log";
   const logToggle = useRef<HTMLButtonElement>(null);
@@ -521,7 +524,12 @@ function OwnerApp() {
         setModeLoaded(true);
         setModeError("");
       } catch (error) {
-        if (!controller.signal.aborted) setModeError(String(error));
+        if (!controller.signal.aborted) {
+          console.warn(
+            `[vauxr] Failed to load device voice mode (path=/api/devices/${encodeURIComponent(deviceId)}/speech): ${error instanceof Error ? error.message : String(error)}`,
+          );
+          setModeError(String(error));
+        }
       } finally {
         if (attempt === modeRequest.current && !controller.signal.aborted)
           setModeBusy(false);
@@ -583,6 +591,9 @@ function OwnerApp() {
         }),
       );
     } catch (error) {
+      console.warn(
+        `[vauxr] Failed to save device voice mode (path=/api/devices/${encodeURIComponent(deviceId)}/speech): ${error instanceof Error ? error.message : String(error)}`,
+      );
       if (attempt === modeRequest.current) setModeError(String(error));
     } finally {
       modeRequestPending.current = false;
@@ -620,6 +631,7 @@ function OwnerApp() {
     } catch (err) {
       if (attempt !== captureGeneration.current) return;
       const msg = err instanceof Error ? err.message : String(err);
+      console.warn(`[vauxr] Microphone capture failed: ${msg}`);
       setModeError(`Microphone capture failed: ${msg}`);
       ws.addLog("sys", `Microphone capture failed: ${msg}`);
       audio.stopCapture();
@@ -886,6 +898,9 @@ function OwnerApp() {
           }}
           connectionState={ws.state}
           deviceId={deviceId}
+          connectionError={browserConnectionError}
+          onOpenConnection={() => setConnectionModalOpen(true)}
+          connectionButtonRef={connectionButtonRef}
         />
       }
       expanded={companionOpen}
@@ -949,11 +964,14 @@ function OwnerApp() {
           connection={powerSlot => (
             <ConfigPanel
               powerSlot={powerSlot}
-              compact={!companionOpen}
+              modalOpen={connectionModalOpen}
+              onCloseModal={() => setConnectionModalOpen(false)}
+              returnFocus={connectionButtonRef}
               chatOnly={chatOnly}
               connected={isConnected}
               connecting={enrollingBrowser || ws.state === "connecting"}
               onEnrollmentChange={setEnrollingBrowser}
+              onErrorChange={setBrowserConnectionError}
               onPowerChange={(on) => {
                 if (!on) {
                   stopCalibration();
@@ -990,12 +1008,14 @@ function OwnerApp() {
           {(voiceConflict ||
             modeError ||
             realtime.error ||
-            ws.connectionError) && (
+            ws.connectionError ||
+            (!connectionModalOpen && browserConnectionError)) && (
             <p className="voice-error" role="alert">
               {voiceConflict ||
                 modeError ||
                 realtime.error ||
-                ws.connectionError}
+                ws.connectionError ||
+                browserConnectionError}
             </p>
           )}
           <TalkPanel

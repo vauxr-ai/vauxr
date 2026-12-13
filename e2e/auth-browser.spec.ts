@@ -226,8 +226,10 @@ test("owner setup, signed pairing, scoped browser lifecycle, tabs, reload and lo
     }),
   );
   await page.getByRole("button", { name: "Expand Voice Assistant" }).click();
-  await page.getByText("Browser voice connection", { exact: true }).click();
+  await page.getByRole("button", { name: "Disconnected" }).click();
+  await expect(page.getByRole("dialog", { name: "Browser voice connection" })).toBeVisible();
   await page.getByLabel("Voice WebSocket URL").fill("ws://localhost:18080/device");
+  await page.getByRole("button", { name: "Close dialog" }).click();
   await page.getByRole("switch", { name: "Power", checked: false }).click();
   await expect(
     page.getByText("Connected", { exact: true }).first(),
@@ -280,8 +282,9 @@ test("owner setup, signed pairing, scoped browser lifecycle, tabs, reload and lo
   const tab = await context.newPage();
   await tab.goto("/");
   await tab.getByRole("button", { name: "Expand Voice Assistant" }).click();
-  await tab.getByText("Browser voice connection", { exact: true }).click();
+  await tab.getByRole("button", { name: "Disconnected" }).click();
   await tab.getByLabel("Voice WebSocket URL").fill("ws://localhost:18080/device");
+  await tab.getByRole("button", { name: "Close dialog" }).click();
   await tab.getByRole("switch", { name: "Power", checked: false }).click();
   await expect(tab.getByRole("alert")).toContainText("another tab");
   // Permission denial does not send voice.start or start a turn.
@@ -326,12 +329,17 @@ test("owner setup, signed pairing, scoped browser lifecycle, tabs, reload and lo
     role: "device",
     subject: identity.deviceId,
   });
+  // Retired browser identity re-enrolls automatically when powering on.
   await page.getByRole("switch", { name: "Power", checked: false }).click();
-  await page.getByRole("button", { name: "Expand Voice Assistant" }).click();
-  await expect(page.getByRole("alert")).toContainText("Request failed");
+  await expect(
+    page.getByText("Connected", { exact: true }).first(),
+  ).toBeVisible();
+  // Manual Re-enroll this browser remains available in the sidebar connection modal.
+  await page.getByRole("switch", { name: "Power", checked: true }).click();
+  await page.getByRole("button", { name: "Disconnected" }).click();
   page.once("dialog", (dialog) => dialog.accept());
-  await page.getByText("Browser voice connection", { exact: true }).click();
-  await page.getByText("Re-enroll this browser", { exact: true }).click();
+  await page.getByRole("button", { name: "Re-enroll this browser", exact: true }).click();
+  await page.getByRole("button", { name: "Close dialog" }).click();
   await expect(
     page.getByText("Connected", { exact: true }).first(),
   ).toBeVisible();

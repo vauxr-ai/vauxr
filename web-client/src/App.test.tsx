@@ -109,7 +109,11 @@ it("denies administration without an owner session and requires deliberate save 
   );
   await user.click(screen.getByRole("button", { name: "Sign in" }));
   await screen.findByRole("main");
-  expect(screen.getByText("Browser voice connection")).toBeInTheDocument();
+  expect(screen.queryByRole("dialog", { name: "Browser voice connection" })).not.toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: /^disconnected$/i }));
+  expect(screen.getByRole("dialog", { name: "Browser voice connection" })).toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: "Close dialog" }));
+  expect(screen.queryByRole("dialog", { name: "Browser voice connection" })).not.toBeInTheDocument();
   await user.click(screen.getByRole("button", { name: "Devices", exact: true }));
   await user.click(screen.getByRole("button", { name: "+ Add Device", exact: true }));
   await screen.findByRole("button", {name:"Refresh pairing and identities"});

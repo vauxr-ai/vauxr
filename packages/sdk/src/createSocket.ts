@@ -29,6 +29,69 @@ export interface UseWebSocketOpts {
   onError: (code: string, message: string) => void;
 }
 
+function sanitizeLogText(value: unknown, maxLen = 80): string {
+  if (typeof value !== "string") return "";
+  return value.replace(/[\u0000-\u001f\u007f]+/g, " ").replace(/\s+/g, " ").trim().slice(0, maxLen);
+}
+
+function safeWsPath(url: string): string {
+  try {
+    const parsed = new URL(url);
+    return `${parsed.protocol}//${parsed.host}${parsed.pathname}`;
+  } catch {
+    return "invalid-url";
+  }
+}
+
+export function formatServerMessageLog(msg: Record<string, unknown>): string {
+  const type = typeof msg.type === "string"
+    ? msg.type.replace(/[^a-zA-Z0-9._-]/g, "").slice(0, 40)
+    : "unknown";
+  if (type === "human.identified") {
+    const human = msg.human;
+    if (human && typeof human === "object") {
+      const record = human as Record<string, unknown>;
+      const name = sanitizeLogText(record.name, 80);
+      if (name) {
+        const details: string[] = [name];
+        if (typeof record.confidence === "number" && Number.isFinite(record.confidence)) {
+          details.push(`${Math.round(record.confidence * 100)}%`);
+        }
+        if (record.sticky === true) details.push("sticky");
+        return `Server message: human.identified (${details.join(", ")})`;
+      }
+    }
+    return "Server message: human.identified (unknown)";
+  }
+  if (type === "error") {
+    const code = sanitizeLogText(msg.code, 48);
+    const detail = sanitizeLogText(msg.message, 120);
+    const summary = [code, detail].filter(Boolean).join(": ");
+    return summary ? `Server message: error (${summary})` : "Server message: error";
+  }
+  if (type === "audio.start" && typeof msg.sample_rate === "number" && Number.isFinite(msg.sample_rate)) {
+    return `Server message: audio.start (${msg.sample_rate}Hz)`;
+  }
+  if (type === "audio.end" && typeof msg.follow_up === "boolean") {
+    return `Server message: audio.end (follow_up=${msg.follow_up})`;
+  }
+  if (type === "device.control") {
+    const command = sanitizeLogText(msg.command, 40);
+    const params = msg.params && typeof msg.params === "object" ? (msg.params as Record<string, unknown>) : undefined;
+    const volume = typeof params?.volume === "number" && Number.isFinite(params.volume) ? params.volume : undefined;
+    if (command) {
+      return volume !== undefined
+        ? `Server message: device.control (${command} volume=${volume})`
+        : `Server message: device.control (${command})`;
+    }
+  }
+  if (type === "realtime.followup") {
+    const path = sanitizeLogText(msg.path, 24);
+    if (path) return `Server message: realtime.followup (path=${path})`;
+  }
+  return `Server message: ${type}`;
+}
+
 /** Authenticated device framing and control dispatch; callers decide when media belongs to a turn. */
 export function createSocket(opts: UseWebSocketOpts) {
   const { stateCell, subscribe } = observable();
@@ -88,7 +151,10 @@ export function createSocket(opts: UseWebSocketOpts) {
         setConnectionError("");
         addLog("sys", `Connecting to ${url}`);
         let ws: WebSocket;
-        try { ws = new WebSocket(url); } catch {
+        try { ws = new WebSocket(url); } catch (err) {
+          const detail = sanitizeLogText(err instanceof Error ? err.message : String(err), 120);
+          addLog("sys", detail ? `WebSocket open failed: ${detail}` : "WebSocket open failed");
+          console.error(`[vauxr] Failed to open device WebSocket (url=${safeWsPath(url)}): ${detail || "invalid URL"}`);
           setConnectionError("Invalid or unavailable device WebSocket.");
           stopped = true;
           setState("disconnected");
@@ -146,10 +212,7 @@ export function createSocket(opts: UseWebSocketOpts) {
           }
           try {
             const msg = JSON.parse(ev.data as string);
-            addLog(
-              "rx",
-              `Server message: ${typeof msg.type === "string" ? msg.type.replace(/[^a-zA-Z._-]/g, "").slice(0, 40) : "unknown"}`,
-            );
+            addLog("rx", formatServerMessageLog(msg && typeof msg === "object" ? msg : {}));
             // A WebSocket open is not proof of device authentication.
             if (!authenticated && msg.type !== "hello" && msg.type !== "error") return;
             if (msg.type === "hello") authenticated = true;
@@ -188,7 +251,10 @@ export function createSocket(opts: UseWebSocketOpts) {
                 opts.onAudioEnd(followUp);
                 break;
               }
-              case "error":
+              case "error": {
+                const errCode = sanitizeLogText(msg.code, 48) || "UNKNOWN";
+                const errMsg = sanitizeLogText(msg.message, 160) || "Unknown server error";
+                console.error(`[vauxr] Device WebSocket server error (code=${errCode} url=${safeWsPath(url)}): ${errMsg}`);
                 if (msg.code === "UNAUTHORIZED" || msg.code === "FORBIDDEN") {
                   terminal = true;
                   setConnectionError("Device authorization failed.");
@@ -196,6 +262,7 @@ export function createSocket(opts: UseWebSocketOpts) {
                 }
                 opts.onError(msg.code, msg.message);
                 break;
+              }
             }
           } catch {
             addLog("rx", "Unparseable server message");
@@ -206,12 +273,23 @@ export function createSocket(opts: UseWebSocketOpts) {
           if (wsRef.current !== ws) return;
           wsRef.current = null;
           authenticated = false;
-          if (event?.code === 4003) {
+          const code = typeof event?.code === "number" ? event.code : undefined;
+          const reason = sanitizeLogText(event?.reason, 120);
+          const closeDetail = [
+            code !== undefined ? `code=${code}` : "",
+            reason ? `reason=${reason}` : "",
+          ].filter(Boolean).join(" ");
+          if (code === 4003) {
             terminal = true;
             setConnectionError("Device authorization revoked.");
           }
           if (!terminal && opts.reconnect) setState("connecting");
-          addLog("sys", "WebSocket closed");
+          addLog("sys", closeDetail ? `WebSocket closed (${closeDetail})` : "WebSocket closed");
+          if (!stopped) {
+            console.warn(
+              `[vauxr] Device WebSocket closed (${closeDetail || "no close code"} url=${safeWsPath(url)}${terminal ? " terminal=true" : opts.reconnect ? " reconnecting=true" : ""})`,
+            );
+          }
           opts.onTransportLost?.();
           schedule();
         };
@@ -219,7 +297,8 @@ export function createSocket(opts: UseWebSocketOpts) {
         ws.onerror = () => {
           if (wsRef.current !== ws) return;
           if (!opts.reconnect) setConnectionError("Browser voice connection failed. Disconnect before retrying.");
-          addLog("sys", "WebSocket error");
+          addLog("sys", `WebSocket error (url=${safeWsPath(url)})`);
+          console.error(`[vauxr] Device WebSocket error (url=${safeWsPath(url)} readyState=${ws.readyState})`);
         };
       };
       open();

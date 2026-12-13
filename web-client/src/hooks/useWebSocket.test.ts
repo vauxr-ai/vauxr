@@ -43,9 +43,9 @@ class MockWebSocket {
     this.onmessage?.({ data } as MessageEvent);
   }
 
-  simulateClose() {
+  simulateClose(code?: number, reason?: string) {
     this.readyState = MockWebSocket.CLOSED;
-    this.onclose?.({} as CloseEvent);
+    this.onclose?.({ code, reason } as CloseEvent);
   }
 }
 
@@ -117,12 +117,68 @@ describe("useWebSocket", () => {
       expect(findLog(result.current.log, "WebSocket open")).toBeDefined();
     });
 
-    it("log entry added on close", () => {
+    it("log entry added on close with code/reason and logs warning only on unexpected close", () => {
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
       const { result } = renderHook(() => useWebSocket(defaultOpts()));
-      act(() => result.current.connect("ws://localhost:8765", "dev1", "tok"));
+      act(() => result.current.connect("ws://localhost:8765/device", "dev1", "super-secret-tok"));
       act(() => lastWs().simulateOpen());
-      act(() => lastWs().simulateClose());
-      expect(findLog(result.current.log, "WebSocket closed")).toBeDefined();
+      act(() => lastWs().simulateClose(4003, "revoked"));
+      expect(findLog(result.current.log, "WebSocket closed (code=4003 reason=revoked)")).toBeDefined();
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining("[vauxr] Device WebSocket closed"));
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining("code=4003"));
+      expect(warn.mock.calls.flat().join(" ")).not.toContain("super-secret-tok");
+    });
+
+    it("does not emit console.warn on normal user-initiated disconnect", () => {
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+      const { result } = renderHook(() => useWebSocket(defaultOpts()));
+      act(() => result.current.connect("ws://localhost:8765/device", "dev1", "tok"));
+      act(() => lastWs().simulateOpen());
+      act(() => result.current.disconnect());
+      expect(warn).not.toHaveBeenCalled();
+    });
+
+    it("formats human.identified with human name, confidence, sticky flag, and unknown", () => {
+      const { result } = renderHook(() => useWebSocket(defaultOpts()));
+      act(() => result.current.connect("ws://localhost:8765/device", "dev1", "tok"));
+      act(() => lastWs().simulateOpen());
+      act(() => lastWs().simulateMessage(JSON.stringify({ type: "hello" })));
+      act(() =>
+        lastWs().simulateMessage(
+          JSON.stringify({
+            type: "human.identified",
+            human: { id: "h1", name: "Lillian", confidence: 0.873, sticky: true },
+          }),
+        ),
+      );
+      expect(
+        findLog(result.current.log, "Server message: human.identified (Lillian, 87%, sticky)"),
+      ).toBeDefined();
+      act(() =>
+        lastWs().simulateMessage(
+          JSON.stringify({ type: "human.identified", human: "unknown" }),
+        ),
+      );
+      expect(
+        findLog(result.current.log, "Server message: human.identified (unknown)"),
+      ).toBeDefined();
+    });
+
+    it("includes code and message in server error logs and console.error without leaking tokens", () => {
+      const errSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+      const { result } = renderHook(() => useWebSocket(defaultOpts()));
+      act(() => result.current.connect("ws://localhost:8765/device", "dev1", "secret-dev-tok"));
+      act(() => lastWs().simulateOpen());
+      act(() =>
+        lastWs().simulateMessage(
+          JSON.stringify({ type: "error", code: "UNAUTHORIZED", message: "Device token revoked" }),
+        ),
+      );
+      expect(
+        findLog(result.current.log, "Server message: error (UNAUTHORIZED: Device token revoked)"),
+      ).toBeDefined();
+      expect(errSpy).toHaveBeenCalledWith(expect.stringContaining("[vauxr] Device WebSocket server error (code=UNAUTHORIZED"));
+      expect(errSpy.mock.calls.flat().join(" ")).not.toContain("secret-dev-tok");
     });
   });
 
