@@ -17,6 +17,7 @@ export default function Modal({
 }) {
   const titleId = useId();
   const dialog = useRef<HTMLDialogElement>(null);
+  const backdropMouseDown = useRef(false);
   useEffect(() => {
     const element = dialog.current!;
     element.showModal();
@@ -49,8 +50,14 @@ export default function Modal({
           first?.focus();
         }
       }}
+      onMouseDown={(event) => {
+        backdropMouseDown.current = event.target === dialog.current;
+      }}
       onClick={(event) => {
-        if (event.target === dialog.current) onClose();
+        const shouldClose =
+          backdropMouseDown.current && event.target === dialog.current;
+        backdropMouseDown.current = false;
+        if (shouldClose) onClose();
       }}
       onCancel={(event) => {
         event.preventDefault();
