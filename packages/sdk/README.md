@@ -44,7 +44,7 @@ Use an absolute `ws://` or `wss://` URL ending in `/device`, without credentials
 ## Exports
 
 - `VauxrClient`, `VauxrState` — high-level device session, turn lifecycle, and state machine
-- `createWebAudioAdapter` — default Web Audio capture, PCM playback, and cues (`AudioAdapter`)
+- `createWebAudioAdapter` — default Web Audio capture and PCM playback (`AudioAdapter`)
 - `createSocket` — low-level device WebSocket client
 - `createRealtime` — WebRTC live/pipeline media helper
 - `observePlayback`, `realtimeDiagnostics` — playback and realtime diagnostics helpers
