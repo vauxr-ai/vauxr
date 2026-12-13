@@ -1,364 +1,104 @@
-name: CI
+name: Publish
 
 permissions:
   contents: read
 
 on:
-  # Long-lived branches only. Feature/fix branches get CI via pull_request, so
-  # scoping push to main/develop avoids the duplicate push+pull_request run on
-  # every PR commit (a branch that's both in this filter and an open PR fires both).
-  push:
-    branches: [main, develop]
-  pull_request:
   release:
     types: [published]
   workflow_dispatch:
     inputs:
-      target:
+      registry:
         description: Registry to publish to
         required: true
         type: choice
         options: [pypi, dockerhub]
-      release_tag:
+      tag:
         description: Existing published CalVer tag (YYYY.M.D or YYYY.M.D-N)
         required: true
         type: string
-      run_checks:
-        description: Run test and check jobs before manual publish
-        required: false
-        type: boolean
-        default: false
 
 env:
   VAUXR_TELEMETRY_ENABLED: "false"
 
 jobs:
-  design-lint:
-    if: github.event_name != 'workflow_dispatch' || inputs.run_checks
-    name: DESIGN.md lint
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v6
-      - uses: actions/setup-node@v6
-        with:
-          node-version: 22
-          cache: npm
-          cache-dependency-path: package-lock.json
-      - run: npm ci
-      - run: npm run design:lint -w web-client
-
-  design-check:
-    if: github.event_name != 'workflow_dispatch' || inputs.run_checks
-    name: Management design finish gate
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@v6
-      - uses: actions/setup-python@v6
-        with:
-          python-version: "3.12"
-      - run: python -m pip install -e ".[dev]"
-      - uses: actions/setup-node@v6
-        with:
-          node-version: 22
-      - run: npm ci
-      - run: npm run build -w web-client
-      - run: npm --prefix e2e ci
-      - run: npm --prefix e2e exec -- playwright install --with-deps chromium
-      - run: node --test scripts/design-check.test.mjs
-      - run: node scripts/design-check.mjs
-      - uses: actions/upload-artifact@v6
-        if: always()
-        with:
-          name: design-check-report
-          path: e2e/test-results/design-check.json
-
-  # On every push/PR: run the Python test suite
-  pytest:
-    if: github.event_name != 'workflow_dispatch' || inputs.run_checks
-    name: Unit tests (pytest)
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v6
-
-      - name: Set up Python
-        uses: actions/setup-python@v6
-        with:
-          python-version: "3.12"
-
-      - name: Install package + dev and realtime dependencies
-        run: |
-          python -m pip install --upgrade pip
-          pip install -e ".[dev,realtime]"
-
-      - name: Require real Pipecat media-authority coverage (no skips)
-        run: |
-          python -m pytest -q tests/test_realtime_media_authority.py --junitxml=realtime-media-authority.xml
-          python - <<'PY'
-          import xml.etree.ElementTree as ET
-
-          cases = ET.parse("realtime-media-authority.xml").findall(".//testcase")
-          if not cases or any(case.find(tag) is not None for case in cases
-                              for tag in ("skipped", "failure", "error")):
-              raise SystemExit("Required realtime media-authority tests must run without skips or failures")
-          print(f"Required realtime media-authority coverage: {len(cases)} passed, zero skipped")
-          PY
-
-      - name: Run pytest
-        run: pytest -q
-
-  # Keep the container ownership smoke and exercise the owner/browser contract
-  # against isolated aiohttp servers. Legacy shared-token channel forms are gone.
-  e2e-container:
-    if: github.event_name != 'workflow_dispatch' || inputs.run_checks
-    name: E2E container ownership smoke
-    runs-on: ubuntu-latest
-    needs: [pytest]
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v6
-
-      - name: Build vauxr image
-        run: docker build -t vauxr:e2e .
-
-      - name: Verify optional storage initializer
-        run: |
-          docker build --target storage-init -t vauxr:storage-init .
-          python3 tests/check_docker_storage.py vauxr:storage-init
-
-      - name: Pre-seed /data with Alpine-era ownership
-        # Simulates an existing deployment that ran the previous Node
-        # image (which created files in /data as uid 100). The new
-        # container must remain able to write here; owner console bootstrap
-        # verifies persistence without restoring legacy credential endpoints.
-        run: |
-          docker volume create vauxr-e2e-data
-          docker run --rm -v vauxr-e2e-data:/data alpine sh -c '
-            printf "{}\n" > /data/devices.json
-            chown 100:101 /data /data/devices.json
-            chmod 0755 /data
-          '
-
-      - name: Start vauxr container
-        run: |
-          docker run -d --name vauxr-e2e \
-            -p 8080:8080 -p 8765:8765 \
-            -e VAUXR_TELEMETRY_ENABLED \
-            -e REALTIME_ENABLED=0 \
-            -v vauxr-e2e-data:/data \
-            vauxr:e2e
-          for i in $(seq 1 30); do
-            if curl -sf -o /dev/null http://localhost:8080/api/auth/status; then
-              # Exercise the existing-volume write boundary; never print the claim code.
-              docker exec vauxr-e2e python -c 'from vauxr.auth.service import get_store; from vauxr.auth.owner import OwnerAuth; OwnerAuth(get_store()).console_claim()'
-              echo "vauxr ready; owner bootstrap persisted"; exit 0
-            fi
-            sleep 1
-          done
-          echo "vauxr never became ready"
-          docker logs vauxr-e2e
-          exit 1
-
-      - name: Dump container logs on failure
-        if: failure()
-        run: docker logs vauxr-e2e
-
-      - name: Set up Node for web-client unit tests
-        uses: actions/setup-node@v6
-        with:
-          node-version: 22
-
-      - name: Run web-client unit tests once before browser domains
-        run: |
-          npm ci
-          npm test -w @vauxr/sdk
-          npm test -w web-client -- --run
-
-  e2e-domains:
-    if: github.event_name != 'workflow_dispatch' || inputs.run_checks
-    name: Playwright (${{ matrix.domain }})
-    runs-on: ubuntu-latest
-    needs: [pytest, e2e-container]
-    strategy:
-      fail-fast: false
-      matrix:
-        domain: [agents, management, voice, design]
-    env:
-      VAUXR_E2E_DOMAIN: ${{ matrix.domain }}
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v6
-
-      - name: Set up Python for isolated browser servers
-        uses: actions/setup-python@v6
-        with:
-          python-version: "3.12"
-
-      - name: Install isolated server dependencies
-        run: python -m pip install -e ".[dev]"
-
-      - name: Set up Node
-        uses: actions/setup-node@v6
-        with:
-          node-version: 22
-
-      - name: Build web client for isolated browser servers
-        run: |
-          npm ci
-          npm run build -w web-client
-
-      - name: Install e2e deps
-        working-directory: e2e
-        run: npm ci || npm install
-
-      - name: Install Playwright browser
-        working-directory: e2e
-        run: npx playwright install --with-deps chromium
-
-      - name: Validate complete domain coverage
-        run: node --test scripts/playwright-domains.test.mjs
-
-      - name: Run Playwright tests
-        working-directory: e2e
-        # Both auth specs own disposable servers/data; no shared-token forms.
-        # Includes loopback integration workflows and LAN browser restrictions.
-        run: npx playwright test --reporter=github,list,html,json
-        env:
-          PLAYWRIGHT_JSON_OUTPUT_NAME: test-results/results.json
-
-      - name: Upload Playwright report
-        if: always()
-        uses: actions/upload-artifact@v6
-        with:
-          name: playwright-${{ matrix.domain }}
-          path: |
-            e2e/playwright-report/
-            e2e/test-results/results.json
-            e2e/test-results/**/screenshots/
-          retention-days: 7
-
-      - name: Upload targeted design triage evidence
-        if: always()
-        uses: actions/upload-artifact@v6
-        with:
-          name: design-triage-evidence-${{ matrix.domain }}
-          path: /tmp/vauxr-design-triage/
-          if-no-files-found: ignore
-          retention-days: 7
-
-  # Retain the original required-check name and release dependency.
-  e2e:
-    name: E2E UI smoke (Playwright)
-    runs-on: ubuntu-latest
-    if: always() && (github.event_name != 'workflow_dispatch' || inputs.run_checks)
-    needs: [pytest, e2e-container, e2e-domains]
-    steps:
-      - name: Require every browser domain and container smoke
-        env:
-          RESULTS: ${{ toJSON(needs) }}
-        run: |
-          node -e 'const jobs = JSON.parse(process.env.RESULTS); if (Object.values(jobs).some(job => job.result !== "success")) process.exit(1)'
-
-  # On push to main: compute version and create a draft release
-  draft-release:
-    name: Draft release (main only)
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    needs: [pytest, e2e, design-lint, design-check]
+  verify:
+    name: Verify release & CI
     runs-on: ubuntu-latest
     permissions:
-      contents: write
-
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v6
-
-      - name: Compute version tag
-        id: version
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          TODAY=$(TZ=America/Los_Angeles date +%-Y.%-m.%-d)
-
-          ALL_TAGS=$(gh api repos/${{ github.repository }}/git/refs/tags \
-            --paginate --jq '.[].ref' 2>/dev/null || true)
-
-          BASE_TAG="refs/tags/${TODAY}"
-          HAS_BASE=false
-          if echo "$ALL_TAGS" | grep -qxF "$BASE_TAG"; then
-            HAS_BASE=true
-          fi
-
-          SUFFIX_TAGS=$(echo "$ALL_TAGS" | grep "^refs/tags/${TODAY}-" || true)
-
-          if [ "$HAS_BASE" = false ] && [ -z "$SUFFIX_TAGS" ]; then
-            VERSION="${TODAY}"
-          else
-            MAX_N=0
-            if [ -n "$SUFFIX_TAGS" ]; then
-              MAX_N=$(echo "$SUFFIX_TAGS" | sed "s|refs/tags/${TODAY}-||" | sort -n | tail -1)
-            fi
-            VERSION="${TODAY}-$((MAX_N + 1))"
-          fi
-
-          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
-          echo "Computed version: ${VERSION}"
-
-      - name: Create draft release
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          gh release create "${{ steps.version.outputs.version }}" \
-            --title "${{ steps.version.outputs.version }}" \
-            --draft \
-            --notes "## What's Changed\n\n<!-- Add release notes here before publishing -->"
-
-  manual-release:
-    if: github.event_name == 'workflow_dispatch'
-    runs-on: ubuntu-latest
+      contents: read
+      actions: read
     outputs:
-      tag: ${{ steps.release.outputs.tag }}
+      tag: ${{ steps.resolve.outputs.tag }}
     steps:
-      - name: Validate dispatch and published release
-        id: release
+      - name: Checkout full history
+        if: github.event_name == 'release'
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+
+      - name: Verify release commit and CI status
+        id: resolve
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
-          RELEASE_TAG: ${{ inputs.release_tag }}
-          TARGET: ${{ inputs.target }}
+          EVENT_NAME: ${{ github.event_name }}
+          RELEASE_TAG: ${{ github.event.release.tag_name || inputs.tag }}
+          REGISTRY: ${{ inputs.registry }}
         run: |
-          [[ "$GITHUB_REF" == refs/heads/main ]] || { echo "::error::Select main to publish."; exit 1; }
-          [[ "$TARGET" == pypi || "$TARGET" == dockerhub ]]
-          [[ "$RELEASE_TAG" =~ ^[1-9][0-9]{3}\.[1-9][0-9]?\.[1-9][0-9]?(-[1-9][0-9]*)?$ ]]
-          calver_date=${RELEASE_TAG%%-*}
-          date -u -d "${calver_date//./-}" +%F >/dev/null
-          gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json tagName,isDraft,publishedAt |
-            jq -e --arg tag "$RELEASE_TAG" '.tagName == $tag and .isDraft == false and (.publishedAt | type == "string" and length > 0)'
-          echo "tag=$RELEASE_TAG" >> "$GITHUB_OUTPUT"
-          printf 'Publishing %s to %s from main commit `%s`.\n' "$RELEASE_TAG" "$TARGET" "$GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
+          if [[ "$EVENT_NAME" == release ]]; then
+            git fetch --no-tags origin main
+            if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
+              echo "::error::Release commit $GITHUB_SHA is not on origin/main."
+              exit 1
+            fi
 
-  # Automatic releases keep the CI gates; manual publishing runs just the selected job.
+            RUNS_NDJSON=$(gh api --paginate \
+              "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$GITHUB_SHA&branch=main&event=push&status=completed&per_page=100" \
+              --jq '.workflow_runs[] | {id, status, conclusion}')
+
+            RUNS_NDJSON="$RUNS_NDJSON" python3 - <<'PY'
+          import json
+          import os
+          import sys
+
+          runs = [json.loads(line) for line in os.environ["RUNS_NDJSON"].splitlines() if line.strip()]
+          passing = [r for r in runs if r.get("status") == "completed" and r.get("conclusion") == "success"]
+          if passing:
+              print(f"Verified ci.yml push CI succeeded on main for {os.environ['GITHUB_SHA']} (run id {passing[0].get('id')}).")
+              sys.exit(0)
+
+          if not runs:
+              print(f"::error::No completed ci.yml push workflow runs found on main for {os.environ['GITHUB_SHA']}.", file=sys.stderr)
+          else:
+              found = ", ".join(f"id={r.get('id')} conclusion={r.get('conclusion')}" for r in runs)
+              print(f"::error::No successful ci.yml push workflow run on main for {os.environ['GITHUB_SHA']} (found: {found}).", file=sys.stderr)
+          sys.exit(1)
+          PY
+          else
+            [[ "$GITHUB_REF" == refs/heads/main ]] || { echo "::error::Select main to publish."; exit 1; }
+            [[ "$REGISTRY" == pypi || "$REGISTRY" == dockerhub ]]
+            [[ "$RELEASE_TAG" =~ ^[1-9][0-9]{3}\.[1-9][0-9]?\.[1-9][0-9]?(-[1-9][0-9]*)?$ ]]
+            calver_date=${RELEASE_TAG%%-*}
+            date -u -d "${calver_date//./-}" +%F >/dev/null
+            gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json tagName,isDraft,publishedAt |
+              jq -e --arg tag "$RELEASE_TAG" '.tagName == $tag and .isDraft == false and (.publishedAt | type == "string" and length > 0)'
+            printf 'Publishing %s to %s from main commit `%s`.\n' "$RELEASE_TAG" "$REGISTRY" "$GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+          echo "tag=$RELEASE_TAG" >> "$GITHUB_OUTPUT"
+
   publish:
     name: Publish Docker image
-    needs: [pytest, e2e, design-lint, design-check, manual-release]
-    if: >-
-      !cancelled() &&
-      ((github.event_name == 'release' && needs.pytest.result == 'success' &&
-        needs.e2e.result == 'success' && needs.design-lint.result == 'success' &&
-        needs.design-check.result == 'success') ||
-       (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' &&
-        inputs.target == 'dockerhub' &&
-        needs.manual-release.result == 'success' &&
-        (!inputs.run_checks ||
-         (needs.pytest.result == 'success' && needs.e2e.result == 'success' &&
-          needs.design-lint.result == 'success' && needs.design-check.result == 'success'))))
+    needs: [verify]
+    if: github.event_name == 'release' || inputs.registry == 'dockerhub'
     runs-on: ubuntu-latest
-    environment: Production
+    environment: dockerhub
     concurrency:
-      group: dockerhub-publish-${{ needs.manual-release.outputs.tag || github.event.release.tag_name }}
+      group: dockerhub-publish-${{ needs.verify.outputs.tag }}
       cancel-in-progress: false
     env:
-      RELEASE_TAG: ${{ needs.manual-release.outputs.tag || github.event.release.tag_name }}
+      RELEASE_TAG: ${{ needs.verify.outputs.tag }}
     permissions:
       contents: read
 
@@ -409,25 +149,15 @@ jobs:
   # Build bundled wheel + sdist and publish via PyPI Trusted Publishing.
   publish-pypi:
     name: Publish package to PyPI
-    needs: [pytest, e2e, design-lint, design-check, manual-release]
-    if: >-
-      !cancelled() &&
-      ((github.event_name == 'release' && needs.pytest.result == 'success' &&
-        needs.e2e.result == 'success' && needs.design-lint.result == 'success' &&
-        needs.design-check.result == 'success') ||
-       (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' &&
-        inputs.target == 'pypi' &&
-        needs.manual-release.result == 'success' &&
-        (!inputs.run_checks ||
-         (needs.pytest.result == 'success' && needs.e2e.result == 'success' &&
-          needs.design-lint.result == 'success' && needs.design-check.result == 'success'))))
+    needs: [verify]
+    if: github.event_name == 'release' || inputs.registry == 'pypi'
     runs-on: ubuntu-latest
     environment: pypi
     concurrency:
-      group: pypi-publish-${{ needs.manual-release.outputs.tag || github.event.release.tag_name }}
+      group: pypi-publish-${{ needs.verify.outputs.tag }}
       cancel-in-progress: false
     env:
-      RELEASE_TAG: ${{ needs.manual-release.outputs.tag || github.event.release.tag_name }}
+      RELEASE_TAG: ${{ needs.verify.outputs.tag }}
     permissions:
       contents: read
       id-token: write
