@@ -1206,8 +1206,16 @@ dialog.modal.agent-diagnostics-modal[open] { height:min(720px,calc(100dvh - 24px
 
 /* Native range backgrounds vary by platform; keep device controls on the palette. */
 .vauxr-volume-range { background-color: rgb(var(--neutral-800)); }
+.connection-status-pill { cursor:pointer; transition:background-color .15s, border-color .15s, color .15s; }
+.connection-status-pill:hover { border-color:var(--accent); color:var(--text); }
 .connection-status-connected { color:rgb(var(--status-ok-ink)); background:rgb(var(--status-ok) / .1); border-color:rgb(var(--status-ok) / .3); }
-.connection-status-connected > span { background:rgb(var(--status-ok-dot)); box-shadow:0 0 8px rgb(var(--status-ok-dot) / .6); }
+.connection-status-connected > span:first-child { background:rgb(var(--status-ok-dot)); box-shadow:0 0 8px rgb(var(--status-ok-dot) / .6); }
+.connection-status-error { color:rgb(var(--status-error)); background:rgb(var(--status-error) / .12); border-color:rgb(var(--status-error) / .4); }
+.connection-status-error > span:first-child { background:rgb(var(--status-error)); box-shadow:0 0 8px rgb(var(--status-error) / .5); }
+dialog.modal.browser-connection-modal[open] { width:min(520px,calc(100% - 32px)); height:fit-content; max-height:calc(100dvh - 32px); border:1px solid var(--line); border-radius:20px; }
+.browser-connection-dialog-body p { font-size:13px; color:var(--muted); line-height:1.5; }
+.browser-connection-dialog-body label span { display:block; font-size:12px; font-weight:550; color:var(--text); }
+.browser-connection-actions { display:flex; justify-content:flex-start; padding-top:4px; }
 
 /* Agents refinements: keep editing on the title baseline and actions inside its field. */
 :root { --edit-ink:96 165 250; }

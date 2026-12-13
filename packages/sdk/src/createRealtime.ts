@@ -87,7 +87,14 @@ export function createRealtime(send: (message: Record<string, unknown>) => void)
     if (wasActive) sendRef.current({ type: "realtime.stop" });
     setCaptureReady(false); setReceiveOnly(false); setState("stopped");
   };
+  const safeOfferPath = (url: string) => {
+    try { return new URL(url, typeof location !== "undefined" ? location.origin : "http://localhost").pathname; }
+    catch { return url; }
+  };
   const fail = (message: string, reason: string) => {
+    console.error(
+      `[vauxr] Realtime WebRTC failed (reason=${reason} mode=${pipeline ? "pipeline" : "live"} state=${state()}): ${message}`,
+    );
     if (wake.current && !wake.current.ready) {
       sendRef.current({ type: "realtime.followup.rejected", request_id: wake.current.id, reason });
       wake.current = undefined;
@@ -178,9 +185,12 @@ export function createRealtime(send: (message: Record<string, unknown>) => void)
           observation.record("play.resolved");
           playbackReady.current = true;
           maybeReady();
-        }).catch(() => {
+        }).catch((err) => {
           if (attempt !== generation.current) return;
           observation.record("play.rejected");
+          console.warn(
+            `[vauxr] Realtime audio playback rejected: ${err instanceof Error ? err.message : String(err)}`,
+          );
           fail("Audio playback was blocked. Start Realtime from the Talk panel to enable sound.", "media_resume_failed");
         });
       };
@@ -188,6 +198,9 @@ export function createRealtime(send: (message: Record<string, unknown>) => void)
         if (attempt !== generation.current) return;
         if (pc.connectionState === "connected") maybeReady();
         if (["failed", "disconnected"].includes(pc.connectionState)) {
+          console.warn(
+            `[vauxr] Realtime WebRTC peer connection state=${pc.connectionState} iceState=${pc.iceConnectionState}`,
+          );
           fail("Realtime connection lost. Backend actions may continue; check their status before retrying.", "peer_unavailable");
         }
       };
@@ -230,7 +243,12 @@ export function createRealtime(send: (message: Record<string, unknown>) => void)
           sdp: pc.localDescription?.sdp, type: "offer", device_id: deviceId,
           ...(startupId !== undefined ? { startup_id: startupId } : {}),
         }) });
-      if (!response.ok) throw new Error(`Vauxr realtime offer failed (${response.status}). Check Realtime setup and the selected Agent.`);
+      if (!response.ok) {
+        console.error(
+          `[vauxr] Realtime WebRTC offer rejected (status=${response.status} path=${safeOfferPath(offerUrl)} mode=${pipeline ? "pipeline" : "live"})`,
+        );
+        throw new Error(`Vauxr realtime offer failed (${response.status}). Check Realtime setup and the selected Agent.`);
+      }
       const answer = await response.json();
       if (attempt !== generation.current) return;
       await pc.setRemoteDescription({ type: answer.type, sdp: answer.sdp });
@@ -264,7 +282,10 @@ export function createRealtime(send: (message: Record<string, unknown>) => void)
       // A recvonly peer cannot send microphone RTP. The normal authenticated
       // Live start creates a sending peer; don't request the microphone twice.
       await startPeer(finished.deviceId, finished.token, undefined, stream, finished.offerUrl);
-    } catch {
+    } catch (err) {
+      console.warn(
+        `[vauxr] Follow-up microphone capture failed; entering standby: ${err instanceof Error ? err.message : String(err)}`,
+      );
       if (ownsCapture()) enterStandby();
     } finally {
       clearTimeout(timeout);

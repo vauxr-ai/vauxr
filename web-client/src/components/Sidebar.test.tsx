@@ -88,4 +88,24 @@ describe("Sidebar", () => {
       unmount();
     }
   });
+
+  it("opens the browser connection dialog when the status pill is clicked", async () => {
+    const user = userEvent.setup();
+    const onOpenConnection = vi.fn();
+    renderSidebar({ connectionState: "disconnected", onOpenConnection });
+    const pill = screen.getByRole("button", { name: /^disconnected$/i });
+    expect(pill).toHaveAttribute("aria-haspopup", "dialog");
+    await user.click(pill);
+    expect(onOpenConnection).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows an error indicator on the status pill when connectionError is set", () => {
+    renderSidebar({
+      connectionState: "disconnected",
+      connectionError: "Auto re-enrollment failed",
+    });
+    const pill = screen.getByRole("button", { name: /disconnected.*connection error/i });
+    expect(pill).toHaveClass("connection-status-error");
+    expect(pill).toHaveAttribute("title", "Browser connection error: Auto re-enrollment failed");
+  });
 });

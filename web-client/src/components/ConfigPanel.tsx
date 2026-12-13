@@ -1,6 +1,8 @@
 import EmulatorSwitch from "./EmulatorSwitch";
-import { useEffect, useRef, useState } from "react";
+import Modal from "./Modal";
+import { useEffect, useRef, useState, type RefObject } from "react";
 import { createPortal } from "react-dom";
+import { ApiError } from "../auth/api";
 import { browserIdentity, maintainIdentity } from "../auth/browser";
 
 export function validateVoiceUrl(value: string) {
@@ -22,11 +24,14 @@ export function validateVoiceUrl(value: string) {
 }
 interface Props {
   powerSlot: HTMLDivElement | null;
-  compact?: boolean;
+  modalOpen?: boolean;
+  onCloseModal?: () => void;
+  returnFocus?: RefObject<HTMLElement>;
   chatOnly?: boolean;
   connected: boolean;
   connecting?: boolean;
   onEnrollmentChange?: (pending: boolean) => void;
+  onErrorChange?: (error: string) => void;
   onConnect: (url: string, deviceId: string, token: string) => void;
   onDisconnect: () => void;
   onPowerOn?: () => void;
@@ -34,11 +39,14 @@ interface Props {
 }
 export default function ConfigPanel({
   powerSlot,
-  compact = false,
+  modalOpen = false,
+  onCloseModal,
+  returnFocus,
   chatOnly = false,
   connected,
   connecting = false,
   onEnrollmentChange,
+  onErrorChange,
   onConnect,
   onDisconnect,
   onPowerOn,
@@ -54,6 +62,12 @@ export default function ConfigPanel({
   const stopRequested = useRef(false);
   const disconnect = useRef(onDisconnect);
   disconnect.current = onDisconnect;
+  const fallbackReturnFocus = useRef<HTMLElement>(null);
+  const errorCallback = useRef(onErrorChange);
+  errorCallback.current = onErrorChange;
+  useEffect(() => {
+    errorCallback.current?.(message);
+  }, [message]);
   useEffect(() => {
     const stop = () => {
       stopRequested.current = true;
@@ -113,7 +127,16 @@ export default function ConfigPanel({
                     disconnect.current();
                     onConnect(endpoint, identity.deviceId, identity.token!);
                   }
-                } catch {
+                } catch (err) {
+                  const detail =
+                    err instanceof ApiError
+                      ? `status=${err.status}${err.code ? ` code=${err.code}` : ""}${err.path ? ` path=${err.path}` : ""}`
+                      : err instanceof Error
+                        ? err.message
+                        : "unknown error";
+                  console.warn(
+                    `[vauxr] Periodic browser identity check failed; disconnecting (${detail})`,
+                  );
                   setMessage(
                     "Browser access could not be verified. Disconnected. Retry after one minute; revoked or lost credentials require explicit re-enrollment.",
                   );
@@ -140,6 +163,15 @@ export default function ConfigPanel({
         },
       );
     } catch (e) {
+      const detail =
+        e instanceof ApiError
+          ? `status=${e.status}${e.code ? ` code=${e.code}` : ""}${e.path ? ` path=${e.path}` : ""}`
+          : e instanceof Error
+            ? e.message
+            : "Browser enrollment failed.";
+      console.error(
+        `[vauxr] Browser voice connection/enrollment failed (recover=${recover}): ${detail}`,
+      );
       setMessage(e instanceof Error ? e.message : "Browser enrollment failed.");
     } finally {
       setEnrolling(false);
@@ -147,8 +179,7 @@ export default function ConfigPanel({
     }
   }
   return (
-    <div className={`auth-panel voice-connection ${compact ? "compact" : ""}`}>
-      {message && <p role="alert">{message}</p>}
+    <>
       {powerSlot && createPortal(
         <EmulatorSwitch label="Power" checked={active} pending={active && connecting}
           disabled={!active && enrolling}
@@ -163,41 +194,54 @@ export default function ConfigPanel({
             onDisconnect();
             release.current?.();
           }} />, powerSlot)}
-      <details>
-        <summary>{chatOnly ? "Browser connection (text-only)" : "Browser voice connection"}</summary>
-        <p>
-          Powering on enrolls this browser for text and any agent-enabled voice modes. Its key and
-          credential stay in this browser profile; one tab owns this browser connection at a time.
-          Power is off after reload. Logout revokes browser access and clears its
-          credential. Re-enrollment uses the saved key.
-        </p>
-        <label>
-          Voice WebSocket URL
-          <input className="block w-full" value={url} disabled={active}
-            onChange={event => setUrl(event.target.value)} />
-        </label>
-        <p>
-          {connected
-            ? "Connected"
-            : active
-              ? "Connecting or disconnected transport; disconnect before retrying."
-              : "Disconnected"}
-        </p>
-        <button
-          disabled={active}
-          onClick={() => {
-            if (
-              window.confirm(
-                "Retire this browser identity’s current access and re-enroll with its saved key?",
-              )
-            ) {
-              void connect(true);
-            }
-          }}
+      {modalOpen && onCloseModal && (
+        <Modal
+          title={chatOnly ? "Browser connection (text-only)" : "Browser voice connection"}
+          onClose={onCloseModal}
+          returnFocus={returnFocus ?? fallbackReturnFocus}
+          className="browser-connection-modal"
         >
-          Re-enroll this browser
-        </button>
-      </details>
-    </div>
+          <div className="browser-connection-dialog-body space-y-4">
+            {message && <p role="alert">{message}</p>}
+            <p>
+              Powering on enrolls this browser for text and any agent-enabled voice modes. Its key and
+              credential stay in this browser profile; one tab owns this browser connection at a time.
+              Power is off after reload. Logout revokes browser access and clears its
+              credential. Retired identities re-enroll automatically; use the button below to
+              re-enroll manually with the saved key.
+            </p>
+            <label className="block space-y-1.5">
+              <span>Voice WebSocket URL</span>
+              <input className="block w-full" value={url} disabled={active}
+                onChange={event => setUrl(event.target.value)} />
+            </label>
+            <p className="text-xs text-zinc-400">
+              {connected
+                ? "Connected"
+                : active
+                  ? "Connecting or disconnected transport; disconnect before retrying."
+                  : "Disconnected"}
+            </p>
+            <div className="browser-connection-actions">
+              <button
+                type="button"
+                disabled={active}
+                onClick={() => {
+                  if (
+                    window.confirm(
+                      "Retire this browser identity’s current access and re-enroll with its saved key?",
+                    )
+                  ) {
+                    void connect(true);
+                  }
+                }}
+              >
+                Re-enroll this browser
+              </button>
+            </div>
+          </div>
+        </Modal>
+      )}
+    </>
   );
 }

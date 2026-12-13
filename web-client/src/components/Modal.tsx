@@ -49,6 +49,9 @@ export default function Modal({
           first?.focus();
         }
       }}
+      onClick={(event) => {
+        if (event.target === dialog.current) onClose();
+      }}
       onCancel={(event) => {
         event.preventDefault();
         event.stopPropagation();

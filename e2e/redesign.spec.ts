@@ -143,7 +143,7 @@ test("B2 themes, reserved desktop companion, phone focus and authenticated scree
         await expect(power).toBeFocused();
         await page.keyboard.press("Shift+Tab");
         await expect(
-          page.getByText("Browser voice connection", { exact: true }),
+          page.getByRole("button", { name: "Show log", exact: true }),
         ).toBeFocused();
         await page.keyboard.press("Tab");
         await expect(power).toBeFocused();
