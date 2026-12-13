@@ -1233,3 +1233,475 @@ dialog.modal.browser-connection-modal[open] { width:min(520px,calc(100% - 32px))
 #rename-agent .name-edit-cancel { color:rgb(var(--status-error)); }
 
 .agent-list .agent-default-action,.agent-runtime-identity .agent-default-action { border-color:transparent; background:transparent; box-shadow:none; color:var(--muted); font-size:12px; min-height:44px; padding:8px; }
+.agent-list .agent-default-action:hover:not(:disabled),.agent-runtime-identity .agent-default-action:hover:not(:disabled) { background:transparent; color:var(--text); text-decoration:underline; }
+
+/* Footer actions share one trailing row without stretching form buttons. */
+.modal .modal-actions { display:flex; flex-wrap:nowrap; justify-content:flex-end; align-items:center; gap:8px; width:100%; }
+.modal .modal-actions > button { flex:0 1 auto; width:auto; min-width:0; }
+
+.agent-guide-link { font-size:13px; line-height:1.4; }
+.agent-create-modal:has(.is-connecting) .modal-body { gap:6px; }
+.agent-create-modal .is-connecting .agent-type-choice { min-height:80px; }
+
+.telemetry-settings { min-width: 0; }
+.telemetry-actions { display: flex; flex-wrap: wrap; gap: 12px; }
+.telemetry-payload { white-space: pre-wrap; overflow-wrap: anywhere; max-width: 100%; font-size: 13px; }
+
+/* The stationary bezel holds a smoked diffuser, even with its LEDs off. */
+.emulator-stage {
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  padding-block: 24px 16px;
+  text-align: center;
+}
+.emulator-face {
+  position: relative;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  padding: 16px;
+  background: conic-gradient(from 35deg, var(--panel), var(--panel-raised), var(--canvas), var(--panel-raised), var(--panel));
+  box-shadow: inset 0 0 0 1px var(--line), var(--surface-shadow);
+  isolation: isolate;
+}
+.emulator-ring {
+  --channel-width: 7px;
+  position: absolute;
+  inset: 4px;
+  border-radius: 50%;
+  pointer-events: none;
+  box-shadow: 0 0 0 1px var(--line);
+  background: radial-gradient(circle closest-side,
+    transparent calc(100% - var(--channel-width) - 1px),
+    var(--line) calc(100% - var(--channel-width)),
+    color-mix(in srgb, var(--text), var(--canvas) 58%) calc(100% - var(--channel-width) + 1px),
+    color-mix(in srgb, var(--text), var(--canvas) 66%) calc(100% - 1px),
+    var(--line) 100%, transparent 101%);
+}
+.emulator-ring canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  /* The soft edges and brighter center suggest light beneath the lens, not on the bezel. */
+  mask-image: radial-gradient(circle closest-side,
+    transparent calc(100% - var(--channel-width)),
+    #000a calc(100% - var(--channel-width) + 1px),
+    black calc(100% - var(--channel-width) / 2),
+    #000a calc(100% - 1px), transparent 100%);
+}
+.talk-panel:not(.talk-compact) .emulator-face {
+  inline-size: 204px;
+  block-size: 204px;
+  padding: 0;
+}
+.talk-panel:not(.talk-compact) .emulator-ring {
+  --channel-width: 46px;
+  inset: 0;
+  box-shadow: none;
+  background: radial-gradient(circle closest-side,
+    transparent 55px,
+    color-mix(in srgb, var(--text), var(--canvas) 64%) 56px,
+    var(--line) 58px,
+    color-mix(in srgb, var(--text), var(--canvas) 77%) 65px,
+    color-mix(in srgb, var(--text), var(--canvas) 82%) 86px,
+    color-mix(in srgb, var(--text), var(--canvas) 89%) 96px,
+    var(--panel-raised) 101px, var(--line) 102px);
+}
+.talk-panel:not(.talk-compact) .emulator-ring canvas {
+  /* Let the inner lip and outer rim remain visible above the light. */
+  mask-image: radial-gradient(circle closest-side,
+    transparent calc(100% - var(--channel-width)),
+    #000b calc(100% - var(--channel-width) + 3px),
+    black calc(100% - var(--channel-width) + 8px),
+    black calc(100% - 8px),
+    #0009 calc(100% - 3px), transparent 100%);
+}
+.emulator-ring .emulator-gesture-texture { position: absolute; inset: 0; }
+.emulator-stage .emulator-action {
+  touch-action: manipulation;
+  user-select: none;
+  inline-size: 112px;
+  block-size: 112px;
+  border: 1px solid var(--line);
+  border-radius: 50%;
+  background: linear-gradient(155deg, var(--panel), var(--panel-raised));
+  box-shadow: inset 0 1px var(--panel), 0 2px 4px var(--line);
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 650;
+  letter-spacing: .025em;
+}
+.emulator-stage .emulator-action:hover:not(:disabled) { border-color: var(--accent); }
+.emulator-stage .emulator-action:active:not(:disabled) { box-shadow: inset 0 2px 5px var(--line); }
+.emulator-stage .emulator-action:disabled { opacity: .78; }
+.assistant .emulator-switch {
+  inline-size: auto;
+  block-size: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-block-size: 44px;
+  padding: 0 4px;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  color: var(--text);
+  white-space: nowrap;
+  font-size: 12px;
+  font-weight: 650;
+  line-height: 1;
+}
+.assistant .emulator-switch:hover:not(:disabled) { background: transparent; }
+.assistant .emulator-switch {
+  inline-size: auto;
+  block-size: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-block-size: 44px;
+  padding: 0 4px;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  color: var(--text);
+  white-space: nowrap;
+  font-size: 12px;
+  font-weight: 650;
+  line-height: 1;
+}
+.assistant .emulator-switch:hover:not(:disabled) { background: transparent; }
+.assistant .emulator-audio-controls {
+  display: flex;
+  justify-content: center;
+  gap: 4px;
+}
+.assistant .emulator-audio-toggle {
+  display: inline-grid;
+  place-items: center;
+  inline-size: 44px;
+  block-size: 44px;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-control);
+  background: var(--panel);
+  color: var(--text);
+}
+.assistant .emulator-audio-toggle:hover:not(:disabled) {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.segmented-control {
+  display: inline-flex;
+  gap: 4px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 4px;
+}
+.segmented-control > .segmented-option {
+  padding: 8px 18px;
+  border: 0;
+  border-radius: 8px;
+}
+.segmented-control > .segmented-option:is([aria-pressed="true"], [data-selected="true"]) {
+  background: rgb(var(--accent-500) / .18);
+  color: var(--accent);
+  box-shadow: inset 0 0 0 1px rgb(var(--accent-500) / .35);
+}
+.segmented-control--compact {
+  gap: 2px;
+  padding: 2px;
+}
+.segmented-control--compact > .segmented-option {
+  min-inline-size: 28px;
+  padding: 5px 4px;
+  text-align: center;
+}
+.segmented-control--compact > .segmented-option[data-selected="false"] { color: var(--muted); }
+.emulator-switch:hover:not(:disabled) .segmented-control { border-color: var(--accent); }
+.emulator-stage .emulator-state { inline-size: 100%; contain: inline-size; margin: 0; color: var(--text); font-weight: 600; }
+.emulator-stage .emulator-wake { margin: 0; color: var(--muted); inline-size: min(32ch, 100%); contain: inline-size; overflow-wrap: anywhere; font-size: 12px; }
+.emulator-wake p { margin: 0; }
+.emulator-wake-callout { margin-block-start: 4px; display: grid; justify-items: start; gap: 6px; padding: 8px; text-align: start; }
+.emulator-wake-callout button, .emulator-wake-settings button { padding: 6px 8px; min-block-size: 32px; }
+.emulator-wake-settings { margin-block-start: 4px; }
+.emulator-wake-settings { display: grid; gap: 4px; padding-block: 4px; text-align: start; }
+.emulator-wake-settings > div { display: flex; gap: 4px; }
+.emulator-wake-settings input {
+  min-inline-size: 0;
+  flex: 1;
+  padding: 4px 6px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-control);
+  background: var(--canvas);
+  color: var(--text);
+}
+.assistant-heading { min-width: 0; overflow-wrap: anywhere; }
+.assistant-header-actions { display: flex; gap: 8px; align-items: flex-start; flex: none; }
+.assistant.is-collapsed .assistant-body { display: contents; }
+.assistant.is-collapsed .assistant-body > :not(.talk-compact),
+.talk-compact > :not(.voice-stage),
+.talk-compact .emulator-stage > :not(.emulator-face, .emulator-audio-controls),
+.talk-compact .voice-stage > div > p { display: none; }
+.talk-compact .voice-stage { padding: 0; }
+.talk-compact .emulator-stage {
+  display: grid;
+  justify-items: center;
+  gap: 4px;
+}
+.talk-compact .emulator-face { padding: 9px; }
+.talk-compact .emulator-ring { inset: 2px; --channel-width: 4px; }
+.talk-compact .emulator-stage .emulator-action {
+  inline-size: 44px;
+  block-size: 44px;
+  padding: 0;
+}
+.assistant-expand {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  inline-size: 44px;
+  block-size: 44px;
+  padding: 0;
+  line-height: 0;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-control);
+}
+.assistant-expand > svg { display: block; }
+.assistant.is-collapsed .emulator-switch {
+  flex-direction: column;
+  justify-content: center;
+  gap: 3px;
+  padding: 2px;
+}
+@media (max-width: 760px) {
+  .assistant.is-open .emulator-stage {
+    grid-template-columns: repeat(2, auto);
+    justify-content: center;
+    align-items: center;
+    gap: 2px 12px;
+    padding-block: 2px;
+  }
+  .assistant.is-open .emulator-face,
+  .assistant.is-open .emulator-state,
+  .assistant.is-open .emulator-audio-controls,
+  .assistant.is-open .emulator-wake { grid-column: 1 / -1; }
+}
+
+
+/* Give the same optical center to close marks in every surface. */
+button.icon-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  inline-size: var(--close-size, 32px);
+  block-size: var(--close-size, 32px);
+  min-block-size: var(--close-size, 32px);
+  padding: 0;
+  line-height: 0;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-control);
+}
+.icon-close > svg { display: block; }
+.assistant-header .icon-close { --close-size: 34px; }
+.modal-heading .icon-close { --close-size: 44px; }
+
+.mic-monitor-lag-track {
+  display: block;
+  block-size: 2px;
+  margin-block-start: 2px;
+  background: var(--line);
+}
+.mic-monitor-lag-track > span { display: block; block-size: 100%; background: var(--muted); }
+.mic-monitor-lag-track > [data-state="filling"] { background: rgb(var(--status-ok-ink)); }
+.mic-monitor-lag-track > [data-state="draining"] { background: rgb(var(--status-error)); }
+
+/* Neutral controls share the Voice Assistant's border-hover and inset press. */
+:is(button.icon-close, button.refresh-button, button.neutral-action, .assistant .emulator-audio-toggle, .modal-actions > button:not(.button-primary), .agent-actions-list button):hover:not(:disabled) { border-color: var(--accent); }
+:is(button.icon-close, button.refresh-button, button.neutral-action, .assistant .emulator-audio-toggle, .modal-actions > button:not(.button-primary), .agent-actions-list button):active:not(:disabled) { box-shadow: inset 0 2px 5px var(--line); }
+
+.agent-actions > summary:active { box-shadow: inset 0 2px 5px var(--line); }
+
+/* Keep the three browser voice choices in the same slots in every mode. */
+.browser-voice-settings { display:grid; gap:8px; }
+.browser-voice-choice {
+  display:grid;
+  grid-template-columns: 5.25rem minmax(0,1fr);
+  align-items:center;
+  gap:8px;
+  color:var(--muted);
+}
+.browser-voice-segments {
+  display:grid;
+  grid-template-columns:repeat(2,minmax(0,1fr));
+  padding:3px;
+  border:1px solid var(--line);
+  border-radius:var(--radius-control);
+  background:var(--panel);
+}
+.browser-voice-segments button {
+  min-height:44px;
+  padding:4px;
+  border-radius:7px;
+  color:var(--muted);
+  font-size:12px;
+  font-weight:550;
+}
+.browser-voice-segments button[aria-checked="true"] {
+  color:var(--accent);
+  background:var(--panel-raised);
+  box-shadow:inset 0 0 0 1px var(--accent);
+}
+.browser-voice-segments button:disabled:not([aria-checked="true"]) { opacity:.6; }
+.browser-voice-segments button:not(:disabled):hover { color:var(--text); }
+@media (min-width:370px) and (max-width:760px) {
+  .assistant.is-open .browser-voice-settings {
+    grid-template-columns:minmax(0,1.15fr) minmax(0,.9fr) minmax(0,1.1fr);
+    gap:6px;
+  }
+  .assistant.is-open .browser-voice-choice {
+    grid-template-columns:minmax(0,1fr);
+    gap:4px;
+    text-align:center;
+  }
+  .assistant.is-open .browser-voice-segments button { padding:2px; }
+}
+
+.agent-talk { display:inline-grid; place-items:center; min-width:40px; min-height:40px; border:1px solid rgb(var(--status-ok) / .35); border-radius:var(--radius-control); color:rgb(var(--status-ok-ink)); background:rgb(var(--status-ok) / .1); }
+.agent-talk:hover:not(:disabled) { border-color:rgb(var(--status-ok-ink)); }
+.agent-talk:active:not(:disabled) { box-shadow:inset 0 2px 5px rgb(var(--status-ok) / .3); }
+.assistant-route { display:flex; gap:8px; align-items:center; min-width:0; }
+.assistant-route > .agent-avatar { width:24px; height:24px; border-radius:8px; }
+.assistant-route > .agent-avatar > svg { width:16px; height:16px; }
+
+.assistant-human-slot {
+  height: 24px;
+  min-height: 24px;
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  margin-top: 2px;
+}
+.assistant-human-placeholder {
+  display: inline-block;
+  height: 20px;
+}
+.assistant-human-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  min-width: 0;
+  padding: 2px 8px 2px 3px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--panel-raised);
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 550;
+  line-height: 1.2;
+}
+.assistant-human-avatar {
+  width: 18px !important;
+  height: 18px !important;
+  border-radius: 999px !important;
+  flex: none;
+}
+.assistant-human-avatar > svg {
+  width: 12px !important;
+  height: 12px !important;
+}
+.assistant-human-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.human-voiceprint-pill {
+  border-color: rgb(var(--status-ok) / .35);
+  background: rgb(var(--status-ok) / .1);
+  color: rgb(var(--status-ok-ink));
+}
+
+.enroll-voice-modal {
+  max-width: 480px;
+}
+.enroll-progress {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.enroll-progress-header {
+  display: flex;
+  justify-content: space-between;
+  font-size: 13px;
+  color: var(--muted);
+}
+.enroll-progress-steps {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+.enroll-step-dot {
+  height: 8px;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--panel-raised);
+  cursor: pointer;
+  transition: background-color 160ms ease, border-color 160ms ease;
+}
+.enroll-step-dot.is-done {
+  background: rgb(var(--status-ok) / .75);
+  border-color: rgb(var(--status-ok));
+}
+.enroll-step-dot.is-active {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent);
+}
+.enroll-phrase-card {
+  margin: 0;
+  padding: 16px;
+  border-radius: var(--radius-control);
+  border: 1px solid var(--line);
+  background: var(--panel-raised);
+  color: var(--text);
+  font-size: 15px;
+  line-height: 1.5;
+}
+.enroll-recorder {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 44px;
+}
+.enroll-record-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 16px;
+  border-radius: var(--radius-control);
+  border: 1px solid var(--line);
+  background: var(--panel-raised);
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 550;
+  cursor: pointer;
+  transition: border-color 160ms ease, box-shadow 160ms ease;
+}
+.enroll-record-btn:hover:not(:disabled) {
+  border-color: var(--accent);
+}
+.enroll-record-btn:active:not(:disabled) {
+  box-shadow: inset 0 2px 5px rgba(0, 0, 0, 0.25);
+}
+.enroll-record-btn.is-recording {
+  border-color: rgb(var(--status-error));
+  color: rgb(var(--status-error));
+}
+.enroll-recorded-badge {
+  font-size: 13px;
+  color: rgb(var(--status-ok-ink));
+}
