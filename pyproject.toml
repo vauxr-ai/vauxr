@@ -1,10 +1,10 @@
 [build-system]
-requires = ["hatchling"]
+requires = ["hatchling", "hatch-vcs"]
 build-backend = "hatchling.build"
 
 [project]
 name = "vauxr"
-version = "2026.12.12"
+dynamic = ["version"]
 description = "Vauxr voice gateway — STT/LLM/TTS pipeline server"
 readme = "README.md"
 requires-python = ">=3.12"
@@ -56,6 +56,13 @@ vauxr = "vauxr.cli:main"
 
 [project.urls]
 Homepage = "https://github.com/vauxr-ai/vauxr"
+
+[tool.hatch.version]
+source = "vcs"
+fallback-version = "0.0.0.dev0"
+
+[tool.hatch.version.raw-options]
+dist_name = "vauxr"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/vauxr"]

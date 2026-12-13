@@ -124,7 +124,9 @@ jobs:
           context: .
           push: ${{ github.event_name == 'release' }}
           load: ${{ github.event_name == 'workflow_dispatch' }}
-          build-args: VAUXR_RELEASE_TAG=${{ env.RELEASE_TAG }}
+          build-args: |
+            VAUXR_RELEASE_TAG=${{ env.RELEASE_TAG }}
+            VAUXR_VERSION=${{ env.RELEASE_TAG }}
           tags: |
             vauxr/${{ github.event.repository.name }}:${{ env.RELEASE_TAG }}
             ${{ github.event_name == 'release' && format('vauxr/{0}:latest', github.event.repository.name) || '' }}
@@ -167,6 +169,7 @@ jobs:
         uses: actions/checkout@v6
         with:
           ref: ${{ github.sha }}
+          fetch-depth: 0
           persist-credentials: false
 
       - name: Set up Node
@@ -188,10 +191,9 @@ jobs:
 
       - name: Build wheel and sdist
         run: |
-          python -m pip install --upgrade pip build hatchling
+          python -m pip install --upgrade pip build hatchling hatch-vcs
           PYPI_VERSION=$(python - <<'PY'
           import os
-          import pathlib
           import re
           from packaging.version import Version
 
@@ -200,16 +202,6 @@ jobs:
           tag = re.sub(r"-(\d+)$", r".post\1", tag)
           pep440 = str(Version(tag))
 
-          pyproject_path = pathlib.Path("pyproject.toml")
-          text = pyproject_path.read_text(encoding="utf-8")
-          updated, count = re.subn(
-              r'(?m)^version\s*=\s*"[^"]*"$',
-              f'version = "{pep440}"',
-              text,
-              count=1,
-          )
-          assert count == 1, "Failed to locate version in pyproject.toml"
-          pyproject_path.write_text(updated, encoding="utf-8")
           with open(os.environ["GITHUB_ENV"], "a") as env:
               print(f"PYPI_VERSION={pep440}", file=env)
           print(pep440)
@@ -217,7 +209,7 @@ jobs:
           )
           export PYPI_VERSION
           echo "Building vauxr $PYPI_VERSION"
-          python -m build --outdir dist
+          SETUPTOOLS_SCM_PRETEND_VERSION_FOR_VAUXR="$PYPI_VERSION" python -m build --outdir dist
           python - <<'PYTHON'
           import os
           import tarfile

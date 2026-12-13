@@ -89,7 +89,7 @@ if [[ -z "$WHEEL_PATH" ]]; then
     -v "$TMP_WHEEL_DIR:/out" \
     python:3.12-slim \
     bash -ceu '
-      pip install --no-cache-dir --quiet build hatchling
+      pip install --no-cache-dir --quiet build hatchling hatch-vcs
       cp -a /src /tmp/build-src
       cd /tmp/build-src
       python -m build --wheel --no-isolation --outdir /out
