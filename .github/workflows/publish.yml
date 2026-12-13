@@ -257,7 +257,7 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          TODAY=$(date -u +%-Y.%-m.%-d)
+          TODAY=$(TZ=America/Los_Angeles date +%-Y.%-m.%-d)
 
           ALL_TAGS=$(gh api repos/${{ github.repository }}/git/refs/tags \
             --paginate --jq '.[].ref' 2>/dev/null || true)
