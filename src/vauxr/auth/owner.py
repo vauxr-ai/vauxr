@@ -12,7 +12,6 @@ from vauxr.auth.policy import Principal, Role
 from vauxr.auth.store import CredentialStore, verifier
 
 TOKEN_PATTERN = re.compile(r"vx_op_[A-Za-z0-9_-]{43}\Z")
-CLAIM_SECONDS = 900
 # Persistent owner sessions use the recommended 30-day lifetime. Individual
 # sessions remain revocable by logout, owner-key/recovery changes, or origin
 # changes.
@@ -156,16 +155,12 @@ class OwnerAuth:
                 raise OwnerError("Replace the authoritative OPERATOR_TOKEN environment value and restart; "
                                  "or remove it and restart, then run recover. "
                                  "Persisted rotation cannot override it.")
-            pending = state.get("pending", {})
-            if (not recover and pending.get("expires", 0) > time.time()):
-                raise OwnerError("An operator token is awaiting save acknowledgement; "
-                                 "finish or discard that browser flow, or wait for it to expire")
             if not recover and state.get("mode", "unclaimed") != "unclaimed":
                 raise OwnerError("Already claimed; use the explicit recover command")
             code = secrets.token_urlsafe(24)
             self._save_authority({"version": 1, "mode": "recovery" if recover else "unclaimed",
                                    "generation": secrets.token_hex(16), "claim": verifier(code),
-                                   "claim_expires": time.time() + CLAIM_SECONDS, "claim_attempts": 0})
+                                   "claim_attempts": 0})
             return code
 
     def rate_limit(self) -> None:
@@ -191,7 +186,6 @@ class OwnerAuth:
         with self.store.transaction():
             state = dict(self._state())
             valid = (state.get("mode") in {"unclaimed", "recovery"}
-                     and state.get("claim_expires", 0) > time.time()
                      and state.get("claim_attempts", 0) < 5
                      and self._matches(code, state.get("claim")))
             if not valid:
@@ -201,18 +195,17 @@ class OwnerAuth:
                 raise OwnerError("invalid_claim")
             token, acknowledgement = generate_token(), secrets.token_urlsafe(32)
             state.pop("claim")
-            state["pending"] = {"verifier": verifier(token), "ack": verifier(acknowledgement),
-                                "expires": time.time() + CLAIM_SECONDS}
+            state.pop("claim_expires", None)
+            state["pending"] = {"verifier": verifier(token), "ack": verifier(acknowledgement)}
             self.store.save_owner(state)
             return {"version": 1, "operator_token": token, "save_acknowledgement": acknowledgement,
-                    "expires_in": CLAIM_SECONDS, "save_required": True}
+                    "save_required": True}
 
     def acknowledge(self, acknowledgement: object, saved: object) -> None:
         with self.store.transaction():
             state = self._state()
             pending = state.get("pending", {})
-            if (saved is not True or pending.get("expires", 0) <= time.time()
-                    or not self._matches(acknowledgement, pending.get("ack"))):
+            if saved is not True or not self._matches(acknowledgement, pending.get("ack")):
                 raise OwnerError("invalid_acknowledgement")
             self._save_authority({"version": 1, "mode": "generated", "generation": state["generation"],
                                    "verifier": pending["verifier"]})

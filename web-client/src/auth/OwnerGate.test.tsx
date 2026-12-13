@@ -151,19 +151,19 @@ it("surfaces actionable server error messages instead of generic boilerplate", a
 
   await user.type(await screen.findByLabelText("Console claim code"), "bad-code{Enter}");
   const alert = await screen.findByRole("alert");
-  expect(alert).toHaveTextContent(/Invalid or expired console code/i);
+  expect(alert).toHaveTextContent(/Console claim code is invalid or no longer active/i);
   expect(alert).not.toHaveTextContent(/Request failed (400)/);
 });
 
-it("keeps the token save window open for 15 minutes (900000 ms) before expiring", async () => {
+it("keeps the token save step open without a client-side expiry timer", async () => {
   vi.useFakeTimers();
   const fetcher = vi.fn(async (path: string) => {
     if (path === "/api/auth/status") return Response.json({ state: "unclaimed", environment_managed: false });
     if (path === "/api/auth/session") return Response.json({}, { status: 401 });
     if (path === "/api/auth/claim") {
       return Response.json({
-        operator_token: "vx_op_fifteen_min",
-        save_acknowledgement: "ack-15",
+        operator_token: "vx_op_no_expiry",
+        save_acknowledgement: "ack-open",
       });
     }
     return Response.json({});
@@ -185,19 +185,13 @@ it("keeps the token save window open for 15 minutes (900000 ms) before expiring"
     await Promise.resolve();
   });
 
-  expect(screen.getByText("vx_op_fifteen_min")).toBeInTheDocument();
-  expect(screen.getByText("Valid for 15 minutes")).toBeInTheDocument();
+  expect(screen.getByText("vx_op_no_expiry")).toBeInTheDocument();
+  expect(screen.queryByText(/Valid for/i)).not.toBeInTheDocument();
 
-  // Still open past the old 5-minute mark
+  // Remains open well past 15+ minutes until confirmed or discarded
   act(() => {
-    vi.advanceTimersByTime(300_000);
+    vi.advanceTimersByTime(3_600_000);
   });
-  expect(screen.getByText("vx_op_fifteen_min")).toBeInTheDocument();
-
-  // Expires at 15 minutes
-  act(() => {
-    vi.advanceTimersByTime(600_000);
-  });
-  expect(screen.queryByText("vx_op_fifteen_min")).not.toBeInTheDocument();
-  expect(screen.getByRole("alert")).toHaveTextContent(/Save window expired/i);
+  expect(screen.getByText("vx_op_no_expiry")).toBeInTheDocument();
+  expect(screen.queryByRole("alert")).not.toBeInTheDocument();
 });

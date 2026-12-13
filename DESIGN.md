@@ -569,7 +569,7 @@ The green Talk button on an agent row opens Voice Assistant for that agent witho
 
 ### Owner setup and login screen
 
-[OwnerGate](web-client/src/auth/OwnerGate.tsx) uses a dark editorial split frame on desktop (portrait Marianne artwork paired with the Vauxr wordmark and form) and a compact 16:9 widescreen banner above the form on narrow screens, with dark scrim framing and zero horizontal overflow. Keep the screen state-aware with one primary submit action per form so Enter submits the active step: **Claim server** (`vauxr owner claim`) when unclaimed, **Sign in** with a secondary **Lost access?** disclosure (`vauxr owner recover`) when claimed, and a 15-minute generated-token save step with Copy, **I saved this in my password manager**, and **Discard**. Keep the LAN HTTP notice as a compact expandable `<details>` callout and link **Setup guide** to `https://vauxr.ai/docs/start`.
+[OwnerGate](web-client/src/auth/OwnerGate.tsx) uses a dark editorial split frame on desktop (portrait Marianne artwork paired with the Vauxr wordmark and form) and a compact 16:9 widescreen banner above the form on narrow screens, with dark scrim framing and zero horizontal overflow. Keep the screen state-aware with one primary submit action per form so Enter submits the active step: **Claim server** (`vauxr owner claim`) when unclaimed, **Sign in** with a secondary **Lost access?** disclosure (`vauxr owner recover`) when claimed, and a generated-token save step with Copy, **I saved this in my password manager**, and **Discard**. Keep the LAN HTTP notice as a compact expandable `<details>` callout and link **Setup guide** to `https://vauxr.ai/docs/start`.
 
 ### Humans and voiceprint enrollment
 

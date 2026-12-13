@@ -13,7 +13,6 @@ import Icon from "../components/Icon";
 import LoadingIndicator from "../components/LoadingIndicator";
 import "./OwnerGate.css";
 
-const SAVE_WINDOW_MS = 900_000;
 const SETUP_GUIDE_URL = "https://vauxr.ai/docs/start";
 
 const OwnerActions = createContext<{
@@ -135,15 +134,6 @@ export default function OwnerGate({ children }: { children: ReactNode }) {
       window.removeEventListener("owner-expired", expire);
     };
   }, []);
-
-  useEffect(() => {
-    if (!pending) return;
-    const timer = setTimeout(() => {
-      setPending(undefined);
-      setError("Save window expired. Run the console command again.");
-    }, SAVE_WINDOW_MS);
-    return () => clearTimeout(timer);
-  }, [pending]);
 
   async function run(action: (attempt: number) => Promise<void>) {
     const attempt = ++generation.current;
@@ -332,7 +322,6 @@ export default function OwnerGate({ children }: { children: ReactNode }) {
                   {pending.operator_token}
                 </output>
                 <div className="owner-token-footer">
-                  <p className="owner-window-note">Valid for 15 minutes</p>
                   <CopyButton
                     value={pending.operator_token}
                     label="Copy operator token"

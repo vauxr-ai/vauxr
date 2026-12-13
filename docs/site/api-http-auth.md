@@ -18,7 +18,7 @@ existing session or CSRF, but do require exact Origin and configured authority.
 | --- | --- | --- |
 | GET status | None | `{version:1,state:string,environment_managed:boolean}` |
 | GET session | None; session cookie required | `{version:1,csrf_token:string,expires_at:number}` |
-| POST claim | `{code:string}` from authorized console setup | `{version:1,operator_token:string,save_acknowledgement:string,expires_in:300,save_required:true}` |
+| POST claim | `{code:string}` from authorized console setup | `{version:1,operator_token:string,save_acknowledgement:string,save_required:true}` |
 | POST save | `{save_acknowledgement:string,saved:true}` | `{version:1,state:"generated"}` |
 | POST login | `{operator_token:string}` | `{version:1,csrf_token:string,expires_at:number}` plus session cookie |
 | POST logout | `{}`; session + CSRF | `{version:1,logged_out:true}` and cookie deletion |

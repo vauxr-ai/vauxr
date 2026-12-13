@@ -101,10 +101,10 @@ Vauxr protects administration with a single-use console claim flow and an operat
    vauxr owner claim
    ```
 
-   - Paste the printed single-use claim code into the browser and select **Claim server**. Claim codes remain valid for **15 minutes**.
+   - Paste the printed single-use claim code into the browser and select **Claim server**. Claim codes stay valid until redeemed or replaced by a new command.
 
 2. **Save your operator token**
-   - Copy the generated `vx_op_…` operator token into your password manager. It is shown once and remains valid to confirm for **15 minutes**.
+   - Copy the generated `vx_op_…` operator token into your password manager. It is shown once and stays ready to confirm until you save or discard it.
    - Select **I saved this in my password manager** to activate the token.
 
 3. **Sign in**

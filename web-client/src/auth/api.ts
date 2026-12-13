@@ -31,7 +31,7 @@ export async function ownerFetch(path: string, init: RequestInit = {}) {
 }
 function ownerErrorMessage(error: unknown, reason: unknown): string | null {
   if (error === "invalid_claim") {
-    return "Invalid or expired console code. Run the command in your server console to generate a fresh code (valid for 15 minutes).";
+    return "Console claim code is invalid or no longer active. Run the command in your server console to generate a fresh code.";
   }
   if (error === "invalid_login") {
     if (reason === "unclaimed") {
@@ -43,7 +43,7 @@ function ownerErrorMessage(error: unknown, reason: unknown): string | null {
     return "Invalid operator token. Check that you pasted the full saved token, or use Lost access to recover.";
   }
   if (error === "invalid_acknowledgement") {
-    return "Save window expired or already completed. Run the console command again to generate a fresh token.";
+    return "This operator token save step is no longer active. Run the console command again to generate a fresh token.";
   }
   if (error === "rate_limited") {
     return "Too many attempts. Wait one minute before trying again.";
