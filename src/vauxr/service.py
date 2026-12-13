@@ -11,7 +11,7 @@ import subprocess
 import sys
 import time
 from collections import deque
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Mapping, MutableMapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal, TextIO
@@ -134,6 +134,25 @@ def resolve_paths(
         pid_file=state_dir / "vauxr.pid",
         log_file=state_dir / "vauxr.log",
     )
+
+
+def apply_service_path_defaults(
+    env: MutableMapping[str, str] | None = None,
+    *,
+    home: Path | None = None,
+) -> ServicePaths:
+    """Bind resolved ServicePaths defaults into env when VAUXR_* path vars are unset.
+
+    Explicit VAUXR_DATA_DIR, VAUXR_CONFIG_DIR, and VAUXR_CONFIG_FILE overrides
+    are preserved untouched.
+    """
+    target: MutableMapping[str, str] = os.environ if env is None else env
+    paths = resolve_paths(target, home=home)
+    if not target.get("VAUXR_DATA_DIR", "").strip():
+        target["VAUXR_DATA_DIR"] = str(paths.data_dir)
+    if not target.get("VAUXR_CONFIG_FILE", "").strip() and not target.get("VAUXR_CONFIG_DIR", "").strip():
+        target["VAUXR_CONFIG_DIR"] = str(paths.config_dir)
+    return paths
 
 
 def build_service_env(

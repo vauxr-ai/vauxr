@@ -24,6 +24,7 @@ from vauxr.service import (
     BackendKind,
     ServiceManager,
     ServicePaths,
+    apply_service_path_defaults,
     is_linger_enabled,
 )
 
@@ -502,10 +503,27 @@ def _cmd_update(
 
 
 def _cmd_owner(argv: list[str]) -> int:
+    # Bind the same ServicePaths defaults used by `vauxr up` / `vauxr status`
+    # when VAUXR_* path env vars are unset so `vauxr owner` reads/writes
+    # authz.json and config.json in the managed service directories rather than
+    # falling back to ./data in the caller's working directory.
     from vauxr.auth.cli import main as owner_main
+    from vauxr.config import reset_config
 
-    owner_main(argv)
-    return 0
+    tracked_keys = ("VAUXR_DATA_DIR", "VAUXR_CONFIG_DIR", "VAUXR_CONFIG_FILE")
+    prior = {key: os.environ.get(key) for key in tracked_keys}
+    try:
+        apply_service_path_defaults()
+        reset_config()
+        owner_main(argv)
+        return 0
+    finally:
+        for key, value in prior.items():
+            if value is None:
+                os.environ.pop(key, None)
+            else:
+                os.environ[key] = value
+        reset_config()
 
 
 def build_parser() -> argparse.ArgumentParser:
