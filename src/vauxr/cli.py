@@ -27,6 +27,7 @@ from vauxr.service import (
     apply_service_path_defaults,
     is_linger_enabled,
 )
+from vauxr.update_check import check_for_update, should_check_for_updates
 
 
 @dataclass(frozen=True)
@@ -123,6 +124,26 @@ def render_logo(style: _Style) -> str:
 
 def _style(stream: TextIO | None = None) -> _Style:
     return _Style(colors_enabled(stream=stream))
+
+
+def _maybe_print_update_notice(
+    paths: ServicePaths,
+    style: _Style,
+    *,
+    env: Mapping[str, str] | None = None,
+    json_output: bool = False,
+) -> None:
+    merged_env = {**os.environ, **(env or {})}
+    if not should_check_for_updates(stream=sys.stdout, env=merged_env, json_output=json_output):
+        return
+    update = check_for_update(paths.state_dir)
+    if update is None:
+        return
+    print(
+        f"{style.yellow('Update available:')} "
+        f"{style.dim(update.current_version)} {style.dim('->')} {style.bold(update.latest_version)} "
+        f"{style.dim('—')} run {style.cyan('vauxr update')}"
+    )
 
 
 def _package_version() -> str:
@@ -369,6 +390,7 @@ def _cmd_up(
             user = getpass.getuser()
             cmd = st.cyan(f"loginctl enable-linger {user}")
             print(f"{st.yellow('Tip:')} run '{cmd}' so Vauxr keeps running after you log out.")
+    _maybe_print_update_notice(svc.paths, st, env=svc.env)
     return 0
 
 
@@ -449,6 +471,7 @@ def _cmd_status(
     print(f"{st.purple('Agent:')}   {agent_label}")
     print(f"{st.dim('Config:')}  {st.dim(str(svc.paths.config_file))}")
     print(f"{st.dim('Data:')}    {st.dim(str(svc.paths.data_dir))}")
+    _maybe_print_update_notice(svc.paths, st, env=svc.env, json_output=bool(args.json))
     return 0
 
 

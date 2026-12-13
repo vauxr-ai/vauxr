@@ -15,7 +15,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from vauxr import cli, service
+from vauxr import cli, service, update_check
 
 
 def _free_port() -> int:
@@ -775,6 +775,201 @@ class TestOwnerCommandPathResolution(unittest.TestCase):
             self.assertIn("interactive private terminal", non_tty_err.getvalue())
             self.assertFalse((home / ".local" / "share" / "vauxr" / "data" / "authz.json").exists())
             self.assertFalse((unrelated_cwd / "data" / "authz.json").exists())
+
+
+class TestUpdateCheck(unittest.TestCase):
+    @staticmethod
+    def _strip_ansi(text: str) -> str:
+        import re
+
+        return re.sub(r"\x1b\[[0-9;]*m", "", text)
+
+    def test_cache_miss_hit_and_expiry_refresh(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            paths = service.resolve_paths(env={"XDG_STATE_HOME": tmp}, home=Path(tmp))
+            calls: list[float] = []
+
+            def fake_fetch(timeout: float) -> str:
+                calls.append(timeout)
+                return "2026.12.13" if len(calls) == 1 else "2026.12.14"
+
+            # Cache miss -> fetches and writes update-check.json atomically.
+            info1 = update_check.check_for_update(
+                paths.state_dir,
+                current_version="2026.12.12",
+                now=1_000_000.0,
+                fetcher=fake_fetch,
+            )
+            self.assertEqual(info1, update_check.UpdateInfo("2026.12.12", "2026.12.13"))
+            self.assertEqual(len(calls), 1)
+            self.assertEqual(calls[0], update_check.UPDATE_CHECK_TIMEOUT_SECONDS)
+
+            cache_file = paths.state_dir / "update-check.json"
+            self.assertTrue(cache_file.is_file())
+            cached = json.loads(cache_file.read_text(encoding="utf-8"))
+            self.assertEqual(cached["checked_at"], 1_000_000.0)
+            self.assertEqual(cached["latest_version"], "2026.12.13")
+
+            # Cache hit within 24h -> no network call.
+            info2 = update_check.check_for_update(
+                paths.state_dir,
+                current_version="2026.12.12",
+                now=1_000_000.0 + 86399.0,
+                fetcher=fake_fetch,
+            )
+            self.assertEqual(info2, update_check.UpdateInfo("2026.12.12", "2026.12.13"))
+            self.assertEqual(len(calls), 1)
+
+            # Expired cache (>24h) -> refreshes from PyPI and updates cache.
+            info3 = update_check.check_for_update(
+                paths.state_dir,
+                current_version="2026.12.12",
+                now=1_000_000.0 + 86401.0,
+                fetcher=fake_fetch,
+            )
+            self.assertEqual(info3, update_check.UpdateInfo("2026.12.12", "2026.12.14"))
+            self.assertEqual(len(calls), 2)
+            refreshed = json.loads(cache_file.read_text(encoding="utf-8"))
+            self.assertEqual(refreshed["latest_version"], "2026.12.14")
+
+    def test_version_comparison_newer_equal_older_and_fallback(self) -> None:
+        self.assertTrue(update_check.is_newer_version("2026.12.12", "2026.12.13"))
+        self.assertTrue(update_check.is_newer_version("2026.12.12rc1", "2026.12.12"))
+        self.assertFalse(update_check.is_newer_version("2026.12.12", "2026.12.12"))
+        self.assertFalse(update_check.is_newer_version("2026.12.13", "2026.12.12"))
+        self.assertFalse(update_check.is_newer_version("2026.12.12", "2026.12.12rc1"))
+
+        with mock.patch.dict(sys.modules, {"packaging": None, "packaging.version": None}):
+            self.assertTrue(update_check.is_newer_version("2026.12.12", "2026.12.13"))
+            self.assertTrue(update_check.is_newer_version("2026.12.12rc1", "2026.12.12"))
+            self.assertFalse(update_check.is_newer_version("2026.12.12", "2026.12.12"))
+            self.assertFalse(update_check.is_newer_version("2026.12.13", "2026.12.12"))
+            self.assertFalse(update_check.is_newer_version("2026.12.12", "2026.12.12rc1"))
+
+    def test_network_timeout_and_error_silent_fallback(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            paths = service.resolve_paths(env={"XDG_STATE_HOME": tmp}, home=Path(tmp))
+
+            with mock.patch("urllib.request.urlopen", side_effect=TimeoutError("timed out")):
+                self.assertIsNone(
+                    update_check.check_for_update(
+                        paths.state_dir,
+                        current_version="2026.12.12",
+                    )
+                )
+            self.assertFalse((paths.state_dir / "update-check.json").exists())
+
+            with mock.patch("vauxr.update_check.write_json", side_effect=OSError("read-only")):
+                info = update_check.check_for_update(
+                    paths.state_dir,
+                    current_version="2026.12.12",
+                    fetcher=lambda _t: "2026.12.13",
+                )
+            self.assertEqual(info, update_check.UpdateInfo("2026.12.12", "2026.12.13"))
+
+    def test_strict_suppression_and_interactive_notices(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            paths = service.resolve_paths(env={"XDG_STATE_HOME": tmp}, home=Path(tmp))
+            mgr = mock.MagicMock(spec=service.ServiceManager)
+            mgr.paths = paths
+            mgr.env = {}
+            mgr.backend = "daemon"
+            mgr.start.return_value = service.ServiceStatus(running=True, backend="daemon", pid=111)
+            mgr.status.return_value = service.ServiceStatus(running=True, backend="daemon", pid=111)
+
+            notice = update_check.UpdateInfo("2026.12.12", "2026.12.13")
+            with mock.patch("vauxr.cli.check_for_update", return_value=notice) as check_mock:
+                # 1. Suppressed on VAUXR_NO_UPDATE_CHECK=1 even with TTY.
+                tty_out = _FakeTTY()
+                with (
+                    mock.patch.dict(os.environ, {"VAUXR_NO_UPDATE_CHECK": "1"}, clear=True),
+                    mock.patch.object(sys, "stdout", tty_out),
+                ):
+                    cli._cmd_status(
+                        argparse.Namespace(json=False),
+                        manager=mgr,
+                        probe=lambda _p: cli.HealthCheckResult(reachable=True, status_code=200),
+                    )
+                check_mock.assert_not_called()
+                self.assertNotIn("Update available:", tty_out.getvalue())
+
+                # 2. Suppressed on CI=true even with TTY.
+                tty_out = _FakeTTY()
+                with (
+                    mock.patch.dict(os.environ, {"CI": "true"}, clear=True),
+                    mock.patch.object(sys, "stdout", tty_out),
+                ):
+                    cli._cmd_up(
+                        argparse.Namespace(timeout=1.0),
+                        manager=mgr,
+                        probe=lambda _p: cli.HealthCheckResult(reachable=True, status_code=200),
+                    )
+                check_mock.assert_not_called()
+                self.assertNotIn("Update available:", tty_out.getvalue())
+
+                # 3. Suppressed on non-TTY stdout.
+                non_tty = io.StringIO()
+                with (
+                    mock.patch.dict(os.environ, {}, clear=True),
+                    mock.patch.object(sys, "stdout", non_tty),
+                ):
+                    cli._cmd_status(
+                        argparse.Namespace(json=False),
+                        manager=mgr,
+                        probe=lambda _p: cli.HealthCheckResult(reachable=True, status_code=200),
+                    )
+                check_mock.assert_not_called()
+                self.assertNotIn("Update available:", non_tty.getvalue())
+
+                # 4. Suppressed on vauxr status --json even with TTY.
+                tty_json = _FakeTTY()
+                with (
+                    mock.patch.dict(os.environ, {}, clear=True),
+                    mock.patch.object(sys, "stdout", tty_json),
+                ):
+                    cli._cmd_status(
+                        argparse.Namespace(json=True),
+                        manager=mgr,
+                        probe=lambda _p: cli.HealthCheckResult(reachable=True, status_code=200),
+                    )
+                check_mock.assert_not_called()
+                parsed = json.loads(tty_json.getvalue())
+                self.assertEqual(parsed["service"]["state"], "running")
+
+                # 5. Interactive TTY vauxr status prints 1-line notice.
+                tty_status = _FakeTTY()
+                with (
+                    mock.patch.dict(os.environ, {}, clear=True),
+                    mock.patch.object(sys, "stdout", tty_status),
+                ):
+                    cli._cmd_status(
+                        argparse.Namespace(json=False),
+                        manager=mgr,
+                        probe=lambda _p: cli.HealthCheckResult(reachable=True, status_code=200),
+                    )
+                check_mock.assert_called_once_with(paths.state_dir)
+                self.assertIn(
+                    "Update available: 2026.12.12 -> 2026.12.13 — run vauxr update",
+                    self._strip_ansi(tty_status.getvalue()),
+                )
+
+                # 6. Interactive TTY vauxr up prints 1-line notice.
+                check_mock.reset_mock()
+                tty_up = _FakeTTY()
+                with (
+                    mock.patch.dict(os.environ, {}, clear=True),
+                    mock.patch.object(sys, "stdout", tty_up),
+                ):
+                    cli._cmd_up(
+                        argparse.Namespace(timeout=1.0),
+                        manager=mgr,
+                        probe=lambda _p: cli.HealthCheckResult(reachable=True, status_code=200),
+                    )
+                check_mock.assert_called_once_with(paths.state_dir)
+                self.assertIn(
+                    "Update available: 2026.12.12 -> 2026.12.13 — run vauxr update",
+                    self._strip_ansi(tty_up.getvalue()),
+                )
 
 
 if __name__ == "__main__":
