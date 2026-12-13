@@ -90,7 +90,7 @@ test("owner setup, signed pairing, scoped browser lifecycle, tabs, reload and lo
   await page.goto("/");
   await expect(page.getByRole("main")).toHaveCount(0);
   expect((await context.request.get("/api/devices")).status()).toBe(401);
-  await page.getByLabel("Console claim code").fill(consoleCode());
+  await page.getByLabel("Console claim code", { exact: true }).fill(consoleCode());
   await page.getByRole("button", { name: "Claim server" }).click();
   const token = await page.locator("output").textContent();
   expect(Boolean(token?.startsWith("vx_op_"))).toBe(true);
@@ -104,7 +104,7 @@ test("owner setup, signed pairing, scoped browser lifecycle, tabs, reload and lo
   ).toBe(400);
   await page.getByRole("button", { name: "I saved this in my password manager" }).click();
   await expect(page.locator("output")).toHaveCount(0);
-  await page.getByLabel("Operator token").fill(token!);
+  await page.getByLabel("Operator token", { exact: true }).fill(token!);
   await page.getByRole("button", { name: "Sign in" }).click();
   await expect(page.getByRole("main")).toBeVisible();
   const cookie = (await context.cookies()).find(
@@ -403,12 +403,13 @@ test("owner setup, signed pairing, scoped browser lifecycle, tabs, reload and lo
   expect((await context.request.get("/api/devices")).status()).toBe(401);
   // Console recovery replaces owner access and survives the UI's separate claim/save/login steps.
   await page.getByRole("button", { name: "Lost access?" }).click();
-  await page.getByLabel("Recovery code").fill(consoleCode(true));
+  await page.getByLabel("Recovery code", { exact: true }).fill(consoleCode(true));
   await page.getByRole("button", { name: "Recover access" }).click();
   await expect(page.locator("output")).toBeVisible();
   const replacement = await page.locator("output").textContent();
   await page.getByRole("button", { name: "I saved this in my password manager" }).click();
-  await page.getByLabel("Operator token").fill(replacement!);
+  await expect(page.locator("output")).toHaveCount(0);
+  await page.getByLabel("Operator token", { exact: true }).fill(replacement!);
   await page.getByRole("button", { name: "Sign in" }).click();
   await expect(page.getByRole("main")).toBeVisible();
 });
@@ -439,12 +440,12 @@ test("non-loopback HTTP administration works while browser microphone remains re
     })
     .toBe(200);
   await page.goto(lan);
-  await page.getByRole("button", { name: "Lost access?" }).click();
-  await page.getByLabel("Recovery code").fill(consoleCode(true));
-  await page.getByRole("button", { name: "Recover access" }).click();
+  await page.getByLabel("Console claim code", { exact: true }).fill(consoleCode());
+  await page.getByRole("button", { name: "Claim server" }).click();
   const token = await page.locator("output").textContent();
   await page.getByRole("button", { name: "I saved this in my password manager" }).click();
-  await page.getByLabel("Operator token").fill(token!);
+  await expect(page.locator("output")).toHaveCount(0);
+  await page.getByLabel("Operator token", { exact: true }).fill(token!);
   await page.getByRole("button", { name: "Sign in" }).click();
   await expect(page.getByRole("main")).toBeVisible();
   expect(await page.evaluate(() => isSecureContext)).toBe(false);

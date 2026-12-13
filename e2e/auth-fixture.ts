@@ -68,12 +68,13 @@ export { expect };
 export async function login(page: Page, server: Server) {
   await page.goto(server.origin);
   await expect(page.getByRole("main")).toHaveCount(0);
-  await page.getByLabel("Console claim code").fill(server.claim());
+  await page.getByLabel("Console claim code", { exact: true }).fill(server.claim());
   await page.getByRole("button", { name: "Claim server" }).click();
   await expect(page.locator("output")).toBeVisible();
   const token = (await page.locator("output").textContent())!;
   await page.getByRole("button", { name: "I saved this in my password manager" }).click();
-  await page.getByLabel("Operator token").fill(token);
+  await expect(page.locator("output")).toHaveCount(0);
+  await page.getByLabel("Operator token", { exact: true }).fill(token);
   await page.getByRole("button", { name: "Sign in" }).click();
   await expect(page.getByRole("main")).toBeVisible();
   return token;
