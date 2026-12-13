@@ -91,25 +91,24 @@ def test_claim_save_restart_and_redaction(tmp_path, caplog):
     assert owner.store.path.stat().st_mode & 0o777 == 0o600
 
 
-def test_console_claim_preserves_unexpired_pending_save(tmp_path, monkeypatch):
+def test_console_claim_replaces_pending_save_and_has_no_expiry(tmp_path, monkeypatch):
     owner = service(tmp_path)
-    claimed = owner.claim(owner.console_claim())
-    before = owner.store.path.read_bytes()
-
-    with pytest.raises(OwnerError, match="awaiting save acknowledgement"):
-        OwnerAuth(CredentialStore(owner.store.path)).console_claim()
-
-    assert owner.store.path.read_bytes() == before
-    owner.acknowledge(claimed["save_acknowledgement"], True)
-    assert owner.login(claimed["operator_token"])
-
-    expired = service(tmp_path / "expired")
-    replacement = expired.claim(expired.console_claim())
+    first_claim = owner.claim(owner.console_claim())
     now = owner_auth.time.time()
-    monkeypatch.setattr(owner_auth.time, "time", lambda: now + owner_auth.CLAIM_SECONDS + 1)
-    assert OwnerAuth(CredentialStore(expired.store.path)).console_claim()
+    # Advancing well past 15+ minutes does not expire pending save acknowledgements.
+    monkeypatch.setattr(owner_auth.time, "time", lambda: now + 3600)
+    owner.acknowledge(first_claim["save_acknowledgement"], True)
+    assert owner.login(first_claim["operator_token"])
+
+    # A fresh console claim replaces an unacknowledged pending save and invalidates the old ack.
+    replaceable = service(tmp_path / "replace")
+    stale = replaceable.claim(replaceable.console_claim())
+    fresh_code = OwnerAuth(CredentialStore(replaceable.store.path)).console_claim()
     with pytest.raises(OwnerError, match="invalid_acknowledgement"):
-        expired.acknowledge(replacement["save_acknowledgement"], True)
+        replaceable.acknowledge(stale["save_acknowledgement"], True)
+    fresh = replaceable.claim(fresh_code)
+    replaceable.acknowledge(fresh["save_acknowledgement"], True)
+    assert replaceable.login(fresh["operator_token"])
 
 
 def test_environment_precedence_change_removal_recovery(tmp_path):
@@ -231,7 +230,7 @@ def test_serialized_owner_and_client_writers(tmp_path):
     assert loaded.owner["mode"] == "recovery"
 
 
-def test_expiry_and_durable_attempt_limits(tmp_path, monkeypatch):
+def test_durable_attempt_limits_and_no_claim_expiry(tmp_path, monkeypatch):
     owner = service(tmp_path)
     code = owner.console_claim()
     for _ in range(5):
@@ -241,20 +240,71 @@ def test_expiry_and_durable_attempt_limits(tmp_path, monkeypatch):
         owner.claim(code)
     code = owner.console_claim()
     now = owner_auth.time.time()
-    monkeypatch.setattr(owner_auth.time, "time", lambda: now + 301)
-    with pytest.raises(OwnerError):
-        owner.claim(code)
-    code = owner.console_claim()
+    # Claim codes and pending save acknowledgements do not expire after 15+ minutes.
+    monkeypatch.setattr(owner_auth.time, "time", lambda: now + 7200)
     result = owner.claim(code)
-    monkeypatch.setattr(owner_auth.time, "time", lambda: now + 602)
-    with pytest.raises(OwnerError):
-        owner.acknowledge(result["save_acknowledgement"], True)
+    assert "expires_in" not in result
+    assert result["save_required"] is True
+    # Single-use: a redeemed claim code cannot be used a second time.
+    with pytest.raises(OwnerError, match="invalid_claim"):
+        owner.claim(code)
+    monkeypatch.setattr(owner_auth.time, "time", lambda: now + 14400)
+    owner.acknowledge(result["save_acknowledgement"], True)
+    assert owner.login(result["operator_token"])
     for _ in range(10):
         service(tmp_path).rate_limit()
     with pytest.raises(OwnerError, match="rate_limited"):
         service(tmp_path).rate_limit()
-    monkeypatch.setattr(owner_auth.time, "time", lambda: now + 663)
+    monkeypatch.setattr(owner_auth.time, "time", lambda: now + 14461)
     owner.rate_limit()
+
+
+def test_legacy_authz_json_with_expiry_fields_loads_cleanly(tmp_path):
+    # Legacy snapshot with an old claim_expires timestamp in the past.
+    claim_path = tmp_path / "legacy-claim" / "authz.json"
+    claim_path.parent.mkdir()
+    code = "legacy-claim-code-value"
+    claim_path.write_text(json.dumps({
+        "version": 2,
+        "credentials": [],
+        "owner": {
+            "version": 1,
+            "mode": "unclaimed",
+            "generation": "a" * 32,
+            "claim": verifier(code),
+            "claim_expires": 1.0,
+            "claim_attempts": 0,
+        },
+    }))
+    claim_owner = OwnerAuth(CredentialStore(claim_path))
+    claim_owner.initialize()
+    claimed = claim_owner.claim(code)
+    assert "claim_expires" not in claim_owner.store.owner
+    claim_owner.acknowledge(claimed["save_acknowledgement"], True)
+    assert claim_owner.login(claimed["operator_token"])
+
+    # Legacy snapshot with an old pending.expires timestamp in the past.
+    pending_path = tmp_path / "legacy-pending" / "authz.json"
+    pending_path.parent.mkdir()
+    ack = "legacy-save-ack-value"
+    pending_path.write_text(json.dumps({
+        "version": 2,
+        "credentials": [],
+        "owner": {
+            "version": 1,
+            "mode": "unclaimed",
+            "generation": "b" * 32,
+            "pending": {
+                "verifier": verifier(TOKEN_A),
+                "ack": verifier(ack),
+                "expires": 1.0,
+            },
+        },
+    }))
+    pending_owner = OwnerAuth(CredentialStore(pending_path))
+    pending_owner.initialize()
+    pending_owner.acknowledge(ack, True)
+    assert pending_owner.login(TOKEN_A)
 
 
 @pytest.mark.parametrize("after_rename", [False, True])
@@ -376,6 +426,9 @@ async def test_http_malformed_rate_limit_and_secret_free_errors(caplog):
             assert TOKEN_A not in await response.text()
         response = await client.post("/api/auth/login", headers=HEADERS, data="x" * 5000)
         assert response.status == 400
+        unclaimed = await client.post("/api/auth/login", headers=HEADERS, json={"operator_token": TOKEN_A})
+        assert unclaimed.status == 400
+        assert await unclaimed.json() == {"error": "invalid_login", "reason": "unclaimed"}
         for _ in range(6):
             await client.post("/api/auth/login", headers=HEADERS, json={"operator_token": TOKEN_A})
         response = await client.post("/api/auth/login", headers=HEADERS, json={"operator_token": TOKEN_B})
