@@ -1,13 +1,25 @@
-import { synthesizeCue } from "./audioCues.js";
-import { STARTUP_CHIME_RATE, startupChimeSamples } from "./startupChime.js";
 import { ref } from "./observable.js";
 import type { AudioAdapter, AudioCaptureOptions, AudioCue } from "./adapters.js";
 
 const MIC_SAMPLE_RATE = 16000;
 const DEFAULT_PLAYBACK_SAMPLE_RATE = 22050;
-const BOOT_LEAD_SECONDS = .04;
-const BOOT_RESUME_TIMEOUT_MS = 250;
 const CHUNK_SAMPLES = 1600; // ~100ms at 16kHz
+
+export interface WebAudioAdapterOptions extends AudioCaptureOptions {
+  onCue?: (kind: AudioCue) => void;
+}
+
+export interface WebAudioPlaybackSession {
+  context: AudioContext;
+  gain: GainNode;
+  resume(): Promise<void>;
+  isCurrent(): boolean;
+}
+
+export interface WebAudioAdapter extends AudioAdapter {
+  configure(options: WebAudioAdapterOptions): void;
+  playbackSession(): WebAudioPlaybackSession;
+}
 
 // Ship the worklet as a standalone script: it runs in its own audio realm.
 const WORKLET_URL = new URL("./pcm-capture.worklet.js", import.meta.url).href;
@@ -16,9 +28,9 @@ const WORKLET_URL = new URL("./pcm-capture.worklet.js", import.meta.url).href;
  * Stopping capture invalidates late permission/worklet completions; callers
  * must stop playback separately when abandoning a response.
  */
-export function createWebAudioAdapter(arg: ((pcm: Int16Array) => void) | AudioCaptureOptions = {}, workletUrl = WORKLET_URL): AudioAdapter {
+export function createWebAudioAdapter(arg: ((pcm: Int16Array) => void) | WebAudioAdapterOptions = {}, workletUrl = WORKLET_URL): WebAudioAdapter {
   // Backwards-compatible: callers may pass a bare onPcmChunk function.
-  const opts: AudioCaptureOptions =
+  const opts: WebAudioAdapterOptions =
     typeof arg === "function" ? { onPcmChunk: arg } : arg;
   let callbacks = opts;
 
@@ -32,7 +44,6 @@ export function createWebAudioAdapter(arg: ((pcm: Int16Array) => void) | AudioCa
   const gainNodeRef = ref<GainNode | null>(null);
   const volumeRef = ref(1);
   const mutedRef = ref(false);
-  let bootBuffer: AudioBuffer | undefined;
   let resumePending: Promise<void> | undefined;
 
   const stopCapture = () => {
@@ -117,7 +128,6 @@ export function createWebAudioAdapter(arg: ((pcm: Int16Array) => void) | AudioCa
 
   const ensurePlayCtx = () => {
     if (!playCtxRef.current || playCtxRef.current.state === "closed") {
-      bootBuffer = undefined;
       resumePending = undefined;
       const ctx = new AudioContext();
       const gain = ctx.createGain();
@@ -140,7 +150,6 @@ export function createWebAudioAdapter(arg: ((pcm: Int16Array) => void) | AudioCa
     }
     playCtxRef.current = null;
     gainNodeRef.current = null;
-    bootBuffer = undefined;
     resumePending = undefined;
   };
 
@@ -192,75 +201,29 @@ export function createWebAudioAdapter(arg: ((pcm: Int16Array) => void) | AudioCa
     return resumePending;
   }
 
-  function getBootBuffer(ctx: AudioContext) {
-    if (!bootBuffer) {
-      const pcm = startupChimeSamples();
-      bootBuffer = ctx.createBuffer(1, pcm.length, STARTUP_CHIME_RATE);
-      bootBuffer.copyToChannel(pcm, 0);
-    }
-    return bootBuffer;
-  }
-
-  function preparePlayback(kind?: "boot") {
+  function preparePlayback() {
     const ctx = ensurePlayCtx();
     void resume(ctx);
-    // Copy the canonical PCM during the Power gesture, not on the hello frame.
-    if (kind === "boot") getBootBuffer(ctx);
   }
 
-  function playBuffer(ctx: AudioContext, buffer: AudioBuffer, start: number) {
-    const source = ctx.createBufferSource();
-    source.buffer = buffer;
-    source.connect(gainNodeRef.current!);
-    source.onended = () => source.disconnect();
-    source.start(start);
-  }
-
-  async function scheduleStartupChime(canPlay: () => boolean): Promise<number | null> {
-    if (!canPlay()) return null;
-    const ctx = ensurePlayCtx();
-    const buffer = getBootBuffer(ctx);
-    if (ctx.state !== "running") {
-      // Autoplay can leave resume() unresolved. Never replay a stale boot cue
-      // when a later user gesture finally unlocks the context.
-      let deadline: ReturnType<typeof setTimeout> | undefined;
-      try {
-        await Promise.race([
-          resume(ctx),
-          new Promise<void>(resolve => { deadline = setTimeout(resolve, BOOT_RESUME_TIMEOUT_MS); }),
-        ]);
-      } finally { clearTimeout(deadline); }
-    }
-    if (playCtxRef.current !== ctx || ctx.state !== "running" || !canPlay()) return null;
-    const start = ctx.currentTime + BOOT_LEAD_SECONDS;
-    const now = performance.now();
-    const stamp = ctx.getOutputTimestamp?.();
-    // Use the device's output clock when available, not the JS dispatch time.
-    const at = stamp?.performanceTime && stamp.contextTime !== undefined
-      ? Math.max(now, stamp.performanceTime + (start - stamp.contextTime) * 1000)
-      : now + BOOT_LEAD_SECONDS * 1000;
-    playBuffer(ctx, buffer, start);
-    return at;
+  function playbackSession(): WebAudioPlaybackSession {
+    const context = ensurePlayCtx();
+    return {
+      context,
+      gain: gainNodeRef.current!,
+      resume: () => resume(context),
+      isCurrent: () => playCtxRef.current === context,
+    };
   }
 
   function cue(kind: AudioCue) {
-    if (kind === "boot") { void scheduleStartupChime(() => true).catch(() => {}); return; }
-    const ctx = ensurePlayCtx();
-    const play = () => {
-      if (playCtxRef.current !== ctx || ctx.state !== "running") return;
-      const pcm = synthesizeCue(kind, ctx.sampleRate);
-      const buffer = ctx.createBuffer(1, pcm.length, ctx.sampleRate);
-      buffer.copyToChannel(pcm, 0);
-      playBuffer(ctx, buffer, ctx.currentTime);
-    };
-    if (ctx.state === "running") play();
-    else void resume(ctx).then(play);
+    callbacks.onCue?.(kind);
   }
 
   return {
     configure(next) { callbacks = next; },
     preparePlayback,
-    scheduleStartupChime,
+    playbackSession,
     cue,
     startCapture,
     stopCapture,

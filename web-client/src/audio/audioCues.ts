@@ -1,4 +1,4 @@
-import type { AudioCue } from "./adapters.js";
+import type { AudioCue } from "@vauxr/sdk";
 
 const feedback = {
   wake: [587, 784],

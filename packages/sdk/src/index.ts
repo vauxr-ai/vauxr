@@ -2,6 +2,7 @@ export { VauxrClient, VauxrState } from "./client.js";
 export type { VauxrClientOptions, VauxrMode, DeviceGesture } from "./client.js";
 export type { AudioAdapter, AudioCaptureOptions, AudioCue, WakeWordAdapter } from "./adapters.js";
 export { createWebAudioAdapter } from "./createWebAudioAdapter.js";
+export type { WebAudioAdapter, WebAudioAdapterOptions, WebAudioPlaybackSession } from "./createWebAudioAdapter.js";
 export { createSocket } from "./createSocket.js";
 export type { ChatReply, ConnectionState, LogEntry, SendTextOptions, UseWebSocketOpts } from "./createSocket.js";
 export { createRealtime } from "./createRealtime.js";

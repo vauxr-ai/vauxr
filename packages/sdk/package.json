@@ -33,14 +33,13 @@
   },
   "files": [
     "dist",
-    "README.md",
-    "LICENSE-startup-chime"
+    "README.md"
   ],
   "publishConfig": {
     "access": "public"
   },
   "scripts": {
-    "build": "tsc && cp ../../LICENSE ../../NOTICE LICENSE-startup-chime dist/ && cp src/*.worklet.js dist/",
+    "build": "tsc && cp ../../LICENSE ../../NOTICE dist/ && cp src/*.worklet.js dist/",
     "prepack": "npm run build",
     "test": "npm run build && node --test"
   },
