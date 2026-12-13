@@ -12,12 +12,20 @@ on:
   pull_request:
   release:
     types: [published]
+  workflow_dispatch:
+    inputs:
+      confirm_pypi_recovery:
+        description: "Publish vauxr 2026.12.12 to PyPI (one-off recovery)"
+        type: boolean
+        required: true
+        default: false
 
 env:
   VAUXR_TELEMETRY_ENABLED: "false"
 
 jobs:
   design-lint:
+    if: github.event_name != 'workflow_dispatch'
     name: DESIGN.md lint
     runs-on: ubuntu-latest
     steps:
@@ -31,6 +39,7 @@ jobs:
       - run: npm run design:lint -w web-client
 
   design-check:
+    if: github.event_name != 'workflow_dispatch'
     name: Management design finish gate
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -57,6 +66,7 @@ jobs:
 
   # On every push/PR: run the Python test suite
   pytest:
+    if: github.event_name != 'workflow_dispatch'
     name: Unit tests (pytest)
     runs-on: ubuntu-latest
     steps:
@@ -230,7 +240,7 @@ jobs:
   e2e:
     name: E2E UI smoke (Playwright)
     runs-on: ubuntu-latest
-    if: always()
+    if: always() && github.event_name != 'workflow_dispatch'
     needs: [pytest, e2e-container, e2e-domains]
     steps:
       - name: Require every browser domain and container smoke
@@ -402,6 +412,94 @@ jobs:
               assert "vauxr/_web_dist/index.html" in zf.namelist(), "Missing bundled web portal in wheel"
           print(f"Verified PyPI wheel: {wheels[0]}")
           PY
+
+      - name: Publish to PyPI
+        uses: pypa/gh-action-pypi-publish@release/v1
+
+  # Temporary lane: remove after the missing 2026.12.12 artifacts are published.
+  build-pypi-recovery:
+    name: Build pinned PyPI recovery artifacts
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.confirm_pypi_recovery
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          # Rebuild the original release, not the commit that adds this workflow.
+          ref: aff4bba38f4b56ea07d12296fb3602babbf13415
+          persist-credentials: false
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+
+      - name: Build web client
+        run: |
+          npm ci
+          npm run build
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
+      - name: Build and verify sdist and wheel
+        run: |
+          python -m pip install --upgrade pip build hatchling
+          python -m build --outdir "$RUNNER_TEMP/pypi-recovery"
+          python - <<'PY'
+          import os
+          import tarfile
+          import zipfile
+          from email import message_from_bytes
+          from pathlib import Path
+
+          version = "2026.12.12"
+          stem = f"vauxr-{version}"
+          dist = Path(os.environ["RUNNER_TEMP"]) / "pypi-recovery"
+          sdist = f"{stem}.tar.gz"
+          wheel = f"{stem}-py3-none-any.whl"
+          assert {file.name for file in dist.iterdir()} == {sdist, wheel}, "Unexpected recovery artifacts"
+
+          # Verify the built index and every generated asset survive both packaging steps.
+          portal = Path("web-client/dist")
+          files = {file.relative_to(portal).as_posix() for file in portal.rglob("*") if file.is_file()}
+          assert "index.html" in files and any(file.startswith("assets/") for file in files), "Incomplete portal build"
+          with tarfile.open(dist / sdist) as archive:
+              assert message_from_bytes(archive.extractfile(f"{stem}/PKG-INFO").read())["Version"] == version
+              assert {f"{stem}/web-client/dist/{file}" for file in files} <= set(archive.getnames())
+          with zipfile.ZipFile(dist / wheel) as archive:
+              assert message_from_bytes(archive.read(f"{stem}.dist-info/METADATA"))["Version"] == version
+              assert {f"vauxr/_web_dist/{file}" for file in files} <= set(archive.namelist())
+          print(f"Verified {sdist} and {wheel}, including {len(files)} portal files in each")
+          PY
+
+      - uses: actions/upload-artifact@v6
+        with:
+          name: pypi-recovery-2026.12.12
+          path: ${{ runner.temp }}/pypi-recovery/
+          if-no-files-found: error
+
+  publish-pypi-recovery:
+    name: Publish PyPI recovery (2026.12.12 only)
+    needs: [build-pypi-recovery]
+    runs-on: ubuntu-latest
+    environment: pypi
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v7
+        with:
+          name: pypi-recovery-2026.12.12
+          path: dist
+
+      - name: Require PyPI version to be absent
+        run: |
+          # Do not follow redirects or treat transport failures as absence.
+          status=$(curl -q --silent --show-error --max-time 30 --output /dev/null --write-out '%{http_code}' \
+            https://pypi.org/pypi/vauxr/2026.12.12/json) || exit 1
+          if [ "$status" != 404 ]; then
+            echo "::error::Expected PyPI HTTP 404 for vauxr 2026.12.12; got $status"
+            exit 1
+          fi
 
       - name: Publish to PyPI
         uses: pypa/gh-action-pypi-publish@release/v1
