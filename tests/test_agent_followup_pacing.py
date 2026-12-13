@@ -85,7 +85,7 @@ async def test_rolling_prefill_refills_but_stays_bounded(
     assert all(len(f) - 3 <= 4800 for f in frames)
     assert times[5] - times[0] == pytest.approx(0, abs=.001)
     assert times[6] - times[5] == pytest.approx(.1)
-    assert times[10] - times[9] >= 1
+    assert times[10] - times[9] >= 1 - 1e-9
     assert times[15] - times[10] == pytest.approx(0, abs=.001)
     assert times[16] - times[15] == pytest.approx(.1)
     assert times[-1] - times[-2] == pytest.approx(.1)
