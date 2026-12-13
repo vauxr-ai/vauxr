@@ -93,7 +93,7 @@ jobs:
     needs: [verify]
     if: github.event_name == 'release' || inputs.registry == 'dockerhub'
     runs-on: ubuntu-latest
-    environment: Production
+    environment: dockerhub
     concurrency:
       group: dockerhub-publish-${{ needs.verify.outputs.tag }}
       cancel-in-progress: false
