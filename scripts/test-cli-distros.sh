@@ -156,13 +156,120 @@ echo "--- 6. Verify GET / serves bundled web portal HTML ---"
 HTML_OUT="$(curl -fsS http://127.0.0.1:8080/)"
 echo "$HTML_OUT" | grep -qiE "<!doctype html|<html"
 
-echo "--- 7. Stop service with vauxr down ---"
+echo "--- 7. Verify owner onboarding flow from /tmp without VAUXR_DATA_DIR ---"
+unset VAUXR_DATA_DIR VAUXR_CONFIG_DIR VAUXR_CONFIG_FILE
+"$HOME/.local/share/vauxr/venv/bin/python" - <<PYEOF
+import http.client
+import http.cookies
+import json
+import os
+import pty
+import subprocess
+from pathlib import Path
+
+env = dict(os.environ)
+for key in ("VAUXR_DATA_DIR", "VAUXR_CONFIG_DIR", "VAUXR_CONFIG_FILE"):
+    env.pop(key, None)
+env["NO_COLOR"] = "1"
+
+master_fd, slave_fd = pty.openpty()
+proc = subprocess.Popen(
+    ["vauxr", "owner", "claim"],
+    cwd="/tmp",
+    stdin=slave_fd,
+    stdout=slave_fd,
+    stderr=slave_fd,
+    close_fds=True,
+    env=env,
+)
+os.close(slave_fd)
+chunks = []
+try:
+    while True:
+        try:
+            data = os.read(master_fd, 4096)
+        except OSError:
+            break
+        if not data:
+            break
+        chunks.append(data)
+finally:
+    os.close(master_fd)
+
+rc = proc.wait(timeout=15)
+assert rc == 0, f"vauxr owner claim exited with {rc}"
+output = b"".join(chunks).decode("utf-8", errors="replace")
+lines = [line.strip() for line in output.splitlines() if line.strip()]
+assert lines, "vauxr owner claim produced no output"
+claim_code = lines[-1]
+assert len(claim_code) >= 20, "unexpected claim code length"
+assert not Path("/tmp/data/authz.json").exists(), "authz.json leaked into /tmp/data"
+
+base_headers = {
+    "Host": "localhost:8080",
+    "Origin": "http://localhost:8080",
+    "Content-Type": "application/json",
+}
+
+def request_json(method, path, payload=None, extra_headers=None):
+    conn = http.client.HTTPConnection("127.0.0.1", 8080, timeout=10)
+    try:
+        headers = dict(base_headers)
+        if extra_headers:
+            headers.update(extra_headers)
+        body = None if payload is None else json.dumps(payload).encode("utf-8")
+        conn.request(method, path, body=body, headers=headers)
+        resp = conn.getresponse()
+        raw = resp.read()
+        return resp.status, resp.getheaders(), json.loads(raw.decode("utf-8"))
+    finally:
+        conn.close()
+
+status, _, claim_body = request_json("POST", "/api/auth/claim", {"code": claim_code})
+assert status == 200, f"POST /api/auth/claim returned {status}"
+operator_token = claim_body.get("operator_token")
+save_ack = claim_body.get("save_acknowledgement")
+assert isinstance(operator_token, str) and operator_token.startswith("vx_op_")
+assert isinstance(save_ack, str) and len(save_ack) > 0
+
+status, _, _ = request_json(
+    "POST",
+    "/api/auth/save",
+    {"saved": True, "save_acknowledgement": save_ack},
+)
+assert status == 200, f"POST /api/auth/save returned {status}"
+
+status, headers, _ = request_json(
+    "POST",
+    "/api/auth/login",
+    {"operator_token": operator_token},
+)
+assert status == 200, f"POST /api/auth/login returned {status}"
+
+cookies = http.cookies.SimpleCookie()
+for k, v in headers:
+    if k.lower() == "set-cookie":
+        cookies.load(v)
+assert "vauxr_owner" in cookies and cookies["vauxr_owner"].value
+cookie_header = "vauxr_owner=" + cookies["vauxr_owner"].value
+
+status, _, session_body = request_json(
+    "GET",
+    "/api/auth/session",
+    extra_headers={"Cookie": cookie_header},
+)
+assert status == 200, f"GET /api/auth/session returned {status}"
+assert isinstance(session_body.get("csrf_token"), str) and session_body["csrf_token"]
+print("Owner onboarding smoke passed (claim -> save -> login -> session).")
+PYEOF
+
+echo "--- 8. Stop service with vauxr down ---"
 vauxr down
 STOPPED_OUT="$(vauxr status)"
 echo "$STOPPED_OUT"
 echo "$STOPPED_OUT" | grep -q "Service: stopped (daemon)"
 
-echo "--- 8. Verify install.sh --uninstall removes venv/symlink and preserves config/data ---"
+echo "--- 9. Verify install.sh --uninstall removes venv/symlink and preserves config/data ---"
 UNINSTALL_OUT="$(NO_COLOR=1 sh /installer/install.sh --uninstall)"
 echo "$UNINSTALL_OUT"
 test ! -e "$HOME/.local/bin/vauxr"

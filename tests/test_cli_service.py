@@ -614,5 +614,168 @@ class TestAnsiColorGating(unittest.TestCase):
         self.assertIn(cli.LOGO_LINES[0], color_owner.getvalue())
 
 
+class TestOwnerCommandPathResolution(unittest.TestCase):
+    def test_apply_service_path_defaults_preserves_explicit_overrides(self) -> None:
+        home = Path("/tmp/owner-home")
+
+        empty_env: dict[str, str] = {}
+        paths = service.apply_service_path_defaults(empty_env, home=home)
+        self.assertEqual(empty_env["VAUXR_DATA_DIR"], str(home / ".local" / "share" / "vauxr" / "data"))
+        self.assertEqual(empty_env["VAUXR_CONFIG_DIR"], str(home / ".config" / "vauxr"))
+        self.assertNotIn("VAUXR_CONFIG_FILE", empty_env)
+        self.assertEqual(paths.data_dir, home / ".local" / "share" / "vauxr" / "data")
+
+        explicit_dirs = {
+            "VAUXR_DATA_DIR": "/var/lib/vauxr",
+            "VAUXR_CONFIG_DIR": "/etc/vauxr",
+        }
+        service.apply_service_path_defaults(explicit_dirs, home=home)
+        self.assertEqual(explicit_dirs["VAUXR_DATA_DIR"], "/var/lib/vauxr")
+        self.assertEqual(explicit_dirs["VAUXR_CONFIG_DIR"], "/etc/vauxr")
+        self.assertNotIn("VAUXR_CONFIG_FILE", explicit_dirs)
+
+        explicit_file = {
+            "VAUXR_CONFIG_FILE": "/etc/vauxr/custom.json",
+        }
+        service.apply_service_path_defaults(explicit_file, home=home)
+        self.assertEqual(explicit_file["VAUXR_CONFIG_FILE"], "/etc/vauxr/custom.json")
+        self.assertNotIn("VAUXR_CONFIG_DIR", explicit_file)
+        self.assertEqual(explicit_file["VAUXR_DATA_DIR"], str(home / ".local" / "share" / "vauxr" / "data"))
+
+    def test_owner_claim_uses_service_paths_from_unrelated_cwd(self) -> None:
+        try:
+            import vauxr.auth.cli  # noqa: F401
+        except ImportError:
+            self.skipTest("owner auth dependencies not installed in this Python environment")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            home = root / "home"
+            unrelated_cwd = root / "unrelated-cwd"
+            home.mkdir()
+            unrelated_cwd.mkdir()
+
+            cfg_dir = home / ".config" / "vauxr"
+            cfg_dir.mkdir(parents=True)
+            (cfg_dir / "config.json").write_text(
+                json.dumps({"owner": {"origin": "http://192.0.2.10:8080"}}),
+                encoding="utf-8",
+            )
+            expected_authz = home / ".local" / "share" / "vauxr" / "data" / "authz.json"
+
+            clean_env = {
+                "HOME": str(home),
+                "NO_COLOR": "1",
+            }
+            fake_in = _FakeTTY()
+            fake_out = _FakeTTY()
+            prev_cwd = os.getcwd()
+            try:
+                os.chdir(unrelated_cwd)
+                with (
+                    mock.patch.dict(os.environ, clean_env, clear=True),
+                    mock.patch.object(sys, "stdin", fake_in),
+                    mock.patch.object(sys, "stdout", fake_out),
+                ):
+                    rc = cli.run(["owner", "claim"])
+            finally:
+                os.chdir(prev_cwd)
+
+            self.assertEqual(rc, 0)
+            self.assertTrue(expected_authz.is_file())
+            self.assertFalse((unrelated_cwd / "data" / "authz.json").exists())
+            self.assertFalse((unrelated_cwd / "data").exists())
+            output = fake_out.getvalue()
+            self.assertIn("http://192.0.2.10:8080", output)
+            lines = [line.strip() for line in output.splitlines() if line.strip()]
+            self.assertGreaterEqual(len(lines), 3)
+            self.assertGreaterEqual(len(lines[-1]), 20)
+
+    def test_owner_claim_preserves_explicit_vauxr_env_overrides(self) -> None:
+        try:
+            import vauxr.auth.cli  # noqa: F401
+        except ImportError:
+            self.skipTest("owner auth dependencies not installed in this Python environment")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            home = root / "home"
+            unrelated_cwd = root / "unrelated-cwd"
+            explicit_data = root / "custom-data"
+            explicit_cfg_file = root / "custom-cfg" / "prod.json"
+            home.mkdir()
+            unrelated_cwd.mkdir()
+            explicit_cfg_file.parent.mkdir(parents=True)
+            explicit_cfg_file.write_text(
+                json.dumps({"owner": {"origin": "http://192.0.2.20:8080"}}),
+                encoding="utf-8",
+            )
+
+            env = {
+                "HOME": str(home),
+                "NO_COLOR": "1",
+                "VAUXR_DATA_DIR": str(explicit_data),
+                "VAUXR_CONFIG_FILE": str(explicit_cfg_file),
+            }
+            fake_in = _FakeTTY()
+            fake_out = _FakeTTY()
+            prev_cwd = os.getcwd()
+            try:
+                os.chdir(unrelated_cwd)
+                with (
+                    mock.patch.dict(os.environ, env, clear=True),
+                    mock.patch.object(sys, "stdin", fake_in),
+                    mock.patch.object(sys, "stdout", fake_out),
+                ):
+                    rc = cli.run(["owner", "claim"])
+            finally:
+                os.chdir(prev_cwd)
+
+            self.assertEqual(rc, 0)
+            self.assertTrue((explicit_data / "authz.json").is_file())
+            self.assertFalse((home / ".local" / "share" / "vauxr" / "data" / "authz.json").exists())
+            self.assertFalse((unrelated_cwd / "data" / "authz.json").exists())
+            self.assertIn("http://192.0.2.20:8080", fake_out.getvalue())
+
+    def test_owner_claim_preserves_interactive_tty_security_check(self) -> None:
+        try:
+            import vauxr.auth.cli  # noqa: F401
+        except ImportError:
+            self.skipTest("owner auth dependencies not installed in this Python environment")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            home = root / "home"
+            unrelated_cwd = root / "unrelated-cwd"
+            home.mkdir()
+            unrelated_cwd.mkdir()
+
+            env = {
+                "HOME": str(home),
+                "NO_COLOR": "1",
+            }
+            non_tty_in = io.StringIO()
+            non_tty_out = io.StringIO()
+            non_tty_err = io.StringIO()
+            prev_cwd = os.getcwd()
+            try:
+                os.chdir(unrelated_cwd)
+                with (
+                    mock.patch.dict(os.environ, env, clear=True),
+                    mock.patch.object(sys, "stdin", non_tty_in),
+                    mock.patch.object(sys, "stdout", non_tty_out),
+                    mock.patch.object(sys, "stderr", non_tty_err),
+                    self.assertRaises(SystemExit) as exc,
+                ):
+                    cli.run(["owner", "claim"])
+            finally:
+                os.chdir(prev_cwd)
+
+            self.assertEqual(exc.exception.code, 2)
+            self.assertIn("interactive private terminal", non_tty_err.getvalue())
+            self.assertFalse((home / ".local" / "share" / "vauxr" / "data" / "authz.json").exists())
+            self.assertFalse((unrelated_cwd / "data" / "authz.json").exists())
+
+
 if __name__ == "__main__":
     unittest.main()
