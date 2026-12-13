@@ -343,14 +343,14 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
-      checks: read
+      actions: read
     steps:
       - name: Checkout full history
         uses: actions/checkout@v6
         with:
           fetch-depth: 0
 
-      - name: Verify release commit is on main and all required CI checks passed
+      - name: Verify release commit is on main and publish.yml push CI passed
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -360,37 +360,27 @@ jobs:
             exit 1
           fi
 
-          CHECKS_NDJSON=$(gh api --paginate \
-            "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/check-runs?per_page=100" \
-            --jq '.check_runs[] | {name, status, conclusion}')
+          RUNS_NDJSON=$(gh api --paginate \
+            "repos/$GITHUB_REPOSITORY/actions/workflows/publish.yml/runs?head_sha=$GITHUB_SHA&branch=main&event=push&status=completed&per_page=100" \
+            --jq '.workflow_runs[] | {id, status, conclusion}')
 
-          CHECKS_NDJSON="$CHECKS_NDJSON" python3 - <<'PY'
+          RUNS_NDJSON="$RUNS_NDJSON" python3 - <<'PY'
           import json
           import os
           import sys
 
-          required = [
-              "DESIGN.md lint",
-              "Management design finish gate",
-              "Unit tests (pytest)",
-              "E2E UI smoke (Playwright)",
-          ]
-          runs = [json.loads(line) for line in os.environ["CHECKS_NDJSON"].splitlines() if line.strip()]
-          failures = []
-          for name in required:
-              matching = [r for r in runs if r.get("name") == name]
-              if any(r.get("status") == "completed" and r.get("conclusion") == "success" for r in matching):
-                  continue
-              if not matching:
-                  failures.append(f"{name}: missing")
-              else:
-                  states = ", ".join(f"{r.get('status')}/{r.get('conclusion')}" for r in matching)
-                  failures.append(f"{name}: not passing ({states})")
+          runs = [json.loads(line) for line in os.environ["RUNS_NDJSON"].splitlines() if line.strip()]
+          passing = [r for r in runs if r.get("status") == "completed" and r.get("conclusion") == "success"]
+          if passing:
+              print(f"Verified publish.yml push CI succeeded on main for {os.environ['GITHUB_SHA']} (run id {passing[0].get('id')}).")
+              sys.exit(0)
 
-          if failures:
-              print("::error::Release CI verification failed: " + "; ".join(failures), file=sys.stderr)
-              sys.exit(1)
-          print(f"Verified all {len(required)} required CI check-runs succeeded on {os.environ['GITHUB_SHA']}.")
+          if not runs:
+              print(f"::error::No completed publish.yml push workflow runs found on main for {os.environ['GITHUB_SHA']}.", file=sys.stderr)
+          else:
+              found = ", ".join(f"id={r.get('id')} conclusion={r.get('conclusion')}" for r in runs)
+              print(f"::error::No successful publish.yml push workflow run on main for {os.environ['GITHUB_SHA']} (found: {found}).", file=sys.stderr)
+          sys.exit(1)
           PY
 
   # Automatic releases verify existing green CI; manual publishing runs just the selected job.
