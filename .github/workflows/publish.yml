@@ -9,7 +9,6 @@ on:
   # every PR commit (a branch that's both in this filter and an open PR fires both).
   push:
     branches: [main, develop]
-    tags: ["20*"]
   pull_request:
   release:
     types: [published]
@@ -333,10 +332,10 @@ jobs:
             ${{ steps.image.outputs.name }}:${{ github.event.release.tag_name }}
             ${{ steps.image.outputs.name }}:latest
 
-  # On release published or CalVer tags (20*): build bundled wheel + sdist and publish to PyPI via OIDC Trusted Publishing
+  # On release published only: build bundled wheel + sdist and publish to PyPI via OIDC Trusted Publishing
   publish-pypi:
-    name: Publish package to PyPI (release or CalVer tag)
-    if: github.event_name == 'release' || (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/20'))
+    name: Publish package to PyPI (release only)
+    if: github.event_name == 'release'
     needs: [pytest, e2e, design-lint, design-check]
     runs-on: ubuntu-latest
     environment: pypi
@@ -367,7 +366,7 @@ jobs:
 
       - name: Build wheel and sdist
         env:
-          RELEASE_TAG: ${{ github.event.release.tag_name || github.ref_name }}
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
         run: |
           python -m pip install --upgrade pip build hatchling
           python - <<'PY'
