@@ -1,6 +1,5 @@
 import type { AudioAdapter, WebAudioAdapter } from "@vauxr/sdk";
 import { synthesizeCue } from "../audio/audioCues";
-import { STARTUP_CHIME_RATE, startupChimeSamples } from "../audio/startupChime";
 
 const BOOT_LEAD_SECONDS = .04;
 const BOOT_RESUME_TIMEOUT_MS = 250;
@@ -41,15 +40,27 @@ export function withSoundEffects(audio: AudioAdapter, enabled: () => boolean): A
     : undefined;
   let bootCtx: AudioContext | undefined;
   let bootBuffer: AudioBuffer | undefined;
+  let bootBufferPromise: Promise<AudioBuffer> | undefined;
 
-  const getBootBuffer = (context: AudioContext) => {
-    if (!bootBuffer || bootCtx !== context) {
-      const pcm = startupChimeSamples();
-      bootBuffer = context.createBuffer(1, pcm.length, STARTUP_CHIME_RATE);
-      bootBuffer.copyToChannel(pcm, 0);
+  const getBootBuffer = async (context: AudioContext): Promise<AudioBuffer> => {
+    if (bootBuffer && bootCtx === context) return bootBuffer;
+    if (!bootBufferPromise || bootCtx !== context) {
       bootCtx = context;
+      bootBuffer = undefined;
+      bootBufferPromise = import("../audio/startupChime")
+        .then(({ STARTUP_CHIME_RATE, startupChimeSamples }) => {
+          const pcm = startupChimeSamples();
+          const buffer = context.createBuffer(1, pcm.length, STARTUP_CHIME_RATE);
+          buffer.copyToChannel(pcm, 0);
+          if (bootCtx === context) bootBuffer = buffer;
+          return buffer;
+        })
+        .catch(err => {
+          if (bootCtx === context) bootBufferPromise = undefined;
+          throw err;
+        });
     }
-    return bootBuffer;
+    return bootBufferPromise;
   };
 
   const scheduleStartupChime = async (canPlay: () => boolean): Promise<number | null> => {
@@ -60,7 +71,7 @@ export function withSoundEffects(audio: AudioAdapter, enabled: () => boolean): A
     if (!allowed()) return null;
     const session = playbackSession();
     const { context, gain } = session;
-    const buffer = getBootBuffer(context);
+    const bufferPromise = getBootBuffer(context);
     if (context.state !== "running") {
       // Autoplay can leave resume() unresolved. Never replay a stale boot cue
       // when a later user gesture finally unlocks the context.
@@ -72,6 +83,7 @@ export function withSoundEffects(audio: AudioAdapter, enabled: () => boolean): A
         ]);
       } finally { clearTimeout(deadline); }
     }
+    const buffer = await bufferPromise;
     if (!session.isCurrent() || context.state !== "running" || !allowed()) return null;
     const start = context.currentTime + BOOT_LEAD_SECONDS;
     const now = performance.now();
@@ -91,7 +103,7 @@ export function withSoundEffects(audio: AudioAdapter, enabled: () => boolean): A
       const activeKind = enabled() ? kind : undefined;
       audio.preparePlayback(activeKind);
       if (activeKind === "boot" && playbackSession) {
-        getBootBuffer(playbackSession().context);
+        void getBootBuffer(playbackSession().context).catch(() => {});
       }
     },
     cue: kind => {
