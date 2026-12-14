@@ -1,9 +1,9 @@
 """3-zone confidence human identification and per-device sticky state.
 
 3-zone confidence rules (calibrated for WeSpeaker ResNet34-LM over WebRTC Opus):
-  - confidence >= 0.52 on >= 1.0s speech (and runner-up margin >= 0.08 when 2+ humans
+  - confidence >= 0.45 on >= 1.0s speech (and runner-up margin >= 0.10 when 2+ humans
     are enrolled) -> latch human
-  - duration < 1.0s, 0.35 <= confidence < 0.52, or ambiguous runner-up margin ->
+  - duration < 1.0s, 0.35 <= confidence < 0.45, or ambiguous runner-up margin ->
     hold active sticky human mid-conversation, or "unknown" on cold wake
   - confidence < 0.35 on >= 2.0s speech -> "unknown" (clears latched human)
   - sticky state expires after 180s (3 minutes) since last heard, or immediately on
@@ -32,12 +32,12 @@ from vauxr.humans.embedder import (
 
 log = logging.getLogger("vauxr.humans.identifier")
 
-LATCH_CONFIDENCE = 0.52
+LATCH_CONFIDENCE = 0.45
 HOLD_CONFIDENCE = 0.35
-MIN_RUNNER_UP_MARGIN = 0.08
+MIN_RUNNER_UP_MARGIN = 0.10
 MIN_LATCH_DURATION_S = 1.0
 MIN_REJECT_DURATION_S = 2.0
-MAX_TAP_DURATION_S = 3.0
+MAX_TAP_DURATION_S = 6.0
 STICKY_WINDOW_S = 180.0
 
 _LEADING_SILENCE_RMS = 200.0
@@ -227,7 +227,7 @@ class HumanIdentifier:
         *,
         cold_wake: bool = False,
     ) -> IdentificationResult:
-        """Identify human from up to 3s of contiguous PCM16 speech and update sticky state."""
+        """Identify human from up to MAX_TAP_DURATION_S (6s) of contiguous PCM16 speech and update sticky state."""
         enrolled = [h for h in human_store.get_all() if h.has_voiceprint]
         if not enrolled:
             log.info(
@@ -374,7 +374,7 @@ class HumanIdentifier:
                     active_humans=self._ordered_active(state),
                 )
 
-            # Zone 2: Short clip (< 1.0s), medium confidence (0.35-0.52), ambiguous
+            # Zone 2: Short clip (< 1.0s), medium confidence (0.35-0.45), ambiguous
             # runner-up margin, or low confidence on < 2.0s -> hold active sticky
             # human mid-conversation, or unknown on cold wake.
             if not cold_wake and state.current_human is not None:
