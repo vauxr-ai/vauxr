@@ -910,9 +910,15 @@ test("local sound effects stay off across reload without muting Pipeline voice",
     if (!compact && await expand.isVisible()) await expand.click();
     const [face, mic, note] = await Promise.all([wheel.boundingBox(),mute.boundingBox(),enable.boundingBox()]);
     expect(mic).toMatchObject({width:44,height:44});
-    expect(note).toMatchObject({width:44,height:44,y:mic!.y});
-    expect(mic!.y).toBeGreaterThanOrEqual(face!.y+face!.height);
-    expect(note!.x).toBeGreaterThan(mic!.x);
+    if (compact) {
+      expect(note).toMatchObject({width:44,height:44,y:mic!.y});
+      expect(mic!.y).toBeGreaterThanOrEqual(face!.y+face!.height);
+      expect(note!.x).toBeGreaterThan(mic!.x);
+    } else {
+      expect(note).toMatchObject({width:44,height:44,x:mic!.x});
+      expect(mic!.x).toBeGreaterThanOrEqual(face!.x+face!.width);
+      expect(note!.y).toBeGreaterThan(mic!.y);
+    }
   }
   await page.getByRole("button",{name:"Expand Voice Assistant"}).click();
   await ready.dblclick();

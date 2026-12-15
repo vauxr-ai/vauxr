@@ -54,7 +54,7 @@ for (const width of [375, 390, 1366]) for (const theme of ["light", "dark"]) {
     await expect(assistant.getByRole("heading")).toHaveCount(0);
     await expect(assistant.getByRole("combobox", {name:"Conversation agent"})).toHaveCount(0);
     await expect(assistant.getByText("Chat", { exact: true })).toBeHidden();
-    await expect(assistant.getByRole("button")).toHaveCount(4);
+    await expect(assistant.getByRole("button")).toHaveCount(5);
     await expect(assistant.getByRole("switch")).toHaveCount(1);
     await expect(assistant.getByRole("switch", { name: "Power", checked: true })).toBeVisible();
     const mic = assistant.getByRole("button", { name: "Mute microphone", pressed: false });
