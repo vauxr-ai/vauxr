@@ -11,7 +11,6 @@ interface Props {
   closeRef?: RefObject<HTMLButtonElement>;
   avatar?: {url?: string; revision?: string};
   human?: IdentifiedHuman | null;
-  state: string;
   connection: ReactNode | ((powerSlot: HTMLDivElement | null) => ReactNode);
   children: ReactNode;
   log?: ReactNode;
@@ -27,7 +26,6 @@ export default function Assistant({
   closeRef,
   avatar,
   human,
-  state,
   connection,
   children,
   log,
@@ -166,7 +164,6 @@ export default function Assistant({
                 <span className="assistant-human-placeholder" aria-hidden="true" />
               )}
             </div>
-            <p role="status" className="voice-status-line" title={state}>{state}</p>
           </div>
         )}
         <div className="assistant-header-actions">

@@ -852,6 +852,7 @@ function OwnerApp() {
       // Reserve the red scan for connecting the device socket, not a media peer.
       : rtcStarting ? (capturing ? VauxrState.LISTENING : VauxrState.IDLE)
       : (liveState === "stopped" || liveState === "standby") && acceptPush.current ? VauxrState.ANNOUNCING
+      : liveState === "standby" ? VauxrState.STANDBY
       : liveState !== "stopped" ? client.state
           : pipelineTurn && followUpListening && ws.state === "connected" ? VauxrState.FOLLOW_UP
             : pipelineTurn && ws.state === "speaking" ? VauxrState.SPEAKING
@@ -965,7 +966,6 @@ function OwnerApp() {
           route={route.name}
           avatar={route.id ? {url: route.avatar_url, revision: route.avatar_revision} : undefined}
           human={identifiedHuman}
-          state={chatOnly ? "Chat-only · Voice unavailable" : voiceStatus}
           connection={powerSlot => (
             <ConfigPanel
               powerSlot={powerSlot}
@@ -1061,6 +1061,7 @@ function OwnerApp() {
               usesRtc ? realtime.state !== "stopped" && realtime.state !== "standby" : talking
             }
             playbackOnly={usesRtc && realtime.state === "playback"}
+            receiveOnly={usesRtc && realtime.receiveOnly}
             rtcStarting={rtcStarting}
             microphonePending={rtcStarting && liveState === "mic-permission"}
             followUpListening={followUpListening}

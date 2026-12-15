@@ -1,3 +1,4 @@
+import { VauxrState } from "@vauxr/sdk";
 import { fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import TalkPanel from "./TalkPanel";
@@ -64,16 +65,56 @@ describe("TalkPanel", () => {
     ).not.toBeInTheDocument();
   });
 
-  it("highlights the active talk mode and switches when clicked", async () => {
+  it("removes the segmented Interaction row", () => {
+    renderPanel();
+    expect(screen.queryByRole("radiogroup", { name: "Interaction" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("radio", { name: "Push-to-Talk" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("radio", { name: "Hands-Free" })).not.toBeInTheDocument();
+  });
+
+  it("renders Mic Mute, Sounds Mute, and Hands-Free toggle in the right-side rail", async () => {
     const user = userEvent.setup();
-    const handlers = renderPanel();
+    const handlers = renderPanel({
+      emulator: true,
+      voice: { transport: "websocket", mode: "pipeline", interaction: "hold" },
+    });
 
-    const radios = screen.getByRole("radiogroup", { name: "Interaction" }).querySelectorAll("button");
-    expect(radios[0]).toHaveAttribute("aria-checked", "true");
-    expect(radios[1]).toHaveAttribute("aria-checked", "false");
+    const rail = screen.getByRole("group", { name: "Voice Assistant controls" });
+    const buttons = rail.querySelectorAll("button");
+    expect(buttons).toHaveLength(3);
+    expect(screen.getByRole("button", { name: "Mute microphone" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Disable sound effects" })).toBeInTheDocument();
 
-    await user.click(radios[1]);
+    const handsFree = screen.getByRole("button", { name: "Hands-Free" });
+    expect(handsFree).toBeEnabled();
+    expect(handsFree).toHaveAttribute("aria-pressed", "false");
+
+    await user.click(handsFree);
     expect(handlers.onVoiceChange).toHaveBeenCalledWith({ interaction: "toggle" });
+  });
+
+  it("toggles Hands-Free to Push-to-Talk on WebSocket Pipeline and disables it on WebRTC", async () => {
+    const user = userEvent.setup();
+    const handlers = renderPanel({
+      emulator: true,
+      voice: { transport: "websocket", mode: "pipeline", interaction: "toggle" },
+    });
+
+    const handsFree = screen.getByRole("button", { name: "Hands-Free" });
+    expect(handsFree).toBeEnabled();
+    expect(handsFree).toHaveAttribute("aria-pressed", "true");
+    await user.click(handsFree);
+    expect(handlers.onVoiceChange).toHaveBeenCalledWith({ interaction: "hold" });
+
+    renderPanel({
+      emulator: true,
+      voice: { transport: "webrtc", mode: "pipeline", interaction: "hold" },
+    });
+    const rtcButtons = screen.getAllByRole("button", { name: "Hands-Free" });
+    const rtcHandsFree = rtcButtons[rtcButtons.length - 1];
+    expect(rtcHandsFree).toBeDisabled();
+    expect(rtcHandsFree).toHaveAttribute("aria-pressed", "true");
+    expect(rtcHandsFree).toHaveAttribute("title", expect.stringMatching(/WebRTC uses Hands-Free/i));
   });
 
   it("renders the latency value when available", () => {
@@ -94,6 +135,57 @@ describe("TalkPanel", () => {
     const handlers = renderPanel({ outputMuted: false });
     await user.click(screen.getByRole("button", { name: /mute output/i }));
     expect(handlers.onToggleMute).toHaveBeenCalledTimes(1);
+  });
+
+  it("renders a single consolidated status message below the puck across states", () => {
+    const cases: Array<[Partial<React.ComponentProps<typeof TalkPanel>>, string]> = [
+      [{ deviceState: VauxrState.DISCONNECTED, isConnected: false }, "Powered off"],
+      [{ deviceState: VauxrState.IDLE, outputMuted: true }, "Ready"],
+      [{ deviceState: VauxrState.IDLE, micMuted: true }, "Ready · Mic muted"],
+      [{ deviceState: VauxrState.LISTENING, outputMuted: true }, "Listening · Output muted"],
+      [
+        { deviceState: VauxrState.LISTENING, voice: { transport: "webrtc", mode: "live", interaction: "toggle" } },
+        "Live listening",
+      ],
+      [
+        { deviceState: VauxrState.LISTENING, rtcStarting: true, voice: { transport: "webrtc", mode: "live", interaction: "toggle" } },
+        "You can start speaking",
+      ],
+      [{ deviceState: VauxrState.SPEAKING, playbackOnly: true }, "Live reply · Mic off"],
+      [{ deviceState: VauxrState.IDLE, rtcStarting: true, receiveOnly: true }, "Preparing reply · Mic off"],
+      [{ deviceState: VauxrState.STANDBY }, "Standby · voice input paused"],
+      [{ deviceState: VauxrState.ERROR }, "Voice needs attention"],
+    ];
+
+    for (const [overrides, expected] of cases) {
+      const { unmount } = render(
+        <TalkPanel
+          emulator
+          connectionState="connected"
+          isConnected
+          micUnavailable={false}
+          talking={false}
+          followUpListening={false}
+          inputLevel={0}
+          outputVolume={0.5}
+          outputMuted={false}
+          voice={{ transport: "websocket", mode: "pipeline", interaction: "hold" }}
+          latencyMs={null}
+          onTalkStart={vi.fn()}
+          onTalkEnd={vi.fn()}
+          onSetVolume={vi.fn()}
+          onToggleMute={vi.fn()}
+          onVoiceChange={vi.fn()}
+          onInterrupt={vi.fn()}
+          {...overrides}
+        />,
+      );
+      const statuses = screen.getAllByRole("status");
+      expect(statuses).toHaveLength(1);
+      expect(statuses[0]).toHaveClass("emulator-state", "voice-status-line");
+      expect(statuses[0]).toHaveTextContent(expected);
+      unmount();
+    }
   });
 });
 

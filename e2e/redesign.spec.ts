@@ -47,10 +47,9 @@ test("B2 keeps administration independent, browser ownership stable, and microph
     .getByRole("switch", { name: "Power", checked: false })
     .click();
   const talk = page.getByRole("complementary", { name: "Talk panel" });
-  await expect(
-    talk.getByRole("radio", { name: "Push-to-Talk" }),
-  ).toBeEnabled();
-  await talk.getByRole("radio", { name: "Push-to-Talk" }).click();
+  const handsFree = talk.getByRole("button", { name: "Hands-Free" });
+  await expect(handsFree).toBeEnabled();
+  if ((await handsFree.getAttribute("aria-pressed")) === "true") await handsFree.click();
   expect(sockets).toBe(1);
   expect(await page.evaluate(() => (window as any).micCalls)).toBe(0);
   for (const name of ["Devices", "Settings", "Agents"]) {
@@ -420,16 +419,15 @@ test("collapsed voice dock reports pending transport and explicit cancellation",
   await page
     .getByRole("switch", { name: "Power", checked: false })
     .click();
-  await expect(page.locator(".assistant-header [role=status]")).toHaveText(
-    "Connecting · Mic off",
-  );
+  await expect(page.locator(".assistant-header [role=status]")).toHaveCount(0);
+  await expect(page.locator(".emulator-state")).toHaveText("Starting");
   await closeAgentDetail(page);
   await page.getByRole("button", { name: "Collapse Voice Assistant" }).click();
   await expect(
     page.getByRole("switch", { name: "Power", checked: true }),
   ).toHaveAccessibleDescription("Starting; switch off to cancel");
   connection.send(JSON.stringify({ type: "hello" }));
-  await expect(page.locator(".assistant-header [role=status]")).toHaveCount(0);
+  await expect(page.locator(".emulator-state")).toBeHidden();
   await expect(
     page.getByRole("button", { name: "Action: Wake device" }),
   ).toBeEnabled();

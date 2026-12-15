@@ -32,6 +32,7 @@ interface Props extends EmulatorWakeProps {
   micUnavailable: boolean;
   talking: boolean;
   playbackOnly?: boolean;
+  receiveOnly?: boolean;
   microphonePending?: boolean;
   rtcStarting?: boolean;
   followUpListening: boolean;
@@ -121,8 +122,20 @@ export default function TalkPanel(props: Props) {
         pushToTalk={hold}
         cancelable={talking && !hold && props.deviceState !== VauxrState.STANDBY}
         micMuted={!!props.micMuted}
+        outputMuted={outputMuted}
+        playbackOnly={props.playbackOnly}
+        receiveOnly={props.receiveOnly}
         soundEffects={props.soundEffects ?? true}
+        handsFreeDisabled={settingsDisabled || voice.transport === "webrtc"}
+        handsFreeTitle={
+          voice.transport === "webrtc"
+            ? "Hands-Free (WebRTC uses Hands-Free)"
+            : !hold
+              ? "Hands-Free active — switch to Push-to-Talk"
+              : "Push-to-Talk active — switch to Hands-Free"
+        }
         onSoundEffects={props.onSoundEffects ?? (() => {})}
+        onToggleHandsFree={() => onVoiceChange({ interaction: hold ? "toggle" : "hold" })}
         wakePack={props.wakePack}
         onAction={props.onAction ?? onTalkStart}
         onActionPress={props.onActionPress}
@@ -185,12 +198,6 @@ export default function TalkPanel(props: Props) {
               select: () => onVoiceChange({ mode: "pipeline" }) },
             { label: "Live", checked: live, disabled: modeUnavailable("live"),
               select: () => onVoiceChange({ mode: "live" }) },
-          ]} disabled={settingsDisabled} />
-          <VoiceChoice label="Interaction" choices={[
-            { label: "Push-to-Talk", checked: hold, disabled: voice.transport === "webrtc",
-              select: () => onVoiceChange({ interaction: "hold" }) },
-            { label: "Hands-Free", checked: !hold,
-              select: () => onVoiceChange({ interaction: "toggle" }) },
           ]} disabled={settingsDisabled} />
         </div>
 

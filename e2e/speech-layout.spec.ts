@@ -173,7 +173,7 @@ for (const width of [375, 390]) {
         .getByRole("switch", { name: "Power", checked: false })
         .click();
       await expect(
-        page.getByRole("radio", { name: "Push-to-Talk" }),
+        page.getByRole("button", { name: "Hands-Free" }),
       ).toBeEnabled();
       await page
         .getByRole("button", { name: "Collapse Voice Assistant" })
