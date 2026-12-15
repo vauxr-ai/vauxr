@@ -1158,18 +1158,26 @@ dialog.modal.agent-diagnostics-modal[open] { height:min(720px,calc(100dvh - 24px
 }
 .agent-create-modal .modal-heading { padding:16px; }
 .agent-create-modal .modal-body { padding:16px; gap:12px; overflow:visible; }
-.agent-create-modal .agent-type-choices { grid-template-columns:repeat(3,minmax(0,1fr)); gap:8px; }
-.agent-create-modal .agent-type-choice { min-height:132px; padding:12px 6px; gap:8px; }
-.agent-create-modal .agent-type-art { width:56px; height:56px; }
-.agent-create-modal .agent-type-choice strong { font-size:13px; }
+.agent-create-modal .agent-type-choices { grid-template-columns:repeat(auto-fit,minmax(120px,1fr)); gap:8px; }
+.agent-create-modal .agent-type-choice { min-height:116px; padding:10px 6px; gap:6px; }
+.agent-create-modal .agent-type-art { width:48px; height:48px; }
+.agent-create-modal .agent-type-choice strong { font-size:13px; line-height:1.2; }
 .agent-create-modal .agent-type-choice small { font-size:11px; }
-.agent-create-modal .is-connecting .agent-type-choice { min-height:90px; padding:8px 4px; gap:4px; }
-.agent-create-modal .is-connecting .agent-type-art { width:32px; height:32px; }
+.agent-create-modal .is-connecting { grid-template-columns:repeat(auto-fit,minmax(80px,1fr)); }
+.agent-create-modal .is-connecting .agent-type-choice { min-height:76px; padding:6px 4px; gap:4px; }
+.agent-create-modal .is-connecting .agent-type-art { width:28px; height:28px; }
+.agent-create-modal .is-connecting .agent-type-choice strong { font-size:12px; }
 .agent-create-modal .modal-body > p,.agent-create-modal .modal-body > section { font-size:13px; line-height:1.4; }
 .agent-create-modal .modal-body form { gap:10px; }
 @media(max-width:600px) {
  .agent-create-modal .agent-type-choices:not(.is-connecting) { grid-template-columns:repeat(2,minmax(0,1fr)); }
- .agent-create-modal .agent-type-choice { min-height:120px; }
+ .agent-create-modal .agent-type-choice { min-height:104px; padding:8px 6px; gap:4px; }
+ .agent-create-modal .agent-type-art { width:40px; height:40px; }
+ .agent-create-modal .is-connecting { grid-template-columns:repeat(4,minmax(0,1fr)); gap:4px; }
+ .agent-create-modal .is-connecting .agent-type-choice { min-height:68px; padding:6px 2px; gap:2px; }
+ .agent-create-modal .is-connecting .agent-type-art { width:24px; height:24px; }
+ .agent-create-modal .is-connecting .agent-type-choice strong { font-size:11px; line-height:1.15; }
+ .agent-create-modal .is-connecting .agent-type-choice small { display:none; }
  .agent-create-modal .modal-body { gap:10px; padding:12px; }
  .agent-create-modal .modal-body > section { font-size:12px; }
 }
@@ -1238,7 +1246,7 @@ dialog.modal.browser-connection-modal[open] { width:min(520px,calc(100% - 32px))
 
 .agent-guide-link { font-size:13px; line-height:1.4; }
 .agent-create-modal:has(.is-connecting) .modal-body { gap:6px; }
-.agent-create-modal .is-connecting .agent-type-choice { min-height:80px; }
+.agent-create-modal .is-connecting .agent-type-choice { min-height:72px; }
 
 .telemetry-settings { min-width: 0; }
 .telemetry-actions { display: flex; flex-wrap: wrap; gap: 12px; }
