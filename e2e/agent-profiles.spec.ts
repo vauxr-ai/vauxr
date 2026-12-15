@@ -47,7 +47,7 @@ for (const width of [390, 1366]) test(`saved profile drives registered runtime a
     await expect(page.locator(".agent-list .pill").getByText("Default", { exact: true })).toHaveCount(1);
     await expect(page.getByRole("button", { name: "Default", exact: true })).toHaveCount(0);
     await page.getByRole("button", { name: "+ Add Agent", exact: true }).click();
-    await expect(page.getByRole("group",{name:"Agent type"}).getByRole("button")).toHaveCount(3);
+    await expect(page.getByRole("group",{name:"Agent type"}).getByRole("button")).toHaveCount(4);
     await page.getByRole("button",{name:"Choose Household assistant",exact:true}).click();
     await page.getByLabel("Agent name", { exact: true }).fill("Profile household");
     await page.getByRole("button", { name: "Create agent", exact: true }).click();
