@@ -1,11 +1,11 @@
-"""Queue and stream spoken announcements on connected devices."""
+"""Queue and stream spoken announcements and proactive speech on connected devices."""
 
 from __future__ import annotations
 
 import asyncio
 import logging
 from collections import deque
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from contextlib import aclosing
 from dataclasses import dataclass, field
 from enum import Enum
@@ -41,9 +41,27 @@ class AnnouncementResult(Enum):
 
 
 @dataclass
+class SpeechItem:
+    """One queued 0x03 push-audio or proactive speech entry."""
+
+    play: Callable[[registry.DeviceEntry], Awaitable[str]]
+    owner: object | None = None
+    group: object | None = None
+    deadline: float | None = None
+    check: Callable[[registry.DeviceEntry, float], tuple[str, str] | None] | None = None
+    on_wait: Callable[[registry.ConnectionState], Awaitable[None]] | None = None
+    on_done: Callable[[str, str], Awaitable[None]] | None = None
+
+
+@dataclass
 class _AnnouncementQueue:
     device: registry.DeviceEntry
-    waiting: deque[str] = field(default_factory=deque)
+    waiting: deque[SpeechItem] = field(default_factory=deque)
+    active: SpeechItem | None = None
+    active_task: asyncio.Task[str] | None = None
+    task: asyncio.Task[None] | None = None
+    disconnected: bool = False
+    wakeup: asyncio.Event = field(default_factory=asyncio.Event)
 
     def matches(self, live: registry.DeviceEntry | None) -> bool:
         # Voice starts can republish the entry on the same authenticated socket.
@@ -52,31 +70,66 @@ class _AnnouncementQueue:
                 and live.state != "offline")
 
 
-
 _announcement_queues: dict[str, _AnnouncementQueue] = {}
 _announcement_workers: set[asyncio.Task[None]] = set()
 
 
-def _can_announce(device: registry.DeviceEntry, agent_server: AgentServer | None) -> bool:
+def _can_announce(device: registry.DeviceEntry) -> bool:
     from vauxr.realtime.session import get_manager
 
-    # The Agent owns a held follow-up before it takes the device's playback slot.
-    # Checking only the registry's state could steal its first idle window.
-    followups = getattr(agent_server, "_followups", None)
-    if followups is not None and device.id in followups._tasks:
-        return False
     manager = get_manager()
     return (device.state == "idle" and device.abort_event is None
             and device.id not in manager.followup_wakes and manager.followup_state(device) == "idle")
 
 
+def can_play_immediately(device: registry.DeviceEntry) -> bool:
+    """Return True if device is idle and has no active or queued push audio."""
+    queue = _announcement_queues.get(device.id)
+    if queue is not None and not queue.disconnected and queue.matches(device):
+        if queue.active is not None or queue.waiting:
+            return False
+    return _can_announce(device)
+
+
+def enqueue_speech(
+    device: registry.DeviceEntry,
+    item: SpeechItem,
+    *,
+    limit: int = ANNOUNCEMENT_LIMIT,
+) -> AnnouncementResult:
+    """Reserve a slot on the device single FIFO queue and start its drain worker."""
+    if registry.get(device.id) is not device or device.ws.closed or device.state == "offline":
+        return AnnouncementResult.OFFLINE
+
+    queue = _announcement_queues.get(device.id)
+    if queue is not None and (queue.disconnected or not queue.matches(device)):
+        queue.disconnected = True
+        queue.wakeup.set()
+        queue = None
+
+    if queue is not None and len(queue.waiting) >= limit:
+        return AnnouncementResult.FULL
+
+    if queue is None:
+        queue = _AnnouncementQueue(device=device)
+        _announcement_queues[device.id] = queue
+        task = asyncio.create_task(_drain_announcements(queue))
+        queue.task = task
+        _announcement_workers.add(task)
+        task.add_done_callback(_announcement_workers.discard)
+
+    queue.waiting.append(item)
+    queue.wakeup.set()
+    return AnnouncementResult.QUEUED
+
+
 async def submit_announcement(
-    device: registry.DeviceEntry, text: str, agent_server: AgentServer | None,
+    device: registry.DeviceEntry, text: str, agent_server: AgentServer | None = None,
 ) -> AnnouncementResult:
     """Stream on an idle device or enqueue without waiting for the current turn."""
     from vauxr.speech.store import get_store
 
-    queue = _announcement_queues.get(device.id)
+    _ = agent_server
     if registry.get(device.id) is not device or device.ws.closed or device.state == "offline":
         return AnnouncementResult.OFFLINE
     if get_store().chat_only(device.id):
@@ -84,21 +137,61 @@ async def submit_announcement(
                                     "message": get_store().no_voice_message()})
         return AnnouncementResult.UNAVAILABLE
 
-    if queue is not None and not queue.matches(device):
-        queue = None
-    if (queue is None or not queue.waiting) and _can_announce(device, agent_server):
+    if can_play_immediately(device):
         return await _play_announcement(device, text)
 
+    async def play_item(live: registry.DeviceEntry) -> str:
+        return (await _play_announcement(live, text)).value
+
+    def check_item(live: registry.DeviceEntry, _now: float) -> tuple[str, str] | None:
+        if get_store().chat_only(live.id):
+            return ("unavailable", "chat_only")
+        return None
+
+    return enqueue_speech(
+        device,
+        SpeechItem(play=play_item, check=check_item),
+        limit=ANNOUNCEMENT_LIMIT,
+    )
+
+
+def disconnect_device(device_id: str, ws: object | None = None) -> None:
+    """Cancel queued speech for a disconnected device socket."""
+    queue = _announcement_queues.get(device_id)
     if queue is None:
-        queue = _AnnouncementQueue(device)
-        _announcement_queues[device.id] = queue
-        task = asyncio.create_task(_drain_announcements(queue, agent_server))
-        _announcement_workers.add(task)
-        task.add_done_callback(_announcement_workers.discard)
-    if len(queue.waiting) >= ANNOUNCEMENT_LIMIT:
-        return AnnouncementResult.FULL
-    queue.waiting.append(text)
-    return AnnouncementResult.QUEUED
+        return
+    if ws is not None and queue.device.ws is not ws:
+        return
+    queue.disconnected = True
+    queue.wakeup.set()
+
+
+def disconnect_owner(owner: object) -> None:
+    """Drop queued/active speech belonging to a disconnected owner (e.g. agent WS)."""
+    for queue in list(_announcement_queues.values()):
+        queue.waiting = deque(item for item in queue.waiting if item.owner is not owner)
+        if queue.active is not None and queue.active.owner is owner:
+            if queue.active_task is not None and not queue.active_task.done():
+                queue.active_task.cancel()
+        queue.wakeup.set()
+
+
+async def close_group(group: object) -> None:
+    """Cancel and await cleanup of all queued/active speech belonging to group."""
+    tasks_to_await: list[asyncio.Task[None]] = []
+    for queue in list(_announcement_queues.values()):
+        queue.waiting = deque(item for item in queue.waiting if item.group is not group)
+        active_owned = queue.active is not None and queue.active.group is group
+        if active_owned and queue.active_task is not None and not queue.active_task.done():
+            queue.active_task.cancel()
+        if not queue.waiting and (queue.active is None or active_owned):
+            if queue.task is not None and not queue.task.done():
+                queue.task.cancel()
+                tasks_to_await.append(queue.task)
+        else:
+            queue.wakeup.set()
+    if tasks_to_await:
+        await asyncio.gather(*tasks_to_await, return_exceptions=True)
 
 
 async def shutdown() -> None:
@@ -112,32 +205,114 @@ async def shutdown() -> None:
         await asyncio.gather(*tasks, return_exceptions=True)
 
 
-async def _drain_announcements(queue: _AnnouncementQueue, agent_server: AgentServer | None) -> None:
-    from vauxr.speech.store import get_store
+async def _cancel_remaining(queue: _AnnouncementQueue, reason: str) -> None:
+    while queue.waiting:
+        item = queue.waiting.popleft()
+        if item.on_done is not None:
+            await item.on_done("cancelled", reason)
+
+
+async def _drain_announcements(queue: _AnnouncementQueue) -> None:
+    from vauxr.realtime.session import get_manager
 
     device_id = queue.device.id
+    manager = get_manager()
+    loop = asyncio.get_running_loop()
     with registry.watch_state(device_id) as state_changed:
         try:
-            while (device := registry.get(device_id)) is not None and queue.matches(device):
-                if not queue.waiting or get_store().chat_only(device_id):
+            while True:
+                if not queue.waiting:
                     return
-                if _can_announce(device, agent_server):
-                    text = queue.waiting.popleft()
-                    await _play_announcement(device, text)
-                else:
-                    state_changed.clear()
-                    live = registry.get(device_id)
-                    if live is None or not queue.matches(live) or _can_announce(live, agent_server):
-                        continue
+                if queue.disconnected:
+                    await _cancel_remaining(queue, "route_or_connection_lost")
+                    return
+                live = registry.get(device_id)
+                if not queue.matches(live):
+                    await _cancel_remaining(queue, "route_or_connection_lost")
+                    return
+                assert live is not None
+                now = loop.time()
+
+                # Drop invalid/expired entries synchronously before any await so
+                # newly appended items are never lost while sending callbacks.
+                dropped: list[tuple[SpeechItem, tuple[str, str]]] = []
+                kept: deque[SpeechItem] = deque()
+                while queue.waiting:
+                    candidate = queue.waiting.popleft()
+                    outcome = candidate.check(live, now) if candidate.check is not None else None
+                    if outcome is not None:
+                        dropped.append((candidate, outcome))
+                    else:
+                        kept.append(candidate)
+                queue.waiting = kept
+                for candidate, outcome in dropped:
+                    if candidate.on_done is not None:
+                        await candidate.on_done(*outcome)
+
+                if not queue.waiting:
+                    return
+
+                if _can_announce(live):
+                    item = queue.waiting.popleft()
+                    queue.active = item
+                    play_task = asyncio.create_task(item.play(live))
+                    queue.active_task = play_task
                     try:
-                        await asyncio.wait_for(state_changed.wait(), _ANNOUNCEMENT_CHECK)
-                    except TimeoutError:
-                        pass
+                        status = await play_task
+                    except asyncio.CancelledError:
+                        current_task = asyncio.current_task()
+                        if current_task is not None and current_task.cancelling():
+                            raise
+                        continue
+                    finally:
+                        queue.active = None
+                        queue.active_task = None
+                    if item.on_done is not None:
+                        await item.on_done(status, "")
+                    continue
+
+                state = manager.followup_state(live)
+                for pending in list(queue.waiting):
+                    if pending.on_wait is not None:
+                        await pending.on_wait(state)
+
+                state_changed.clear()
+                queue.wakeup.clear()
+                live_after = registry.get(device_id)
+                if queue.disconnected or not queue.matches(live_after):
+                    continue
+                if live_after is not None and _can_announce(live_after):
+                    continue
+                deadlines = [p.deadline for p in queue.waiting if p.deadline is not None]
+                wait_for = _ANNOUNCEMENT_CHECK
+                if deadlines:
+                    wait_for = min(wait_for, max(0.0, min(deadlines) - loop.time()))
+                if wait_for > 0:
+                    state_wait = asyncio.create_task(state_changed.wait())
+                    queue_wait = asyncio.create_task(queue.wakeup.wait())
+                    try:
+                        await asyncio.wait(
+                            (state_wait, queue_wait),
+                            timeout=wait_for,
+                            return_when=asyncio.FIRST_COMPLETED,
+                        )
+                    finally:
+                        for waiter in (state_wait, queue_wait):
+                            waiter.cancel()
+                        await asyncio.gather(state_wait, queue_wait, return_exceptions=True)
+        except asyncio.CancelledError:
+            raise
         except Exception:
             log.exception("announcement queue failed for %s", device_id)
         finally:
+            if queue.active_task is not None and not queue.active_task.done():
+                queue.active_task.cancel()
+                await asyncio.gather(queue.active_task, return_exceptions=True)
+            queue.active = None
+            queue.active_task = None
             if _announcement_queues.get(device_id) is queue:
                 del _announcement_queues[device_id]
+            registry.notify_state_change(device_id)
 
 
 async def _play_announcement(device: registry.DeviceEntry, text: str) -> AnnouncementResult:
@@ -189,7 +364,7 @@ async def announce_to_device(
     device: registry.DeviceEntry, text: str, *, abort: asyncio.Event | None = None,
     owns: Callable[[], bool] = lambda: True,
 ) -> bool:
-    """Synthesize ``text`` and stream it as 0x03 announce frames."""
+    """Synthesize text and stream it as 0x03 announce frames."""
     from vauxr.speech.store import get_store
 
     if not owns():

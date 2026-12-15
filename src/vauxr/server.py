@@ -868,7 +868,9 @@ async def device_ws_handler(request: web.Request) -> web.WebSocketResponse:
 
                     await get_manager().stop(ctx.device_id)
                 registry.unregister(ctx.device_id, ws)
-                state.agent_server.disconnect_device(ctx.device_id, ws)
+                from vauxr import announcements
+
+                announcements.disconnect_device(ctx.device_id, ws)
     return ws
 
 

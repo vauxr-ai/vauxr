@@ -547,8 +547,10 @@ async def test_proactive_followup_queues_fifo_across_voice_turn_and_rechecks_bus
             assert len(binary_frames) == 3
             assert all(frame[0] == 0x03 for frame in binary_frames)
             assert [frame[3:] for frame in binary_frames] == [b"one!", b"two!", b"thre"]
-            assert device not in cs._followups._queues
-            assert device not in cs._followups._tasks
+            from vauxr import announcements
+
+            assert device not in announcements._announcement_queues
+            assert not announcements._announcement_workers
     finally:
         registry.unregister(device)
 
@@ -753,8 +755,10 @@ async def test_proactive_followup_queue_cap_disconnect_and_shutdown_cleanup(
                 for frame in cancelled
             )
             assert device_ws.output == []
-            assert device not in cs._followups._queues
-            assert device not in cs._followups._tasks
+            from vauxr import announcements
+
+            assert device not in announcements._announcement_queues
+            assert not announcements._announcement_workers
 
             # Re-register and verify server shutdown cancels pending drain tasks cleanly.
             replacement_ws = DeviceWs()
@@ -765,9 +769,126 @@ async def test_proactive_followup_queue_cap_disconnect_and_shutdown_cleanup(
                 "idempotencyKey": "shutdown-1", "text": "pending",
             })
             assert (await _recv(agent_ws))["status"] == "held"
-            assert device in cs._followups._tasks
+            assert device in announcements._announcement_queues
             await cs.close()
-            assert not cs._followups._queues
-            assert not cs._followups._tasks
+            assert not announcements._announcement_queues
+            assert not announcements._announcement_workers
+    finally:
+        registry.unregister(device)
+
+
+async def test_announce_and_proactive_followup_share_single_fifo_queue(
+    setup: tuple[AgentServer, TestClient], monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from tests.auth_helpers import seed
+    from vauxr import announcements
+    from vauxr.agents import followup
+    from vauxr.auth.policy import Role
+    from vauxr.auth.service import authenticate
+    from vauxr.devices import registry
+
+    class DeviceWs:
+        closed = False
+
+        def __init__(self) -> None:
+            self.events: list[str] = []
+
+        async def send_json(self, frame: dict[str, object]) -> None:
+            self.events.append(f"ctl:{frame['type']}")
+
+        async def send_str(self, frame: str) -> None:
+            self.events.append(f"ctl:{json.loads(frame)['type']}")
+
+        async def send_bytes(self, frame: bytes) -> None:
+            assert frame[0] == 0x03
+            self.events.append(f"pcm:{frame[3:].decode('ascii')}")
+
+    active_count = 0
+    max_concurrent = 0
+    order: list[str] = []
+
+    async def synth(text: str, *, on_sample_rate, **_kwargs):
+        nonlocal active_count, max_concurrent
+        active_count += 1
+        max_concurrent = max(max_concurrent, active_count)
+        try:
+            order.append(f"start:{text}")
+            on_sample_rate(16000)
+            yield text[:4].ljust(4, "!").encode("ascii")
+            await asyncio.sleep(0.01)
+            order.append(f"end:{text}")
+        finally:
+            active_count -= 1
+
+    monkeypatch.setattr(announcements, "synthesize", synth)
+    monkeypatch.setattr(followup, "synthesize", synth)
+    monkeypatch.setattr(announcements, "_ANNOUNCEMENT_DRAIN_MARGIN", 0.0)
+    monkeypatch.setattr(announcements, "_ANNOUNCEMENT_CHECK", 0.005)
+    monkeypatch.setattr(followup, "_DRAIN_MARGIN_SECONDS", 0.0)
+    monkeypatch.setattr(followup, "_CHECK_SECONDS", 0.005)
+
+    cs, client = setup
+    agent, tok = await create_integration("Shared queue agent", "openclaw")
+    cr.activate(agent.id)
+    device = "shared-fifo-speaker"
+    seed("shared-fifo-token", Role.DEVICE, device)
+    principal = authenticate("shared-fifo-token")
+    device_ws = DeviceWs()
+
+    try:
+        async with client.ws_connect("/agent") as agent_ws:
+            await _send(agent_ws, {"type": "agent.auth", "token": tok})
+            await _recv(agent_ws)
+            entry = registry.register(device, device_ws, principal=principal)
+            registry.set_state(device, "listening")
+
+            # Interleave /announce and proactive agent.followup while device is busy:
+            # 1) /announce "ann1"  2) followup "fup1"  3) /announce "ann2"  4) followup "fup2"
+            res1 = await announcements.submit_announcement(entry, "ann1", cs)
+            assert res1 == announcements.AnnouncementResult.QUEUED
+
+            await _send(agent_ws, {
+                "type": "agent.followup", "deviceId": device,
+                "idempotencyKey": "mix-1", "text": "fup1",
+            })
+            assert (await _recv(agent_ws))["status"] == "held"
+
+            res2 = await announcements.submit_announcement(entry, "ann2", cs)
+            assert res2 == announcements.AnnouncementResult.QUEUED
+
+            await _send(agent_ws, {
+                "type": "agent.followup", "deviceId": device,
+                "idempotencyKey": "mix-2", "text": "fup2",
+            })
+            assert (await _recv(agent_ws))["status"] == "held"
+
+            # All 4 entries live in the single shared queue on announcements.py.
+            assert len(announcements._announcement_queues[device].waiting) == 4
+            assert order == []
+
+            # Settle to idle: all 4 drain strictly in FIFO order with zero overlap.
+            registry.set_state(device, "idle")
+            ack1 = await _recv(agent_ws)
+            ack2 = await _recv(agent_ws)
+            assert (ack1["idempotencyKey"], ack1["status"]) == ("mix-1", "played")
+            assert (ack2["idempotencyKey"], ack2["status"]) == ("mix-2", "played")
+
+            async with asyncio.timeout(1):
+                while device in announcements._announcement_queues:
+                    await asyncio.sleep(0.005)
+
+            assert max_concurrent == 1
+            assert order == [
+                "start:ann1", "end:ann1",
+                "start:fup1", "end:fup1",
+                "start:ann2", "end:ann2",
+                "start:fup2", "end:fup2",
+            ]
+            assert device_ws.events == [
+                "ctl:audio.start", "pcm:ann1", "ctl:audio.end",
+                "ctl:audio.start", "pcm:fup1", "ctl:audio.end",
+                "ctl:audio.start", "pcm:ann2", "ctl:audio.end",
+                "ctl:audio.start", "pcm:fup2", "ctl:audio.end",
+            ]
     finally:
         registry.unregister(device)
