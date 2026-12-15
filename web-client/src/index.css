@@ -1290,10 +1290,27 @@ dialog.modal.browser-connection-modal[open] { width:min(520px,calc(100% - 32px))
     black calc(100% - var(--channel-width) / 2),
     #000a calc(100% - 1px), transparent 100%);
 }
+.talk-panel:not(.talk-compact) .emulator-stage {
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+}
 .talk-panel:not(.talk-compact) .emulator-face {
+  grid-column: 2;
+  grid-row: 1;
   inline-size: 204px;
   block-size: 204px;
   padding: 0;
+}
+.talk-panel:not(.talk-compact) .emulator-audio-controls {
+  grid-column: 3;
+  grid-row: 1;
+  justify-self: end;
+  align-self: center;
+  flex-direction: column;
+  gap: 8px;
+}
+.talk-panel:not(.talk-compact) .emulator-stage > :not(.emulator-face, .emulator-audio-controls) {
+  grid-column: 1 / -1;
 }
 .talk-panel:not(.talk-compact) .emulator-ring {
   --channel-width: 46px;
@@ -1387,6 +1404,10 @@ dialog.modal.browser-connection-modal[open] { width:min(520px,calc(100% - 32px))
   background: var(--panel);
   color: var(--text);
 }
+.assistant .emulator-audio-toggle[aria-pressed="true"] {
+  background: rgb(var(--accent-500) / .18);
+  color: var(--accent);
+}
 .assistant .emulator-audio-toggle:hover:not(:disabled) {
   border-color: var(--accent);
   color: var(--accent);
@@ -1476,16 +1497,11 @@ dialog.modal.browser-connection-modal[open] { width:min(520px,calc(100% - 32px))
 }
 @media (max-width: 760px) {
   .assistant.is-open .emulator-stage {
-    grid-template-columns: repeat(2, auto);
-    justify-content: center;
+    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
     align-items: center;
-    gap: 2px 12px;
+    gap: 2px 8px;
     padding-block: 2px;
   }
-  .assistant.is-open .emulator-face,
-  .assistant.is-open .emulator-state,
-  .assistant.is-open .emulator-audio-controls,
-  .assistant.is-open .emulator-wake { grid-column: 1 / -1; }
 }
 
 
@@ -1523,7 +1539,7 @@ button.icon-close {
 
 .agent-actions > summary:active { box-shadow: inset 0 2px 5px var(--line); }
 
-/* Keep the three browser voice choices in the same slots in every mode. */
+/* Keep the two browser voice choices in the same slots in every mode. */
 .browser-voice-settings { display:grid; gap:8px; }
 .browser-voice-choice {
   display:grid;
@@ -1557,7 +1573,7 @@ button.icon-close {
 .browser-voice-segments button:not(:disabled):hover { color:var(--text); }
 @media (min-width:370px) and (max-width:760px) {
   .assistant.is-open .browser-voice-settings {
-    grid-template-columns:minmax(0,1.15fr) minmax(0,.9fr) minmax(0,1.1fr);
+    grid-template-columns:repeat(2,minmax(0,1fr));
     gap:6px;
   }
   .assistant.is-open .browser-voice-choice {

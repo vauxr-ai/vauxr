@@ -33,7 +33,10 @@ interface Props extends EmulatorWakeProps {
   cancelable: boolean;
   micMuted: boolean;
   soundEffects: boolean;
+  handsFreeDisabled?: boolean;
+  handsFreeTitle?: string;
   onSoundEffects: () => void;
+  onToggleHandsFree?: () => void;
   onAction: () => void;
   onActionPress?: () => void;
   onStart: () => void;
@@ -116,6 +119,10 @@ export default function DeviceEmulator(props: Props) {
     stopping ? "Stop listening" : "Wake device";
   const micLabel = props.micMuted ? "Unmute microphone" : "Mute microphone";
   const soundLabel = props.soundEffects ? "Disable sound effects" : "Enable sound effects";
+  const handsFree = !props.pushToTalk;
+  const handsFreeTitle =
+    props.handsFreeTitle ??
+    (handsFree ? "Hands-Free active — switch to Push-to-Talk" : "Push-to-Talk active — switch to Hands-Free");
   const stateText = props.rtcStarting && props.state === VauxrState.IDLE ? ""
     : (props.state === VauxrState.LISTENING && props.mode === "live"
       ? "Live listening" : stateLabel[props.state]) + (props.micMuted ? " · Mic muted" : "");
@@ -164,6 +171,11 @@ export default function DeviceEmulator(props: Props) {
           aria-label={soundLabel} title={soundLabel} aria-pressed={props.soundEffects}
           onClick={props.onSoundEffects}>
           <Icon name={props.soundEffects ? "music-note" : "music-note-off"} />
+        </button>
+        <button type="button" className="emulator-audio-toggle focus-ring"
+          aria-label="Hands-Free" title={handsFreeTitle} aria-pressed={handsFree}
+          disabled={props.handsFreeDisabled ?? !props.powered} onClick={props.onToggleHandsFree}>
+          <Icon name="hands-free" />
         </button>
       </div>
       <EmulatorWake wakePack={props.micMuted ? undefined : props.wakePack} />

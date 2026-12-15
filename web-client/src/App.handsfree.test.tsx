@@ -41,8 +41,9 @@ beforeEach(() => {
 async function setup() {
   const view = render(<App />);
   fireEvent.click(screen.getByText("Connect"));
-  await waitFor(() => expect(screen.getByRole("radio", { name: "Hands-Free" })).toBeEnabled());
-  fireEvent.click(screen.getByRole("radio", { name: "Hands-Free" }));
+  const handsFree = await screen.findByRole("button", { name: "Hands-Free" });
+  await waitFor(() => expect(handsFree).toBeEnabled());
+  if (handsFree.getAttribute("aria-pressed") !== "true") fireEvent.click(handsFree);
   await waitFor(() => expect(screen.getByRole("button", { name: "Action: Wake device" })).toBeEnabled());
   return view;
 }
@@ -95,7 +96,7 @@ it("patches only mode and leaves the selected mode unchanged on API failure", as
   mocks.request.mockResolvedValueOnce({ ok: false });
   fireEvent.click(screen.getByRole("radio", { name: "Live" }));
   await screen.findByRole("alert");
-  expect(screen.getByRole("radio", { name: "Hands-Free" })).toHaveAttribute("aria-checked", "true");
+  expect(screen.getByRole("button", { name: "Hands-Free" })).toHaveAttribute("aria-pressed", "true");
   expect(JSON.parse(mocks.request.mock.calls.at(-1)![1].body)).toEqual({ mode: "realtime" });
 });
 
@@ -250,28 +251,38 @@ it("keeps consecutive Pipeline voice and typed turns in one bounded chronologica
 it("coerces WebRTC and Live without changing the stored WebSocket interaction", async () => {
   await setup();
   const choice = (name: string) => screen.getByRole("radio", { name, exact: true });
+  const handsFree = () => screen.getByRole("button", { name: "Hands-Free" });
   const expectSelected = (...names: string[]) => names.forEach(name =>
     expect(choice(name)).toHaveAttribute("aria-checked", "true"));
-  expectSelected("WebSocket", "Pipeline", "Hands-Free");
-  fireEvent.click(choice("Push-to-Talk"));
-  expectSelected("WebSocket", "Pipeline", "Push-to-Talk");
+  expectSelected("WebSocket", "Pipeline");
+  expect(handsFree()).toHaveAttribute("aria-pressed", "true");
+  fireEvent.click(handsFree());
+  expectSelected("WebSocket", "Pipeline");
+  expect(handsFree()).toHaveAttribute("aria-pressed", "false");
 
   fireEvent.click(choice("WebRTC"));
-  expectSelected("WebRTC", "Pipeline", "Hands-Free");
-  expect(choice("Push-to-Talk")).toBeDisabled();
+  expectSelected("WebRTC", "Pipeline");
+  expect(handsFree()).toHaveAttribute("aria-pressed", "true");
+  expect(handsFree()).toBeDisabled();
   fireEvent.click(choice("WebSocket"));
-  expectSelected("WebSocket", "Pipeline", "Push-to-Talk");
+  expectSelected("WebSocket", "Pipeline");
+  expect(handsFree()).toHaveAttribute("aria-pressed", "false");
+  expect(handsFree()).toBeEnabled();
 
   fireEvent.click(choice("Live"));
-  await waitFor(() => expectSelected("WebRTC", "Live", "Hands-Free"));
+  await waitFor(() => expectSelected("WebRTC", "Live"));
   expect(choice("WebSocket")).toBeDisabled();
-  expect(choice("Push-to-Talk")).toBeDisabled();
+  expect(handsFree()).toHaveAttribute("aria-pressed", "true");
+  expect(handsFree()).toBeDisabled();
   fireEvent.click(choice("WebSocket"));
-  expectSelected("WebRTC", "Live", "Hands-Free");
+  expectSelected("WebRTC", "Live");
+  expect(handsFree()).toHaveAttribute("aria-pressed", "true");
   fireEvent.click(choice("Pipeline"));
-  await waitFor(() => expectSelected("WebRTC", "Pipeline", "Hands-Free"));
+  await waitFor(() => expectSelected("WebRTC", "Pipeline"));
+  expect(handsFree()).toHaveAttribute("aria-pressed", "true");
   fireEvent.click(choice("WebSocket"));
-  expectSelected("WebSocket", "Pipeline", "Push-to-Talk");
+  expectSelected("WebSocket", "Pipeline");
+  expect(handsFree()).toHaveAttribute("aria-pressed", "false");
   const patches = mocks.request.mock.calls.filter(([, init]) => init?.method === "PATCH");
   expect(patches.map(([, init]) => JSON.parse(init.body))).toEqual([{ mode: "realtime" }, { mode: "standard" }]);
 });
