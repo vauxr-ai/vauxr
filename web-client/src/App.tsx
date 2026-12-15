@@ -154,8 +154,8 @@ function OwnerApp() {
   const replyTimer = useRef<ReturnType<typeof setTimeout>>();
   const followUpTimer = useRef<ReturnType<typeof setTimeout>>();
   const clearVoiceTimers = () => {
-    if (replyTimer.current !== undefined) clearTimeout(replyTimer.current);
-    if (followUpTimer.current !== undefined) clearTimeout(followUpTimer.current);
+    if (replyTimer.current !== undefined) { clearTimeout(replyTimer.current); replyTimer.current = undefined; }
+    if (followUpTimer.current !== undefined) { clearTimeout(followUpTimer.current); followUpTimer.current = undefined; }
   };
   const stopCapture = () => {
     captureGeneration.current++;
@@ -385,6 +385,7 @@ function OwnerApp() {
       (realtime.state !== "stopped" && realtime.state !== "standby")
     )
       return;
+    clearVoiceTimers();
     client.disarmWake();
     acceptPush.current = true;
     audio.setPlaybackRate(rate);
@@ -431,6 +432,7 @@ function OwnerApp() {
     if (queued > 0) {
       // audio.end is a wire boundary; Action remains Stop reply until the
       // browser audio queue has drained (or the user barges in).
+      clearVoiceTimers();
       ws.setState("speaking");
       replyTimer.current = setTimeout(finish, queued);
     } else finish();

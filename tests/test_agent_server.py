@@ -373,7 +373,7 @@ async def test_agent_followup(setup, monkeypatch, scenario, initial, expected) -
             if expected == "played" and not native_requested:
                 assert device_ws.output == [
                     {"type": "audio.start", "sample_rate": 16000},
-                    b"\x02\x00\x01pcm!",
+                    b"\x03\x00\x01pcm!",
                     {"type": "audio.end", "follow_up": follow_up},
                 ]
                 await _send(agent_ws, request)

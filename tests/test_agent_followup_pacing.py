@@ -80,7 +80,7 @@ async def test_rolling_prefill_refills_but_stays_bounded(
 
     assert ws.control == [{"type": "audio.start", "sample_rate": rate}]
     times, frames = zip(*ws.frames, strict=True)
-    assert [f[:3] for f in frames] == [b"\x02" + i.to_bytes(2, "big") for i in range(1, len(frames) + 1)]
+    assert [f[:3] for f in frames] == [b"\x03" + i.to_bytes(2, "big") for i in range(1, len(frames) + 1)]
     assert b"".join(f[3:] for f in frames) == pcm + pcm
     assert all(len(f) - 3 <= 4800 for f in frames)
     assert times[5] - times[0] == pytest.approx(0, abs=.001)

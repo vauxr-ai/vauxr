@@ -199,3 +199,37 @@ test("Live negotiation projects listening once capture is ready without changing
   assert.equal(t.sent.at(-1).type, "abort");
   t.client.disconnect();
 });
+
+test("audio.start sample rate flows into 0x03 push audio in idle and WebRTC standby", () => {
+  const rates = [];
+  let resets = 0;
+  const t = fixture();
+  t.audio.setPlaybackRate = rate => rates.push(rate);
+  t.audio.resetPlayback = () => { resets++; };
+
+  // Idle / stopped state: audio.start advertises 24000Hz before 0x03 push audio.
+  t.transport.json({ type: "audio.start", sample_rate: 24000 });
+  t.transport.pcm(2); // Turn TTS without an active turn stays dropped.
+  assert.deepEqual(t.output, []);
+  t.transport.pcm(3);
+  assert.equal(t.client.state, VauxrState.ANNOUNCING);
+  assert.deepEqual(rates, [24000]);
+  assert.deepEqual(t.output, [[0x34, 0x12]]);
+  t.transport.json({ type: "audio.end", follow_up: false });
+  assert.equal(t.client.state, VauxrState.IDLE);
+  assert.equal(resets, 1);
+
+  // WebRTC standby state: 0x03 push audio plays at advertised sample rate and returns to standby.
+  let mediaState = "standby";
+  Object.defineProperty(t.client.realtime, "state", { get: () => mediaState });
+  assert.equal(t.client.state, VauxrState.STANDBY);
+  t.transport.json({ type: "audio.start", sample_rate: 16000 });
+  t.transport.pcm(3);
+  assert.equal(t.client.state, VauxrState.ANNOUNCING);
+  assert.deepEqual(rates, [24000, 16000]);
+  assert.deepEqual(t.output, [[0x34, 0x12], [0x34, 0x12]]);
+  t.transport.json({ type: "audio.end", follow_up: false });
+  assert.equal(t.client.state, VauxrState.STANDBY);
+  assert.equal(resets, 2);
+  t.client.disconnect();
+});

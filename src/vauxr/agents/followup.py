@@ -216,7 +216,7 @@ async def _play(
                             await asyncio.sleep(delay)
                     if not owns() or not valid():
                         return "cancelled"
-                    await entry.ws.send_bytes(make_binary_frame(0x02, registry.next_seq(device_id), frame))
+                    await entry.ws.send_bytes(make_binary_frame(0x03, registry.next_seq(device_id), frame))
                     sent += len(frame)
                     now = loop.time()
                     if drain_until is None:
