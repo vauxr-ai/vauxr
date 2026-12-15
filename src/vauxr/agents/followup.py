@@ -3,8 +3,10 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from collections import deque
 from collections.abc import Awaitable, Callable
 from contextlib import aclosing
+from dataclasses import dataclass, field
 
 from vauxr.auth.policy import Operation, Role, allowed
 from vauxr.auth.service import current
@@ -27,17 +29,79 @@ _DEVICE_PREFILL_SECONDS = 0.30
 _DRAIN_MARGIN_SECONDS = 0.15
 _CHECK_SECONDS = 0.05
 _MAX_KEYS = 1024
+FOLLOWUP_QUEUE_LIMIT = 16
+
+
+@dataclass
+class _QueuedFollowup:
+    peer: object
+    device_id: str
+    key: str
+    text: str
+    follow_up: bool
+    valid: Callable[[], bool]
+    result: Callable[[str, str], Awaitable[None]]
+    deadline: float
+    revision: int
+    initial: registry.ConnectionState
+    listening: bool
+    held: bool = False
+
+
+@dataclass
+class _DeviceQueue:
+    device_id: str
+    ws: object
+    binding: registry.ConnectionBinding
+    items: deque[_QueuedFollowup] = field(default_factory=deque)
+    active: _QueuedFollowup | None = None
+    disconnected: bool = False
+    wakeup: asyncio.Event = field(default_factory=asyncio.Event)
+
+    def matches(self, live: registry.DeviceEntry | None) -> bool:
+        return (
+            live is not None
+            and live.ws is self.ws
+            and live.binding is self.binding
+            and not live.ws.closed
+            and live.state != "offline"
+        )
 
 
 class Followups:
     def __init__(self) -> None:
-        self._tasks: dict[str, tuple[object, asyncio.Task[None]]] = {}
+        self._queues: dict[str, _DeviceQueue] = {}
+        self._tasks: dict[str, asyncio.Task[None]] = {}
 
     def disconnect(self, peer: object) -> None:
-        for device_id, (owner, task) in list(self._tasks.items()):
-            if owner is peer:
-                self._tasks.pop(device_id)
-                task.cancel()
+        for device_id, queue in list(self._queues.items()):
+            queue.items = deque(item for item in queue.items if item.peer is not peer)
+            active_owned = queue.active is not None and queue.active.peer is peer
+            if active_owned or (queue.active is None and not queue.items):
+                task = self._tasks.pop(device_id, None)
+                self._queues.pop(device_id, None)
+                if task is not None:
+                    task.cancel()
+            else:
+                queue.wakeup.set()
+
+    def disconnect_device(self, device_id: str, ws: object | None = None) -> None:
+        queue = self._queues.get(device_id)
+        if queue is None:
+            return
+        if ws is not None and queue.ws is not ws:
+            return
+        queue.disconnected = True
+        queue.wakeup.set()
+
+    async def close(self) -> None:
+        tasks = list(self._tasks.values())
+        self._tasks.clear()
+        self._queues.clear()
+        for task in tasks:
+            task.cancel()
+        if tasks:
+            await asyncio.gather(*tasks, return_exceptions=True)
 
     async def submit(
         self, peer: object, frame: dict[str, object], selected: Callable[[], bool],
@@ -97,7 +161,16 @@ class Followups:
         if key in binding.followup_keys:
             await result("duplicate")
             return
-        if device_id in self._tasks or len(binding.followup_keys) >= _MAX_KEYS:
+        if len(binding.followup_keys) >= _MAX_KEYS:
+            await result("rejected", "capacity")
+            return
+
+        queue = self._queues.get(device_id)
+        if queue is not None and (queue.disconnected or queue.ws is not ws or queue.binding is not binding):
+            queue.disconnected = True
+            queue.wakeup.set()
+            queue = None
+        if queue is not None and len(queue.items) >= FOLLOWUP_QUEUE_LIMIT:
             await result("rejected", "capacity")
             return
 
@@ -106,50 +179,141 @@ class Followups:
         deadline = asyncio.get_running_loop().time() + HOLD_SECONDS
         initial = manager.followup_state(entry)
         revision = binding.prompt_revision
+        must_hold = initial != "idle" or (
+            queue is not None and (queue.active is not None or bool(queue.items))
+        )
+        item = _QueuedFollowup(
+            peer=peer,
+            device_id=device_id,
+            key=key,
+            text=text,
+            follow_up=follow_up,
+            valid=valid,
+            result=result,
+            deadline=deadline,
+            revision=revision,
+            initial=initial,
+            listening=initial == "listening",
+            held=must_hold,
+        )
+        # Reserve before any await so concurrent requests serialize in FIFO order.
+        if queue is None:
+            queue = _DeviceQueue(device_id=device_id, ws=ws, binding=binding)
+            self._queues[device_id] = queue
+            self._tasks[device_id] = asyncio.create_task(self._drain(queue))
+        queue.items.append(item)
+        queue.wakeup.set()
+        if must_hold:
+            await result("held")
 
-        async def deliver() -> None:
-            held = False
-            listening = initial == "listening"
+    async def _cancel_remaining(self, queue: _DeviceQueue, reason: str) -> None:
+        while queue.items:
+            item = queue.items.popleft()
+            await item.result("cancelled", reason)
+
+    async def _drain(self, queue: _DeviceQueue) -> None:
+        from vauxr.realtime.session import get_manager
+
+        device_id = queue.device_id
+        manager = get_manager()
+        loop = asyncio.get_running_loop()
+        with registry.watch_state(device_id) as state_changed:
             try:
-                while valid():
+                while True:
+                    if not queue.items:
+                        return
+                    if queue.disconnected:
+                        await self._cancel_remaining(queue, "route_or_connection_lost")
+                        return
                     live = registry.get(device_id)
-                    if live is None:
-                        break
+                    if not queue.matches(live):
+                        await self._cancel_remaining(queue, "route_or_connection_lost")
+                        return
+                    assert live is not None
                     state = manager.followup_state(live)
-                    if ((listening or binding.listening_prompt_revision >= revision)
-                            and binding.prompt_revision != revision):
-                        await result("cancelled", "new_user_prompt")
+                    now = loop.time()
+
+                    next_item: _QueuedFollowup | None = None
+                    while queue.items:
+                        head = queue.items[0]
+                        if not head.valid():
+                            queue.items.popleft()
+                            await head.result("cancelled", "route_or_connection_lost")
+                            continue
+                        if ((head.listening or queue.binding.listening_prompt_revision >= head.revision)
+                                and queue.binding.prompt_revision != head.revision):
+                            queue.items.popleft()
+                            await head.result("cancelled", "new_user_prompt")
+                            continue
+                        if now >= head.deadline:
+                            queue.items.popleft()
+                            await head.result("expired")
+                            continue
+                        next_item = head
+                        break
+
+                    if next_item is None:
                         return
-                    if asyncio.get_running_loop().time() >= deadline:
-                        await result("expired")
-                        return
-                    # Preserve held ordering even if the device became idle before
-                    # this task was first scheduled.
-                    if not held and (initial != "idle" or state != "idle"):
-                        held = True
-                        await result("held")
-                        continue
+
                     if state == "idle":
-                        # Select once using this authenticated hello, never a
-                        # remembered device capability or the native result.
-                        if ("realtime.followup" in live.binding.capabilities
-                                and get_store().voice_settings(device_id)["mode"] == "live"):
-                            from vauxr.realtime.followup import play
+                        if not next_item.held and next_item.initial != "idle":
+                            next_item.held = True
+                            await next_item.result("held")
+                            continue
+                        item = queue.items.popleft()
+                        queue.active = item
+                        try:
+                            # Select once using this authenticated hello, never a
+                            # remembered device capability or the native result.
+                            if ("realtime.followup" in live.binding.capabilities
+                                    and get_store().voice_settings(device_id)["mode"] == "live"):
+                                from vauxr.realtime.followup import play
 
-                            status = await play(manager, live, text, valid, follow_up=follow_up)
-                        else:
-                            status = await _play(live, text, valid, follow_up=follow_up)
-                        await result(status)
-                        return
-                    listening |= state == "listening"
-                    await asyncio.sleep(_CHECK_SECONDS)
-                await result("cancelled", "route_or_connection_lost")
+                                status = await play(
+                                    manager, live, item.text, item.valid, follow_up=item.follow_up,
+                                )
+                            else:
+                                status = await _play(live, item.text, item.valid, follow_up=item.follow_up)
+                        finally:
+                            queue.active = None
+                        await item.result(status)
+                        continue
+
+                    for pending in list(queue.items):
+                        if not pending.held:
+                            pending.held = True
+                            await pending.result("held")
+                        pending.listening |= state == "listening"
+
+                    state_changed.clear()
+                    queue.wakeup.clear()
+                    live_after = registry.get(device_id)
+                    if queue.disconnected or not queue.matches(live_after):
+                        continue
+                    if live_after is not None and manager.followup_state(live_after) == "idle":
+                        continue
+                    next_deadline = min(pending.deadline for pending in queue.items)
+                    wait_for = min(_CHECK_SECONDS, max(0.0, next_deadline - loop.time()))
+                    if wait_for > 0:
+                        state_wait = asyncio.create_task(state_changed.wait())
+                        queue_wait = asyncio.create_task(queue.wakeup.wait())
+                        try:
+                            await asyncio.wait(
+                                (state_wait, queue_wait),
+                                timeout=wait_for,
+                                return_when=asyncio.FIRST_COMPLETED,
+                            )
+                        finally:
+                            for waiter in (state_wait, queue_wait):
+                                waiter.cancel()
+                            await asyncio.gather(state_wait, queue_wait, return_exceptions=True)
             finally:
-                if self._tasks.get(device_id, (None, None))[1] is asyncio.current_task():
+                queue.active = None
+                if self._tasks.get(device_id) is asyncio.current_task():
                     self._tasks.pop(device_id, None)
-
-        # Reserve before any await so a second request cannot start playback.
-        self._tasks[device_id] = (peer, asyncio.create_task(deliver()))
+                if self._queues.get(device_id) is queue:
+                    self._queues.pop(device_id, None)
+                registry.notify_state_change(device_id)
 
 
 async def _play(
@@ -159,8 +323,8 @@ async def _play(
 
     abort = asyncio.Event()
     entry.abort_event = abort
-    entry.state = "speaking"
     device_id = entry.id
+    registry.set_state(device_id, "speaking")
     rate: int | None = None
     started = False
     completed = False
@@ -276,7 +440,7 @@ async def _play(
                 except (TimeoutError, ConnectionError, RuntimeError):
                     pass
             if owns():
-                entry.state = "idle"
+                registry.set_state(device_id, "idle")
         if registry.get(device_id) is entry and entry.abort_event is abort:
             entry.abort_event = None
         abort.set()

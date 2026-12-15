@@ -868,6 +868,7 @@ async def device_ws_handler(request: web.Request) -> web.WebSocketResponse:
 
                     await get_manager().stop(ctx.device_id)
                 registry.unregister(ctx.device_id, ws)
+                state.agent_server.disconnect_device(ctx.device_id, ws)
     return ws
 
 
@@ -963,7 +964,11 @@ async def _startup(app: web.Application) -> None:
 
 
 async def _cleanup(app: web.Application) -> None:
+    from vauxr import announcements
+
     state: AppState = app[APP_STATE]
+    await state.agent_server.close()
+    await announcements.shutdown()
     if state.openclaw_client is not None:
         await state.openclaw_client.close()
 

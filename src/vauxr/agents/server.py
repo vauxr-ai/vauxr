@@ -291,6 +291,12 @@ class AgentServer:
     def get_response_listener(self, device_id: str) -> DeviceResponseListener | None:
         return self._response_listeners.get(device_id)
 
+    def disconnect_device(self, device_id: str, ws: object | None = None) -> None:
+        self._followups.disconnect_device(device_id, ws)
+
+    async def close(self) -> None:
+        await self._followups.close()
+
     # --- WS handler ---
 
     async def handle_connection(self, ws: web.WebSocketResponse) -> None:

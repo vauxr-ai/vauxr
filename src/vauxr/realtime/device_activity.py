@@ -132,6 +132,8 @@ class DeviceActivity:
             self.revision += 1
             self.changed = self.clock()
             self.last_sent = float('-inf')
+            if state == 'quiet':
+                registry.notify_state_change(self.session.device_id)
 
     async def input_audio(self, frame):
         # Browser Live already uses provider-owned turn detection. Do not add

@@ -101,24 +101,43 @@ async def submit_announcement(
     return AnnouncementResult.QUEUED
 
 
+async def shutdown() -> None:
+    """Cancel all active announcement drain workers on server shutdown."""
+    tasks = list(_announcement_workers)
+    _announcement_queues.clear()
+    _announcement_workers.clear()
+    for task in tasks:
+        task.cancel()
+    if tasks:
+        await asyncio.gather(*tasks, return_exceptions=True)
+
+
 async def _drain_announcements(queue: _AnnouncementQueue, agent_server: AgentServer | None) -> None:
     from vauxr.speech.store import get_store
 
     device_id = queue.device.id
-    try:
-        while (device := registry.get(device_id)) is not None and queue.matches(device):
-            if not queue.waiting or get_store().chat_only(device_id):
-                return
-            if _can_announce(device, agent_server):
-                text = queue.waiting.popleft()
-                await _play_announcement(device, text)
-            else:
-                await asyncio.sleep(_ANNOUNCEMENT_CHECK)
-    except Exception:
-        log.exception("announcement queue failed for %s", device_id)
-    finally:
-        if _announcement_queues.get(device_id) is queue:
-            del _announcement_queues[device_id]
+    with registry.watch_state(device_id) as state_changed:
+        try:
+            while (device := registry.get(device_id)) is not None and queue.matches(device):
+                if not queue.waiting or get_store().chat_only(device_id):
+                    return
+                if _can_announce(device, agent_server):
+                    text = queue.waiting.popleft()
+                    await _play_announcement(device, text)
+                else:
+                    state_changed.clear()
+                    live = registry.get(device_id)
+                    if live is None or not queue.matches(live) or _can_announce(live, agent_server):
+                        continue
+                    try:
+                        await asyncio.wait_for(state_changed.wait(), _ANNOUNCEMENT_CHECK)
+                    except TimeoutError:
+                        pass
+        except Exception:
+            log.exception("announcement queue failed for %s", device_id)
+        finally:
+            if _announcement_queues.get(device_id) is queue:
+                del _announcement_queues[device_id]
 
 
 async def _play_announcement(device: registry.DeviceEntry, text: str) -> AnnouncementResult:
