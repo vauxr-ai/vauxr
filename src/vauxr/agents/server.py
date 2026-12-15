@@ -180,15 +180,18 @@ class AgentServer:
                         selected = agent_registry.get_for_device(device_id)
                         return (selected is not None and selected.id == active.id
                                 and self._response_listeners.get(device_id) is target)
-                    reply = await answer(
-                        active.id,
-                        device_id,
-                        text,
-                        is_current=is_current,
-                        agent_server=self,
-                        human=human,
-                        active_humans=active_humans,
-                    )
+                    if getattr(active, "definition_id", None) == "fast-delegate":
+                        reply = await answer(
+                            active.id,
+                            device_id,
+                            text,
+                            is_current=is_current,
+                            agent_server=self,
+                            human=human,
+                            active_humans=active_humans,
+                        )
+                    else:
+                        reply = await answer(active.id, device_id, text, is_current=is_current)
                     selected = agent_registry.get_for_device(device_id)
                     if (selected is not None and selected.id == active.id
                             and self._response_listeners.get(device_id) is target):
