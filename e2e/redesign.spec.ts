@@ -419,16 +419,15 @@ test("collapsed voice dock reports pending transport and explicit cancellation",
   await page
     .getByRole("switch", { name: "Power", checked: false })
     .click();
-  await expect(page.locator(".assistant-header [role=status]")).toHaveText(
-    "Connecting · Mic off",
-  );
+  await expect(page.locator(".assistant-header [role=status]")).toHaveCount(0);
+  await expect(page.locator(".emulator-state")).toHaveText("Starting");
   await closeAgentDetail(page);
   await page.getByRole("button", { name: "Collapse Voice Assistant" }).click();
   await expect(
     page.getByRole("switch", { name: "Power", checked: true }),
   ).toHaveAccessibleDescription("Starting; switch off to cancel");
   connection.send(JSON.stringify({ type: "hello" }));
-  await expect(page.locator(".assistant-header [role=status]")).toHaveCount(0);
+  await expect(page.locator(".emulator-state")).toBeHidden();
   await expect(
     page.getByRole("button", { name: "Action: Wake device" }),
   ).toBeEnabled();

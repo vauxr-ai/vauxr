@@ -58,7 +58,7 @@ for (const width of [375, 390, 1366]) for (const theme of ["light", "dark"]) {
       await expect(assistant.getByLabel("Message", { exact: true })).toBeEnabled();
       await expect(assistant.getByRole("button", { name: /Hold to Talk|Action:/i })).toHaveCount(0);
       await expect(assistant.getByRole("slider", { name: "Output volume" })).toHaveCount(0);
-      await expect(assistant.getByText("Chat-only · Voice unavailable", { exact: true })).toBeVisible();
+      await expect(assistant.getByText("Chat-only · Voice unavailable. Use text below.", { exact: true })).toBeVisible();
       await closeAgentDetail(page);
       await assistant.getByLabel("Message").fill("Explain the selected display name");
       await closeAgentDetail(page);
@@ -88,7 +88,7 @@ for (const width of [375, 390, 1366]) for (const theme of ["light", "dark"]) {
       await closeAgentDetail(page);
       await page.getByRole("switch", { name: "Power", checked: false }).click();
       await expect(assistant.locator(".assistant-route h2")).toHaveText('Household text assistant');
-      await expect(assistant.getByText("Chat-only · Voice unavailable", { exact: true })).toBeVisible();
+      await expect(assistant.getByText("Chat-only · Voice unavailable. Use text below.", { exact: true })).toBeVisible();
       expect(await page.evaluate(() => (window as any).micCalls)).toBe(0);
       expect(operations.filter(type => ["voice.start", "voice.end", "realtime.start"].includes(type))).toEqual([]);
     } finally { agent.ws.close(); }

@@ -105,7 +105,7 @@ async function setupStandby() {
     expect(screen.getByRole("radio", { name: "Live" })).toHaveAttribute("aria-checked", "true"),
   );
   await waitFor(() =>
-    expect(screen.getByText("Standby · Voice input paused")).toBeInTheDocument(),
+    expect(screen.getByText("Standby · voice input paused")).toBeInTheDocument(),
   );
   return view;
 }
@@ -144,7 +144,7 @@ it("plays 0x03 push audio during WebRTC standby and transitions cleanly back wit
   expect(mocks.realtime.stop).not.toHaveBeenCalled();
   expect(screen.queryByText("Playing announcement")).not.toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Action: Wake device" })).toBeInTheDocument();
-  expect(screen.getByText("Standby · Voice input paused")).toBeInTheDocument();
+  expect(screen.getByText("Standby · voice input paused")).toBeInTheDocument();
   await waitFor(() => expect(armSpy).toHaveBeenCalledTimes(1));
 
   armSpy.mockRestore();

@@ -1,3 +1,4 @@
+import { VauxrState } from "@vauxr/sdk";
 import { fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import TalkPanel from "./TalkPanel";
@@ -134,6 +135,57 @@ describe("TalkPanel", () => {
     const handlers = renderPanel({ outputMuted: false });
     await user.click(screen.getByRole("button", { name: /mute output/i }));
     expect(handlers.onToggleMute).toHaveBeenCalledTimes(1);
+  });
+
+  it("renders a single consolidated status message below the puck across states", () => {
+    const cases: Array<[Partial<React.ComponentProps<typeof TalkPanel>>, string]> = [
+      [{ deviceState: VauxrState.DISCONNECTED, isConnected: false }, "Powered off"],
+      [{ deviceState: VauxrState.IDLE, outputMuted: true }, "Ready"],
+      [{ deviceState: VauxrState.IDLE, micMuted: true }, "Ready · Mic muted"],
+      [{ deviceState: VauxrState.LISTENING, outputMuted: true }, "Listening · Output muted"],
+      [
+        { deviceState: VauxrState.LISTENING, voice: { transport: "webrtc", mode: "live", interaction: "toggle" } },
+        "Live listening",
+      ],
+      [
+        { deviceState: VauxrState.LISTENING, rtcStarting: true, voice: { transport: "webrtc", mode: "live", interaction: "toggle" } },
+        "You can start speaking",
+      ],
+      [{ deviceState: VauxrState.SPEAKING, playbackOnly: true }, "Live reply · Mic off"],
+      [{ deviceState: VauxrState.IDLE, rtcStarting: true, receiveOnly: true }, "Preparing reply · Mic off"],
+      [{ deviceState: VauxrState.STANDBY }, "Standby · voice input paused"],
+      [{ deviceState: VauxrState.ERROR }, "Voice needs attention"],
+    ];
+
+    for (const [overrides, expected] of cases) {
+      const { unmount } = render(
+        <TalkPanel
+          emulator
+          connectionState="connected"
+          isConnected
+          micUnavailable={false}
+          talking={false}
+          followUpListening={false}
+          inputLevel={0}
+          outputVolume={0.5}
+          outputMuted={false}
+          voice={{ transport: "websocket", mode: "pipeline", interaction: "hold" }}
+          latencyMs={null}
+          onTalkStart={vi.fn()}
+          onTalkEnd={vi.fn()}
+          onSetVolume={vi.fn()}
+          onToggleMute={vi.fn()}
+          onVoiceChange={vi.fn()}
+          onInterrupt={vi.fn()}
+          {...overrides}
+        />,
+      );
+      const statuses = screen.getAllByRole("status");
+      expect(statuses).toHaveLength(1);
+      expect(statuses[0]).toHaveClass("emulator-state", "voice-status-line");
+      expect(statuses[0]).toHaveTextContent(expected);
+      unmount();
+    }
   });
 });
 

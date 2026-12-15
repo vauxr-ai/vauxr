@@ -73,7 +73,8 @@ for (const width of [390, 1280]) {
     if (await expand.isVisible()) await expand.click();
     const panel = page.getByRole("complementary", { name: "Talk panel" });
     const push = panel.locator("button.emulator-action", { hasText: /^push$/ });
-    const header = page.locator(".assistant-header [role=status]");
+    const status = panel.locator(".emulator-state");
+    await expect(page.locator(".assistant-header [role=status]")).toHaveCount(0);
     const mute = panel.getByRole("button", { name: /^(Mute|Unmute) microphone$/ });
     const sfx = panel.getByRole("button", { name: "Disable sound effects" });
     await expect(sfx).toHaveAttribute("aria-pressed", "true");
@@ -85,25 +86,25 @@ for (const width of [390, 1280]) {
     expect(await face.boundingBox()).toMatchObject({ width: 204, height: 204 });
     expect(await push.boundingBox()).toMatchObject({ width: 112, height: 112 });
     await expect(ring).toHaveCSS("--channel-width", "46px");
-    await expect(header).toBeEmpty();
+    await expect(status).toHaveText("Powered off");
     const off = await geometry();
     const power = page.getByRole("switch", { name: "Power" });
     await power.click();
-    await expect(header).toHaveText("Idle");
+    await expect(status).toHaveText("Ready");
     await expect.poll(() => page.evaluate(() => (window as any).wakeRecognitionStarted)).toBe(true);
     await expect(panel.getByText(/On-device wake word ready/)).toHaveCount(0);
     await expect(panel.getByRole("button", { name: "Install English speech pack" })).toHaveCount(0);
     expect(await geometry()).toEqual(off);
     await push.click();
-    await expect(header).toHaveText("Listening");
+    await expect(status).toHaveText("Listening");
     await expect(panel.getByText(/On-device wake word ready/)).toHaveCount(0);
     expect(await geometry()).toEqual(off);
     await page.evaluate(() => { (window as any).voiceTest.gain.gain.value = 0.2; });
     await expect.poll(() => voiceStarted).toBe(true);
     await page.evaluate(() => { (window as any).voiceTest.gain.gain.value = 0; });
-    await expect(header).toHaveText("Thinking");
+    await expect(status).toHaveText("Thinking");
     speak();
-    await expect(header).toHaveText("Speaking");
+    await expect(status).toHaveText("Speaking");
     expect(await geometry()).toEqual(off);
   });
 }
@@ -150,16 +151,17 @@ test("Talk segments real worklet PCM, barges in, persists modes and keeps button
   for (const theme of ["dark", "light"]) {
     await page.getByLabel("Appearance").selectOption(theme);
     await page.setViewportSize({ width: 390, height: 844 });
-    await expect(page.locator(".assistant-header [role=status]")).toHaveText("Listening");
+    await expect(page.locator(".assistant-header [role=status]")).toHaveCount(0);
+    await expect(talk.locator(".emulator-state")).toHaveText("Listening");
     await capture(page, `phone-${theme}-listening`);
     await page.keyboard.press("Escape");
-    await expect(page.locator(".assistant-header [role=status]")).toHaveCount(0);
+    await expect(talk.locator(".emulator-state")).toBeHidden();
     await expect(page.getByRole("button", { name: "Action: Stop listening", exact: true })).toBeVisible();
     await page.setViewportSize({ width: 1280, height: 720 });
     await page.getByRole("button", { name: "Expand Voice Assistant" }).click();
   }
   await talk.getByRole("button", { name: "Mute output" }).click();
-  await expect(page.locator(".assistant-header [role=status]")).toHaveText("Listening · Output muted");
+  await expect(talk.locator(".emulator-state")).toHaveText("Listening · Output muted");
   await talk.getByRole("button", { name: "Unmute output" }).click();
 
   await expect.poll(() => page.evaluate(() => !!(window as any).voiceTest.gain)).toBe(true);
@@ -169,12 +171,12 @@ test("Talk segments real worklet PCM, barges in, persists modes and keeps button
   await expect.poll(() => frames).toBeGreaterThan(2);
   await tone(0);
   await expect.poll(() => messages.filter(x => x === "voice.end").length).toBe(1);
-  await expect(page.locator(".assistant-header [role=status]")).toHaveText("Thinking");
+  await expect(talk.locator(".emulator-state")).toHaveText("Thinking");
   await capture(page, "thinking");
   socket.send(JSON.stringify({ type: "audio.start", sample_rate: 16000 }));
   const playback = Buffer.alloc(32003); playback[0] = 2;
   socket.send(playback);
-  await expect(page.locator(".assistant-header [role=status]")).toHaveText("Speaking");
+  await expect(talk.locator(".emulator-state")).toHaveText("Speaking");
   await capture(page, "speaking");
   expect(nonzeroPcm).toBe(true);
   const playbackIndex = await page.evaluate(() => (window as any).voiceTest.all.length - 1);

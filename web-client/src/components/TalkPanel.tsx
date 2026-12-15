@@ -32,6 +32,7 @@ interface Props extends EmulatorWakeProps {
   micUnavailable: boolean;
   talking: boolean;
   playbackOnly?: boolean;
+  receiveOnly?: boolean;
   microphonePending?: boolean;
   rtcStarting?: boolean;
   followUpListening: boolean;
@@ -121,6 +122,9 @@ export default function TalkPanel(props: Props) {
         pushToTalk={hold}
         cancelable={talking && !hold && props.deviceState !== VauxrState.STANDBY}
         micMuted={!!props.micMuted}
+        outputMuted={outputMuted}
+        playbackOnly={props.playbackOnly}
+        receiveOnly={props.receiveOnly}
         soundEffects={props.soundEffects ?? true}
         handsFreeDisabled={settingsDisabled || voice.transport === "webrtc"}
         handsFreeTitle={

@@ -188,7 +188,7 @@ it("chat-only policy removes microphone and output controls without starting cap
     voice: { mode: null }, policy: { chat_only: true, configured: true, available_modes: [], conflict: null },
   }) });
   await act(async () => { window.dispatchEvent(new CustomEvent("speech-settings-changed", { detail: { scope: "global" } })); });
-  expect(screen.getByText("Chat-only · Voice unavailable")).toBeVisible();
+  expect(screen.getByText("Chat-only · Voice unavailable. Use text below.")).toBeVisible();
   expect(screen.queryByRole("button", { name: /Hold to Talk|Action:/i })).not.toBeInTheDocument();
   expect(screen.queryByRole("radio", { name: "Live" })).not.toBeInTheDocument();
   expect(screen.queryByRole("slider", { name: "Output volume" })).not.toBeInTheDocument();
