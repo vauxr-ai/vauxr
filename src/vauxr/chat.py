@@ -100,7 +100,9 @@ async def run_chat(
                     return (not abort.is_set() and current(principal)
                             and selected is not None and selected.id == agent.id
                             and get_store().owner.get("generation") == owner_generation)
-                local_task = asyncio.create_task(answer(agent.id, device_id, text, is_current=is_current))
+                local_task = asyncio.create_task(
+                    answer(agent.id, device_id, text, is_current=is_current, agent_server=server)
+                )
                 completed, _ = await asyncio.wait((local_task, future), return_when=asyncio.FIRST_COMPLETED)
                 if future in completed:
                     await future

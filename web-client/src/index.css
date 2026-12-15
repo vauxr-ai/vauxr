@@ -932,7 +932,8 @@
 
 .agent-detail .agent-runtime-form { display:grid; grid-template-columns:minmax(0,1fr); align-items:start; }
 .agent-runtime-form label { min-width:0; }
-.agent-runtime-form input, .agent-runtime-form select { width:100%; min-width:0; max-width:100%; }
+.agent-runtime-form input, .agent-runtime-form select, .agent-runtime-form textarea { width:100%; min-width:0; max-width:100%; }
+.agent-runtime-form textarea { resize:vertical; }
 .agent-runtime-form button { justify-self:start; }
 
 /* Shared management language: a quiet canvas, lifted surfaces and vivid actions. */

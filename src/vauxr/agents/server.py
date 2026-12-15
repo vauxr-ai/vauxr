@@ -86,11 +86,19 @@ class AgentServer:
     async def realtime_request(
         self, agent_id: str, device_id: str, session: str, operation: str,
         payload: dict[str, Any] | None = None, *, timeout: float = 30,
+        human: dict[str, object] | str | None = None,
+        active_humans: list[dict[str, object]] | None = None,
     ) -> dict[str, Any]:
         active = agent_registry.get_for_device(device_id)
         conn = self._connections.get(agent_id)
-        if (active is None or active.id != agent_id or conn is None or conn.ws.closed
-                or not current(conn.principal)):
+        authorized = active is not None and active.id == agent_id
+        if not authorized and active is not None and active.type == "langchain":
+            from vauxr.agents.langchain import settings as langchain_settings
+            from vauxr.plugins.agents import build as build_agent
+
+            if build_agent(active.definition_id or "").get("delegate"):
+                authorized = langchain_settings(active.id).get("target_agent_id") == agent_id
+        if not authorized or conn is None or conn.ws.closed or not current(conn.principal):
             raise RuntimeError("Selected Agent is not connected; connect and activate the OpenClaw integration")
         request_id = secrets.token_hex(16)
         future = asyncio.get_running_loop().create_future()
@@ -103,14 +111,18 @@ class AgentServer:
             frame = {"type": "agent.realtime.request", "requestId": request_id,
                      "deviceId": device_id, "session": session, "operation": operation,
                      "payload": payload or {}}
-            human_ctx = get_human_identifier().get_state(device_id).agent_payload()
-            if (
-                human_store.has_enrolled_humans()
-                or human_ctx["human"] != "unknown"
-                or bool(human_ctx["active_humans"])
-            ):
-                frame["human"] = human_ctx["human"]
-                frame["active_humans"] = human_ctx["active_humans"]
+            if human is not None or active_humans is not None:
+                frame["human"] = human if human is not None else "unknown"
+                frame["active_humans"] = active_humans if active_humans is not None else []
+            else:
+                human_ctx = get_human_identifier().get_state(device_id).agent_payload()
+                if (
+                    human_store.has_enrolled_humans()
+                    or human_ctx["human"] != "unknown"
+                    or bool(human_ctx["active_humans"])
+                ):
+                    frame["human"] = human_ctx["human"]
+                    frame["active_humans"] = human_ctx["active_humans"]
             # Match Pipeline: reread committed display metadata on every request,
             # never derive identity or titles from hello labels or caller payloads.
             name = load_device_display_name(get_config().data_dir, device_id)
@@ -168,7 +180,15 @@ class AgentServer:
                         selected = agent_registry.get_for_device(device_id)
                         return (selected is not None and selected.id == active.id
                                 and self._response_listeners.get(device_id) is target)
-                    reply = await answer(active.id, device_id, text, is_current=is_current)
+                    reply = await answer(
+                        active.id,
+                        device_id,
+                        text,
+                        is_current=is_current,
+                        agent_server=self,
+                        human=human,
+                        active_humans=active_humans,
+                    )
                     selected = agent_registry.get_for_device(device_id)
                     if (selected is not None and selected.id == active.id
                             and self._response_listeners.get(device_id) is target):
