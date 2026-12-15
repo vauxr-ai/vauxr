@@ -2,8 +2,9 @@
 
 Buffers *contiguous* PCM once speech begins (only trimming leading silence before
 the first speech frame — never dropping quiet syllables mid-speech). Runs an early
-identification pass at ~1.0s of buffered speech plus a refinement pass at ~2.5s or
-turn end so the Voice Assistant human indicator updates in ~1 second.
+identification pass at ~1.0s of buffered speech plus refinement passes at ~2.5s and
+~5.0s (or turn end) so the Voice Assistant human indicator updates in ~1 second
+while longer utterances benefit from a richer multi-second embedding.
 """
 
 from __future__ import annotations
@@ -30,6 +31,12 @@ SendControlFn = Callable[[dict[str, Any]], Awaitable[bool]]
 _SPEECH_START_RMS = 200.0
 EARLY_PASS_DURATION_S = MIN_LATCH_DURATION_S  # 1.0s
 REFINEMENT_PASS_DURATION_S = 2.5
+EXTENDED_PASS_DURATION_S = 5.0
+PASS_DURATIONS_S = (
+    EARLY_PASS_DURATION_S,
+    REFINEMENT_PASS_DURATION_S,
+    EXTENDED_PASS_DURATION_S,
+)
 
 
 def _pcm16_rms(pcm: bytes) -> float:
@@ -47,7 +54,7 @@ def _pcm16_rms(pcm: bytes) -> float:
 
 
 class _ContiguousSpeechTap:
-    """Shared contiguous-PCM buffer + early (~1.0s) and refinement (~2.5s / end) passes."""
+    """Shared contiguous-PCM buffer + early (~1.0s), refinement (~2.5s), and extended (~5.0s / end) passes."""
 
     def __init__(self, device_id: str, send_control: SendControlFn, *, trim_leading_silence: bool) -> None:
         self._device_id = device_id
@@ -56,16 +63,14 @@ class _ContiguousSpeechTap:
         self._speech_started = not trim_leading_silence
         self._buffer = bytearray()
         self._sample_rate = 16000
-        self._early_pass_done = False
-        self._final_pass_done = False
+        self._next_pass_idx = 0
         self._last_evaluated_bytes = 0
         self._task: asyncio.Task[None] | None = None
 
     def reset_turn(self) -> None:
         self._speech_started = not self._trim_leading_silence
         self._buffer.clear()
-        self._early_pass_done = False
-        self._final_pass_done = False
+        self._next_pass_idx = 0
         self._last_evaluated_bytes = 0
 
     def close(self) -> None:
@@ -75,7 +80,7 @@ class _ContiguousSpeechTap:
         self._task = None
 
     def feed_audio(self, pcm: bytes, sample_rate: int, num_channels: int = 1) -> None:
-        if self._final_pass_done or not pcm or sample_rate <= 0 or num_channels != 1:
+        if self._next_pass_idx >= len(PASS_DURATIONS_S) or not pcm or sample_rate <= 0 or num_channels != 1:
             return
         if not self._speech_started:
             if _pcm16_rms(pcm) < _SPEECH_START_RMS:
@@ -84,7 +89,7 @@ class _ContiguousSpeechTap:
 
         if sample_rate != self._sample_rate and self._buffer:
             self._buffer.clear()
-            self._early_pass_done = False
+            self._next_pass_idx = 0
             self._last_evaluated_bytes = 0
         self._sample_rate = sample_rate
 
@@ -94,16 +99,16 @@ class _ContiguousSpeechTap:
             self._buffer.extend(pcm[:remaining])
 
         duration_s = (len(self._buffer) // 2) / float(sample_rate)
-        if not self._early_pass_done and duration_s >= EARLY_PASS_DURATION_S:
-            self._early_pass_done = True
-            self._schedule_identify(bytes(self._buffer), sample_rate)
-        elif not self._final_pass_done and duration_s >= REFINEMENT_PASS_DURATION_S:
-            self._final_pass_done = True
+        triggered = False
+        while self._next_pass_idx < len(PASS_DURATIONS_S) and duration_s >= PASS_DURATIONS_S[self._next_pass_idx]:
+            self._next_pass_idx += 1
+            triggered = True
+        if triggered:
             self._schedule_identify(bytes(self._buffer), sample_rate)
 
     def flush_turn(self) -> None:
-        if not self._final_pass_done and len(self._buffer) > self._last_evaluated_bytes:
-            self._final_pass_done = True
+        if self._next_pass_idx < len(PASS_DURATIONS_S) and len(self._buffer) > self._last_evaluated_bytes:
+            self._next_pass_idx = len(PASS_DURATIONS_S)
             self._schedule_identify(bytes(self._buffer), self._sample_rate)
         self.reset_turn()
 

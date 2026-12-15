@@ -197,11 +197,11 @@ def test_three_zone_confidence_and_multi_human_sticky_state(caplog: pytest.LogCa
         assert res.human is None
         assert res.agent_payload()["human"] == "unknown"
 
-        # Cold wake with medium confidence (0.35-0.52) -> unknown
-        res = identifier.apply_observation(dev, matched_human=alice, confidence=0.45, duration_s=2.0, cold_wake=True)
+        # Cold wake with medium confidence (0.35-0.45) -> unknown
+        res = identifier.apply_observation(dev, matched_human=alice, confidence=0.44, duration_s=2.0, cold_wake=True)
         assert res.human is None
 
-        # Cold wake with ambiguous runner-up margin (< 0.08) -> unknown
+        # Cold wake with ambiguous runner-up margin (< 0.10) -> unknown
         res = identifier.apply_observation(
             dev,
             matched_human=alice,
@@ -213,7 +213,7 @@ def test_three_zone_confidence_and_multi_human_sticky_state(caplog: pytest.LogCa
         )
         assert res.human is None
 
-        # Zone 1: >= 0.52 on >= 1.0s with >= 0.08 margin -> latch Alice
+        # Zone 1: >= 0.45 on >= 1.0s with >= 0.10 margin -> latch Alice
         res = identifier.apply_observation(
             dev,
             matched_human=alice,
@@ -235,7 +235,7 @@ def test_three_zone_confidence_and_multi_human_sticky_state(caplog: pytest.LogCa
         assert res.human.id == alice.id
         assert res.human.sticky is True
 
-        # Zone 2b: Medium confidence (0.35-0.52) mid-conversation -> hold sticky Alice
+        # Zone 2b: Medium confidence (0.35-0.45) mid-conversation -> hold sticky Alice
         res = identifier.apply_observation(dev, matched_human=bob, confidence=0.44, duration_s=2.2, cold_wake=False)
         assert res.human is not None
         assert res.human.id == alice.id
@@ -255,7 +255,7 @@ def test_three_zone_confidence_and_multi_human_sticky_state(caplog: pytest.LogCa
         assert res.human.id == alice.id
         assert res.human.sticky is True
 
-        # Multi-human: Bob speaks with >= 0.52 on >= 1.0s and clear margin -> latches Bob
+        # Multi-human: Bob speaks with >= 0.45 on >= 1.0s and clear margin -> latches Bob
         res = identifier.apply_observation(
             dev,
             matched_human=bob,
@@ -339,6 +339,146 @@ async def test_live_human_identifier_tap_contiguous_pcm_and_early_refinement_pas
     assert len(fake.calls) == 2
     assert fake.calls[1][0] == 80000
     assert len(events) == 2
+
+    # Continue to 5.0s extended refinement pass (125 more 20ms frames = 2.5s -> 5.0s)
+    for _ in range(125):
+        tap.feed_audio(voiced_20ms, 16000, 1)
+    await asyncio.sleep(0.05)
+    assert len(fake.calls) == 3
+    assert fake.calls[2][0] == 160000
+    assert len(events) == 3
+
+    # Additional audio after 5.0s is ignored and does not trigger another pass
+    for _ in range(50):
+        tap.feed_audio(voiced_20ms, 16000, 1)
+    await asyncio.sleep(0.05)
+    assert len(fake.calls) == 3
+    assert len(events) == 3
+    tap.close()
+
+
+def test_latch_threshold_and_runner_up_margin_boundaries() -> None:
+    alice = human_store.create("Alice")
+    bob = human_store.create("Bob")
+    human_store.set_voiceprints(alice.id, [[1.0, 0.0, 0.0, 0.0]])
+    human_store.set_voiceprints(bob.id, [[0.0, 1.0, 0.0, 0.0]])
+
+    identifier = HumanIdentifier()
+    dev = "dev-threshold"
+
+    # 0.44 (< 0.45) holds unknown on cold wake even with clear margin
+    res = identifier.apply_observation(
+        dev,
+        matched_human=alice,
+        confidence=0.44,
+        duration_s=1.5,
+        cold_wake=True,
+        runner_up_confidence=0.20,
+        runner_up_name="Bob",
+    )
+    assert res.human is None
+
+    # 0.46 (>= 0.45) with >= 0.10 margin latches
+    res = identifier.apply_observation(
+        dev,
+        matched_human=alice,
+        confidence=0.46,
+        duration_s=1.5,
+        cold_wake=True,
+        runner_up_confidence=0.35,
+        runner_up_name="Bob",
+    )
+    assert res.human is not None
+    assert res.human.id == alice.id
+    assert res.human.sticky is False
+
+    # 0.50 vs 0.41 (margin 0.09 < 0.10) holds unknown on cold wake
+    res = identifier.apply_observation(
+        dev,
+        matched_human=alice,
+        confidence=0.50,
+        duration_s=1.5,
+        cold_wake=True,
+        runner_up_confidence=0.41,
+        runner_up_name="Bob",
+    )
+    assert res.human is None
+
+    # 0.50 vs 0.39 (margin 0.11 >= 0.10) latches
+    res = identifier.apply_observation(
+        dev,
+        matched_human=alice,
+        confidence=0.50,
+        duration_s=1.5,
+        cold_wake=True,
+        runner_up_confidence=0.39,
+        runner_up_name="Bob",
+    )
+    assert res.human is not None
+    assert res.human.id == alice.id
+    assert res.human.sticky is False
+
+
+async def test_extended_5s_pass_latches_when_earlier_passes_did_not_and_skips_on_early_turn_end() -> None:
+    from vauxr.realtime.human_identifier_tap import LiveHumanIdentifierTap
+
+    alice = human_store.create("Alice")
+    human_store.set_voiceprints(alice.id, [[1.0, 0.0, 0.0, 0.0]])
+
+    class _ProgressiveEmbedder(_FakeEmbedder):
+        def embed_pcm16(
+            self,
+            pcm16: bytes,
+            sample_rate: int = 16000,
+            *,
+            allow_download: bool = False,
+        ) -> list[float] | None:
+            self.calls.append((len(pcm16), sample_rate))
+            # Return medium/low confidence (< 0.45) below 5.0s, high confidence at >= 5.0s
+            if len(pcm16) < 160000:
+                return [0.40, 0.9165, 0.0, 0.0]
+            return [0.95, 0.3122, 0.0, 0.0]
+
+    progressive = _ProgressiveEmbedder()
+    human_embedder.set_embedder(progressive)
+
+    events: list[dict[str, object]] = []
+
+    async def _send(evt: dict[str, object]) -> bool:
+        events.append(evt)
+        return True
+
+    tap = LiveHumanIdentifierTap("dev-5s", _send)
+    voiced_20ms = _make_sine_pcm16(0.02, freq_hz=440.0)
+
+    # 1.0s pass (50 frames) and 2.5s pass (75 more frames) -> still unknown
+    for _ in range(125):
+        tap.feed_audio(voiced_20ms, 16000, 1)
+    await asyncio.sleep(0.05)
+    assert len(progressive.calls) == 2
+    assert len(events) == 2
+    assert events[0]["human"] == "unknown"
+    assert events[1]["human"] == "unknown"
+
+    # 5.0s pass (125 more frames) -> latches Alice
+    for _ in range(125):
+        tap.feed_audio(voiced_20ms, 16000, 1)
+    await asyncio.sleep(0.05)
+    assert len(progressive.calls) == 3
+    assert progressive.calls[2][0] == 160000
+    assert len(events) == 3
+    assert events[2]["human"]["id"] == alice.id  # type: ignore[index]
+
+    # Turn ending before 5.0s (e.g. 3.2s) flushes at 3.2s and never fires a 5.0s pass
+    progressive.calls.clear()
+    events.clear()
+    tap.reset_turn()
+    for _ in range(160):  # 3.2s: triggers 1.0s, 2.5s, then flush at 3.2s
+        tap.feed_audio(voiced_20ms, 16000, 1)
+    tap.flush_turn()
+    await asyncio.sleep(0.05)
+    assert [bytes_len for bytes_len, _sr in progressive.calls] == [32000, 80000, 102400]
+    assert len(events) == 3
     tap.close()
 
 
