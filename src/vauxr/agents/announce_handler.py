@@ -1,4 +1,4 @@
-"""Connection-scoped delivery of asynchronous voice replies."""
+"""Connection-scoped delivery of proactive agent announcements."""
 from __future__ import annotations
 
 import asyncio
@@ -6,6 +6,7 @@ import logging
 from collections.abc import Awaitable, Callable
 from contextlib import aclosing
 
+from vauxr import announcements
 from vauxr.auth.policy import Operation, Role, allowed
 from vauxr.auth.service import current
 from vauxr.devices import registry
@@ -27,17 +28,20 @@ _DEVICE_PREFILL_SECONDS = 0.30
 _DRAIN_MARGIN_SECONDS = 0.15
 _CHECK_SECONDS = 0.05
 _MAX_KEYS = 1024
+ANNOUNCE_QUEUE_LIMIT = 16
 
 
-class Followups:
-    def __init__(self) -> None:
-        self._tasks: dict[str, tuple[object, asyncio.Task[None]]] = {}
+class AnnounceHandler:
+    """Validate proactive agent speech and submit it to the shared device 0x03 queue."""
 
     def disconnect(self, peer: object) -> None:
-        for device_id, (owner, task) in list(self._tasks.items()):
-            if owner is peer:
-                self._tasks.pop(device_id)
-                task.cancel()
+        announcements.disconnect_owner(peer)
+
+    def disconnect_device(self, device_id: str, ws: object | None = None) -> None:
+        announcements.disconnect_device(device_id, ws)
+
+    async def close(self) -> None:
+        await announcements.close_group(self)
 
     async def submit(
         self, peer: object, frame: dict[str, object], selected: Callable[[], bool],
@@ -97,59 +101,66 @@ class Followups:
         if key in binding.followup_keys:
             await result("duplicate")
             return
-        if device_id in self._tasks or len(binding.followup_keys) >= _MAX_KEYS:
+        if len(binding.followup_keys) >= _MAX_KEYS:
             await result("rejected", "capacity")
             return
 
-        binding.followup_keys.add(key)
         manager = get_manager()
         deadline = asyncio.get_running_loop().time() + HOLD_SECONDS
         initial = manager.followup_state(entry)
         revision = binding.prompt_revision
+        held = initial != "idle" or not announcements.can_play_immediately(entry)
+        listening = initial == "listening"
 
-        async def deliver() -> None:
-            held = False
-            listening = initial == "listening"
-            try:
-                while valid():
-                    live = registry.get(device_id)
-                    if live is None:
-                        break
-                    state = manager.followup_state(live)
-                    if ((listening or binding.listening_prompt_revision >= revision)
-                            and binding.prompt_revision != revision):
-                        await result("cancelled", "new_user_prompt")
-                        return
-                    if asyncio.get_running_loop().time() >= deadline:
-                        await result("expired")
-                        return
-                    # Preserve held ordering even if the device became idle before
-                    # this task was first scheduled.
-                    if not held and (initial != "idle" or state != "idle"):
-                        held = True
-                        await result("held")
-                        continue
-                    if state == "idle":
-                        # Select once using this authenticated hello, never a
-                        # remembered device capability or the native result.
-                        if ("realtime.followup" in live.binding.capabilities
-                                and get_store().voice_settings(device_id)["mode"] == "live"):
-                            from vauxr.realtime.followup import play
+        def check_item(_live: registry.DeviceEntry, now: float) -> tuple[str, str] | None:
+            if not valid():
+                return ("cancelled", "route_or_connection_lost")
+            if ((listening or binding.listening_prompt_revision >= revision)
+                    and binding.prompt_revision != revision):
+                return ("cancelled", "new_user_prompt")
+            if now >= deadline:
+                return ("expired", "")
+            return None
 
-                            status = await play(manager, live, text, valid, follow_up=follow_up)
-                        else:
-                            status = await _play(live, text, valid, follow_up=follow_up)
-                        await result(status)
-                        return
-                    listening |= state == "listening"
-                    await asyncio.sleep(_CHECK_SECONDS)
-                await result("cancelled", "route_or_connection_lost")
-            finally:
-                if self._tasks.get(device_id, (None, None))[1] is asyncio.current_task():
-                    self._tasks.pop(device_id, None)
+        async def on_wait(state: registry.ConnectionState) -> None:
+            nonlocal held, listening
+            if not held:
+                held = True
+                await result("held")
+            listening |= state == "listening"
 
-        # Reserve before any await so a second request cannot start playback.
-        self._tasks[device_id] = (peer, asyncio.create_task(deliver()))
+        async def play_item(live: registry.DeviceEntry) -> str:
+            # Select once using this authenticated hello, never a
+            # remembered device capability or the native result.
+            if ("realtime.followup" in live.binding.capabilities
+                    and get_store().voice_settings(device_id)["mode"] == "live"):
+                from vauxr.realtime.followup import play
+
+                return await play(
+                    get_manager(), live, text, valid, follow_up=follow_up,
+                )
+            return await _play(live, text, valid, follow_up=follow_up)
+
+        item = announcements.SpeechItem(
+            play=play_item,
+            owner=peer,
+            group=self,
+            deadline=deadline,
+            check=check_item,
+            on_wait=on_wait,
+            on_done=result,
+        )
+        # Reserve before any await so concurrent requests serialize in FIFO order.
+        queued = announcements.enqueue_speech(entry, item, limit=ANNOUNCE_QUEUE_LIMIT)
+        if queued == announcements.AnnouncementResult.FULL:
+            await result("rejected", "capacity")
+            return
+        if queued == announcements.AnnouncementResult.OFFLINE:
+            await result("offline")
+            return
+        binding.followup_keys.add(key)
+        if held:
+            await result("held")
 
 
 async def _play(
@@ -159,8 +170,8 @@ async def _play(
 
     abort = asyncio.Event()
     entry.abort_event = abort
-    entry.state = "speaking"
     device_id = entry.id
+    registry.set_state(device_id, "speaking")
     rate: int | None = None
     started = False
     completed = False
@@ -193,10 +204,10 @@ async def _play(
                 if not chunk:
                     continue
                 if rate is None or rate <= 0 or len(chunk) % 2:
-                    raise ValueError("Follow-up TTS must provide a sample rate and aligned PCM16")
+                    raise ValueError("Announcement TTS must provide a sample rate and aligned PCM16")
                 bytes_per_second = rate * 2
                 if sent + len(chunk) > _MAX_AUDIO_SECONDS * bytes_per_second:
-                    raise ValueError("Follow-up audio is too long")
+                    raise ValueError("Announcement audio is too long")
                 if not owns() or not valid():
                     return "cancelled"
                 if not started:
@@ -216,7 +227,7 @@ async def _play(
                             await asyncio.sleep(delay)
                     if not owns() or not valid():
                         return "cancelled"
-                    await entry.ws.send_bytes(make_binary_frame(0x02, registry.next_seq(device_id), frame))
+                    await entry.ws.send_bytes(make_binary_frame(0x03, registry.next_seq(device_id), frame))
                     sent += len(frame)
                     now = loop.time()
                     if drain_until is None:
@@ -261,7 +272,7 @@ async def _play(
         done, _ = await asyncio.wait((playback, ownership), return_when=asyncio.FIRST_COMPLETED)
         return playback.result() if playback in done else "cancelled"
     except Exception:  # noqa: BLE001 - provider failures must stay inside this playback task.
-        log.warning("Follow-up playback failed")
+        log.warning("Announcement playback failed")
         return "rejected" if owns() and valid() else "cancelled"
     finally:
         for task in (playback, ownership):
@@ -276,7 +287,7 @@ async def _play(
                 except (TimeoutError, ConnectionError, RuntimeError):
                     pass
             if owns():
-                entry.state = "idle"
+                registry.set_state(device_id, "idle")
         if registry.get(device_id) is entry and entry.abort_event is abort:
             entry.abort_event = None
         abort.set()

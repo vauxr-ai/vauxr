@@ -248,7 +248,7 @@ async def test_agent_followup(setup, monkeypatch, scenario, initial, expected) -
     from unittest.mock import AsyncMock, Mock
 
     from tests.auth_helpers import seed
-    from vauxr.agents import followup
+    from vauxr.agents import announce_handler
     from vauxr.auth.policy import Role
     from vauxr.auth.service import authenticate
     from vauxr.devices import registry
@@ -277,10 +277,10 @@ async def test_agent_followup(setup, monkeypatch, scenario, initial, expected) -
         on_sample_rate(16000)
         yield b"pcm!"
 
-    monkeypatch.setattr(followup, "synthesize", synth)
-    monkeypatch.setattr(followup, "_CHECK_SECONDS", 0.001)
+    monkeypatch.setattr(announce_handler, "synthesize", synth)
+    monkeypatch.setattr(announce_handler, "_CHECK_SECONDS", 0.001)
     if scenario == "expired":
-        monkeypatch.setattr(followup, "HOLD_SECONDS", 0.02)
+        monkeypatch.setattr(announce_handler, "HOLD_SECONDS", 0.02)
     cs, client = setup
     agent, tok = await create_integration("Speaker agent", "openclaw")
     cr.activate(agent.id)
@@ -373,7 +373,7 @@ async def test_agent_followup(setup, monkeypatch, scenario, initial, expected) -
             if expected == "played" and not native_requested:
                 assert device_ws.output == [
                     {"type": "audio.start", "sample_rate": 16000},
-                    b"\x02\x00\x01pcm!",
+                    b"\x03\x00\x01pcm!",
                     {"type": "audio.end", "follow_up": follow_up},
                 ]
                 await _send(agent_ws, request)
@@ -450,3 +450,445 @@ async def test_ui_action_only_controls_selected_physical_live_device(
         assert "error" in await act(ws, "browser", {"op": "voice_end"})
         assert "error" in await act(other, "physical", {"op": "voice_end"})
         activity.request_transition.assert_not_called()
+
+
+async def test_proactive_followup_queues_fifo_across_voice_turn_and_rechecks_busy(
+    setup: tuple[AgentServer, TestClient], monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from tests.auth_helpers import seed
+    from vauxr.agents import announce_handler
+    from vauxr.auth.policy import Role
+    from vauxr.auth.service import authenticate
+    from vauxr.devices import registry
+
+    class DeviceWs:
+        closed = False
+
+        def __init__(self) -> None:
+            self.output: list[object] = []
+
+        async def send_json(self, frame: dict[str, object]) -> None:
+            self.output.append(frame)
+
+        async def send_str(self, frame: str) -> None:
+            self.output.append(json.loads(frame))
+
+        async def send_bytes(self, frame: bytes) -> None:
+            self.output.append(frame)
+
+    spoken: list[str] = []
+    first_done = asyncio.Event()
+
+    async def synth(text: str, *, on_sample_rate, **_kwargs):
+        spoken.append(text)
+        on_sample_rate(16000)
+        yield text.encode("ascii").ljust(4, b"!")[:4]
+
+    monkeypatch.setattr(announce_handler, "synthesize", synth)
+    monkeypatch.setattr(announce_handler, "_CHECK_SECONDS", 0.05)
+    monkeypatch.setattr(announce_handler, "_DRAIN_MARGIN_SECONDS", 0.0)
+
+    cs, client = setup
+    agent, tok = await create_integration("Proactive agent", "openclaw")
+    cr.activate(agent.id)
+    device = "fifo-speaker"
+    seed("fifo-device-token", Role.DEVICE, device)
+    principal = authenticate("fifo-device-token")
+    device_ws = DeviceWs()
+
+    orig_play = announce_handler._play
+
+    async def tracked_play(entry, text, valid, *, follow_up=False):
+        status = await orig_play(entry, text, valid, follow_up=follow_up)
+        if text == "one":
+            # Simulate a new active voice turn starting between queued items.
+            registry.set_state(device, "processing")
+            first_done.set()
+        return status
+
+    monkeypatch.setattr(announce_handler, "_play", tracked_play)
+
+    try:
+        async with client.ws_connect("/agent") as agent_ws:
+            await _send(agent_ws, {"type": "agent.auth", "token": tok})
+            await _recv(agent_ws)
+            registry.register(device, device_ws, principal=principal)
+            registry.set_state(device, "speaking")
+
+            for key, text in (("k1", "one"), ("k2", "two"), ("k3", "three")):
+                await _send(agent_ws, {
+                    "type": "agent.followup", "deviceId": device,
+                    "idempotencyKey": key, "text": text,
+                })
+                held = await _recv(agent_ws)
+                assert held["status"] == "held" and held["idempotencyKey"] == key
+
+            await asyncio.sleep(0.02)
+            assert device_ws.output == [] and spoken == []
+
+            # Settle to idle: k1 plays immediately as 0x03, then busy re-check pauses k2/k3.
+            registry.set_state(device, "idle")
+            await asyncio.wait_for(first_done.wait(), 1.0)
+            played1 = await _recv(agent_ws)
+            assert played1["status"] == "played" and played1["idempotencyKey"] == "k1"
+
+            await asyncio.sleep(0.03)
+            assert spoken == ["one"]
+
+            # Settle to idle again: k2 and k3 drain automatically in FIFO order as 0x03.
+            registry.set_state(device, "idle")
+            played2 = await _recv(agent_ws)
+            played3 = await _recv(agent_ws)
+            assert (played2["idempotencyKey"], played2["status"]) == ("k2", "played")
+            assert (played3["idempotencyKey"], played3["status"]) == ("k3", "played")
+            assert spoken == ["one", "two", "three"]
+
+            binary_frames = [item for item in device_ws.output if isinstance(item, bytes)]
+            assert len(binary_frames) == 3
+            assert all(frame[0] == 0x03 for frame in binary_frames)
+            assert [frame[3:] for frame in binary_frames] == [b"one!", b"two!", b"thre"]
+            from vauxr import announcements
+
+            assert device not in announcements._announcement_queues
+            assert not announcements._announcement_workers
+    finally:
+        registry.unregister(device)
+
+
+async def test_proactive_followup_queues_during_webrtc_active_and_drains_on_standby_and_stop(
+    setup: tuple[AgentServer, TestClient], monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock
+
+    from tests.auth_helpers import seed
+    from vauxr.agents import announce_handler
+    from vauxr.auth.policy import Role
+    from vauxr.auth.service import authenticate
+    from vauxr.devices import registry
+    from vauxr.realtime.session import RealtimeManager
+
+    class DeviceWs:
+        closed = False
+
+        def __init__(self) -> None:
+            self.output: list[object] = []
+
+        async def send_json(self, frame: dict[str, object]) -> None:
+            self.output.append(frame)
+
+        async def send_str(self, frame: str) -> None:
+            self.output.append(json.loads(frame))
+
+        async def send_bytes(self, frame: bytes) -> None:
+            self.output.append(frame)
+
+    spoken: list[str] = []
+
+    async def synth(text: str, *, on_sample_rate, **_kwargs):
+        spoken.append(text)
+        on_sample_rate(16000)
+        yield b"pcm!"
+
+    monkeypatch.setattr(announce_handler, "synthesize", synth)
+    monkeypatch.setattr(announce_handler, "_CHECK_SECONDS", 0.05)
+    monkeypatch.setattr(announce_handler, "_DRAIN_MARGIN_SECONDS", 0.0)
+
+    manager = RealtimeManager()
+    monkeypatch.setattr("vauxr.realtime.session.get_manager", lambda: manager)
+
+    _, client = setup
+    agent, tok = await create_integration("Realtime proactive agent", "openclaw")
+    cr.activate(agent.id)
+    device = "webrtc-speaker"
+    seed("webrtc-device-token", Role.DEVICE, device)
+    principal = authenticate("webrtc-device-token")
+    device_ws = DeviceWs()
+
+    peer_live = False
+    activity = SimpleNamespace(state="output")
+
+    async def send_audio_end(flag: bool, *, resume_mic: bool) -> bool:
+        await device_ws.send_json({"type": "audio.end", "follow_up": flag})
+        return True
+
+    def set_mic_paused(paused: bool) -> None:
+        session._mic_paused = paused
+        if paused:
+            registry.notify_state_change(device)
+
+    session = SimpleNamespace(
+        is_peer_live=lambda: peer_live,
+        _closed=False,
+        _reply_active=lambda: False,
+        _awaiting_reply=False,
+        _turn_active=False,
+        _mic_paused=False,
+        _context=None,
+        _live_service=SimpleNamespace(device_activity=activity, seed_followup_context=AsyncMock()),
+        _send_audio_end=send_audio_end,
+        set_mic_paused=set_mic_paused,
+        close=AsyncMock(),
+    )
+
+    try:
+        async with client.ws_connect("/agent") as agent_ws:
+            await _send(agent_ws, {"type": "agent.auth", "token": tok})
+            await _recv(agent_ws)
+            registry.register(device, device_ws, principal=principal)
+            # Entry WS state is idle, but WebRTC session is connecting (not yet peer-live).
+            manager._sessions[device] = session
+
+            await _send(agent_ws, {
+                "type": "agent.followup", "deviceId": device,
+                "idempotencyKey": "rt-1", "text": "first",
+            })
+            assert (await _recv(agent_ws))["status"] == "held"
+
+            # Transition to live speaking; second proactive message also queues cleanly.
+            peer_live = True
+            await _send(agent_ws, {
+                "type": "agent.followup", "deviceId": device,
+                "idempotencyKey": "rt-2", "text": "second",
+            })
+            assert (await _recv(agent_ws))["status"] == "held"
+
+            await asyncio.sleep(0.02)
+            assert device_ws.output == [] and spoken == []
+
+            # Settle WebRTC to standby/quiet -> both drain in FIFO order as 0x03.
+            activity.state = "quiet"
+            manager.set_mic_paused(device, True)
+
+            res1 = await _recv(agent_ws)
+            res2 = await _recv(agent_ws)
+            assert (res1["idempotencyKey"], res1["status"]) == ("rt-1", "played")
+            assert (res2["idempotencyKey"], res2["status"]) == ("rt-2", "played")
+            assert spoken == ["first", "second"]
+            binary_frames = [item for item in device_ws.output if isinstance(item, bytes)]
+            assert len(binary_frames) == 2 and all(frame[0] == 0x03 for frame in binary_frames)
+
+            # Now test cold startup / realtime stop settle path.
+            manager._sessions.pop(device, None)
+            manager._startups[device] = SimpleNamespace(close=lambda: None)
+            await _send(agent_ws, {
+                "type": "agent.followup", "deviceId": device,
+                "idempotencyKey": "rt-3", "text": "after-stop",
+            })
+            assert (await _recv(agent_ws))["status"] == "held"
+            await asyncio.sleep(0.02)
+            assert spoken == ["first", "second"]
+
+            await manager.stop(device)
+            res3 = await _recv(agent_ws)
+            assert (res3["idempotencyKey"], res3["status"]) == ("rt-3", "played")
+            assert spoken == ["first", "second", "after-stop"]
+    finally:
+        registry.unregister(device)
+
+
+async def test_proactive_followup_queue_cap_disconnect_and_shutdown_cleanup(
+    setup: tuple[AgentServer, TestClient], monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from tests.auth_helpers import seed
+    from vauxr.agents import announce_handler
+    from vauxr.auth.policy import Role
+    from vauxr.auth.service import authenticate
+    from vauxr.devices import registry
+
+    class DeviceWs:
+        closed = False
+
+        def __init__(self) -> None:
+            self.output: list[object] = []
+
+        async def send_json(self, frame: dict[str, object]) -> None:
+            self.output.append(frame)
+
+        async def send_str(self, frame: str) -> None:
+            self.output.append(json.loads(frame))
+
+        async def send_bytes(self, frame: bytes) -> None:
+            self.output.append(frame)
+
+    monkeypatch.setattr(announce_handler, "ANNOUNCE_QUEUE_LIMIT", 3)
+    monkeypatch.setattr(announce_handler, "_CHECK_SECONDS", 0.05)
+
+    cs, client = setup
+    agent, tok = await create_integration("Cap agent", "openclaw")
+    cr.activate(agent.id)
+    device = "cap-speaker"
+    seed("cap-device-token", Role.DEVICE, device)
+    principal = authenticate("cap-device-token")
+    device_ws = DeviceWs()
+
+    try:
+        async with client.ws_connect("/agent") as agent_ws:
+            await _send(agent_ws, {"type": "agent.auth", "token": tok})
+            await _recv(agent_ws)
+            registry.register(device, device_ws, principal=principal)
+            registry.set_state(device, "speaking")
+
+            for idx in range(1, 4):
+                await _send(agent_ws, {
+                    "type": "agent.followup", "deviceId": device,
+                    "idempotencyKey": f"cap-{idx}", "text": f"msg {idx}",
+                })
+                assert (await _recv(agent_ws))["status"] == "held"
+
+            # 4th item exceeds bounded queue limit and is rejected cleanly.
+            await _send(agent_ws, {
+                "type": "agent.followup", "deviceId": device,
+                "idempotencyKey": "cap-4", "text": "overflow",
+            })
+            overflow = await _recv(agent_ws)
+            assert overflow["status"] == "rejected" and overflow["reason"] == "capacity"
+
+            # Device disconnect cancels all queued items and cleans up queue/task.
+            registry.unregister(device, device_ws)
+            cs.disconnect_device(device, device_ws)
+
+            cancelled = [await _recv(agent_ws) for _ in range(3)]
+            assert [frame["idempotencyKey"] for frame in cancelled] == ["cap-1", "cap-2", "cap-3"]
+            assert all(
+                frame["status"] == "cancelled" and frame["reason"] == "route_or_connection_lost"
+                for frame in cancelled
+            )
+            assert device_ws.output == []
+            from vauxr import announcements
+
+            assert device not in announcements._announcement_queues
+            assert not announcements._announcement_workers
+
+            # Re-register and verify server shutdown cancels pending drain tasks cleanly.
+            replacement_ws = DeviceWs()
+            registry.register(device, replacement_ws, principal=principal)
+            registry.set_state(device, "speaking")
+            await _send(agent_ws, {
+                "type": "agent.followup", "deviceId": device,
+                "idempotencyKey": "shutdown-1", "text": "pending",
+            })
+            assert (await _recv(agent_ws))["status"] == "held"
+            assert device in announcements._announcement_queues
+            await cs.close()
+            assert not announcements._announcement_queues
+            assert not announcements._announcement_workers
+    finally:
+        registry.unregister(device)
+
+
+async def test_announce_and_proactive_followup_share_single_fifo_queue(
+    setup: tuple[AgentServer, TestClient], monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from tests.auth_helpers import seed
+    from vauxr import announcements
+    from vauxr.agents import announce_handler
+    from vauxr.auth.policy import Role
+    from vauxr.auth.service import authenticate
+    from vauxr.devices import registry
+
+    class DeviceWs:
+        closed = False
+
+        def __init__(self) -> None:
+            self.events: list[str] = []
+
+        async def send_json(self, frame: dict[str, object]) -> None:
+            self.events.append(f"ctl:{frame['type']}")
+
+        async def send_str(self, frame: str) -> None:
+            self.events.append(f"ctl:{json.loads(frame)['type']}")
+
+        async def send_bytes(self, frame: bytes) -> None:
+            assert frame[0] == 0x03
+            self.events.append(f"pcm:{frame[3:].decode('ascii')}")
+
+    active_count = 0
+    max_concurrent = 0
+    order: list[str] = []
+
+    async def synth(text: str, *, on_sample_rate, **_kwargs):
+        nonlocal active_count, max_concurrent
+        active_count += 1
+        max_concurrent = max(max_concurrent, active_count)
+        try:
+            order.append(f"start:{text}")
+            on_sample_rate(16000)
+            yield text[:4].ljust(4, "!").encode("ascii")
+            await asyncio.sleep(0.01)
+            order.append(f"end:{text}")
+        finally:
+            active_count -= 1
+
+    monkeypatch.setattr(announcements, "synthesize", synth)
+    monkeypatch.setattr(announce_handler, "synthesize", synth)
+    monkeypatch.setattr(announcements, "_ANNOUNCEMENT_DRAIN_MARGIN", 0.0)
+    monkeypatch.setattr(announcements, "_ANNOUNCEMENT_CHECK", 0.005)
+    monkeypatch.setattr(announce_handler, "_DRAIN_MARGIN_SECONDS", 0.0)
+    monkeypatch.setattr(announce_handler, "_CHECK_SECONDS", 0.005)
+
+    cs, client = setup
+    agent, tok = await create_integration("Shared queue agent", "openclaw")
+    cr.activate(agent.id)
+    device = "shared-fifo-speaker"
+    seed("shared-fifo-token", Role.DEVICE, device)
+    principal = authenticate("shared-fifo-token")
+    device_ws = DeviceWs()
+
+    try:
+        async with client.ws_connect("/agent") as agent_ws:
+            await _send(agent_ws, {"type": "agent.auth", "token": tok})
+            await _recv(agent_ws)
+            entry = registry.register(device, device_ws, principal=principal)
+            registry.set_state(device, "listening")
+
+            # Interleave /announce and proactive agent.followup while device is busy:
+            # 1) /announce "ann1"  2) followup "fup1"  3) /announce "ann2"  4) followup "fup2"
+            res1 = await announcements.submit_announcement(entry, "ann1", cs)
+            assert res1 == announcements.AnnouncementResult.QUEUED
+
+            await _send(agent_ws, {
+                "type": "agent.followup", "deviceId": device,
+                "idempotencyKey": "mix-1", "text": "fup1",
+            })
+            assert (await _recv(agent_ws))["status"] == "held"
+
+            res2 = await announcements.submit_announcement(entry, "ann2", cs)
+            assert res2 == announcements.AnnouncementResult.QUEUED
+
+            await _send(agent_ws, {
+                "type": "agent.followup", "deviceId": device,
+                "idempotencyKey": "mix-2", "text": "fup2",
+            })
+            assert (await _recv(agent_ws))["status"] == "held"
+
+            # All 4 entries live in the single shared queue on announcements.py.
+            assert len(announcements._announcement_queues[device].waiting) == 4
+            assert order == []
+
+            # Settle to idle: all 4 drain strictly in FIFO order with zero overlap.
+            registry.set_state(device, "idle")
+            ack1 = await _recv(agent_ws)
+            ack2 = await _recv(agent_ws)
+            assert (ack1["idempotencyKey"], ack1["status"]) == ("mix-1", "played")
+            assert (ack2["idempotencyKey"], ack2["status"]) == ("mix-2", "played")
+
+            async with asyncio.timeout(1):
+                while device in announcements._announcement_queues:
+                    await asyncio.sleep(0.005)
+
+            assert max_concurrent == 1
+            assert order == [
+                "start:ann1", "end:ann1",
+                "start:fup1", "end:fup1",
+                "start:ann2", "end:ann2",
+                "start:fup2", "end:fup2",
+            ]
+            assert device_ws.events == [
+                "ctl:audio.start", "pcm:ann1", "ctl:audio.end",
+                "ctl:audio.start", "pcm:fup1", "ctl:audio.end",
+                "ctl:audio.start", "pcm:ann2", "ctl:audio.end",
+                "ctl:audio.start", "pcm:fup2", "ctl:audio.end",
+            ]
+    finally:
+        registry.unregister(device)

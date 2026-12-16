@@ -774,6 +774,7 @@ class RealtimeSession:
         if paused:
             self._cancel_listen_timer()
             self._turn_active = False
+            registry.notify_state_change(self.device_id)
         else:
             self._touch_activity()
 
@@ -1127,6 +1128,7 @@ class RealtimeSession:
         # for a fresh SDP offer, but never reuse PCM or remove a newer wake.
         if self._startup is not None and manager._startups.get(self.device_id) is self._startup:
             manager._startups.pop(self.device_id)
+        registry.notify_state_change(self.device_id)
 
 
 class RealtimeManager:
@@ -1230,6 +1232,10 @@ class RealtimeManager:
                 return "processing"
             if session._turn_active or (activity is not None and activity.state == "speech"):
                 return "listening"
+        elif session is not None and not getattr(session, "_closed", False):
+            return "processing"
+        elif entry.id in self._startups or entry.id in self._cold_wait:
+            return "processing"
         return entry.state
 
     def arm_followup(self, device_id: str, ws: web.WebSocketResponse, nonce: object, startup_id: object) -> bool:
@@ -1442,6 +1448,7 @@ class RealtimeManager:
         if (self._sessions.get(device_id) in (None, session)
                 and device_id not in self._wake_generations and _device_ws(device_id) is ws):
             registry.set_state(device_id, "idle")
+        registry.notify_state_change(device_id)
 
     async def stop_all(self) -> None:
         """Retire media and armed wakes when their active integration is revoked."""

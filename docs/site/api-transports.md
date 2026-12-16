@@ -291,7 +291,7 @@ delivery; a new prompt cancels a hold that was in a listening window.
 There is no alternate speaker or replay across reconnects.
 
 - **Pipeline and Realtime without the exact capability:** WebSocket
-  `audio.start`, `0x02` PCM, then `audio.end` with `follow_up` set according
+  `audio.start`, `0x03` PCM, then `audio.end` with `follow_up` set according
   to the marker on success. The server caps the estimated buffered PCM as it streams, replenishes
   that buffer after stalls, and waits for an estimated drain before sending
   `audio.end`, which can resume a warm WebRTC mic. Firmware does not acknowledge
