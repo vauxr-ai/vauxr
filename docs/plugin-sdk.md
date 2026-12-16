@@ -1,12 +1,12 @@
 # Vauxr Plugin SDK & Entry-Point Contract
 
-> **Status:** Design specification (v1). This document defines the target plugin SDK, discovery contract, host runtime boundaries, and migration plan prior to runtime refactoring.
+> **Reference:** Permanent contract for implementing and operating Vauxr plugins — discovery, manifest validation, lifecycle, adapter protocols, host primitives, and declarative settings.
 
 ## 1. Overview & Architecture Goals
 
-Vauxr is a self-hosted Python 3.12 `aiohttp` voice gateway that bridges physical devices and browser clients to speech providers (STT, TTS, Realtime Live) and conversational agents. Today, speech deployments are enumerated in `src/vauxr/speech/catalog.py`, local agent definitions live in `src/vauxr/plugins/agents/definitions.json`, and agent routing branches on hardcoded `AgentType` literals (`"openclaw"`, `"openclaw-direct"`, `"langchain"`) across `src/vauxr/agents/server.py`, `src/vauxr/pipeline.py`, `src/vauxr/chat.py`, and `src/vauxr/realtime/live.py`.
+Vauxr is a self-hosted Python 3.12 `aiohttp` voice gateway that bridges physical devices and browser clients to speech providers (STT, TTS, Realtime Live), conversational agents, and paired external platforms.
 
-The **Vauxr Plugin SDK** replaces those hardcoded branches with a single, strongly typed, fail-closed extension contract built around five capability `Protocol` interfaces (`STTAdapter`, `TTSAdapter`, `RealtimeAdapter`, `AgentAdapter`, and `ConnectorAdapter`) hosted by a central `PluginHost`. Separating external paired platforms into `ConnectorAdapter` keeps `AgentAdapter` clean and focused on local, in-process, and outbound-API agents (such as LangChain and custom Python agents).
+The **Vauxr Plugin SDK** defines a single, strongly typed, fail-closed extension contract built around five capability `Protocol` interfaces (`STTAdapter`, `TTSAdapter`, `RealtimeAdapter`, `AgentAdapter`, and `ConnectorAdapter`) hosted by a central `PluginHost`. Separating external paired platforms into `ConnectorAdapter` keeps `AgentAdapter` clean and focused on local, in-process, and outbound-API agents (such as LangChain and custom Python agents).
 
 ![Vauxr Plugin SDK Architecture](diagrams/plugin-architecture.svg)
 
@@ -14,10 +14,10 @@ The **Vauxr Plugin SDK** replaces those hardcoded branches with a single, strong
 
 1. **Standard Python packaging discovery:** Third-party and bundled plugins declare `importlib.metadata` entry points in the `vauxr.plugins` group — no custom package manager or dynamic code download required.
 2. **Fail-closed isolation:** A broken, incompatible, or misconfigured plugin never crashes the gateway or blocks healthy plugins from starting.
-3. **Explicit activation (`installed ≠ active`):** Installing a third-party Python package into the environment never silently activates it or exposes credentials; bundled plugins retain safe out-of-the-box defaults.
+3. **Explicit activation (`installed ≠ active`):** Installing a third-party Python package into the environment never silently activates it or exposes credentials; bundled plugins ship with safe out-of-the-box defaults.
 4. **Core owns transports and authority:** Device WebSockets (`src/vauxr/server.py`), Pipecat WebRTC media (`src/vauxr/realtime/`), Inbound Agent WebSockets (`src/vauxr/agents/server.py` + `src/vauxr/agents/announce_handler.py`), the audited `data/authz.json` pairing ceremony and owner/device/integration authz (`src/vauxr/auth/`, `src/vauxr/provisioning/`), and secret storage (`src/vauxr/settings/providers.py`) remain core responsibilities. `ConnectorAdapter` plugins never mint or bypass pairing credentials.
-5. **Zero cross-plugin imports:** Plugins communicate with other agents or device speakers exclusively through `HostContext` primitives (`host.consult_agent` and `host.announce`).
-6. **Zero-breakage persistence migration:** Existing `data/speech.json`, `data/agents.json`, `data/authz.json`, `data/plugin-settings.json`, and `data/settings-secrets.json` files continue to load without manual edits, re-pairing, or re-entering secrets.
+5. **Zero cross-plugin imports:** Plugins communicate with other agents, device speakers, and shared LLM model profiles exclusively through `HostContext` primitives (`host.consult_agent`, `host.announce`, and `host.resolve_model_profile`).
+6. **Least-privilege credential & model profile sharing:** Agents access shared Vauxr LLM profiles (`data/provider-settings.json`) only for providers explicitly declared in `compatible_model_providers`, and plugins never read `data/settings-secrets.json` directly.
 
 ---
 
@@ -115,7 +115,7 @@ Validation runs **fail-closed** in strict order before any plugin code is activa
 ### 3.1 `installed ≠ active` Invariant
 
 - **Third-party plugins:** Discovering a new third-party package in `vauxr.plugins` records it in the runtime catalog with `enabled: false`. It is **not** instantiated, its `start(host)` hook is **not** called, its speech backends do **not** appear as active selections, and it cannot handle turns or announcements until an authenticated owner explicitly enables it.
-- **Bundled plugins:** First-party plugins shipped with Vauxr (`whisper`, `piper`, `parakeet-v3`, `kokoro`, `openai-tts`, `openai-live`, `langchain` as `AgentAdapter`, and `openclaw` as `ConnectorAdapter`) default to `enabled: true` when absent from `data/plugins.json`, preserving existing out-of-the-box behavior on fresh and upgraded installations.
+- **Bundled plugins:** First-party plugins shipped with Vauxr (`whisper`, `piper`, `parakeet-v3`, `kokoro`, `openai-tts`, `openai-live`, `langchain` as `AgentAdapter`, and `openclaw` as `ConnectorAdapter`) default to `enabled: true` when absent from `data/plugins.json`, providing out-of-the-box speech and agent functionality.
 
 ### 3.2 Persistence Schema (`data/plugins.json`)
 
@@ -185,7 +185,7 @@ Disabling a plugin (or deleting a plugin instance) is **fail-closed** and mirror
 
 ## 4. Exact Python `Protocol` Signatures
 
-All protocols below live in a new public SDK module `vauxr.plugins.sdk` (re-exported from `vauxr.sdk`) and use strict Python 3.12 type annotations without `Any`. Every signature is grounded in the existing runtime seams in `src/vauxr/`.
+All protocols below live in `vauxr.plugins.sdk` (re-exported from `vauxr.sdk`) and use Python 3.12 type annotations bound directly to the runtime seams in `src/vauxr/`.
 
 ### 4.1 Shared Types
 
@@ -506,13 +506,14 @@ from pipecat.transports.smallwebrtc.transport import SmallWebRTCTransport
 
 @dataclass(frozen=True)
 class AgentCapabilities:
-    """Static capability flags inspected by core routing, speech policy, and Live mode."""
+    """Static capability flags inspected by core routing, speech policy, LLM profile access, and Live mode."""
 
     supported_modes: tuple[VoiceMode, ...] = ("pipeline",)
     supports_streaming: bool = True
     supports_live_consult: bool = False
     supports_proactive_push: bool = False
     supports_custom_pipeline: bool = False
+    compatible_model_providers: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -556,7 +557,7 @@ class PipecatSessionContext:
     transport: SmallWebRTCTransport  # Core-wired WebRTC transport (speaker ID, recording, output gain, and teardown attached)
     stt: STTService | None  # Resolved from the device's configured STTAdapter (or None if unavailable)
     tts: TTSService | None  # Resolved from the device's configured TTSAdapter (or None if unavailable)
-    host: HostContext  # Scoped host primitives (consult_agent + announce)
+    host: HostContext  # Scoped host primitives (consult_agent, announce, resolve_model_profile)
     device_id: str
     human: HumanContext | None
     settings: Mapping[str, Any]  # Resolved plugin + instance settings
@@ -612,6 +613,15 @@ class AgentAdapter(Protocol):
         """Report whether the agent backend is connected/configured."""
         ...
 ```
+
+#### Shared LLM Model Profile Access (`compatible_model_providers`)
+
+`AgentCapabilities.compatible_model_providers` defaults to an empty tuple `()` so agents that bring their own API backend (or paired connectors) show no LLM profile picker in the settings UI and cannot resolve Vauxr model profiles — enforcing least privilege by default.
+
+Local and framework-backed agents (such as the bundled LangChain adapter or a custom local delegator) explicitly declare the provider identifiers they support from `ProviderStore` (`src/vauxr/settings/providers.py`), for example `compatible_model_providers = ("openai", "ollama")`. Doing so:
+
+1. Filters any `SettingField(type="model_profile")` dropdown for that plugin to configured profiles in `data/provider-settings.json` whose `provider` is in `compatible_model_providers`.
+2. Authorizes `host.resolve_model_profile(profile_id)` (Section 5.3) to resolve credentials and endpoints **only** for profiles matching those declared providers.
 
 #### Optional Custom Pipecat Pipeline Hook
 
@@ -877,6 +887,22 @@ class AnnounceResult:
     reason: str = ""
 
 
+@dataclass(frozen=True)
+class ResolvedModelProfile:
+    """Resolved Vauxr LLM profile returned by host.resolve_model_profile().
+
+    Internal adapter seam matching src/vauxr/settings/providers.py:resolve_profile().
+    Never serialize this object or its api_key into HTTP responses or logs.
+    """
+
+    id: str
+    name: str
+    provider: str
+    endpoint: str
+    model: str
+    api_key: str | None = None
+
+
 @runtime_checkable
 class HostContext(Protocol):
     """Core runtime primitives exposed to plugins with zero cross-plugin imports."""
@@ -912,6 +938,19 @@ class HostContext(Protocol):
         """Submit proactive speech to one device via the core announcement pipeline."""
         ...
 
+    def resolve_model_profile(
+        self,
+        profile_id: str,
+    ) -> ResolvedModelProfile:
+        """Resolve a configured Vauxr LLM profile from data/provider-settings.json.
+
+        Wraps src/vauxr/settings/providers.py:resolve_profile() and enforces
+        profile.provider in capabilities.compatible_model_providers. Fails closed
+        (raises ValueError) when the profile is unknown, its credential is not
+        configured, or its provider is not declared in compatible_model_providers.
+        """
+        ...
+
     def get_settings(
         self,
         *,
@@ -940,76 +979,49 @@ class HostContext(Protocol):
 3. Enqueues onto the device's single FIFO `0x03` queue (`announcements.enqueue_speech`), holding while the device is busy (up to `HOLD_SECONDS = 30.0`).
 4. Selects native WebRTC follow-up (`vauxr.realtime.followup.play`) when the device advertises `realtime.followup` and is in `live` mode, or streams paced `0x03` PCM frames via the device's resolved `TTSAdapter` otherwise — never retrying a native failure over WebSocket.
 
+### 5.3 `host.resolve_model_profile` Least-Privilege Boundary
+
+`host.resolve_model_profile(profile_id)` wraps `resolve_profile()` in `src/vauxr/settings/providers.py` (combining `id` and `name` from `ProviderStore.read()["profiles"]` with the resolved `provider`, `endpoint`, `model`, and `api_key`):
+
+1. **Provider allowlist enforcement:** `PluginHost` checks `profile["provider"] in adapter.capabilities.compatible_model_providers` before returning credentials. Plugins that leave `compatible_model_providers = ()` (or plugins without an `AgentAdapter` capability) are denied fail-closed.
+2. **Fail-closed errors:** Unknown `profile_id`, disallowed `provider`, or missing OpenAI credentials (`auth == "environment"` without `OPENAI_API_KEY` or `auth == "inline"` without a stored `provider:<profile_id>` secret) raise `ValueError` without leaking secret material.
+3. **No HTTP/log exposure:** `ResolvedModelProfile` is an internal runtime object only; adapters must never serialize it or its `api_key` into HTTP responses, telemetry, or logs.
+
 ---
 
 ## 6. Two-Tier Declarative Settings
 
-Vauxr already ships plugin-declared settings in `src/vauxr/plugins/settings.py` (`SettingField`, `PluginSettings`, `PluginStore`) backed by mode-`0600` `SecretStore` in `src/vauxr/settings/providers.py` (`data/settings-secrets.json`). The Plugin SDK extends this contract to **two tiers** without breaking existing keys or HTTP semantics.
+Plugins declare configuration schemas using `SettingField` and `PluginSettings` in `src/vauxr/plugins/settings.py`, persisted by `PluginStore` in `data/plugin-settings.json` with secrets isolated in mode-`0600` `SecretStore` (`data/settings-secrets.json`, `src/vauxr/settings/providers.py`). Settings are organized into two tiers:
 
 ### 6.1 Tier 1 vs. Tier 2
 
 | Tier | Scope | Example Fields | Non-Secret Path (`data/plugin-settings.json`) | Secret Key (`data/settings-secrets.json`, mode `0600`) |
 | --- | --- | --- | --- | --- |
 | **Tier 1: Plugin-level** | Shared across all instances & capabilities of `plugin_id` | `api_key` (`secret`), `base_url` (`string`), `organization_id` (`string`) | `plugins.<plugin_id>.<key>` | `plugin:<plugin_id>:<key>` |
-| **Tier 2: Instance / Capability-level** | Scoped to one configured instance `instance_id` (when `multi_instance=True` or per-capability overrides exist) | `host` (`string`), `port` (`integer`), `model` (`string`), `instance_token` (`secret`) | `instances.<plugin_id>.<instance_id>.<key>` | `plugin:<plugin_id>:instance:<instance_id>:<key>` |
+| **Tier 2: Instance / Capability-level** | Scoped to one configured instance `instance_id` (when `multi_instance=True` or per-capability overrides exist) | `host` (`string`), `port` (`integer`), `model_profile` (`model_profile`), `delegate_target` (`agent_target`), `instance_token` (`secret`) | `instances.<plugin_id>.<instance_id>.<key>` | `plugin:<plugin_id>:instance:<instance_id>:<key>` |
 
 ### 6.2 Schema & Resolution Rules
 
-- **Reuse `SettingField`:** Both `manifest.settings_fields` (Tier 1) and `manifest.instance_settings_fields` (Tier 2) use the existing frozen `SettingField(key, label, type, required, default, choices, min, max)` dataclass from `src/vauxr/plugins/settings.py`.
-- **Supported types:** `"string"`, `"integer"`, `"boolean"`, `"secret"` (same bounds and control-character checks as `validate_value()`).
-- **Secret safety invariants (unchanged):**
+- **`SettingField` contract:** Both `manifest.settings_fields` (Tier 1) and `manifest.instance_settings_fields` (Tier 2) use the frozen `SettingField(key, label, type, required, default, choices, min, max)` dataclass from `src/vauxr/plugins/settings.py`.
+- **Supported types:**
+  - `"string"`, `"integer"`, `"boolean"`, `"secret"` — validated by `validate_value()` with bounded string lengths, ASCII control-character rejection, optional `choices` (for `"string"`), and optional `min`/`max` bounds (for `"integer"`).
+  - `"model_profile"` — renders a dropdown of configured Vauxr LLM profiles from `data/provider-settings.json` (`ProviderStore`), filtered by the agent's `capabilities.compatible_model_providers`. Stores the selected `profile_id` string (matching `vauxr.settings.providers.ID`) as a non-secret setting; the plugin resolves endpoint, model, and API key at runtime via `host.resolve_model_profile(profile_id)`. Cannot declare static `choices` or `min`/`max` bounds; hidden when `compatible_model_providers == ()`.
+  - `"agent_target"` — renders a dropdown of enabled `AgentAdapter`s and paired `ConnectorAdapter`s for delegator/router agents. Stores the selected `agent_id` string as a non-secret setting; the plugin delegates turns at runtime via `host.consult_agent(target_agent_id, ...)`. Cannot declare static `choices` or `min`/`max` bounds.
+- **Secret safety invariants:**
   - `type == "secret"` fields **cannot** declare a `default`.
   - Secrets are written exclusively through `SecretStore.change()` (`mkstemp` + atomic replace + `os.chmod(..., 0o600)`).
   - HTTP `GET` views (`/api/settings/plugins`, `/api/settings/plugins/{plugin_id}/instances/{instance_id}`) **never** return secret values; they return `secrets: {key: bool}` with `Cache-Control: no-store`.
   - Secret updates require either a non-empty replacement in `secrets` or explicit removal in `clear_secrets`, never both.
 - **Effective merge order:** For a given instance, Tier 2 non-secret values override Tier 1 defaults/values on matching keys; secrets resolve independently by tier key with optional fallback from Tier 2 to Tier 1 when a capability inherits a shared plugin credential (e.g. `openai-tts` and `openai-live` sharing one OpenAI API key).
-- **Schema version bump:** `data/plugin-settings.json` accepts `version: 1` (existing flat `plugins` map) and `version: 2` (adds optional top-level `instances` map). Existing `version: 1` files remain valid and upgrade lazily on the first Tier 2 write.
+- **Persistence schema:** `data/plugin-settings.json` stores Tier 1 values under `plugins.<plugin_id>` and optional Tier 2 values under `instances.<plugin_id>.<instance_id>`.
 
 ---
 
-## 7. Non-Goals for v1
+## 7. Architectural Boundaries & Non-Goals
 
-The following capabilities are **explicitly out of scope for v1** to keep the initial SDK surface small, verifiable, and grounded in production workloads:
+The following capabilities are **explicitly outside the Plugin SDK boundary**:
 
-1. **Emotion & prosody pipeline hooks:** Expressive SSML/prosody annotations, emotion tags, speaking-rate/pitch control frames, and paralinguistic side-channels between `AgentAdapter` and `TTSAdapter` / `RealtimeAdapter` are deferred until concrete agent prototyping demonstrates real cross-provider requirements.
-2. **Out-of-process / WASM plugin sandboxing:** v1 plugins run in-process within the Vauxr Python 3.12 runtime under per-plugin error boundaries and `HostContext` scoping. OS/container isolation remains the deployment boundary.
-3. **In-UI package installation:** Installing or upgrading Python distributions (`pip` / `uv`) remains an explicit operator action outside the web portal; the portal manages enable/disable and declarative settings only.
+1. **Emotion & prosody pipeline hooks:** Expressive SSML/prosody annotations, emotion tags, speaking-rate/pitch control frames, and paralinguistic side-channels between `AgentAdapter` and `TTSAdapter` / `RealtimeAdapter` are not part of the adapter protocols.
+2. **Out-of-process / WASM plugin sandboxing:** Plugins run in-process within the Vauxr Python 3.12 runtime under per-plugin error boundaries and `HostContext` scoping. OS/container isolation is the deployment boundary.
+3. **In-UI package installation:** Installing or upgrading Python distributions (`pip` / `uv`) is an explicit operator action outside the web portal; the portal manages enable/disable and declarative settings only.
 4. **Custom device/agent wire protocols or custom pairing auth:** Plugins do not register arbitrary HTTP routes, alter the `/device` (`0x01`/`0x02`/`0x03`) or `/agent` wire protocols, or mint/bypass `data/authz.json` pairing credentials.
-
----
-
-## 8. Migration & Backward-Compatibility Plan
-
-Existing installations must upgrade with **zero breaking changes** to persisted state or operator workflows.
-
-### 8.1 `data/speech.json`
-
-- **Existing format preserved:** `version: 1` and `version: 2` documents (`providers`, `defaults`, `devices`, `agents`, `assignments`, `capabilities`, `available_agent_ids`, `realtime_output_gain_db`) remain authoritative and valid.
-- **Adapter ID mapping:** Existing `Backend.adapter` strings map directly to bundled plugin IDs:
-  - `"wyoming"`, `"whisper"`, `"parakeet-v3"` → bundled `wyoming-stt` / `whisper` / `parakeet-v3` `STTAdapter`
-  - `"wyoming"`, `"piper"`, `"kokoro"` → bundled `wyoming-tts` / `piper` / `kokoro` `TTSAdapter`
-  - `"openai"` → bundled `openai-tts` `TTSAdapter`
-  - `"openai-live"` → bundled `openai-live` `RealtimeAdapter`
-- **Dynamic validation:** `src/vauxr/speech/catalog.py` replaces its static `_ADAPTERS` dict with a query to `PluginHost.registered_adapters(kind)`, so bundled adapters validate identically and enabled third-party speech plugins automatically become valid `Backend.adapter` targets.
-
-### 8.2 `data/agents.json` & `data/authz.json`
-
-- **Existing formats preserved:** `data/agents.json` `version: 1` records (`id`, `name`, `type`, `createdAt`, `builtin`, `integration`, `definition_id`), the legacy `"support"` / `"langgraph"` → `"langchain"` migration in `src/vauxr/agents/registry.py`, and existing `data/authz.json` enrolled integrations remain intact with **zero re-pairing required** on upgrade.
-- **Additive `plugin_id` / `connector_id` resolution:**
-  - `type == "openclaw"` (with `integration: true`) resolves to the bundled `openclaw` **`ConnectorAdapter`** (`auth_mode = "paired_ws"`) backed by core's audited `data/authz.json` pairing record and `/agent` inbound WS transport.
-  - `type == "openclaw-direct"` resolves to the bundled `openclaw` **`ConnectorAdapter`** (`auth_mode = "outbound_token"` via `OpenClawClient`).
-  - `type == "langchain"` resolves to the bundled `langchain` **`AgentAdapter`** (reading `definition_id` from `src/vauxr/plugins/agents/definitions.json`).
-  - Third-party local/outbound agents add `type: "plugin"` with an explicit `plugin_id` (and optional `instance_id`) in `data/agents.json` (schema `version: 2`, backward-compatible reader for `version: 1`).
-  - Third-party paired platforms enroll through core's `/api/integrations/v1/*` ceremony into `data/authz.json` and project a routing row with `integration: true` and explicit `connector_id` / `plugin_id`.
-
-### 8.3 `data/settings-secrets.json`
-
-- **No key migration required:** Existing secret keys (`provider:<profile_id>` from `ProviderStore` and `plugin:<plugin_id>:<field_key>` from `PluginStore`) remain untouched in `version: 1` mode-`0600` `data/settings-secrets.json`.
-- **Additive Tier 2 namespace:** Instance-scoped secrets use `plugin:<plugin_id>:instance:<instance_id>:<field_key>`, which is disjoint from both `provider:*` and Tier 1 `plugin:<plugin_id>:<field_key>` keys.
-- **OpenAI credential bridge:** `speech_credential(backend_id)` in `src/vauxr/settings/providers.py` continues to resolve `ProviderStore` bindings and `OPENAI_API_KEY` for bundled OpenAI adapters while Tier 1 plugin secrets become the unified path for new plugins.
-
-### 8.4 Phased Implementation Sequence
-
-1. **Phase 1 — Core SDK & Bundled Adapters:** Introduce `vauxr.plugins.sdk` protocols (`STTAdapter`, `TTSAdapter`, `RealtimeAdapter`, `AgentAdapter`, `ConnectorAdapter`), `PluginHost`, `HostContext` (`consult_agent` + `announce`), and wrap existing Wyoming, OpenAI TTS, OpenAI Live, LangChain (`AgentAdapter`), and OpenClaw (`ConnectorAdapter`) modules behind the five protocols with full unit-test parity.
-2. **Phase 2 — Discovery & Lifecycle:** Enable `importlib.metadata.entry_points(group="vauxr.plugins")`, `data/plugins.json` persistence (`installed ≠ active`), hot enable/disable with active-usage guard, and Tier 2 settings in `PluginStore`.
-3. **Phase 3 — Portal & Management API:** Expose plugin catalog, enable/disable controls, conflict diagnostics, and two-tier declarative settings forms in the owner web portal.
