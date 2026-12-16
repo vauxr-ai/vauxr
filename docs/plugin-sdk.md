@@ -276,9 +276,13 @@ class STTAdapter(Protocol):
         selection: Callable[[], Selection],
         device_id: str | None = None,
         admit_segment: Callable[[], Awaitable[bool]] | None = None,
-    ) -> STTService:
+    ) -> STTService | None:
         """Construct a Pipecat STTService (SegmentedSTTService or streaming STT)
-        for a WebRTC Pipeline session.
+        for a WebRTC Pipeline session, or return None to use core's default wrapper.
+
+        Simple plugins that only implement transcribe() may return None; core
+        wraps transcribe() in a default Pipecat STT service automatically.
+        Streaming providers override this method for native low-latency streaming.
 
         Core passes selection (immutable per-segment snapshot getter) and
         admit_segment (VAD admission gate from RealtimeSession).
@@ -334,8 +338,14 @@ class TTSAdapter(Protocol):
         *,
         selection: Callable[[], Selection],
         device_id: str | None = None,
-    ) -> TTSService:
-        """Construct a Pipecat TTSService for a WebRTC Pipeline session."""
+    ) -> TTSService | None:
+        """Construct a Pipecat TTSService for a WebRTC Pipeline session, or
+        return None to use core's default wrapper.
+
+        Simple plugins that only implement synthesize() may return None; core
+        wraps synthesize() in a default Pipecat TTS service automatically.
+        Streaming providers override this method for native low-latency streaming.
+        """
         ...
 
     async def list_voices(self) -> tuple[VoiceInfo, ...]:
@@ -481,10 +491,19 @@ Grounded in:
 - `src/vauxr/agents/local.py` and `src/vauxr/plugins/agents/definitions.json`: local agent definitions
 - `src/vauxr/chat.py`: `run_chat(...)`
 - `src/vauxr/realtime/llm.py`: `AgentLLMService`
+- `src/vauxr/realtime/session.py` and `src/vauxr/realtime/transport.py`: core-wired WebRTC transport, speaker ID, recording, output gain, and teardown
 
 `AgentAdapter` is scoped strictly to **local, in-process, and outbound-API conversational agents** (such as the bundled **LangChain** adapter, custom Python agents, HTTP/gRPC agent clients, and delegator/router agents). External platforms that pair with Vauxr via owner-approved enrollment and connect over core's inbound Agent WebSocket transport (such as **OpenClaw**) are modeled separately by `ConnectorAdapter` (Section 4.6) so `AgentAdapter` carries zero pairing or inbound-transport coupling.
 
 ```python
+from typing import Any
+
+from pipecat.pipeline.pipeline import Pipeline
+from pipecat.services.stt_service import STTService
+from pipecat.services.tts_service import TTSService
+from pipecat.transports.smallwebrtc.transport import SmallWebRTCTransport
+
+
 @dataclass(frozen=True)
 class AgentCapabilities:
     """Static capability flags inspected by core routing, speech policy, and Live mode."""
@@ -493,6 +512,7 @@ class AgentCapabilities:
     supports_streaming: bool = True
     supports_live_consult: bool = False
     supports_proactive_push: bool = False
+    supports_custom_pipeline: bool = False
 
 
 @dataclass(frozen=True)
@@ -529,6 +549,19 @@ class LiveBootstrapContext:
     messages: tuple[dict[str, object], ...] = ()
 
 
+@dataclass(frozen=True)
+class PipecatSessionContext:
+    """Core-wired Pipecat WebRTC session context passed to AgentAdapter.create_pipecat_pipeline()."""
+
+    transport: SmallWebRTCTransport  # Core-wired WebRTC transport (speaker ID, recording, output gain, and teardown attached)
+    stt: STTService | None  # Resolved from the device's configured STTAdapter (or None if unavailable)
+    tts: TTSService | None  # Resolved from the device's configured TTSAdapter (or None if unavailable)
+    host: HostContext  # Scoped host primitives (consult_agent + announce)
+    device_id: str
+    human: HumanContext | None
+    settings: Mapping[str, Any]  # Resolved plugin + instance settings
+
+
 @runtime_checkable
 class AgentAdapter(Protocol):
     """Conversational agent adapter used by Pipeline WS, Pipeline WebRTC, Chat, and Live consult."""
@@ -553,6 +586,20 @@ class AgentAdapter(Protocol):
         """
         ...
 
+    async def create_pipecat_pipeline(
+        self,
+        ctx: PipecatSessionContext,
+    ) -> Pipeline | None:
+        """Optional hook to construct a custom Pipecat Pipeline for a WebRTC session.
+
+        Returning None (the default) instructs Vauxr core to assemble its standard
+        STT -> answer() -> TTS pipeline. Returning a Pipeline lets power agents
+        (such as a Fast Delegator or custom voice pipelines) work with Pipecat
+        directly while core still owns WebRTC transport setup, speaker ID,
+        recording, output gain, and teardown.
+        """
+        ...
+
     async def start(self, host: HostContext) -> None:
         """Optional lifecycle hook called when the plugin/instance is enabled or at boot."""
         ...
@@ -565,6 +612,12 @@ class AgentAdapter(Protocol):
         """Report whether the agent backend is connected/configured."""
         ...
 ```
+
+#### Optional Custom Pipecat Pipeline Hook
+
+Most `AgentAdapter` plugins only implement `answer()` and leave `capabilities.supports_custom_pipeline = False` (with `create_pipecat_pipeline()` returning `None`), letting Vauxr core assemble the standard `STT -> answer() -> TTS` Pipecat pipeline automatically.
+
+Power agents that need direct Pipecat frame-level control — such as a **Fast Delegator** (low-latency local responder delegating heavy work to another agent via `ctx.host.consult_agent`) or custom multi-stage voice pipelines — set `capabilities.supports_custom_pipeline = True` and return a `Pipeline` from `create_pipecat_pipeline(ctx)`. Core still constructs and owns `ctx.transport` (including speaker ID, recording, output gain, and session teardown) and passes the device's resolved `ctx.stt` / `ctx.tts` services (using core's default wrappers when an `STTAdapter` or `TTSAdapter` returned `None`) alongside `ctx.host`, `ctx.device_id`, `ctx.human`, and resolved `ctx.settings`.
 
 #### Optional Live-Consult Extension Protocol
 
