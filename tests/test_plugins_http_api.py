@@ -1,0 +1,609 @@
+"""Focused backend HTTP API & server lifecycle tests for PluginHost and /api/plugins."""
+
+from __future__ import annotations
+
+import json
+import stat
+from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
+from dataclasses import dataclass
+from typing import Any
+
+import pytest
+from aiohttp.test_utils import TestClient, TestServer
+
+import vauxr.agents.registry as agent_registry
+import vauxr.devices.registry as device_registry
+from tests.auth_helpers import owner_headers
+from vauxr.config import reset_config
+from vauxr.plugins.host import PluginHost
+from vauxr.plugins.http import PLUGIN_HOST
+from vauxr.plugins.sdk import (
+    AgentCapabilities,
+    AgentDelta,
+    ConnectorSetupInfo,
+    ConnectorStatus,
+    HostContext,
+    PluginDescriptor,
+    PluginInstanceConfig,
+    PluginManifest,
+    ReadinessStatus,
+    TurnContext,
+    VoiceInfo,
+)
+from vauxr.plugins.settings import SettingField
+from vauxr.server import APP_STATE, _cleanup, _plugin_usage_checker, _startup, make_app
+from vauxr.settings.providers import ProviderStore
+from vauxr.web.server import make_http_app
+
+
+@dataclass
+class _FakeEntryPoint:
+    name: str
+    payload: Any
+    origin: str = "third_party"
+
+    def load(self) -> Any:
+        if isinstance(self.payload, BaseException):
+            raise self.payload
+        return self.payload
+
+
+class _FakeSTT:
+    async def transcribe(
+        self, chunks: Sequence[bytes], *, sample_rate: int = 16000, timeout: float = 30.0, device_id: str | None = None
+    ) -> str:
+        return "ok"
+
+    def create_pipecat_stt(self, *, selection: Any, device_id: str | None = None, admit_segment: Any = None) -> None:
+        return None
+
+    async def readiness(self) -> ReadinessStatus:
+        return ReadinessStatus(state="ready")
+
+
+class _FakeTTS:
+    async def synthesize(
+        self,
+        text: str,
+        *,
+        voice_id: str,
+        target_rate: int | None = None,
+        abort_event: Any = None,
+        on_sample_rate: Any = None,
+        device_id: str | None = None,
+    ) -> AsyncIterator[bytes]:
+        yield b"pcm"
+
+    def create_pipecat_tts(self, *, selection: Any, device_id: str | None = None) -> None:
+        return None
+
+    async def list_voices(self) -> tuple[VoiceInfo, ...]:
+        return (VoiceInfo(id="v1", name="Voice 1"),)
+
+    async def readiness(self) -> ReadinessStatus:
+        return ReadinessStatus(state="ready")
+
+
+class _FakeRealtime:
+    def create_pipecat_live_service(self, **kwargs: Any) -> Any:
+        return object()
+
+    async def speak_followup(self, service: Any, text: str, *, follow_up: bool = False) -> None:
+        return None
+
+    async def seed_followup_context(self, service: Any, text: str) -> None:
+        return None
+
+    async def list_voices(self) -> tuple[VoiceInfo, ...]:
+        return ()
+
+    async def readiness(self) -> ReadinessStatus:
+        return ReadinessStatus(state="ready")
+
+
+class _FakeAgent:
+    def __init__(self, compatible_providers: tuple[str, ...] = ("openai",)) -> None:
+        self.started = False
+        self.stopped = False
+        self._caps = AgentCapabilities(compatible_model_providers=compatible_providers)
+
+    @property
+    def capabilities(self) -> AgentCapabilities:
+        return self._caps
+
+    async def answer(self, turn_ctx: TurnContext) -> AsyncIterator[AgentDelta]:
+        yield AgentDelta(text="hello", is_final=True)
+
+    async def create_pipecat_pipeline(self, ctx: Any) -> None:
+        return None
+
+    async def start(self, host: HostContext) -> None:
+        self.started = True
+
+    async def stop(self) -> None:
+        self.stopped = True
+
+    async def readiness(self) -> ReadinessStatus:
+        return ReadinessStatus(state="ready")
+
+
+class _FakeConnector:
+    @property
+    def connector_id(self) -> str:
+        return "demo-connector"
+
+    @property
+    def display_name(self) -> str:
+        return "Demo Connector"
+
+    @property
+    def auth_mode(self) -> str:
+        return "paired_ws"
+
+    @property
+    def supports_live_consult(self) -> bool:
+        return False
+
+    def connect_metadata(self, origin: str = "") -> ConnectorSetupInfo:
+        return ConnectorSetupInfo(
+            connector_id="demo-connector",
+            display_name="Demo Connector",
+            auth_mode="paired_ws",
+            install_steps=("Step 1",),
+        )
+
+    async def on_paired(self, integration: Any, host: HostContext) -> None:
+        return None
+
+    async def on_connected(self, integration_id: str, peer: Any) -> None:
+        return None
+
+    async def on_disconnected(self, integration_id: str) -> None:
+        return None
+
+    async def on_revoked(self, integration_id: str) -> None:
+        return None
+
+    async def health(self, integration_id: str) -> ConnectorStatus:
+        return ConnectorStatus(state="connected", connected_peers=1)
+
+    async def answer(self, integration_id: str, turn_ctx: TurnContext) -> AsyncIterator[AgentDelta]:
+        yield AgentDelta(text="connector", is_final=True)
+
+
+def _sample_entry_points(agent_instance_box: list[_FakeAgent] | None = None) -> list[_FakeEntryPoint]:
+    def make_agent(cfg: PluginInstanceConfig, host: HostContext) -> _FakeAgent:
+        inst = _FakeAgent(compatible_providers=("openai",))
+        if agent_instance_box is not None:
+            agent_instance_box.append(inst)
+        return inst
+
+    make_agent.compatible_model_providers = ("openai",)  # type: ignore[attr-defined]
+
+    return [
+        _FakeEntryPoint(
+            name="demo-stt",
+            origin="bundled",
+            payload=PluginDescriptor(
+                manifest=PluginManifest(
+                    id="demo-stt",
+                    name="Demo STT",
+                    version="1.0.0",
+                    capabilities=frozenset({"stt"}),
+                    min_vauxr_version="2026.1.1",
+                    description="Demo speech-to-text plugin",
+                    settings_fields=(
+                        SettingField("endpoint", "Endpoint URL", "string", default="http://localhost:10300"),
+                        SettingField("threads", "Worker threads", "integer", default=2, min=1, max=16),
+                        SettingField("vad", "Enable VAD", "boolean", default=True),
+                        SettingField("language", "Language", "string", choices=("auto", "en", "es"), default="auto"),
+                        SettingField("api_key", "API Key", "secret"),
+                    ),
+                ),
+                factory=lambda cfg, host: _FakeSTT(),
+            ),
+        ),
+        _FakeEntryPoint(
+            name="demo-agent",
+            origin="third_party",
+            payload=PluginDescriptor(
+                manifest=PluginManifest(
+                    id="demo-agent",
+                    name="Demo Router Agent",
+                    version="2.1.0",
+                    capabilities=frozenset({"agent"}),
+                    min_vauxr_version="2026.1.1",
+                    multi_instance=True,
+                    description="Routes turns to a model profile or target agent",
+                    settings_fields=(
+                        SettingField("model_profile", "Model profile", "model_profile"),
+                        SettingField("delegate_target", "Delegate target", "agent_target"),
+                        SettingField("secret_token", "Router token", "secret", required=False),
+                    ),
+                    instance_settings_fields=(
+                        SettingField("label", "Instance label", "string", default="default"),
+                        SettingField("instance_secret", "Instance secret", "secret"),
+                    ),
+                ),
+                factory=make_agent,
+            ),
+        ),
+        _FakeEntryPoint(
+            name="demo-helper",
+            origin="bundled",
+            payload=PluginDescriptor(
+                manifest=PluginManifest(
+                    id="demo-helper",
+                    name="Demo Helper Agent",
+                    version="1.0.0",
+                    capabilities=frozenset({"agent"}),
+                    min_vauxr_version="2026.1.1",
+                ),
+                factory=lambda cfg, host: _FakeAgent(compatible_providers=()),
+            ),
+        ),
+        _FakeEntryPoint(
+            name="demo-tts-rt-conn",
+            origin="bundled",
+            payload=PluginDescriptor(
+                manifest=PluginManifest(
+                    id="demo-tts",
+                    name="Demo TTS",
+                    version="1.0.0",
+                    capabilities=frozenset({"tts"}),
+                    min_vauxr_version="2026.1.1",
+                ),
+                factory=lambda cfg, host: _FakeTTS(),
+            ),
+        ),
+        _FakeEntryPoint(
+            name="demo-realtime",
+            origin="bundled",
+            payload=PluginDescriptor(
+                manifest=PluginManifest(
+                    id="demo-realtime",
+                    name="Demo Realtime",
+                    version="1.0.0",
+                    capabilities=frozenset({"realtime"}),
+                    min_vauxr_version="2026.1.1",
+                ),
+                factory=lambda cfg, host: _FakeRealtime(),
+            ),
+        ),
+        _FakeEntryPoint(
+            name="demo-connector",
+            origin="bundled",
+            payload=PluginDescriptor(
+                manifest=PluginManifest(
+                    id="demo-connector",
+                    name="Demo Connector",
+                    version="1.0.0",
+                    capabilities=frozenset({"connector"}),
+                    min_vauxr_version="2026.1.1",
+                ),
+                factory=lambda cfg, host: _FakeConnector(),
+            ),
+        ),
+        _FakeEntryPoint(
+            name="broken-plugin",
+            origin="third_party",
+            payload=ImportError("missing optional dependency"),
+        ),
+    ]
+
+
+@pytest.fixture(autouse=True)
+def _isolated_env(monkeypatch, tmp_path):
+    monkeypatch.setenv("VAUXR_DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("OWNER_HTTPS_ORIGIN", "https://owner.example")
+    monkeypatch.setenv("OWNER_TRUSTED_PROXIES", "127.0.0.1/32")
+    monkeypatch.setenv("OPENCLAW_URL", "")
+    monkeypatch.setenv("REALTIME_ENABLED", "0")
+    reset_config()
+    agent_registry._reset_for_tests()
+    device_registry.reset()
+    yield
+    agent_registry._reset_for_tests()
+    device_registry.reset()
+    reset_config()
+
+
+async def test_server_startup_and_shutdown_wires_plugin_host(tmp_path):
+    agents_created: list[_FakeAgent] = []
+    eps = [
+        _FakeEntryPoint(
+            name="boot-agent",
+            origin="bundled",
+            payload=PluginDescriptor(
+                manifest=PluginManifest(
+                    id="boot-agent",
+                    name="Boot Agent",
+                    version="1.0.0",
+                    capabilities=frozenset({"agent"}),
+                    min_vauxr_version="2026.1.1",
+                ),
+                factory=lambda cfg, host: (agents_created.append(_FakeAgent()) or agents_created[-1]),
+            ),
+        )
+    ]
+    app = make_app()
+    host = PluginHost(
+        data_dir=tmp_path,
+        vauxr_version="2026.12.16",
+        entry_points_loader=lambda: eps,
+        usage_checker=_plugin_usage_checker,
+    )
+    app[PLUGIN_HOST] = host
+    app.on_startup.append(_startup)
+    app.on_cleanup.append(_cleanup)
+
+    async with TestClient(TestServer(app)) as client:
+        assert app[APP_STATE].plugin_host is host
+        assert app[PLUGIN_HOST] is host
+        assert "boot-agent" in host.agent_registry
+        assert len(agents_created) == 1
+        assert agents_created[0].started is True
+        assert agents_created[0].stopped is False
+
+        headers = owner_headers(client)
+        resp = await client.get("/api/plugins", headers=headers)
+        assert resp.status == 200
+        rows = await resp.json()
+        boot = next(r for r in rows if r["id"] == "boot-agent")
+        assert boot["enabled"] is True
+        assert boot["status"] == "enabled"
+
+    # After TestServer closes, _cleanup must have stopped the PluginHost cleanly.
+    assert agents_created[0].stopped is True
+    assert "boot-agent" not in host.agent_registry
+
+
+async def test_plugins_api_discovery_capabilities_options_and_auth(tmp_path):
+    # Seed provider profiles: one OpenAI (compatible), one Ollama (incompatible for demo-agent).
+    pstore = ProviderStore(tmp_path)
+    pstore.save(
+        "openai-main",
+        {
+            "name": "OpenAI Primary",
+            "provider": "openai",
+            "endpoint": "https://api.openai.com",
+            "model": "gpt-4o-mini",
+            "auth": "inline",
+            "credential": "sk-super-secret-provider-key",
+        },
+    )
+    pstore.save(
+        "ollama-local",
+        {
+            "name": "Local Ollama",
+            "provider": "ollama",
+            "endpoint": "http://127.0.0.1:11434",
+            "model": "llama3",
+            "auth": "none",
+        },
+    )
+
+    host = PluginHost(
+        data_dir=tmp_path,
+        vauxr_version="2026.12.16",
+        entry_points_loader=lambda: _sample_entry_points(),
+    )
+    await host.start()
+    host.register_connector_binding("paired-openclaw", "demo-connector", "int-1", paired_valid=True)
+
+    app = make_http_app()
+    app[PLUGIN_HOST] = host
+
+    async with TestClient(TestServer(app)) as client:
+        # Unauthenticated requests must be rejected.
+        assert (await client.get("/api/plugins")).status == 401
+        assert (await client.patch("/api/plugins/demo-agent", json={"enabled": True})).status == 401
+        assert (await client.get("/api/plugins/demo-stt/settings")).status == 401
+        assert (await client.put("/api/plugins/demo-stt/settings", json={"values": {}})).status == 401
+
+        headers = owner_headers(client)
+        resp = await client.get("/api/plugins", headers=headers)
+        assert resp.status == 200
+        assert resp.headers["Cache-Control"] == "no-store"
+        body = await resp.json()
+        raw_text = json.dumps(body)
+        assert "sk-super-secret-provider-key" not in raw_text
+
+        by_id = {row["id"]: row for row in body}
+        # Existing OpenClaw / Support / LangChain distribution entries preserved.
+        assert by_id["openclaw"]["download"] == "/api/plugins/openclaw/package"
+        assert by_id["support"]["distribution"] == "builtin"
+        assert by_id["langchain"]["distribution"] == "bundled"
+
+        # All 5 capability kinds represented across discovered plugins.
+        assert by_id["demo-stt"]["capabilities"] == ["stt"]
+        assert by_id["demo-tts"]["capabilities"] == ["tts"]
+        assert by_id["demo-realtime"]["capabilities"] == ["realtime"]
+        assert by_id["demo-agent"]["capabilities"] == ["agent"]
+        assert by_id["demo-connector"]["capabilities"] == ["connector"]
+
+        # Bundled defaults to enabled; third-party defaults to disabled; broken is failed.
+        assert by_id["demo-stt"]["enabled"] is True
+        assert by_id["demo-stt"]["source"] == "bundled"
+        assert by_id["demo-agent"]["enabled"] is False
+        assert by_id["demo-agent"]["multi_instance"] is True
+        assert by_id["demo-agent"]["source"] == "third_party"
+        assert by_id["broken-plugin"]["status"] == "failed"
+        assert by_id["broken-plugin"]["error_code"] == "import_error"
+        assert "missing optional dependency" in by_id["broken-plugin"]["error"]
+
+        # Model profile options filtered by compatible_model_providers ("openai" only, no ollama, no api_key).
+        agent_opts = by_id["demo-agent"]["options"]
+        assert agent_opts["model_profiles_supported"] is True
+        assert [p["id"] for p in agent_opts["model_profiles"]] == ["openai-main"]
+        assert "api_key" not in agent_opts["model_profiles"][0]
+        assert "credential" not in agent_opts["model_profiles"][0]
+
+        # Agent targets include enabled AgentAdapters and paired connectors (excluding self).
+        target_ids = {t["id"]: t["kind"] for t in agent_opts["agent_targets"]}
+        assert target_ids["demo-helper"] == "agent"
+        assert target_ids["paired-openclaw"] == "connector"
+        assert "demo-agent" not in target_ids
+
+        # Helper agent with compatible_model_providers=() marks model_profiles_supported=False.
+        assert by_id["demo-helper"]["options"]["model_profiles_supported"] is False
+        assert by_id["demo-helper"]["options"]["model_profiles"] == []
+
+    await host.stop()
+
+
+async def test_hot_enable_disable_and_active_usage_conflict(tmp_path):
+    host = PluginHost(
+        data_dir=tmp_path,
+        vauxr_version="2026.12.16",
+        entry_points_loader=lambda: _sample_entry_points(),
+        usage_checker=_plugin_usage_checker,
+    )
+    await host.start()
+    app = make_http_app()
+    app[PLUGIN_HOST] = host
+
+    async with TestClient(TestServer(app)) as client:
+        headers = owner_headers(client)
+
+        # Enable disabled third-party plugin -> 200 and live registry updated.
+        res = await client.patch("/api/plugins/demo-agent", json={"enabled": True}, headers=headers)
+        assert res.status == 200
+        payload = await res.json()
+        assert payload["enabled"] is True
+        assert payload["status"] == "enabled"
+        assert "demo-agent" in host.agent_registry
+
+        # Enabling a failed plugin -> 400.
+        failed_res = await client.patch("/api/plugins/broken-plugin", json={"enabled": True}, headers=headers)
+        assert failed_res.status == 400
+
+        # Unknown plugin -> 404.
+        missing_res = await client.patch("/api/plugins/does-not-exist", json={"enabled": True}, headers=headers)
+        assert missing_res.status == 404
+
+        # Reference demo-stt in data/speech.json -> disabling must return 409 Conflict with details.
+        (tmp_path / "speech.json").write_text(
+            json.dumps({"defaults": {"stt_backend": "demo-stt"}, "devices": {}, "agents": {}}),
+            encoding="utf-8",
+        )
+        conflict_res = await client.patch("/api/plugins/demo-stt", json={"enabled": False}, headers=headers)
+        assert conflict_res.status == 409
+        conflict_body = await conflict_res.json()
+        assert conflict_body["conflicts"] == [
+            {"kind": "speech_default", "slot": "stt_backend", "target": "demo-stt"}
+        ]
+        assert "demo-stt" in host.stt_registry
+
+        # Disabling an unused plugin succeeds -> 200 and removed from registry.
+        disable_res = await client.patch("/api/plugins/demo-agent", json={"enabled": False}, headers=headers)
+        assert disable_res.status == 200
+        assert (await disable_res.json())["enabled"] is False
+        assert "demo-agent" not in host.agent_registry
+
+    await host.stop()
+
+
+async def test_settings_persistence_secret_masking_and_tier2_instances(tmp_path):
+    host = PluginHost(
+        data_dir=tmp_path,
+        vauxr_version="2026.12.16",
+        entry_points_loader=lambda: _sample_entry_points(),
+    )
+    await host.start()
+    app = make_http_app()
+    app[PLUGIN_HOST] = host
+
+    async with TestClient(TestServer(app)) as client:
+        headers = owner_headers(client)
+
+        # Tier 1 settings save with secret.
+        put_res = await client.put(
+            "/api/plugins/demo-stt/settings",
+            json={
+                "values": {
+                    "endpoint": "http://stt.local:10300",
+                    "threads": 4,
+                    "vad": False,
+                    "language": "en",
+                },
+                "secrets": {"api_key": "stt-secret-value-123"},
+                "clear_secrets": [],
+            },
+            headers=headers,
+        )
+        assert put_res.status == 200
+        data = await put_res.json()
+        assert data["values"] == {
+            "endpoint": "http://stt.local:10300",
+            "threads": 4,
+            "vad": False,
+            "language": "en",
+        }
+        assert data["secrets"] == {"api_key": True}
+        assert "stt-secret-value-123" not in json.dumps(data)
+
+        # Verify secret file is mode 0600 and non-secret file contains no secret.
+        secrets_path = tmp_path / "settings-secrets.json"
+        settings_path = tmp_path / "plugin-settings.json"
+        assert stat.S_IMODE(secrets_path.stat().st_mode) == 0o600
+        assert "stt-secret-value-123" not in settings_path.read_text(encoding="utf-8")
+
+        # GET settings returns masked view.
+        get_res = await client.get("/api/plugins/demo-stt/settings", headers=headers)
+        assert get_res.status == 200
+        get_data = await get_res.json()
+        assert get_data["secrets"] == {"api_key": True}
+        assert "stt-secret-value-123" not in json.dumps(get_data)
+
+        # Updating non-secret retains secret; clearing removes it.
+        retain_res = await client.put(
+            "/api/plugins/demo-stt/settings",
+            json={"values": {"threads": 8}, "secrets": {}, "clear_secrets": []},
+            headers=headers,
+        )
+        assert retain_res.status == 200
+        assert (await retain_res.json())["secrets"] == {"api_key": True}
+        assert host.get_plugin_config("demo-stt").secrets["api_key"] == "stt-secret-value-123"
+
+        clear_res = await client.put(
+            "/api/plugins/demo-stt/settings",
+            json={"values": {}, "secrets": {}, "clear_secrets": ["api_key"]},
+            headers=headers,
+        )
+        assert clear_res.status == 200
+        assert (await clear_res.json())["secrets"] == {"api_key": False}
+        assert "api_key" not in host.get_plugin_config("demo-stt").secrets
+
+        # Invalid bounds/type rejected with 400.
+        bad_res = await client.put(
+            "/api/plugins/demo-stt/settings",
+            json={"values": {"threads": 999}},
+            headers=headers,
+        )
+        assert bad_res.status == 400
+
+        # Tier 2 instance settings persistence & secret masking.
+        inst_put = await client.put(
+            "/api/plugins/demo-agent/instances/office-router/settings",
+            json={
+                "values": {"label": "Office Router"},
+                "secrets": {"instance_secret": "inst-secret-xyz"},
+                "clear_secrets": [],
+            },
+            headers=headers,
+        )
+        assert inst_put.status == 200
+        inst_data = await inst_put.json()
+        assert inst_data["values"] == {"label": "Office Router"}
+        assert inst_data["secrets"] == {"instance_secret": True}
+        assert "inst-secret-xyz" not in json.dumps(inst_data)
+
+        inst_get = await client.get(
+            "/api/plugins/demo-agent/instances/office-router/settings",
+            headers=headers,
+        )
+        assert inst_get.status == 200
+        assert (await inst_get.json())["values"] == {"label": "Office Router"}
+
+    await host.stop()

@@ -70,6 +70,7 @@ class ConnectionCtx:
 class AppState:
     openclaw_client: OpenClawClient | None = None
     agent_server: AgentServer = field(default_factory=AgentServer)
+    plugin_host: Any = None
 
 
 APP_STATE: web.AppKey[AppState] = web.AppKey("state", AppState)
@@ -904,9 +905,19 @@ async def agent_ws_handler(request: web.Request) -> web.WebSocketResponse:
 
 
 def make_app() -> web.Application:
+    from pathlib import Path
+
+    from vauxr.plugins.host import PluginHost
+    from vauxr.plugins.http import PLUGIN_HOST
+
     app = web.Application(middlewares=[owner_middleware, cors_middleware, policy_middleware])
-    app[APP_STATE] = AppState()
     cfg = get_config()
+    plugin_host = PluginHost(
+        data_dir=Path(cfg.data_dir),
+        usage_checker=_plugin_usage_checker,
+    )
+    app[PLUGIN_HOST] = plugin_host
+    app[APP_STATE] = AppState(plugin_host=plugin_host)
     app.router.add_get(cfg.agent.ws_path, agent_ws_handler)
     app.router.add_get("/device", device_ws_handler)
     # Keep the old endpoint available while devices migrate.
@@ -925,10 +936,36 @@ def make_app() -> web.Application:
     return app
 
 
+def _plugin_usage_checker(plugin_id: str, instance_id: str | None) -> list[dict[str, str]]:
+    """Inspect live in-flight device turns for active references to a plugin."""
+    target_ids = {plugin_id}
+    if instance_id:
+        target_ids.add(instance_id)
+    conflicts: list[dict[str, str]] = []
+    for device in registry.get_all():
+        if device.state in ("LISTENING", "PROCESSING"):
+            selection = resolve(device.id)
+            if (
+                selection.stt_backend in target_ids
+                or selection.tts_backend in target_ids
+                or selection.realtime_backend in target_ids
+            ):
+                conflicts.append({"kind": "active_turn", "device_id": device.id})
+                continue
+            assigned = agent_registry.get_for_device(device.id)
+            if assigned is not None and (assigned.id in target_ids or assigned.type in target_ids):
+                conflicts.append({"kind": "active_turn", "device_id": device.id})
+    return conflicts
+
+
 async def _startup(app: web.Application) -> None:
     state: AppState = app[APP_STATE]
     cfg = get_config()
+    from pathlib import Path
+
     from vauxr.config import initialize_config
+    from vauxr.plugins.host import PluginHost
+    from vauxr.plugins.http import PLUGIN_HOST
     from vauxr.provisioning.pairing_audio import load_prompts
 
     initialize_config()
@@ -940,7 +977,6 @@ async def _startup(app: web.Application) -> None:
     agent_registry.ensure_support()
     agent_registry.validate_authority()
     registry.load_configs(strict=True)
-    from pathlib import Path
 
     from vauxr.config_files import remove_obsolete_files
 
@@ -950,6 +986,11 @@ async def _startup(app: web.Application) -> None:
 
     webhooks.load()
     log.info("webhooks loaded")
+
+    plugin_host = app[PLUGIN_HOST]
+    await plugin_host.start()
+    state.plugin_host = plugin_host
+    log.info("plugin host started (%d plugins)", len(plugin_host.plugins))
 
     # A configured Direct agent can be assigned independently of the fallback,
     # including after startup. Own its client for the whole application lifetime.
@@ -969,6 +1010,8 @@ async def _cleanup(app: web.Application) -> None:
     from vauxr import announcements
 
     state: AppState = app[APP_STATE]
+    if state.plugin_host is not None:
+        await state.plugin_host.stop()
     await state.agent_server.close()
     await announcements.shutdown()
     if state.openclaw_client is not None:

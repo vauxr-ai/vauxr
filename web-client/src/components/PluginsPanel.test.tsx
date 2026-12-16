@@ -1,0 +1,346 @@
+import { render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import PluginsPanel, { type PluginEntry } from "./PluginsPanel";
+
+function jsonResp(value: unknown, status = 200) {
+  return {
+    ok: status >= 200 && status < 300,
+    status,
+    json: async () => value,
+  } as Response;
+}
+
+const samplePlugins: PluginEntry[] = [
+  {
+    id: "support",
+    name: "Vauxr Support",
+    distribution: "builtin",
+  },
+  {
+    id: "openclaw",
+    name: "OpenClaw",
+    distribution: "archive",
+    revision: "9b3b0f5fca46b536aa69d258c2ec161ad2698b2a",
+    sha256: "abc123",
+    source: "https://github.com/vauxr-ai/vauxr-openclaw",
+    download: "/api/plugins/openclaw/package",
+    filename: "vauxr-openclaw-9b3b0f5f.tgz",
+  },
+  {
+    id: "demo-stt",
+    name: "Demo Speech",
+    version: "1.2.0",
+    description: "Speech-to-text and TTS plugin",
+    capabilities: ["stt", "tts", "realtime"],
+    multi_instance: true,
+    enabled: true,
+    status: "enabled",
+    source: "bundled",
+    managed: true,
+    settings_schema: [
+      {
+        key: "endpoint",
+        label: "Endpoint URL",
+        type: "string",
+        required: true,
+        choices: [],
+      },
+      {
+        key: "threads",
+        label: "Worker threads",
+        type: "integer",
+        required: false,
+        choices: [],
+        min: 1,
+        max: 16,
+      },
+      {
+        key: "vad",
+        label: "Enable VAD",
+        type: "boolean",
+        required: false,
+        choices: [],
+      },
+      {
+        key: "language",
+        label: "Language",
+        type: "string",
+        required: false,
+        choices: ["auto", "en", "es"],
+      },
+      {
+        key: "api_key",
+        label: "API Key",
+        type: "secret",
+        required: false,
+        choices: [],
+      },
+    ],
+    settings: {
+      values: {
+        endpoint: "http://localhost:10300",
+        threads: 2,
+        vad: true,
+        language: "auto",
+      },
+      secrets: { api_key: true },
+    },
+    options: {
+      model_profiles: [],
+      model_profiles_supported: false,
+      agent_targets: [],
+    },
+  },
+  {
+    id: "demo-router",
+    name: "Demo Router",
+    version: "2.0.0",
+    capabilities: ["agent", "connector"],
+    multi_instance: false,
+    enabled: false,
+    status: "disabled",
+    source: "third_party",
+    managed: true,
+    settings_schema: [
+      {
+        key: "model_profile",
+        label: "Model profile",
+        type: "model_profile",
+        required: false,
+        choices: [],
+      },
+      {
+        key: "delegate_target",
+        label: "Delegate target",
+        type: "agent_target",
+        required: false,
+        choices: [],
+      },
+    ],
+    settings: {
+      values: { model_profile: "", delegate_target: "" },
+      secrets: {},
+    },
+    options: {
+      model_profiles: [
+        {
+          id: "openai-main",
+          name: "OpenAI Primary",
+          provider: "openai",
+          model: "gpt-4o-mini",
+        },
+      ],
+      model_profiles_supported: true,
+      agent_targets: [
+        { id: "helper-agent", name: "Helper Agent", kind: "agent" },
+        { id: "paired-claw", name: "Paired OpenClaw", kind: "connector" },
+      ],
+    },
+  },
+  {
+    id: "broken-plugin",
+    name: "broken-plugin",
+    version: "",
+    capabilities: [],
+    multi_instance: false,
+    enabled: false,
+    status: "failed",
+    error_code: "import_error",
+    error: "ImportError: missing dependency",
+    source: "third_party",
+    managed: true,
+    settings_schema: [],
+    settings: { values: {}, secrets: {} },
+  },
+];
+
+beforeEach(() => vi.restoreAllMocks());
+
+it("renders discovered plugins, all 5 capability badges, error state, and preserved OpenClaw catalog", async () => {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async () => jsonResp(samplePlugins)),
+  );
+  render(<PluginsPanel />);
+
+  const speechCard = await screen.findByRole("article", {
+    name: "Demo Speech runtime plugin",
+  });
+  const caps = within(speechCard).getByRole("list", {
+    name: "Demo Speech capabilities",
+  });
+  expect(within(caps).getByText("STT")).toBeInTheDocument();
+  expect(within(caps).getByText("TTS")).toBeInTheDocument();
+  expect(within(caps).getByText("Realtime")).toBeInTheDocument();
+  expect(within(speechCard).getByText("Multi-instance")).toBeInTheDocument();
+
+  const routerCard = screen.getByRole("article", {
+    name: "Demo Router runtime plugin",
+  });
+  const routerCaps = within(routerCard).getByRole("list", {
+    name: "Demo Router capabilities",
+  });
+  expect(within(routerCaps).getByText("Agent")).toBeInTheDocument();
+  expect(within(routerCaps).getByText("Connector")).toBeInTheDocument();
+
+  const brokenCard = screen.getByRole("article", {
+    name: "broken-plugin runtime plugin",
+  });
+  expect(within(brokenCard).getByRole("alert")).toHaveTextContent(
+    "ImportError: missing dependency",
+  );
+  expect(
+    within(brokenCard).getByRole("switch", { name: "Enable broken-plugin" }),
+  ).toBeDisabled();
+
+  const catalog = screen.getByRole("region", { name: "Integration plugins" });
+  expect(
+    within(catalog).getByRole("link", { name: "Download OpenClaw plugin" }),
+  ).toBeInTheDocument();
+});
+
+it("toggles plugin enable state and surfaces 409 active-usage conflict warnings", async () => {
+  const user = userEvent.setup();
+  const fetcher = vi.fn(async (path: string, init?: RequestInit) => {
+    if (path === "/api/plugins" && (!init?.method || init.method === "GET")) {
+      return jsonResp(samplePlugins);
+    }
+    if (path === "/api/plugins/demo-router" && init?.method === "PATCH") {
+      return jsonResp({
+        ...samplePlugins[3],
+        enabled: true,
+        status: "enabled",
+      });
+    }
+    if (path === "/api/plugins/demo-stt" && init?.method === "PATCH") {
+      return jsonResp(
+        {
+          error: "Cannot disable plugin 'demo-stt' while referenced by active configuration",
+          conflicts: [
+            { kind: "speech_default", slot: "stt_backend", target: "demo-stt" },
+          ],
+        },
+        409,
+      );
+    }
+    return jsonResp({}, 404);
+  });
+  vi.stubGlobal("fetch", fetcher);
+
+  render(<PluginsPanel />);
+  const routerToggle = await screen.findByRole("switch", {
+    name: "Enable Demo Router",
+  });
+  expect(routerToggle).not.toBeChecked();
+  await user.click(routerToggle);
+  await waitFor(() => expect(routerToggle).toBeChecked());
+
+  const sttToggle = screen.getByRole("switch", { name: "Enable Demo Speech" });
+  expect(sttToggle).toBeChecked();
+  await user.click(sttToggle);
+
+  const speechCard = screen.getByRole("article", {
+    name: "Demo Speech runtime plugin",
+  });
+  const alert = await within(speechCard).findByRole("alert");
+  expect(alert).toHaveTextContent("Plugin is currently in use");
+  expect(alert).toHaveTextContent("Global speech default: stt_backend");
+  expect(sttToggle).toBeChecked();
+});
+
+it("renders schema-driven settings for all field types, submits masked secrets, and persists values", async () => {
+  const user = userEvent.setup();
+  const putBodies: Array<{ path: string; body: unknown }> = [];
+  const fetcher = vi.fn(async (path: string, init?: RequestInit) => {
+    if (path === "/api/plugins" && (!init?.method || init.method === "GET")) {
+      return jsonResp(samplePlugins);
+    }
+    if (path === "/api/plugins/demo-stt/settings" && init?.method === "PUT") {
+      const parsed = JSON.parse(String(init.body));
+      putBodies.push({ path, body: parsed });
+      return jsonResp({
+        id: "demo-stt",
+        name: "Demo Speech",
+        values: parsed.values,
+        secrets: { api_key: true },
+      });
+    }
+    if (path === "/api/plugins/demo-router/settings" && init?.method === "PUT") {
+      const parsed = JSON.parse(String(init.body));
+      putBodies.push({ path, body: parsed });
+      return jsonResp({
+        id: "demo-router",
+        name: "Demo Router",
+        values: parsed.values,
+        secrets: {},
+        options: samplePlugins[3].options,
+      });
+    }
+    return jsonResp({}, 404);
+  });
+  vi.stubGlobal("fetch", fetcher);
+
+  render(<PluginsPanel />);
+  const speechCard = await screen.findByRole("article", {
+    name: "Demo Speech runtime plugin",
+  });
+
+  // Secret input starts empty with masked status message.
+  const secretInput = within(speechCard).getByLabelText("API Key");
+  expect(secretInput).toHaveValue("");
+  expect(
+    within(speechCard).getByText("Credential configured. Leave blank to retain."),
+  ).toBeInTheDocument();
+
+  await user.clear(within(speechCard).getByLabelText("Worker threads"));
+  await user.type(within(speechCard).getByLabelText("Worker threads"), "6");
+  await user.selectOptions(within(speechCard).getByLabelText("Language"), "en");
+  await user.type(secretInput, "new-secret-value");
+  await user.click(
+    within(speechCard).getByRole("button", { name: "Save settings" }),
+  );
+
+  await within(speechCard).findByText("Settings saved.");
+  expect(putBodies[0]).toEqual({
+    path: "/api/plugins/demo-stt/settings",
+    body: {
+      values: {
+        endpoint: "http://localhost:10300",
+        threads: 6,
+        vad: true,
+        language: "en",
+      },
+      secrets: { api_key: "new-secret-value" },
+      clear_secrets: [],
+    },
+  });
+  expect(within(speechCard).getByLabelText("API Key")).toHaveValue("");
+
+  // Router plugin renders model_profile and agent_target dropdowns dynamically.
+  const routerCard = screen.getByRole("article", {
+    name: "Demo Router runtime plugin",
+  });
+  await user.selectOptions(
+    within(routerCard).getByLabelText("Model profile"),
+    "openai-main",
+  );
+  await user.selectOptions(
+    within(routerCard).getByLabelText("Delegate target"),
+    "paired-claw",
+  );
+  await user.click(
+    within(routerCard).getByRole("button", { name: "Save settings" }),
+  );
+  await within(routerCard).findByText("Settings saved.");
+  expect(putBodies[1]).toEqual({
+    path: "/api/plugins/demo-router/settings",
+    body: {
+      values: {
+        model_profile: "openai-main",
+        delegate_target: "paired-claw",
+      },
+      secrets: {},
+      clear_secrets: [],
+    },
+  });
+});

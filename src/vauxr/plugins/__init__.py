@@ -7,8 +7,6 @@ from importlib.resources import files
 
 from aiohttp import web
 
-from vauxr.web.owner import session_principal
-
 REVISION = "9b3b0f5fca46b536aa69d258c2ec161ad2698b2a"
 PACKAGE = "openclaw-9b3b0f5f.tgz"
 
@@ -30,21 +28,8 @@ def attach_plugins(
     app: web.Application,
     boundary: Callable[[Callable[[web.Request], Awaitable[web.StreamResponse]]], Callable[[web.Request], Awaitable[web.StreamResponse]]],
 ) -> None:
+    from vauxr.plugins.http import attach_plugin_routes
     from vauxr.plugins.settings import attach_plugin_settings
 
     attach_plugin_settings(app, boundary)
-
-    async def handle(request: web.Request) -> web.Response:
-        if session_principal(request) is None:
-            return web.json_response({"error": "unauthorized"}, status=401)
-        if request.query_string:
-            return web.json_response({"error": "invalid request"}, status=400)
-        if request.path.endswith("/package"):
-            return web.Response(body=package(), content_type="application/gzip", headers={
-                "Content-Disposition": 'attachment; filename="vauxr-openclaw-9b3b0f5f.tgz"',
-                "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff",
-            })
-        return web.json_response(catalog(), headers={"Cache-Control": "no-store"})
-
-    app.router.add_get("/api/plugins", boundary(handle))
-    app.router.add_get("/api/plugins/openclaw/package", boundary(handle))
+    attach_plugin_routes(app, boundary, catalog_fn=catalog, package_fn=package)

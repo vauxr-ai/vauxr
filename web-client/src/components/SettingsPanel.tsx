@@ -132,8 +132,8 @@ export default function SettingsPanel(
         {screen === "models" && <ModelProviders onDirtyChange={setDirty} />}
         {screen === "plugins" && (
           <>
+            <PluginsPanel onDirtyChange={setDirty} />
             <PluginSettings onDirtyChange={setDirty} />
-            <PluginsPanel />
           </>
         )}
         {screen === "apps" && (
