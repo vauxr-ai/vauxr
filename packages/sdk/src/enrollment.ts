@@ -286,10 +286,10 @@ export function validateRedeemResponse(
  * (works in Node 20+ and browsers).
  */
 export function createEnrollmentPost(
-  baseUrl: string,
+  serverUrl: string,
   fetchImpl?: typeof fetch,
 ): EnrollmentPostFn {
-  const parsed = new URL(baseUrl);
+  const parsed = new URL(serverUrl);
   const origin = parsed.origin;
   const fetcher = fetchImpl ?? globalThis.fetch;
   if (!fetcher) {
@@ -512,48 +512,40 @@ export interface ApprovalPrompt {
 }
 
 export interface EnrollDeviceOptions {
-  /** Base URL of the Vauxr server (e.g. "https://vauxr.local"). Required unless post + origin are provided. */
-  baseUrl?: string;
-  /** Expected server origin. Defaults to new URL(baseUrl).origin. */
-  origin?: string;
-  /** Display name shown during owner approval (1-64 ASCII characters). */
-  displayName: string;
-  /**
-   * Enrollment flow mode:
-   * - "out-of-band": request -> prove -> onApprovalRequired -> poll /status -> redeem (default)
-   * - "owner-session": request -> prove -> initiate -> approve -> redeem (same-origin owner UI)
-   */
-  mode?: "out-of-band" | "owner-session";
-  /** Enrollment device kind. Defaults to "browser" in owner-session mode, "physical" otherwise. */
-  kind?: EnrollmentKind;
+  /** Vauxr server URL (e.g. "https://vauxr.local" or location.origin). */
+  serverUrl: string;
+  /** Device name shown during owner approval (1-64 ASCII characters). */
+  name: string;
   /** Pluggable credential store. Defaults to an in-memory store. */
   store?: CredentialStore;
-  /** Optional pre-loaded identity to continue or re-enroll with. */
-  identity?: DeviceIdentity;
+  /**
+   * Auto-approve using the caller's existing same-origin owner session
+   * (runs /initiate -> /approve instead of polling /status). Defaults to false.
+   */
+  autoApprove?: boolean;
+  /**
+   * Called once proof succeeds and owner approval is needed (when autoApprove is false).
+   * Surface the userCode and verificationUrl to the user.
+   */
+  onApprovalRequired?: (prompt: ApprovalPrompt) => void | Promise<void>;
+  /** Poll interval in milliseconds for approval status checks (defaults to 2000). */
+  pollIntervalMs?: number;
+  /** Abort signal to cancel polling or in-flight enrollment requests. */
+  signal?: AbortSignal;
+  /** Enrollment device kind. Defaults to "browser" when autoApprove is true, "physical" otherwise. */
+  kind?: EnrollmentKind;
   /** Custom JSON POST transport (e.g. same-origin owner cookie/CSRF fetch). */
   post?: EnrollmentPostFn;
   /** Custom fetch implementation for the default transport. */
   fetch?: typeof fetch;
+  /** Optional pre-loaded identity to continue or re-enroll with. */
+  identity?: DeviceIdentity;
   /** Custom SubtleCrypto implementation (defaults to globalThis.crypto.subtle). */
   subtle?: SubtleCrypto;
   /** Whether newly generated Ed25519 private keys are extractable (defaults to false). */
   extractableKey?: boolean;
-  /**
-   * Called in out-of-band mode once proof succeeds and owner approval is needed.
-   * Surface the userCode and verificationUrl to the user.
-   */
-  onApprovalRequired?: (prompt: ApprovalPrompt) => void | Promise<void>;
-  /** Poll interval in milliseconds for out-of-band status checks (defaults to 2000). */
-  pollIntervalMs?: number;
-  /**
-   * In out-of-band mode, optionally call /api/enrollment/v1/initiate before polling /status
-   * when using an authenticated transport.
-   */
-  initiate?: boolean;
   /** Optional lifecycle acknowledgement hook invoked after redeem persists operationId. */
   onAcknowledge?: (identity: DeviceIdentity) => Promise<void>;
-  /** Abort signal to cancel polling or in-flight enrollment requests. */
-  signal?: AbortSignal;
   /** Optional custom clock in milliseconds (primarily for deterministic testing). */
   nowMs?: () => number;
   /** Optional custom invalid-redeem-response error message. */
@@ -738,40 +730,30 @@ async function pollUntilApproved(
 /**
  * Enroll a device using Vauxr enrollment v1.
  *
- * Supports both:
- * - "out-of-band" (Node, Electron, external web apps): request -> prove ->
- *   onApprovalRequired -> poll /status -> redeem
- * - "owner-session" (same-origin owner browser): request -> prove -> initiate ->
- *   approve -> redeem
+ * By default, runs the out-of-band approval flow (request -> prove ->
+ * onApprovalRequired -> poll /status -> redeem). Pass `autoApprove: true`
+ * when enrolling from an existing same-origin owner session to run
+ * request -> prove -> initiate -> approve -> redeem immediately.
  *
  * Automatically recovers a previously saved pendingRedemption when possible.
  */
 export async function enrollDevice(
   options: EnrollDeviceOptions,
 ): Promise<DeviceIdentity> {
-  const mode = options.mode ?? "out-of-band";
+  const autoApprove = options.autoApprove ?? false;
   const kind: EnrollmentKind =
-    options.kind ?? (mode === "owner-session" ? "browser" : "physical");
-  const origin =
-    options.origin ??
-    (options.baseUrl ? new URL(options.baseUrl).origin : undefined);
-  if (!origin) {
+    options.kind ?? (autoApprove ? "browser" : "physical");
+  let origin: string;
+  try {
+    origin = new URL(options.serverUrl).origin;
+  } catch {
     throw new EnrollmentError(
-      "missing_origin",
-      "Either baseUrl or origin must be provided for enrollment.",
+      "invalid_server_url",
+      "A valid serverUrl must be provided for enrollment.",
     );
   }
   const post =
-    options.post ??
-    (options.baseUrl
-      ? createEnrollmentPost(options.baseUrl, options.fetch)
-      : undefined);
-  if (!post) {
-    throw new EnrollmentError(
-      "missing_transport",
-      "Either baseUrl or post transport must be provided for enrollment.",
-    );
-  }
+    options.post ?? createEnrollmentPost(options.serverUrl, options.fetch);
   const store = options.store ?? createMemoryCredentialStore();
   const nowMs = options.nowMs ?? (() => Date.now());
   const pollIntervalMs = options.pollIntervalMs ?? 2000;
@@ -816,7 +798,7 @@ export async function enrollDevice(
         return recovered.identity;
       }
       if (
-        mode === "out-of-band" &&
+        !autoApprove &&
         (recovered.status === "ready" || recovered.status === "initiated")
       ) {
         await pollUntilApproved(post, store, identity, pending, {
@@ -851,7 +833,7 @@ export async function enrollDevice(
   const rawChallenge = await requestEnrollment(post, {
     kind,
     publicKey: identity.publicKey,
-    displayName: options.displayName,
+    displayName: options.name,
     signal: options.signal,
   });
 
@@ -859,7 +841,7 @@ export async function enrollDevice(
     origin: identity.origin,
     kind,
     publicKey: identity.publicKey,
-    displayName: options.displayName,
+    displayName: options.name,
     deviceId: identity.deviceId,
     enrolled: identity.enrolled,
     serverId: identity.serverId,
@@ -879,7 +861,7 @@ export async function enrollDevice(
     signal: options.signal,
   });
 
-  if (mode === "owner-session") {
+  if (autoApprove) {
     await initiateEnrollment(post, {
       requestId: challenge.request_id,
       code: proof.code,
@@ -902,14 +884,7 @@ export async function enrollDevice(
     });
   }
 
-  // Out-of-band flow: optionally initiate, persist pending state, prompt user, poll /status, redeem.
-  if (options.initiate) {
-    await initiateEnrollment(post, {
-      requestId: challenge.request_id,
-      code: proof.code,
-      signal: options.signal,
-    });
-  }
+  // Default out-of-band flow: persist pending state, prompt user, poll /status, redeem.
   identity.enrolled = true;
   identity.pendingRedemption = challenge;
   await store.set(identity);

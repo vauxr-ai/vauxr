@@ -54,8 +54,8 @@ const store = createMemoryCredentialStore(); // Or implement CredentialStore for
 const controller = new AbortController();
 
 const identity = await enrollDevice({
-  baseUrl: "https://vauxr.local",
-  displayName: "Desktop Companion",
+  serverUrl: "https://vauxr.local",
+  name: "Desktop Voice Assistant",
   store,
   pollIntervalMs: 2000,
   signal: controller.signal,
@@ -69,15 +69,16 @@ const identity = await enrollDevice({
 
 ### Same-Origin Owner Browser Enrollment
 
+Pass `autoApprove: true` when the caller already has an authenticated same-origin owner session cookie:
+
 ```ts
 import { enrollDevice, createBrowserCredentialStore } from "@vauxr/sdk";
 
 const identity = await enrollDevice({
-  mode: "owner-session",
-  kind: "browser",
-  origin: location.origin,
-  displayName: "Browser voice",
+  serverUrl: location.origin,
+  name: "Browser voice",
   store: createBrowserCredentialStore(),
+  autoApprove: true,
   post: ownerPost, // Same-origin owner cookie + CSRF JSON POST helper
 });
 ```

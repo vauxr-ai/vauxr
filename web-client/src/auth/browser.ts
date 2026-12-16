@@ -171,11 +171,10 @@ export async function browserIdentity(
   }
 
   return enrollDevice({
-    mode: "owner-session",
-    kind: "browser",
-    displayName: "Browser voice",
-    origin: location.origin,
+    serverUrl: location.origin,
+    name: "Browser voice",
     store: browserStore,
+    autoApprove: true,
     identity,
     post: (path, body) => ownerPost(path, body),
     onAcknowledge: acknowledge,

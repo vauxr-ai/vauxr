@@ -203,8 +203,8 @@ test("out-of-band flow: request -> prove -> onApprovalRequired -> poll /status -
   };
 
   const identity = await enrollDevice({
-    baseUrl: "https://vauxr.example",
-    displayName: "CLI App",
+    serverUrl: "https://vauxr.example",
+    name: "CLI App",
     store,
     fetch: mockFetch,
     pollIntervalMs: 5,
@@ -262,8 +262,8 @@ test("out-of-band flow handles denied, expired, and aborted polling cleanly", as
     await assert.rejects(
       () =>
         enrollDevice({
-          origin: "https://vauxr.example",
-          displayName: "CLI App",
+          serverUrl: "https://vauxr.example",
+          name: "CLI App",
           store,
           post,
           pollIntervalMs: 5,
@@ -301,8 +301,8 @@ test("out-of-band flow handles denied, expired, and aborted polling cleanly", as
   await assert.rejects(
     () =>
       enrollDevice({
-        origin: "https://vauxr.example",
-        displayName: "CLI App",
+        serverUrl: "https://vauxr.example",
+        name: "CLI App",
         store,
         post,
         pollIntervalMs: 10_000,
@@ -312,7 +312,7 @@ test("out-of-band flow handles denied, expired, and aborted polling cleanly", as
   );
 });
 
-test("owner-session flow auto-approves via initiate -> approve -> redeem and calls onAcknowledge", async () => {
+test("autoApprove flow approves via initiate -> approve -> redeem and calls onAcknowledge", async () => {
   const store = createMemoryCredentialStore();
   const calls = [];
   let acknowledgedOpId;
@@ -349,10 +349,10 @@ test("owner-session flow auto-approves via initiate -> approve -> redeem and cal
   };
 
   const identity = await enrollDevice({
-    mode: "owner-session",
-    origin: "https://vauxr.example",
-    displayName: "Browser voice",
+    serverUrl: "https://vauxr.example",
+    name: "Browser voice",
     store,
+    autoApprove: true,
     post,
     onAcknowledge: async (id) => {
       acknowledgedOpId = id.operationId;
@@ -415,8 +415,8 @@ test("pending-redemption recovery redeems an already-approved pending request wi
   };
 
   const identity = await enrollDevice({
-    origin: "https://vauxr.example",
-    displayName: "CLI App",
+    serverUrl: "https://vauxr.example",
+    name: "CLI App",
     store,
     post,
   });
@@ -469,8 +469,8 @@ test("pluggable custom CredentialStore and browser IndexedDB CredentialStore sem
   };
 
   const enrolled = await enrollDevice({
-    origin: "https://vauxr.example",
-    displayName: "CLI App",
+    serverUrl: "https://vauxr.example",
+    name: "CLI App",
     store: customStore,
     post,
     pollIntervalMs: 5,
@@ -637,8 +637,8 @@ test("WS 4003 revocation fires onRevoked, clears credentials, and supports re-en
   const reenrolled = await handleDeviceRevocation({
     store,
     reEnroll: {
-      origin: "https://vauxr.example",
-      displayName: "CLI App",
+      serverUrl: "https://vauxr.example",
+      name: "CLI App",
       pollIntervalMs: 5,
       post: async (path, body) => {
         if (path === "/api/enrollment/v1/request") {
