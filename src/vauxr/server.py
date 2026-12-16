@@ -938,18 +938,41 @@ def make_app() -> web.Application:
 
 def _plugin_usage_checker(plugin_id: str, instance_id: str | None) -> list[dict[str, str]]:
     """Inspect live in-flight device turns for active references to a plugin."""
-    target_ids = {plugin_id}
+    active_devices = [d for d in registry.get_all() if d.state in ("LISTENING", "PROCESSING")]
+    if not active_devices:
+        return []
+    from vauxr.plugins.host import get_default_host
+
+    host = get_default_host()
+    owned = host.owned_adapter_names(plugin_id)
+    target_ids = set(owned)
     if instance_id:
         target_ids.add(instance_id)
     conflicts: list[dict[str, str]] = []
-    for device in registry.get_all():
-        if device.state in ("LISTENING", "PROCESSING"):
-            selection = resolve(device.id)
-            if (
-                selection.stt_backend in target_ids
-                or selection.tts_backend in target_ids
-                or selection.realtime_backend in target_ids
-            ):
+    try:
+        store = get_speech_store()
+    except Exception:  # noqa: BLE001
+        store = None
+    for device in active_devices:
+            in_use = False
+            try:
+                selection = resolve(device.id)
+                if (
+                    selection.stt.id in target_ids
+                    or selection.stt.adapter in owned
+                    or selection.tts.id in target_ids
+                    or selection.tts.adapter in owned
+                ):
+                    in_use = True
+            except (KeyError, ValueError):
+                pass
+            if not in_use and store is not None:
+                voice = store.voice_settings(device.id)
+                rt_id = voice.get("realtime_backend") or ""
+                rt_backend = store.backends.get(rt_id) if rt_id else None
+                if rt_id in target_ids or (rt_backend is not None and rt_backend.adapter in owned):
+                    in_use = True
+            if in_use:
                 conflicts.append({"kind": "active_turn", "device_id": device.id})
                 continue
             assigned = agent_registry.get_for_device(device.id)
@@ -987,8 +1010,11 @@ async def _startup(app: web.Application) -> None:
     webhooks.load()
     log.info("webhooks loaded")
 
+    from vauxr.plugins.host import set_active_host
+
     plugin_host = app[PLUGIN_HOST]
     await plugin_host.start()
+    set_active_host(plugin_host)
     state.plugin_host = plugin_host
     log.info("plugin host started (%d plugins)", len(plugin_host.plugins))
 
@@ -1011,7 +1037,11 @@ async def _cleanup(app: web.Application) -> None:
 
     state: AppState = app[APP_STATE]
     if state.plugin_host is not None:
+        from vauxr.plugins.host import get_active_host, set_active_host
+
         await state.plugin_host.stop()
+        if get_active_host() is state.plugin_host:
+            set_active_host(None)
     await state.agent_server.close()
     await announcements.shutdown()
     if state.openclaw_client is not None:

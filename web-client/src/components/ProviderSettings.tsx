@@ -93,7 +93,7 @@ export function ModelProviders({
         <p>
           Save a model connection once. Agent runtimes choose their own provider
           configuration in Agents. LangChain agents support Ollama profiles. OpenAI profiles can supply credentials
-          to Pipeline TTS without sharing voice or model selections.
+          to Pipeline STT and TTS without sharing voice or model selections.
         </p>
       </div>
       <div className="settings-toolbar">
@@ -242,10 +242,22 @@ export function ModelProviders({
                 value={draft.endpoint}
                 required
                 maxLength={500}
-                readOnly={draft.provider === "openai"}
-                onChange={(e) =>
-                  setDraft({ ...draft, endpoint: e.target.value })
-                }
+                onChange={(e) => {
+                  const nextEndpoint = e.target.value;
+                  setDraft({
+                    ...draft,
+                    endpoint: nextEndpoint,
+                    ...(draft.provider === "openai" &&
+                    nextEndpoint !== "https://api.openai.com" &&
+                    draft.auth === "environment"
+                      ? { auth: "inline" }
+                      : draft.provider === "openai" &&
+                          nextEndpoint === "https://api.openai.com" &&
+                          draft.auth === "none"
+                        ? { auth: "environment" }
+                        : {}),
+                  });
+                }}
               />
             </label>
             <label>
@@ -277,8 +289,13 @@ export function ModelProviders({
                       })
                     }
                   >
-                    <option value="environment">Server OPENAI_API_KEY</option>
+                    {draft.endpoint === "https://api.openai.com" && (
+                      <option value="environment">Server OPENAI_API_KEY</option>
+                    )}
                     <option value="inline">Saved server credential</option>
+                    {draft.endpoint !== "https://api.openai.com" && (
+                      <option value="none">No credential</option>
+                    )}
                   </select>
                 </label>
                 <p>
@@ -286,9 +303,11 @@ export function ModelProviders({
                     ? data?.capabilities.openai_environment_configured
                       ? "Environment credential configured."
                       : "Environment credential not configured."
-                    : draft.credential_configured
-                      ? "Saved credential configured."
-                      : "Saved credential not configured."}
+                    : draft.auth === "none"
+                      ? "No credential required."
+                      : draft.credential_configured
+                        ? "Saved credential configured."
+                        : "Saved credential not configured."}
                 </p>
                 {draft.auth === "inline" && (
                   <label>
@@ -376,6 +395,7 @@ export function VoiceProviders({
   onDirtyChange: (dirty: boolean) => void;
 }) {
   const [backends, setBackends] = useState<Backend[] | null>(null);
+  const [adapters, setAdapters] = useState<Record<Backend["kind"], string[]> | null>(null);
   const [profiles, setProfiles] = useState<Profiles | null>(null);
   const [draft, setDraft] = useState<Backend | null>(null);
   const [original, setOriginal] = useState("");
@@ -406,6 +426,7 @@ export function VoiceProviders({
         settingsRequest("/api/speech"),
       ]);
       setBackends(registry.providers);
+      setAdapters(registry.adapters ?? null);
       setProfiles(p);
       setDefaults(speech.defaults);
     } catch {
@@ -431,7 +452,7 @@ export function VoiceProviders({
         <h2>{title}</h2>
         <p>
           {kind === "stt"
-            ? "Turn speech into text with your configured Wyoming service."
+            ? "Turn speech into text with your configured Wyoming or OpenAI service."
             : kind === "tts"
               ? "Choose how an agent’s text becomes speech. Voices stay specific to each deployment."
               : "Configure the live audio model and voices. Realtime also requires server enablement, WebRTC and an eligible agent."}
@@ -448,11 +469,12 @@ export function VoiceProviders({
               id: "",
               kind,
               adapter:
-                kind === "stt"
+                adapters?.[kind]?.[0] ??
+                (kind === "stt"
                   ? "wyoming"
                   : kind === "tts"
                     ? "wyoming"
-                    : "openai-live",
+                    : "openai-live"),
               model: "",
               host: kind === "realtime" ? "api.openai.com" : "localhost",
               port: kind === "stt" ? 10300 : kind === "tts" ? 10200 : 443,
@@ -677,12 +699,12 @@ export function VoiceProviders({
                       })
                     }
                   >
-                    {(kind === "stt"
-                      ? ["wyoming", "whisper", "parakeet-v3"]
+                    {(adapters?.[kind] ?? (kind === "stt"
+                      ? ["wyoming", "whisper", "parakeet-v3", "openai"]
                       : kind === "tts"
                         ? ["wyoming", "piper", "kokoro", "openai"]
                         : ["openai-live"]
-                    ).map((a) => (
+                    )).map((a) => (
                       <option key={a}>{a}</option>
                     ))}
                   </select>
@@ -710,7 +732,7 @@ export function VoiceProviders({
                 value={draft.host}
                 required
                 maxLength={253}
-                readOnly={draft.adapter.startsWith("openai")}
+                readOnly={draft.adapter === "openai-live"}
                 onChange={(e) => setDraft({ ...draft, host: e.target.value })}
               />
             </label>
@@ -722,7 +744,7 @@ export function VoiceProviders({
                 max={65535}
                 required
                 value={draft.port}
-                readOnly={draft.adapter.startsWith("openai")}
+                readOnly={draft.adapter === "openai-live"}
                 onChange={(e) =>
                   setDraft({ ...draft, port: Number(e.target.value) })
                 }
@@ -747,16 +769,22 @@ export function VoiceProviders({
             {draft.adapter === "openai" && (
               <label>
                 Credential profile
-                <select value={auth} onChange={(e) => setAuth(e.target.value)}>
-                  <option value="">Server OPENAI_API_KEY</option>
+                <select
+                  aria-label="Credential profile"
+                  value={auth}
+                  onChange={(e) => setAuth(e.target.value)}
+                >
+                  <option value="">Server environment key</option>
                   {profiles?.profiles
                     .filter((p) => p.provider === "openai")
                     .map((p) => (
                       <option key={p.id} value={p.id}>
                         {p.name} ·{" "}
-                        {p.credential_configured
-                          ? "configured"
-                          : "credential missing"}
+                        {p.auth === "none"
+                          ? "no credential"
+                          : p.credential_configured
+                            ? "configured"
+                            : "credential missing"}
                       </option>
                     ))}
                 </select>

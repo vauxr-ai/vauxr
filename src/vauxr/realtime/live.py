@@ -88,7 +88,7 @@ class LiveService(OpenAILiveLLMService):
     describe generated output, not browser playback receipts, so assistant records
     conservatively retain unconfirmed-delivery metadata.
     """
-    def __init__(self, session: Any, agent_id: str, settings: dict[str, str]) -> None:
+    def __init__(self, session: Any, agent_id: str, settings: dict[str, str], api_key: str | None = None) -> None:
         self.session = session
         from vauxr.realtime.device_activity import DeviceActivity
         self.startup = getattr(session, "_startup", None)
@@ -120,9 +120,12 @@ class LiveService(OpenAILiveLLMService):
         self.transcript_relay = TranscriptRelay(lambda message: session._send_control(message), self._transcript_failed)
         self.audio_diagnostics = (LiveAudioDiagnostics(self.transcript_relay)
                                   if get_config().realtime.audio_diagnostics else None)
-        api_key = EnvVars.OPENAI_API_KEY.read()
-        if not api_key:
+        from vauxr.settings.providers import resolve_openai_api_key
+
+        resolved_key = api_key or resolve_openai_api_key()
+        if not resolved_key:
             raise ValueError("OPENAI_API_KEY is required for GPT-Live")
+        api_key = resolved_key
         super().__init__(api_key=api_key,
                          settings=self.Settings(model=settings["realtime_model"], voice=settings["realtime_voice"]),
                          delegation=ClientDelegation(backend=BackendWorker(self), timeout_secs=300))
@@ -448,9 +451,16 @@ async def start_live(session: Any, connection: Any) -> None:
         if get_config().realtime.esp32_mode:
             from vauxr.realtime.transport import use_websocket_control
             use_websocket_control(connection)
+    from vauxr.speech.catalog import resolve_adapter
+
     speech = get_store()
     gain_db = speech.realtime_output_gain_db(session.device_id)
-    llm = LiveService(session, active.id, speech.voice_settings(session.device_id))
+    voice_cfg = speech.voice_settings(session.device_id)
+    rt_id = voice_cfg.get("realtime_backend") or ""
+    rt_backend = speech.backends.get(rt_id) if rt_id else None
+    if rt_backend is not None and resolve_adapter("realtime", rt_backend.adapter) is None:
+        raise ValueError("Realtime plugin is disabled or unavailable")
+    llm = LiveService(session, active.id, voice_cfg)
     # Bootstrap may create remote scope even when its reply fails or is invalid.
     # Give session teardown ownership before the first remote request.
     session._live_service = llm

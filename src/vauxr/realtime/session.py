@@ -280,7 +280,20 @@ class RealtimeSession:
         from vauxr.realtime.output_buffer import OutputJitterBuffer
 
         output_buffer = OutputJitterBuffer(smooth_onset=True)
-        stt = WyomingSTTService(
+        from vauxr.plugins.host import get_default_host
+
+        plugin_host = get_default_host()
+        stt_adapter = next(iter(plugin_host.stt_registry.values()), None)
+        stt_factory = getattr(stt_adapter, "create_pipecat_stt", None) if stt_adapter else None
+        stt = (
+            stt_factory(
+                selection=self._require_speech_selection,
+                device_id=self.device_id,
+                admit_segment=self._begin_speech_segment,
+            )
+            if callable(stt_factory)
+            else None
+        ) or WyomingSTTService(
             device_id=self.device_id, selection=self._require_speech_selection,
             admit_segment=self._begin_speech_segment,
         )
@@ -288,12 +301,21 @@ class RealtimeSession:
         # on sentence boundaries; otherwise TOKEN mode and the upstream
         # IdleSegmenter (in AgentLLMService) owns segmentation.
         seg = get_segmentation(self.device_id)
-        tts = WyomingTTSService(
+        agg_mode = TextAggregationMode.SENTENCE if seg.sentence else TextAggregationMode.TOKEN
+        tts_adapter = next(iter(plugin_host.tts_registry.values()), None)
+        tts_factory = getattr(tts_adapter, "create_pipecat_tts", None) if tts_adapter else None
+        tts = (
+            tts_factory(
+                selection=self._require_speech_selection,
+                device_id=self.device_id,
+                text_aggregation_mode=agg_mode,
+            )
+            if callable(tts_factory)
+            else None
+        ) or WyomingTTSService(
             device_id=self.device_id,
             selection=self._require_speech_selection,
-            text_aggregation_mode=(
-                TextAggregationMode.SENTENCE if seg.sentence else TextAggregationMode.TOKEN
-            )
+            text_aggregation_mode=agg_mode,
         )
         llm = AgentLLMService(
             device_id=self.device_id,
