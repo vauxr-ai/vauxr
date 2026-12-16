@@ -290,3 +290,114 @@ async def test_wyoming_describe_returns_suggestions_without_saving(settings_clie
         result = await discover_speech("piper")
         assert result["voices"] == ["discovered-voice"]
         assert get_store().path.read_bytes() == original
+
+
+async def test_openai_custom_endpoint_profile_binding_and_hush_discovery(settings_client, monkeypatch):
+    from vauxr.settings.http import discover_speech
+    from vauxr.speech.openai import _headers
+    from vauxr.speech.store import get_store
+
+    monkeypatch.setenv("OPENAI_API_KEY", "secret-openai-env-key")
+    client = settings_client
+    headers = owner_headers(client)
+
+    async def hush_models(request):
+        if request.headers.get("Authorization") != "Bearer hush-secret-token":
+            return web.json_response({"error": "unauthorized"}, status=401)
+        return web.json_response(
+            {
+                "object": "list",
+                "data": [
+                    {
+                        "id": "kokoro-82m",
+                        "object": "model",
+                        "kind": "tts",
+                        "sample_rate": 24000,
+                        "voices": ["af_heart", "af_bella"],
+                        "voice_aliases": {"alloy": "af_heart", "nova": "af_bella"},
+                    },
+                    {
+                        "id": "whisper-large-v3-turbo",
+                        "object": "model",
+                        "kind": "stt",
+                        "sample_rate": 16000,
+                        "voices": [],
+                        "voice_aliases": {},
+                    },
+                ],
+            }
+        )
+
+    upstream_app = web.Application()
+    upstream_app.router.add_get("/v1/models", hush_models)
+    async with TestServer(upstream_app) as hush:
+        endpoint = f"http://127.0.0.1:{hush.port}"
+
+        # Reject environment auth on custom OpenAI endpoint (protects OPENAI_API_KEY)
+        bad_profile = {
+            "name": "Bad Hush",
+            "provider": "openai",
+            "endpoint": endpoint,
+            "model": "kokoro-82m",
+            "auth": "environment",
+        }
+        assert (
+            await client.put("/api/settings/providers/profiles/hush", json=bad_profile, headers=headers)
+        ).status == 400
+
+        # Save valid inline openai profile for custom endpoint
+        hush_profile = {
+            "name": "Vauxr Hush",
+            "provider": "openai",
+            "endpoint": endpoint,
+            "model": "kokoro-82m",
+            "auth": "inline",
+            "credential": "hush-secret-token",
+        }
+        r_prof = await client.put("/api/settings/providers/profiles/hush", json=hush_profile, headers=headers)
+        assert r_prof.status == 200
+        assert "hush-secret-token" not in await r_prof.text()
+
+        # Create hush-stt and hush-tts deployments using the single openai adapter
+        hush_stt = {
+            "id": "hush-stt",
+            "kind": "stt",
+            "adapter": "openai",
+            "model": "whisper-large-v3-turbo",
+            "host": "127.0.0.1",
+            "port": hush.port,
+            "voices": [],
+        }
+        hush_tts = {
+            "id": "hush-tts",
+            "kind": "tts",
+            "adapter": "openai",
+            "model": "kokoro-82m",
+            "host": "127.0.0.1",
+            "port": hush.port,
+            "voices": ["af_heart", "nova"],
+        }
+        assert (await client.put("/api/settings/speech/hush-stt", json=hush_stt, headers=headers)).status == 200
+        assert (await client.put("/api/settings/speech/hush-tts", json=hush_tts, headers=headers)).status == 200
+
+        # Bind Hush profile to both hush-stt and hush-tts
+        for bid in ("hush-stt", "hush-tts"):
+            assert (
+                await client.put(
+                    "/api/settings/providers/speech-auth",
+                    json={"backend_id": bid, "profile_id": "hush"},
+                    headers=headers,
+                )
+            ).status == 200
+            assert _headers(get_store().backends[bid])["Authorization"] == "Bearer hush-secret-token"
+
+        # Discover models & voices filtered by kind from /v1/models
+        stt_disc = await discover_speech("hush-stt")
+        assert stt_disc == {"models": ["whisper-large-v3-turbo"], "voices": [], "source": "openai-models"}
+
+        tts_disc = await discover_speech("hush-tts")
+        assert tts_disc == {
+            "models": ["kokoro-82m"],
+            "voices": ["af_bella", "af_heart", "alloy", "nova"],
+            "source": "openai-models",
+        }

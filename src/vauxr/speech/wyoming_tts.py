@@ -96,27 +96,59 @@ async def synthesize(
     abort_event: asyncio.Event | None = None,
     on_sample_rate: Callable[[int], None] | None = None,
 ) -> AsyncIterator[bytes]:
-    """Stream synthesized PCM from the selected Wyoming TTS service.
+    """Stream synthesized PCM from the selected TTS plugin adapter.
 
     `abort_event` mirrors the AbortSignal used by the Node port — the
     generator stops mid-stream when it fires.
     """
     from vauxr.devices.metrics import record
+    from vauxr.speech.catalog import resolve_adapter
+
+    selection = selection or resolve()
+    resolved = resolve_adapter("tts", selection.tts.adapter)
+    if resolved is None:
+        raise RuntimeError(f"TTS plugin for adapter {selection.tts.adapter!r} is disabled or unavailable")
+    adapter = resolved[1]
+    backend_fn = getattr(adapter, "synthesize_backend", None)
+    if callable(backend_fn):
+        async for chunk in backend_fn(
+            text,
+            selection=selection,
+            target_rate=target_rate,
+            abort_event=abort_event,
+            on_sample_rate=on_sample_rate,
+            device_id=device_id,
+        ):
+            yield chunk
+        return
+    had_audio = False
+    async for chunk in adapter.synthesize(
+        text,
+        voice_id=selection.voice_id,
+        target_rate=target_rate,
+        abort_event=abort_event,
+        on_sample_rate=on_sample_rate,
+        device_id=device_id,
+    ):
+        had_audio = had_audio or bool(chunk)
+        yield chunk
+    if had_audio and not (abort_event and abort_event.is_set()):
+        record(device_id, "tts_syntheses")
+
+
+async def synthesize_wyoming(
+    text: str,
+    *,
+    selection: Selection,
+    device_id: str | None = None,
+    target_rate: int | None = None,
+    abort_event: asyncio.Event | None = None,
+    on_sample_rate: Callable[[int], None] | None = None,
+) -> AsyncIterator[bytes]:
+    """Stream synthesized PCM from a Wyoming TCP TTS service."""
+    from vauxr.devices.metrics import record
 
     had_audio = False
-    selection = selection or resolve()
-    if selection.tts.adapter == "openai":
-        import vauxr.speech.openai as openai_tts
-
-        async for chunk in openai_tts.synthesize(
-            text, selection=selection, target_rate=target_rate,
-            abort_event=abort_event, on_sample_rate=on_sample_rate,
-        ):
-            had_audio = had_audio or bool(chunk)
-            yield chunk
-        if had_audio and not (abort_event and abort_event.is_set()):
-            record(device_id, "tts_syntheses")
-        return
     host, port = selection.tts.host, selection.tts.port
 
     reader, writer = await asyncio.wait_for(asyncio.open_connection(host, port), timeout=30)

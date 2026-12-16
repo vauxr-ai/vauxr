@@ -43,7 +43,12 @@ async def test_owner_catalog_and_download_boundary(monkeypatch, tmp_path):
             response = await client.get("/api/plugins", headers=headers)
             assert response.status == 200
             entries = await response.json()
-            assert [p["id"] for p in entries] == ["support", "openclaw", "langchain"]
+            assert [p["id"] for p in entries[:3]] == ["support", "openclaw", "langchain"]
+            assert {p["id"] for p in entries[3:]} == {"wyoming", "openai"}
+            by_id = {p["id"]: p for p in entries}
+            assert by_id["wyoming"]["source"] == "bundled" and by_id["wyoming"]["enabled"] is True
+            assert by_id["openai"]["source"] == "bundled" and by_id["openai"]["enabled"] is True
+            assert by_id["openai"]["multi_instance"] is True
             archive = await client.get(entries[1]["download"], headers=headers)
             assert archive.status == 200
             assert await archive.read() == plugins.package()

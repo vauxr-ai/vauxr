@@ -1,15 +1,19 @@
-"""OpenAI speech API adapter for Pipeline-mode TTS.
+"""OpenAI speech API adapter for Pipeline-mode STT and TTS.
 
-Streams 24 kHz 16-bit mono PCM from ``/v1/audio/speech`` so a device can use
-the same ``marin``/``cedar`` voice in Pipeline mode and GPT-Live realtime mode.
-The credential stays in the request header; it is never logged or returned.
+Streams 16-bit mono PCM from ``/v1/audio/speech`` (honoring ``X-Audio-Sample-Rate``
+when provided, defaulting to 24 kHz) and submits in-memory WAV segments to
+``/v1/audio/transcriptions`` for STT. Credentials stay in request headers and
+are never logged or returned.
 """
 
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
-from collections.abc import AsyncIterator, Callable
+import struct
+import urllib.parse
+from collections.abc import AsyncIterator, Callable, Sequence
 
 import aiohttp
 
@@ -18,45 +22,264 @@ from vauxr.speech.models import Backend, Selection
 log = logging.getLogger("vauxr.openai_tts")
 
 ADAPTER = "openai"
+STT_MODEL = "whisper-1"
 MODEL = "gpt-4o-mini-tts"
+LIVE_MODEL = "gpt-live-1"
 SOURCE_RATE = 24000
 # Shared realtime voices first so the Pipeline default matches GPT-Live.
-VOICES = ("marin", "cedar", "alloy", "ash", "ballad", "coral", "echo", "fable",
-          "nova", "onyx", "sage", "shimmer", "verse")
+VOICES = (
+    "marin", "cedar", "alloy", "ash", "ballad", "coral", "echo", "fable",
+    "nova", "onyx", "sage", "shimmer", "verse",
+)
+LIVE_VOICES = ("marin", "cedar")
 
 
-class OpenAITTSError(Exception):
+class OpenAISpeechError(Exception):
+    """Provider rejected or aborted a speech request; message never includes the body."""
+
+
+class OpenAITTSError(OpenAISpeechError):
     """Provider rejected or aborted synthesis; message never includes the body."""
 
 
-def base_url(backend: Backend) -> str:
+class OpenAISTTError(OpenAISpeechError):
+    """Provider rejected or failed transcription; message never includes the body."""
+
+
+def normalize_base_url(url: str) -> str:
+    """Normalize an explicit OpenAI-compatible base URL (strips trailing slash and /v1)."""
+    cleaned = url.strip().rstrip("/")
+    if cleaned.endswith("/v1"):
+        cleaned = cleaned[:-3]
+    return cleaned
+
+
+def base_url(backend: Backend, *, url_override: str | None = None) -> str:
+    if url_override:
+        return normalize_base_url(url_override)
     scheme = "https" if backend.port == 443 else "http"
-    return f"{scheme}://{backend.host}:{backend.port}"
+    host = (
+        f"[{backend.host}]"
+        if ":" in backend.host and not backend.host.startswith("[")
+        else backend.host
+    )
+    return f"{scheme}://{host}:{backend.port}"
 
 
-def _headers(backend: Backend | None = None) -> dict[str, str]:
-    from vauxr.settings.providers import speech_credential
+def _headers(
+    backend: Backend | None = None,
+    *,
+    error_cls: type[OpenAISpeechError] = OpenAITTSError,
+    api_key_override: str | None = None,
+) -> dict[str, str]:
+    from vauxr.settings.providers import speech_auth_headers
 
     try:
-        key = speech_credential(backend.id if backend else "openai-tts")
-    except ValueError:
-        raise OpenAITTSError("Provider credential is not configured") from None
-    if not key:
-        raise OpenAITTSError("OPENAI_API_KEY is not configured")
-    return {"Authorization": f"Bearer {key}"}
+        return speech_auth_headers(backend, api_key_override=api_key_override)
+    except ValueError as err:
+        raise error_cls(str(err)) from None
 
 
-async def readiness(backend: Backend) -> str:
+def pcm_to_wav(chunks: Sequence[bytes], sample_rate: int = 16000) -> bytes:
+    """Wrap mono signed 16-bit little-endian PCM chunks in a RIFF WAV header in RAM."""
+    pcm = b"".join(chunks)
+    if len(pcm) % 2:
+        pcm = pcm[:-1]
+    if not pcm:
+        return b""
+    channels = 1
+    bits_per_sample = 16
+    byte_rate = sample_rate * channels * (bits_per_sample // 8)
+    block_align = channels * (bits_per_sample // 8)
+    data_size = len(pcm)
+    header = struct.pack(
+        "<4sI4s4sIHHIIHH4sI",
+        b"RIFF",
+        36 + data_size,
+        b"WAVE",
+        b"fmt ",
+        16,
+        1,
+        channels,
+        sample_rate,
+        byte_rate,
+        block_align,
+        bits_per_sample,
+        b"data",
+        data_size,
+    )
+    return header + pcm
+
+
+async def readiness(
+    backend: Backend,
+    *,
+    url_override: str | None = None,
+    api_key_override: str | None = None,
+) -> str:
     """Bounded model lookup; no synthesis, no audio, no credential exposure."""
+    encoded_model = urllib.parse.quote(backend.model, safe="")
     try:
         async with (
             asyncio.timeout(2),
-            aiohttp.ClientSession(headers=_headers(backend)) as http,
-            http.get(f"{base_url(backend)}/v1/models/{backend.model}") as response,
+            aiohttp.ClientSession(headers=_headers(backend, api_key_override=api_key_override)) as http,
+            http.get(
+                f"{base_url(backend, url_override=url_override)}/v1/models/{encoded_model}",
+                allow_redirects=False,
+            ) as response,
         ):
             return "ready" if response.status == 200 else "unavailable"
-    except (OSError, TimeoutError, aiohttp.ClientError, OpenAITTSError):
+    except (OSError, TimeoutError, aiohttp.ClientError, OpenAISpeechError):
         return "unavailable"
+
+
+async def discover(
+    backend: Backend,
+    *,
+    url_override: str | None = None,
+    api_key_override: str | None = None,
+) -> dict[str, object]:
+    """Discover models and optional voice metadata from an OpenAI-compatible /v1/models endpoint."""
+    if backend.adapter == "openai-live":
+        return {
+            "models": [],
+            "voices": list(backend.voices),
+            "source": "configured",
+            "message": "No built-in voice discovery endpoint; configured voice IDs are retained. Enter model IDs manually.",
+        }
+    origin = base_url(backend, url_override=url_override)
+    official = origin in ("https://api.openai.com:443", "https://api.openai.com")
+    try:
+        headers = _headers(backend, api_key_override=api_key_override)
+    except OpenAISpeechError:
+        if official:
+            return {
+                "models": [],
+                "voices": list(backend.voices),
+                "source": "configured",
+                "message": "No built-in voice discovery endpoint; configured voice IDs are retained. Enter model IDs manually.",
+            }
+        raise ValueError("Discovery unavailable; retained configuration can be edited manually") from None
+    try:
+        async with (
+            asyncio.timeout(3),
+            aiohttp.ClientSession(headers=headers) as client,
+            client.get(f"{origin}/v1/models", allow_redirects=False) as response,
+        ):
+            if response.status != 200:
+                raise ValueError
+            raw = await response.content.read(262145)
+            if len(raw) > 262144:
+                raise ValueError
+            payload = json.loads(raw)
+            rows = payload.get("data", []) if isinstance(payload, dict) else []
+            if not isinstance(rows, list):
+                raise ValueError
+            models: set[str] = set()
+            voices: set[str] = set()
+            for row in rows:
+                if not isinstance(row, dict):
+                    continue
+                row_kind = row.get("kind")
+                if isinstance(row_kind, str) and row_kind != backend.kind:
+                    continue
+                model_id = row.get("id")
+                if (
+                    isinstance(model_id, str)
+                    and 0 < len(model_id) <= 200
+                    and not any(ord(c) < 32 for c in model_id)
+                ):
+                    models.add(model_id)
+                if backend.kind == "tts":
+                    raw_voices = row.get("voices", [])
+                    if isinstance(raw_voices, list):
+                        for voice in raw_voices:
+                            if (
+                                isinstance(voice, str)
+                                and 0 < len(voice) <= 200
+                                and not any(ord(c) < 32 for c in voice)
+                            ):
+                                voices.add(voice)
+                    raw_aliases = row.get("voice_aliases", {})
+                    if isinstance(raw_aliases, dict):
+                        for alias in raw_aliases:
+                            if (
+                                isinstance(alias, str)
+                                and 0 < len(alias) <= 200
+                                and not any(ord(c) < 32 for c in alias)
+                            ):
+                                voices.add(alias)
+            out: dict[str, object] = {
+                "models": sorted(models)[:256],
+                "voices": (sorted(voices)[:256] if voices else list(backend.voices))
+                if backend.kind == "tts"
+                else [],
+                "source": "openai-models",
+            }
+            if backend.kind == "tts" and not voices:
+                out["message"] = (
+                    "Models discovered from /v1/models; no voice metadata reported so configured voice IDs are retained."
+                )
+            return out
+    except (aiohttp.ClientError, OSError, TimeoutError, TypeError, ValueError, json.JSONDecodeError):
+        if official:
+            return {
+                "models": [],
+                "voices": list(backend.voices),
+                "source": "configured",
+                "message": "No built-in voice discovery endpoint; configured voice IDs are retained. Enter model IDs manually.",
+            }
+        raise ValueError("Discovery unavailable; retained configuration can be edited manually") from None
+
+
+async def transcribe(
+    chunks: Sequence[bytes],
+    *,
+    sample_rate: int = 16000,
+    timeout: float = 30.0,
+    backend: Backend,
+    url_override: str | None = None,
+    api_key_override: str | None = None,
+) -> str:
+    """Submit in-memory WAV audio to ``POST /v1/audio/transcriptions`` and return transcript text."""
+    wav_bytes = pcm_to_wav(chunks, sample_rate=sample_rate)
+    if not wav_bytes:
+        return ""
+    headers = _headers(backend, error_cls=OpenAISTTError, api_key_override=api_key_override)
+    form = aiohttp.FormData()
+    form.add_field("file", wav_bytes, filename="audio.wav", content_type="audio/wav")
+    form.add_field("model", backend.model)
+    form.add_field("response_format", "json")
+    client_timeout = aiohttp.ClientTimeout(
+        total=timeout,
+        sock_connect=min(10.0, timeout),
+        sock_read=timeout,
+    )
+    async with (
+        aiohttp.ClientSession(headers=headers, timeout=client_timeout) as http,
+        http.post(
+            f"{base_url(backend, url_override=url_override)}/v1/audio/transcriptions",
+            data=form,
+            allow_redirects=False,
+        ) as response,
+    ):
+        if response.status != 200:
+            raise OpenAISTTError(
+                f"OpenAI transcription request failed with status {response.status}"
+            )
+        raw = bytearray()
+        async for chunk in response.content.iter_chunked(8192):
+            raw.extend(chunk)
+            if len(raw) > 262144:
+                raise OpenAISTTError("OpenAI transcription response exceeded size limit")
+        try:
+            payload = json.loads(raw)
+        except (UnicodeDecodeError, json.JSONDecodeError):
+            raise OpenAISTTError("Malformed transcription response") from None
+        if not isinstance(payload, dict):
+            raise OpenAISTTError("Malformed transcription response")
+        text = payload.get("text", "")
+        return text if isinstance(text, str) else ""
 
 
 async def synthesize(
@@ -66,21 +289,40 @@ async def synthesize(
     target_rate: int | None = None,
     abort_event: asyncio.Event | None = None,
     on_sample_rate: Callable[[int], None] | None = None,
+    url_override: str | None = None,
+    api_key_override: str | None = None,
 ) -> AsyncIterator[bytes]:
     from vauxr.speech.wyoming_tts import _make_resampler
 
     backend = selection.tts
-    body = {"model": backend.model, "voice": selection.voice_id, "input": text,
-            "response_format": "pcm"}
-    effective = target_rate if target_rate and target_rate != SOURCE_RATE else SOURCE_RATE
-    resample = _make_resampler(SOURCE_RATE, effective) if effective != SOURCE_RATE else None
+    body = {
+        "model": backend.model,
+        "voice": selection.voice_id,
+        "input": text,
+        "response_format": "pcm",
+    }
     timeout = aiohttp.ClientTimeout(sock_connect=10, sock_read=30)
     async with (
-        aiohttp.ClientSession(headers=_headers(backend), timeout=timeout) as http,
-        http.post(f"{base_url(backend)}/v1/audio/speech", json=body) as response,
+        aiohttp.ClientSession(
+            headers=_headers(backend, api_key_override=api_key_override),
+            timeout=timeout,
+        ) as http,
+        http.post(
+            f"{base_url(backend, url_override=url_override)}/v1/audio/speech",
+            json=body,
+            allow_redirects=False,
+        ) as response,
     ):
         if response.status != 200:
             raise OpenAITTSError(f"OpenAI speech request failed with status {response.status}")
+        raw_rate = response.headers.get("X-Audio-Sample-Rate", "")
+        try:
+            parsed_rate = int(raw_rate.strip())
+            source_rate = parsed_rate if 8000 <= parsed_rate <= 96000 else SOURCE_RATE
+        except ValueError:
+            source_rate = SOURCE_RATE
+        effective = target_rate if target_rate and target_rate != source_rate else source_rate
+        resample = _make_resampler(source_rate, effective) if effective != source_rate else None
         fired = False
         carry = b""
         async for chunk in response.content.iter_chunked(4096):
