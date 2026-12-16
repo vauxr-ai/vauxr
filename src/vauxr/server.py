@@ -26,7 +26,7 @@ from vauxr.auth.service import authenticate, current, diagnose_token, get_store
 from vauxr.config import EnvVars, get_config
 from vauxr.devices.config import pipeline_mode, transport_mode
 from vauxr.devices.settings import realtime_policy_extras
-from vauxr.pipeline import run_voice_turn
+from vauxr.pipeline import is_awaiting_agent_response, run_voice_turn
 from vauxr.protocol import encode_text_message, parse_text_message
 from vauxr.speech.modes import canonical_mode, legacy_mode
 from vauxr.speech.store import Selection, resolve
@@ -426,7 +426,16 @@ async def _voice_start(
         if conflict:
             await send_json(ws, {"type": "error", "code": "VOICE_CONFLICT", "message": conflict})
             return
-    if ctx.device_id:
+    existing = registry.get(device_id) if device_id else None
+    keep_in_flight = (
+        existing is not None
+        and existing.ws is ws
+        and existing.binding.principal == ctx.principal
+        and existing.abort_event is not None
+        and not existing.abort_event.is_set()
+        and is_awaiting_agent_response(device_id, state.agent_server)
+    )
+    if not keep_in_flight and ctx.device_id:
         registry.abort_active_turn(ctx.device_id)
 
     ctx.device_id = device_id
@@ -437,15 +446,18 @@ async def _voice_start(
     except (KeyError, ValueError):
         await send_json(ws, {"type": "error", "code": "SPEECH_UNAVAILABLE",
                              "message": "Selected speech provider is not configured"})
-        ctx.state = ConnectionState.IDLE
+        if not keep_in_flight:
+            ctx.state = ConnectionState.IDLE
         return
     ctx.state = ConnectionState.LISTENING
-    registry.register(device_id, ws=ws, name=msg.get("name"), principal=ctx.principal)
+    if not keep_in_flight:
+        registry.register(device_id, ws=ws, name=msg.get("name"), principal=ctx.principal)
     rate = registry.apply_output_sample_rate(device_id, msg)
     if rate is not None:
         ctx.output_sample_rate = rate
 
-    registry.set_state(device_id, "listening")
+    if not keep_in_flight:
+        registry.set_state(device_id, "listening")
     await send_json(ws, {"type": "ready"})
 
 
@@ -502,20 +514,39 @@ async def _voice_end(state: AppState, ws: web.WebSocketResponse, ctx: Connection
         )
         return
 
-    registry.note_user_prompt(ctx.device_id)
-    ctx.state = ConnectionState.PROCESSING
-    registry.set_state(ctx.device_id, "processing")
     device_id = ctx.device_id
     selection = ctx.speech_selection
     chunks = ctx.audio_chunks
     total = sum(len(c) for c in chunks)
     log.info("voice.end from %s: %d chunks, %d bytes", device_id, len(chunks), total)
     ctx.audio_chunks = []
+    ctx.state = ConnectionState.PROCESSING
 
-    abort = asyncio.Event()
     entry = registry.get(device_id)
-    if entry is not None:
-        entry.abort_event = abort
+    defer_claim = (
+        entry is not None
+        and entry.ws is ws
+        and entry.abort_event is not None
+        and not entry.abort_event.is_set()
+        and is_awaiting_agent_response(device_id, state.agent_server)
+    )
+    abort = asyncio.Event()
+    if not defer_claim:
+        registry.note_user_prompt(device_id)
+        registry.set_state(device_id, "processing")
+        if entry is not None:
+            entry.abort_event = abort
+
+    def claim_turn(_text: str) -> None:
+        live = registry.get(device_id)
+        if live is None or live.ws is not ws:
+            abort.set()
+            return
+        if live.abort_event is not None and live.abort_event is not abort:
+            live.abort_event.set()
+        live.abort_event = abort
+        registry.note_user_prompt(device_id)
+        registry.set_state(device_id, "processing")
 
     async def _run() -> None:
         browser_chat = get_store().lifecycle.get("bindings", {}).get(device_id, {}).get("kind") == "browser"
@@ -524,6 +555,9 @@ async def _voice_end(state: AppState, ws: web.WebSocketResponse, ctx: Connection
 
         marker = begin()
         try:
+            kwargs: dict[str, Any] = {"selection": selection}
+            if defer_claim:
+                kwargs["on_transcript"] = claim_turn
             await run_voice_turn(
                 device_id,
                 chunks,
@@ -532,7 +566,7 @@ async def _voice_end(state: AppState, ws: web.WebSocketResponse, ctx: Connection
                 state.agent_server,
                 abort,
                 ctx.output_sample_rate,
-                selection=selection,
+                **kwargs,
             )
         except Exception:  # noqa: BLE001
             log.error("Pipeline error")
