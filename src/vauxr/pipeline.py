@@ -11,7 +11,8 @@ from __future__ import annotations
 import asyncio
 import logging
 import re
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
@@ -41,6 +42,29 @@ _FOLLOW_UP_RE = re.compile(r"\s*\[\[follow_up\]\]\s*")
 # realtime path; only fires if the agent/OpenClaw goes fully silent.
 _AGENT_RESPONSE_TIMEOUT_S = 300.0
 _ERROR_FALLBACK_TEXT = "Sorry, I couldn't reach the backend. Please try again later."
+_awaiting_response_turns: dict[str, set[asyncio.Event]] = {}
+
+
+@contextmanager
+def _track_awaiting_response(device_id: str, abort: asyncio.Event) -> Iterator[None]:
+    turns = _awaiting_response_turns.setdefault(device_id, set())
+    turns.add(abort)
+    try:
+        yield
+    finally:
+        turns.discard(abort)
+        if not turns:
+            _awaiting_response_turns.pop(device_id, None)
+
+
+def is_awaiting_agent_response(device_id: str, agent_server: AgentServer | None = None) -> bool:
+    """Return True while a turn for device_id is awaiting an LLM/agent response."""
+    turns = _awaiting_response_turns.get(device_id)
+    if turns and any(not ev.is_set() for ev in turns):
+        return True
+    if agent_server is not None and agent_server.get_response_listener(device_id) is not None:
+        return True
+    return False
 
 
 @dataclass(frozen=True)
@@ -195,7 +219,8 @@ async def _route_via_openclaw_direct(
         full_reply = text
 
     try:
-        await openclaw_client.chat(session_key, transcript_text, on_delta)
+        with _track_awaiting_response(device_id, abort):
+            await openclaw_client.chat(session_key, transcript_text, on_delta)
     except Exception as err:  # noqa: BLE001
         await _send_json(
             ws, {"type": "error", "code": "BACKEND_ERROR", "message": str(err)}
@@ -329,7 +354,8 @@ async def _route_via_agent(
                 await send_audio_end(False)
             return
         try:
-            full_reply = await asyncio.wait_for(response_done, timeout=_AGENT_RESPONSE_TIMEOUT_S)
+            with _track_awaiting_response(device_id, abort):
+                full_reply = await asyncio.wait_for(response_done, timeout=_AGENT_RESPONSE_TIMEOUT_S)
         except TimeoutError:
             segmenter.abort()
             queue.close()
@@ -419,6 +445,7 @@ async def run_voice_turn(
     target_rate: int | None = None,
     *,
     selection: Selection | None = None,
+    on_transcript: Callable[[str], None] | None = None,
 ) -> None:
     """Drive a full voice turn: parallel STT + human ID, route to active agent, TTS, audio.end."""
 
@@ -440,13 +467,24 @@ async def run_voice_turn(
     if abort.is_set():
         return
 
-    if human_event is not None:
-        await _send_json(ws, human_event)
-
     if not transcript_text or not transcript_text.strip():
+        if is_awaiting_agent_response(device_id, agent_server):
+            log.info("Ignoring empty transcript for %s while awaiting agent response", device_id)
+            return
+        if human_event is not None:
+            await _send_json(ws, human_event)
         log.info("Empty transcript for %s — ending turn", device_id)
         await _send_audio_end(ws, False, device_id=device_id)
         return
+
+    if on_transcript is not None:
+        on_transcript(transcript_text)
+
+    if abort.is_set():
+        return
+
+    if human_event is not None:
+        await _send_json(ws, human_event)
 
     await run_text_turn(
         device_id, transcript_text, ws, openclaw_client, agent_server, abort, target_rate,

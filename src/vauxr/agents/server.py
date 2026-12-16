@@ -13,13 +13,15 @@ import logging
 import secrets
 from collections import deque
 from collections.abc import Awaitable, Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any, TypedDict
 
 from aiohttp import WSMsgType, web
 
 import vauxr.agents.registry as agent_registry
+import vauxr.announcements as announcements
 import vauxr.auth.connections as auth_connections
+import vauxr.devices.registry as device_registry
 from vauxr.agents.announce_handler import AnnounceHandler
 from vauxr.auth.policy import Operation, Principal, allowed, audit_denial
 from vauxr.auth.service import authenticate, current, diagnose_token
@@ -29,6 +31,9 @@ from vauxr.devices.config import load_device_display_name
 log = logging.getLogger("vauxr.agent_server")
 
 _AUTH_TIMEOUT_S = 10.0
+_FALLBACK_TTL_S = 120.0
+_FALLBACK_MAX_BUFFERS = 64
+_FALLBACK_MAX_CHARS = 4096
 
 
 class DeviceResponseListener(TypedDict):
@@ -57,6 +62,16 @@ class _ResponseOrigin:
     admission: object | None = None
 
 
+@dataclass
+class _FallbackBuffer:
+    connection: _Connection
+    device_id: str
+    run_id: str
+    chunks: list[str] = field(default_factory=list)
+    length: int = 0
+    timer: asyncio.TimerHandle | None = None
+
+
 async def _send_json(ws: web.WebSocketResponse, obj: dict[str, Any]) -> None:
     if ws.closed:
         return
@@ -82,6 +97,8 @@ class AgentServer:
         self._response_agents: dict[str, str] = {}
         self._media_turns: dict[asyncio.Event, str] = {}
         self._media_authorities: dict[asyncio.Event, auth_connections.Connection] = {}
+        self._fallback_buffers: dict[tuple[str, str], _FallbackBuffer] = {}
+        self._fallback_tasks: set[asyncio.Task[None]] = set()
 
     async def realtime_request(
         self, agent_id: str, device_id: str, session: str, operation: str,
@@ -265,6 +282,7 @@ class AgentServer:
         auth_connections.release(self._media_authorities.pop(abort, None))
 
     def add_response_listener(self, device_id: str, listener: DeviceResponseListener) -> None:
+        self._clear_device_fallbacks(device_id)
         previous = self._local_tasks.get(device_id)
         if previous is not None and not previous.done():
             previous.cancel()
@@ -291,10 +309,109 @@ class AgentServer:
     def get_response_listener(self, device_id: str) -> DeviceResponseListener | None:
         return self._response_listeners.get(device_id)
 
+    def _drop_fallback_buffer(self, key: tuple[str, str]) -> _FallbackBuffer | None:
+        buf = self._fallback_buffers.pop(key, None)
+        if buf is not None and buf.timer is not None:
+            buf.timer.cancel()
+            buf.timer = None
+        return buf
+
+    def _clear_device_fallbacks(self, device_id: str) -> None:
+        for key in [k for k in self._fallback_buffers if k[0] == device_id]:
+            self._drop_fallback_buffer(key)
+
+    def _clear_connection_fallbacks(self, conn: _Connection) -> None:
+        for key in [k for k, buf in self._fallback_buffers.items() if buf.connection is conn]:
+            self._drop_fallback_buffer(key)
+
+    async def _deliver_fallback_announcement(self, device: device_registry.DeviceEntry, text: str) -> None:
+        try:
+            result = await announcements.submit_announcement(device, text, self)
+            log.info(
+                "Fallback 0x03 push audio for %s (%d chars): %s",
+                device.id,
+                len(text),
+                result.value,
+            )
+        except asyncio.CancelledError:
+            raise
+        except Exception as err:  # noqa: BLE001
+            log.error("Fallback 0x03 push audio failed for %s: %s", device.id, err)
+
+    def _handle_fallback_response(
+        self,
+        conn: _Connection,
+        device_id: str,
+        run_id: str,
+        msg_type: str,
+        msg: dict[str, Any],
+        origin: _ResponseOrigin | None,
+    ) -> bool:
+        if origin is None or msg_type not in {
+            "agent.response.delta",
+            "agent.response.end",
+            "agent.response.error",
+        }:
+            return False
+        key = (device_id, run_id)
+        device = device_registry.get(device_id)
+        connected = device is not None and not device.ws.closed and device.state != "offline"
+        if msg_type == "agent.response.error":
+            self._drop_fallback_buffer(key)
+            return True
+        if not connected:
+            self._drop_fallback_buffer(key)
+            return False
+        assert device is not None
+        if msg_type == "agent.response.delta":
+            text = msg.get("text")
+            if not isinstance(text, str):
+                return True
+            buf = self._fallback_buffers.get(key)
+            if buf is None:
+                if len(self._fallback_buffers) >= _FALLBACK_MAX_BUFFERS:
+                    oldest_key = next(iter(self._fallback_buffers))
+                    self._drop_fallback_buffer(oldest_key)
+                buf = _FallbackBuffer(connection=conn, device_id=device_id, run_id=run_id)
+                self._fallback_buffers[key] = buf
+            if buf.timer is not None:
+                buf.timer.cancel()
+            buf.timer = asyncio.get_running_loop().call_later(
+                _FALLBACK_TTL_S, self._drop_fallback_buffer, key
+            )
+            remaining = _FALLBACK_MAX_CHARS - buf.length
+            if remaining > 0 and text:
+                chunk = text[:remaining]
+                buf.chunks.append(chunk)
+                buf.length += len(chunk)
+            return True
+        # agent.response.end
+        buf = self._drop_fallback_buffer(key)
+        if buf is None:
+            return False
+        from vauxr.pipeline import strip_follow_up_tag
+
+        reply = strip_follow_up_tag("".join(buf.chunks))
+        if not reply:
+            return True
+        task = asyncio.create_task(self._deliver_fallback_announcement(device, reply))
+        self._fallback_tasks.add(task)
+        task.add_done_callback(self._fallback_tasks.discard)
+        return True
+
     def disconnect_device(self, device_id: str, ws: object | None = None) -> None:
+        self._clear_device_fallbacks(device_id)
         self._announce_handler.disconnect_device(device_id, ws)
 
     async def close(self) -> None:
+        for key in list(self._fallback_buffers):
+            self._drop_fallback_buffer(key)
+        tasks = list(self._fallback_tasks)
+        self._fallback_tasks.clear()
+        for task in tasks:
+            task.cancel()
+        if tasks:
+            await asyncio.gather(*tasks, return_exceptions=True)
         await self._announce_handler.close()
 
     # --- WS handler ---
@@ -356,6 +473,7 @@ class AgentServer:
 
                 await self._handle_authenticated_message(conn, payload)
         finally:
+            self._clear_connection_fallbacks(conn)
             self._announce_handler.disconnect(conn)
             auth_connections.release(conn.authority)
             auth_done.set()
@@ -609,6 +727,8 @@ class AgentServer:
         if origin is not None and origin.admission is not None and origin.admission is not admission:
             return  # A detached text request cannot deliver into its replacement.
         if listener is None:
+            if self._handle_fallback_response(conn, device_id, run_id, msg_type, msg, origin):
+                return
             agent_name = conn.agent.name if conn.agent else "?"
             log.warning("%s: no listener for %s (%s)", agent_name, device_id, msg_type)
             return

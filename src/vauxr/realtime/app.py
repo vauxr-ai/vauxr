@@ -27,6 +27,8 @@ if TYPE_CHECKING:
     from OpenSSL.SSL import Context
 
 _DTLS_1_2 = 0xFEFD  # DTLS wire version; pyOpenSSL does not expose a named constant.
+_ICE_CONSENT_INTERVAL_S = 5
+_ICE_CONSENT_FAILURES = 8  # ~40s nominal tolerance (32-48s jittered) on high-jitter links
 
 log = logging.getLogger("vauxr.realtime")
 _media_authorities: dict[str, list[auth_connections.Connection]] = {}
@@ -83,6 +85,43 @@ def restrict_aioice_host_candidates(host: str) -> bool:
     _restricted._vauxr_host = selected  # type: ignore[attr-defined]
     aioice_ice.get_host_addresses = _restricted
     log.info("Restricted aioice host candidates to %s", selected)
+    return True
+
+
+def relax_aioice_consent_timeout() -> bool:
+    """Raise aioice ICE consent failure tolerance for remote/high-jitter links.
+
+    aioice sends single-attempt STUN consent probes (retransmissions=0) every
+    CONSENT_INTERVAL seconds and tears down the peer after CONSENT_FAILURES
+    consecutive timeouts. Raising the threshold gives ~40s of resilience
+    against transient UDP/STUN packet loss without disabling consent checks.
+    """
+    try:
+        import aioice.ice as aioice_ice
+    except ImportError:
+        log.warning("aioice not installed — skipping ICE consent tolerance patch")
+        return False
+
+    current_interval = getattr(aioice_ice, "CONSENT_INTERVAL", _ICE_CONSENT_INTERVAL_S)
+    current_failures = getattr(aioice_ice, "CONSENT_FAILURES", _ICE_CONSENT_FAILURES)
+    if (
+        getattr(aioice_ice, "_vauxr_consent_patched", False)
+        and current_interval >= _ICE_CONSENT_INTERVAL_S
+        and current_failures >= _ICE_CONSENT_FAILURES
+    ):
+        return True
+
+    interval = max(current_interval, _ICE_CONSENT_INTERVAL_S)
+    failures = max(current_failures, _ICE_CONSENT_FAILURES)
+    aioice_ice.CONSENT_INTERVAL = interval
+    aioice_ice.CONSENT_FAILURES = failures
+    aioice_ice._vauxr_consent_patched = True  # type: ignore[attr-defined]
+    log.info(
+        "Patched aioice ICE consent tolerance: failures=%d interval=%ds (~%ds)",
+        failures,
+        interval,
+        failures * interval,
+    )
     return True
 
 
@@ -240,6 +279,7 @@ async def _offer_handler(request: web.Request) -> web.Response:
 def attach_realtime_routes(app: web.Application, agent_server: Any) -> None:
     """Apply WebRTC compatibility patches, configure the manager, and add its route."""
     broaden_aiortc_dtls_ciphers()
+    relax_aioice_consent_timeout()
     from vauxr.realtime.session import get_manager
 
     cfg = get_config().realtime
