@@ -29,6 +29,10 @@
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
     },
+    "./enrollment": {
+      "types": "./dist/enrollment.d.ts",
+      "import": "./dist/enrollment.js"
+    },
     "./pcm-capture.worklet.js": "./dist/pcm-capture.worklet.js"
   },
   "files": [

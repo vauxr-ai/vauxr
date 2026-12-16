@@ -35,6 +35,7 @@ function randomRequestId(): string {
 export interface UseWebSocketOpts {
   reconnect?: boolean | { initialDelayMs?: number; maxDelayMs?: number };
   onTransportLost?: () => void;
+  onRevoked?: (event: { code: number; reason: string }) => void;
   onControl?: (message: Control) => void;
   onPushAudio?: (pcm: ArrayBuffer, sampleRate: number) => void;
   onReady: () => void;
@@ -334,6 +335,7 @@ export function createSocket(opts: UseWebSocketOpts) {
           if (code === 4003) {
             terminal = true;
             setConnectionError("Device authorization revoked.");
+            opts.onRevoked?.({ code: 4003, reason });
           }
           if (!terminal && opts.reconnect) setState("connecting");
           addLog("sys", closeDetail ? `WebSocket closed (${closeDetail})` : "WebSocket closed");
