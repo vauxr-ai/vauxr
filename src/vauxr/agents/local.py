@@ -14,10 +14,16 @@ from pathlib import Path
 from aiohttp import web
 
 from vauxr.agents import registry
-from vauxr.agents.support import runtime_view, validate
+from vauxr.agents.support import (
+    DELEGATION_FIELDS,
+    EMPTY,
+    runtime_view,
+    validate,
+    validate_delegation_fields,
+)
 from vauxr.config import get_config
 from vauxr.config_files import unique_object, update_json
-from vauxr.plugins.agents import definition, definitions
+from vauxr.plugins.agents import build, definition, definitions
 from vauxr.web.owner import session_principal
 
 
@@ -44,8 +50,8 @@ def attach_local_agents(
                 if request.content_type != "application/json":
                     raise ValueError()
                 async with asyncio.timeout(10):
-                    raw = await request.content.read(4097)
-                if len(raw) > 4096:
+                    raw = await request.content.read(16385)
+                if len(raw) > 16384:
                     raise ValueError()
                 body = json.loads(raw, object_pairs_hook=unique_object)
                 if not isinstance(body, dict):
@@ -56,7 +62,7 @@ def attach_local_agents(
                     return web.json_response(
                         {"definitions": definitions()}, headers={"Cache-Control": "no-store"}
                     )
-                if set(body) != {"definition_id", "name"}:
+                if not {"definition_id", "name"} <= set(body):
                     raise ValueError()
                 try:
                     selected = definition(body["definition_id"])
@@ -64,6 +70,17 @@ def attach_local_agents(
                     raise ValueError() from None
                 if selected["framework"] != "langchain":
                     raise ValueError()
+                implementation = build(selected["id"])
+                is_delegate = bool(implementation.get("delegate"))
+                extra_keys = DELEGATION_FIELDS if is_delegate else ()
+                allowed_create_keys = {"definition_id", "name", *extra_keys}
+                if not set(body) <= allowed_create_keys:
+                    raise ValueError()
+                extras = (
+                    validate_delegation_fields(body, require_existing_target=True)
+                    if is_delegate
+                    else {}
+                )
                 name = body["name"]
                 if not _safe_name(name):
                     raise ValueError()
@@ -79,26 +96,48 @@ def attach_local_agents(
                     from vauxr.agents import avatars
                     avatars.install_support(agent.id)
                 registry.register(agent)
+                if extras:
+                    path = Path(get_config().data_dir) / "local-agent-models.json"
+                    update_json(path, lambda current: {**current, agent.id: {**EMPTY, **extras}})
                 return web.json_response(asdict(agent), status=201, headers={"Cache-Control": "no-store"})
             agent = registry.get_by_id(agent_id)
             if agent is None or agent.type != "langchain":
                 return web.json_response({"error": "Registered LangChain agent not found"}, status=404)
+            implementation = build(agent.definition_id or "")
+            is_delegate = bool(implementation.get("delegate"))
+            allow_openai = bool(implementation.get("allow_openai"))
             path = Path(get_config().data_dir) / "local-agent-models.json"
             if request.method == "DELETE":
                 from vauxr.agents.removal import remove_agent
 
                 return await remove_agent(request, agent_id)
             if request.method == "POST":
-                config = validate(body)
+                config = validate(
+                    body,
+                    allow_delegation=is_delegate,
+                    agent_id=agent_id,
+                    require_existing_target=True,
+                )
                 if agent_id == "vauxr-support":
                     update_json(Path(get_config().data_dir) / "support.json", lambda _: config)
+                elif is_delegate:
+                    def merge_delegate(current: dict) -> dict:
+                        existing = current.get(agent_id, {})
+                        merged = dict(config)
+                        if isinstance(existing, dict):
+                            for field in DELEGATION_FIELDS:
+                                if field not in body and isinstance(existing.get(field), str):
+                                    merged[field] = existing[field]
+                        return {**current, agent_id: merged}
+
+                    update_json(path, merge_delegate)
                 else:
                     update_json(path, lambda current: {**current, agent_id: config})
             from vauxr.agents.langchain import settings
 
             config = settings(agent_id)
             return web.json_response(
-                runtime_view(config),
+                runtime_view(config, allow_openai=allow_openai, include_delegation=is_delegate),
                 headers={"Cache-Control": "no-store"},
             )
         except (ValueError, TypeError, KeyError, TimeoutError):

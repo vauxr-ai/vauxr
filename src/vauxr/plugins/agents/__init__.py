@@ -56,12 +56,19 @@ def build(definition_id: str) -> dict:
     row = definition(definition_id)
     module, function = row["implementation"].split(":")
     implementation = getattr(importlib.import_module(f"{__name__}.{module}"), function)()
+    allowed_keys = {"system", "household", "delegate", "allow_openai"}
     if (
         not isinstance(implementation, dict)
-        or set(implementation) != {"system", "household"}
+        or not {"system", "household"} <= set(implementation)
+        or not set(implementation) <= allowed_keys
         or not isinstance(implementation["system"], str)
         or not 1 <= len(implementation["system"]) <= 8000
         or type(implementation["household"]) is not bool
+        or any(
+            type(implementation[flag]) is not bool
+            for flag in ("delegate", "allow_openai")
+            if flag in implementation
+        )
     ):
         raise ValueError("Invalid registered agent implementation")
     return implementation

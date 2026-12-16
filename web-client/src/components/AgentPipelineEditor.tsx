@@ -8,7 +8,7 @@ import type { Backend, Defaults, Policy } from "./SpeechSettings";
 
 type EntityKind = "stt" | "tts" | "realtime" | "agent";
 type Profile = {id: string; name: string; provider: string; model?: string};
-type Runtime = {profile_id?: string; provider?: string; model?: string};
+type Runtime = {profile_id?: string; provider?: string; model?: string; allow_openai?: boolean};
 
 function Choices({label, value, options, onChange}: {label: string; value: string; options: {value: string; label: string; detail?: string; disabled?: boolean}[]; onChange: (value: string) => void}) {
   const name = useId();
@@ -144,7 +144,7 @@ export default function AgentPipelineEditor({agentId, agentType, agentName, poli
         {runtimeError && <p role="alert">{runtimeError}</p>}
         {!runtimeLoading && runtime && <Choices label="Agent model profile" value={profileDraft ?? runtime.profile_id ?? ""} options={[
           ...(!runtime.profile_id ? [{value: "", label: runtime.model || "Current runtime", detail: "Keep current runtime configuration"}] : []),
-          ...profiles.map(profile => ({value: profile.id, label: profile.name, detail: `${profile.provider} · ${profile.model || "Model configured in Settings"}${profile.provider === "openai" ? " · Unsupported for this agent" : ""}`, disabled: profile.provider !== "ollama"})),
+          ...profiles.map(profile => ({value: profile.id, label: profile.name, detail: `${profile.provider} · ${profile.model || "Model configured in Settings"}${!runtime.allow_openai && profile.provider === "openai" ? " · Unsupported for this agent" : ""}`, disabled: !runtime.allow_openai && profile.provider !== "ollama"})),
         ]} onChange={value => setProfileDraft(value || null)}/>}
       </> : <>
         <Choices label={open.kind === "realtime" ? "Realtime provider / model" : `${open.kind.toUpperCase()} backend`} value={selected?.id || ""} options={backends.filter(item => item.kind === open.kind).map(item => ({value: item.id, label: item.id, detail: `${item.model} · ${item.readiness}`}))} onChange={value => chooseBackend(open.kind as Backend["kind"], value)}/>
