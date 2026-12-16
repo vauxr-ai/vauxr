@@ -142,3 +142,84 @@ def test_catalog_offers_openai_as_option_with_piper_default(tmp_path, monkeypatc
     listed = next(b for b in view["backends"] if b["id"] == "openai-tts")
     assert "host" not in listed and listed["voices"][0] == "marin"
     config.reset_config()
+
+
+async def test_openai_stt_and_dynamic_tts_sample_rate(monkeypatch):
+    from vauxr.speech.wyoming_stt import transcribe
+
+    captured: dict[str, object] = {}
+
+    async def transcriptions_route(request):
+        captured["stt_auth"] = request.headers.get("Authorization")
+        reader = await request.multipart()
+        parts: dict[str, bytes] = {}
+        while True:
+            part = await reader.next()
+            if part is None:
+                break
+            parts[part.name] = await part.read()
+        captured["stt_parts"] = parts
+        return web.json_response({"text": "Speak freely. We do not keep a word."})
+
+    async def speech_route(request):
+        captured["tts_auth"] = request.headers.get("Authorization")
+        captured["tts_body"] = await request.json()
+        pcm16k = struct.pack("<1600h", *([800, -800] * 800))  # 100 ms at 16 kHz
+        return web.Response(
+            body=pcm16k,
+            content_type="audio/pcm",
+            headers={"X-Audio-Sample-Rate": "16000"},
+        )
+
+    async def model_route(request):
+        captured["model_auth"] = request.headers.get("Authorization")
+        return web.json_response({"id": request.match_info["model"], "object": "model"})
+
+    app = web.Application()
+    app.router.add_post("/v1/audio/transcriptions", transcriptions_route)
+    app.router.add_post("/v1/audio/speech", speech_route)
+    app.router.add_get("/v1/models/{model}", model_route)
+    server = TestServer(app)
+    await server.start_server()
+    try:
+        stt_backend = Backend(
+            "hush-stt", "stt", "openai", "whisper-large-v3-turbo", "127.0.0.1", server.port
+        )
+        tts_backend = Backend(
+            "hush-tts",
+            "tts",
+            "openai",
+            "kokoro-82m",
+            "127.0.0.1",
+            server.port,
+            ("af_heart", "nova"),
+        )
+        validate_backend(stt_backend)
+        validate_backend(tts_backend)
+
+        monkeypatch.setenv("HUSH_API_KEY", "hush-dev-local-key")
+        assert await speech.readiness(stt_backend) == "ready"
+        assert captured["model_auth"] == "Bearer hush-dev-local-key"
+
+        sample_pcm = struct.pack("<1600h", *([500, -500] * 800))
+        text = await transcribe([sample_pcm[:801], sample_pcm[801:]], backend=stt_backend)
+        assert text == "Speak freely. We do not keep a word."
+        assert captured["stt_auth"] == "Bearer hush-dev-local-key"
+        stt_parts = captured["stt_parts"]
+        assert isinstance(stt_parts, dict)
+        assert stt_parts["model"] == b"whisper-large-v3-turbo"
+        assert stt_parts["file"][:4] == b"RIFF"
+        assert stt_parts["file"][8:12] == b"WAVE"
+
+        # Empty PCM skips network call
+        assert await transcribe([b""], backend=stt_backend) == ""
+
+        # Dynamic X-Audio-Sample-Rate (16 kHz) honored by TTS stream
+        rates: list[int] = []
+        sel = speech.Selection(stt_backend, tts_backend, "nova")
+        out = b"".join([c async for c in synthesize("hi", selection=sel, on_sample_rate=rates.append)])
+        assert rates == [16000]
+        assert len(out) == 3200
+        assert captured["tts_auth"] == "Bearer hush-dev-local-key"
+    finally:
+        await server.close()

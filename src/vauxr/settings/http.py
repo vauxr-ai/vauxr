@@ -41,9 +41,6 @@ def save_backend(identity: str, body: object) -> dict:
         or any(len(v) > 200 or any(ord(c) < 32 for c in v) for v in parsed.voices)
     ):
         raise ValueError("Invalid deployment host, model or voice")
-    # The OpenAI adapter transmits credentials only to its fixed verified origin.
-    if parsed.adapter == "openai" and (parsed.host != "api.openai.com" or parsed.port != 443):
-        raise ValueError("OpenAI credentials require api.openai.com:443")
 
     def change(data: dict) -> dict:
         result = {**data, "providers": [body if b["id"] == identity else b for b in data["providers"]]}
@@ -68,13 +65,19 @@ def save_backend(identity: str, body: object) -> dict:
 
 async def discover_profile(identity: str) -> dict:
     resolved = resolve_profile(identity)
-    suffix = "/api/tags" if resolved["provider"] == "ollama" else "/v1/models"
+    base = resolved["endpoint"].rstrip("/")
+    if resolved["provider"] == "ollama":
+        suffix = "/api/tags"
+        url = base + suffix
+    else:
+        suffix = "/v1/models"
+        url = (base + "/models") if base.endswith("/v1") else (base + suffix)
     headers = {"Authorization": "Bearer " + resolved["api_key"]} if resolved["api_key"] else {}
     try:
         async with (
             asyncio.timeout(5),
             aiohttp.ClientSession(headers=headers) as client,
-            client.get(resolved["endpoint"].rstrip("/") + suffix, allow_redirects=False) as response,
+            client.get(url, allow_redirects=False) as response,
         ):
             if response.status != 200:
                 raise ValueError("Model discovery unavailable; enter the model ID manually")
@@ -106,13 +109,98 @@ async def discover_speech(identity: str) -> dict:
     backend = get_store().backends.get(identity)
     if backend is None:
         raise ValueError("Deployment unavailable")
-    if backend.adapter in ("openai", "openai-live"):
+    if backend.adapter == "openai-live":
         return {
             "models": [],
             "voices": list(backend.voices),
             "source": "configured",
             "message": "No built-in voice discovery endpoint; configured voice IDs are retained. Enter model IDs manually.",
         }
+    if backend.adapter == "openai":
+        import vauxr.speech.openai as openai_speech
+
+        official = backend.host == "api.openai.com" and backend.port == 443
+        try:
+            headers = openai_speech._headers(backend)
+        except openai_speech.OpenAISpeechError:
+            if official:
+                return {
+                    "models": [],
+                    "voices": list(backend.voices),
+                    "source": "configured",
+                    "message": "No built-in voice discovery endpoint; configured voice IDs are retained. Enter model IDs manually.",
+                }
+            raise ValueError("Discovery unavailable; retained configuration can be edited manually") from None
+        try:
+            async with (
+                asyncio.timeout(3),
+                aiohttp.ClientSession(headers=headers) as client,
+                client.get(f"{openai_speech.base_url(backend)}/v1/models", allow_redirects=False) as response,
+            ):
+                if response.status != 200:
+                    raise ValueError
+                raw = await response.content.read(262145)
+                if len(raw) > 262144:
+                    raise ValueError
+                payload = json.loads(raw)
+                rows = payload.get("data", []) if isinstance(payload, dict) else []
+                if not isinstance(rows, list):
+                    raise ValueError
+                models: set[str] = set()
+                voices: set[str] = set()
+                for row in rows:
+                    if not isinstance(row, dict):
+                        continue
+                    row_kind = row.get("kind")
+                    if isinstance(row_kind, str) and row_kind != backend.kind:
+                        continue
+                    model_id = row.get("id")
+                    if (
+                        isinstance(model_id, str)
+                        and 0 < len(model_id) <= 200
+                        and not any(ord(c) < 32 for c in model_id)
+                    ):
+                        models.add(model_id)
+                    if backend.kind == "tts":
+                        raw_voices = row.get("voices", [])
+                        if isinstance(raw_voices, list):
+                            for voice in raw_voices:
+                                if (
+                                    isinstance(voice, str)
+                                    and 0 < len(voice) <= 200
+                                    and not any(ord(c) < 32 for c in voice)
+                                ):
+                                    voices.add(voice)
+                        raw_aliases = row.get("voice_aliases", {})
+                        if isinstance(raw_aliases, dict):
+                            for alias in raw_aliases:
+                                if (
+                                    isinstance(alias, str)
+                                    and 0 < len(alias) <= 200
+                                    and not any(ord(c) < 32 for c in alias)
+                                ):
+                                    voices.add(alias)
+                out: dict[str, object] = {
+                    "models": sorted(models)[:256],
+                    "voices": (sorted(voices)[:256] if voices else list(backend.voices))
+                    if backend.kind == "tts"
+                    else [],
+                    "source": "openai-models",
+                }
+                if backend.kind == "tts" and not voices:
+                    out["message"] = (
+                        "Models discovered from /v1/models; no voice metadata reported so configured voice IDs are retained."
+                    )
+                return out
+        except (aiohttp.ClientError, OSError, TimeoutError, TypeError, ValueError, json.JSONDecodeError):
+            if official:
+                return {
+                    "models": [],
+                    "voices": list(backend.voices),
+                    "source": "configured",
+                    "message": "No built-in voice discovery endpoint; configured voice IDs are retained. Enter model IDs manually.",
+                }
+            raise ValueError("Discovery unavailable; retained configuration can be edited manually") from None
     writer = None
     try:
         async with asyncio.timeout(3):

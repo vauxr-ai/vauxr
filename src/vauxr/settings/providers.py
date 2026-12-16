@@ -59,15 +59,16 @@ def validate_profile(profile: object) -> dict:
             or url.port == 0
         ):
             raise ValueError
-        if profile["provider"] == "openai" and endpoint != "https://api.openai.com":
-            raise ValueError
         if profile["provider"] == "ollama" and profile["auth"] != "none":
             raise ValueError
-        if profile["provider"] == "openai" and profile["auth"] == "none":
-            raise ValueError
+        if profile["provider"] == "openai":
+            if endpoint == "https://api.openai.com" and profile["auth"] == "none":
+                raise ValueError
+            if endpoint != "https://api.openai.com" and profile["auth"] == "environment":
+                raise ValueError
     except (ValueError, TypeError):
         raise ValueError(
-            "Use an HTTP(S) Ollama endpoint without credentials, or https://api.openai.com for OpenAI"
+            "Use an HTTP(S) endpoint without embedded credentials"
         ) from None
     return dict(profile)
 
@@ -195,6 +196,15 @@ class ProviderStore:
             previous = next((p for p in data["profiles"] if p["id"] == identity), None)
             if previous and previous["provider"] != profile["provider"]:
                 raise ValueError("Create a new profile to change provider type")
+            if (
+                previous
+                and previous["endpoint"] != profile["endpoint"]
+                and profile["auth"] == "inline"
+                and credential is None
+                and not clear
+                and self.secrets.read().get("provider:" + identity)
+            ):
+                raise ValueError("Re-enter or clear the saved credential when changing a profile endpoint")
             data["profiles"] = [p for p in data["profiles"] if p["id"] != identity] + [profile]
             self.validate(data)
             self.secrets.change(
@@ -209,7 +219,7 @@ class ProviderStore:
 
         backend = get_store().backends.get(backend_id)
         if backend is None or backend.adapter != "openai":
-            raise ValueError("Shared authentication is supported for OpenAI Pipeline TTS only")
+            raise ValueError("Shared authentication is supported for OpenAI Pipeline speech only")
         if profile_id is not None and not isinstance(profile_id, str):
             raise ValueError("Choose a profile or null for environment authentication")
 
@@ -240,7 +250,7 @@ def resolve_profile(profile_id: str, directory: Path | None = None) -> dict:
         if profile["auth"] == "inline"
         else None
     )
-    if profile["provider"] == "openai" and not key:
+    if profile["provider"] == "openai" and profile["auth"] != "none" and not key:
         raise ValueError("Provider credential is not configured")
     return {
         "provider": profile["provider"],
@@ -254,3 +264,28 @@ def speech_credential(backend_id: str) -> str | None:
     store = ProviderStore()
     identity = store.read()["speech_auth"].get(backend_id)
     return resolve_profile(identity)["api_key"] if identity else EnvVars.OPENAI_API_KEY.read()
+
+
+def speech_auth_headers(backend: object | None = None) -> dict[str, str]:
+    backend_id = getattr(backend, "id", "openai-tts") if backend is not None else "openai-tts"
+    store = ProviderStore()
+    identity = store.read()["speech_auth"].get(backend_id)
+    if identity:
+        try:
+            resolved = resolve_profile(identity)
+        except ValueError:
+            raise ValueError("Provider credential is not configured") from None
+        key = resolved["api_key"]
+        return {"Authorization": f"Bearer {key}"} if key else {}
+
+    custom_host = (
+        backend is not None
+        and (
+            getattr(backend, "host", "api.openai.com") != "api.openai.com"
+            or getattr(backend, "port", 443) != 443
+        )
+    )
+    key = (os.environ.get("HUSH_API_KEY") if custom_host else None) or EnvVars.OPENAI_API_KEY.read()
+    if not key:
+        raise ValueError("OPENAI_API_KEY is not configured")
+    return {"Authorization": f"Bearer {key}"}
