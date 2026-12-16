@@ -73,7 +73,8 @@ for (const width of [390, 1280]) {
     if (await expand.isVisible()) await expand.click();
     const panel = page.getByRole("complementary", { name: "Talk panel" });
     const push = panel.locator("button.emulator-action", { hasText: /^push$/ });
-    const header = page.locator(".assistant-header [role=status]");
+    const status = panel.locator(".emulator-state");
+    await expect(page.locator(".assistant-header [role=status]")).toHaveCount(0);
     const mute = panel.getByRole("button", { name: /^(Mute|Unmute) microphone$/ });
     const sfx = panel.getByRole("button", { name: "Disable sound effects" });
     await expect(sfx).toHaveAttribute("aria-pressed", "true");
@@ -85,25 +86,25 @@ for (const width of [390, 1280]) {
     expect(await face.boundingBox()).toMatchObject({ width: 204, height: 204 });
     expect(await push.boundingBox()).toMatchObject({ width: 112, height: 112 });
     await expect(ring).toHaveCSS("--channel-width", "46px");
-    await expect(header).toBeEmpty();
+    await expect(status).toHaveText("Powered off");
     const off = await geometry();
     const power = page.getByRole("switch", { name: "Power" });
     await power.click();
-    await expect(header).toHaveText("Idle");
+    await expect(status).toHaveText("Ready");
     await expect.poll(() => page.evaluate(() => (window as any).wakeRecognitionStarted)).toBe(true);
     await expect(panel.getByText(/On-device wake word ready/)).toHaveCount(0);
     await expect(panel.getByRole("button", { name: "Install English speech pack" })).toHaveCount(0);
     expect(await geometry()).toEqual(off);
     await push.click();
-    await expect(header).toHaveText("Listening");
+    await expect(status).toHaveText("Listening");
     await expect(panel.getByText(/On-device wake word ready/)).toHaveCount(0);
     expect(await geometry()).toEqual(off);
     await page.evaluate(() => { (window as any).voiceTest.gain.gain.value = 0.2; });
     await expect.poll(() => voiceStarted).toBe(true);
     await page.evaluate(() => { (window as any).voiceTest.gain.gain.value = 0; });
-    await expect(header).toHaveText("Thinking");
+    await expect(status).toHaveText("Thinking");
     speak();
-    await expect(header).toHaveText("Speaking");
+    await expect(status).toHaveText("Speaking");
     expect(await geometry()).toEqual(off);
   });
 }
@@ -129,13 +130,14 @@ test("Talk segments real worklet PCM, barges in, persists modes and keeps button
   await login(page, server);
   await page.getByRole("switch", { name: "Power", checked: false }).click();
   const talk = page.getByRole("complementary", { name: "Talk panel" });
-  await expect(talk.getByRole("radio", { name: "Push-to-Talk" })).toBeEnabled();
-  await talk.getByRole("radio", { name: "Push-to-Talk" }).click();
+  const handsFree = talk.getByRole("button", { name: "Hands-Free" });
+  await expect(handsFree).toBeEnabled();
+  if ((await handsFree.getAttribute("aria-pressed")) === "true") await handsFree.click();
   const hold = talk.getByRole("button", { name: "Hold to Talk", exact: true });
   const box = await hold.boundingBox();
   expect(box?.width).toBe(112); expect(box?.height).toBe(112);
   expect(await talk.getByRole("combobox").count()).toBe(0);
-  await talk.getByRole("radio", { name: "Hands-Free" }).click();
+  await handsFree.click();
   const start = talk.getByRole("button", { name: "Action: Wake device", exact: true });
   await expect(start).toBeEnabled();
   expect((await start.boundingBox())?.width).toBe(box?.width);
@@ -149,16 +151,17 @@ test("Talk segments real worklet PCM, barges in, persists modes and keeps button
   for (const theme of ["dark", "light"]) {
     await page.getByLabel("Appearance").selectOption(theme);
     await page.setViewportSize({ width: 390, height: 844 });
-    await expect(page.locator(".assistant-header [role=status]")).toHaveText("Listening");
+    await expect(page.locator(".assistant-header [role=status]")).toHaveCount(0);
+    await expect(talk.locator(".emulator-state")).toHaveText("Listening");
     await capture(page, `phone-${theme}-listening`);
     await page.keyboard.press("Escape");
-    await expect(page.locator(".assistant-header [role=status]")).toHaveCount(0);
+    await expect(talk.locator(".emulator-state")).toBeHidden();
     await expect(page.getByRole("button", { name: "Action: Stop listening", exact: true })).toBeVisible();
     await page.setViewportSize({ width: 1280, height: 720 });
     await page.getByRole("button", { name: "Expand Voice Assistant" }).click();
   }
   await talk.getByRole("button", { name: "Mute output" }).click();
-  await expect(page.locator(".assistant-header [role=status]")).toHaveText("Listening · Output muted");
+  await expect(talk.locator(".emulator-state")).toHaveText("Listening · Output muted");
   await talk.getByRole("button", { name: "Unmute output" }).click();
 
   await expect.poll(() => page.evaluate(() => !!(window as any).voiceTest.gain)).toBe(true);
@@ -168,12 +171,12 @@ test("Talk segments real worklet PCM, barges in, persists modes and keeps button
   await expect.poll(() => frames).toBeGreaterThan(2);
   await tone(0);
   await expect.poll(() => messages.filter(x => x === "voice.end").length).toBe(1);
-  await expect(page.locator(".assistant-header [role=status]")).toHaveText("Thinking");
+  await expect(talk.locator(".emulator-state")).toHaveText("Thinking");
   await capture(page, "thinking");
   socket.send(JSON.stringify({ type: "audio.start", sample_rate: 16000 }));
   const playback = Buffer.alloc(32003); playback[0] = 2;
   socket.send(playback);
-  await expect(page.locator(".assistant-header [role=status]")).toHaveText("Speaking");
+  await expect(talk.locator(".emulator-state")).toHaveText("Speaking");
   await capture(page, "speaking");
   expect(nonzeroPcm).toBe(true);
   const playbackIndex = await page.evaluate(() => (window as any).voiceTest.all.length - 1);
@@ -256,8 +259,9 @@ test("Pipeline failures release real capture and stale response messages cannot 
   await login(page, server);
   await page.getByRole("switch", { name: "Power", checked: false }).click();
   const talk = page.getByRole("complementary", { name: "Talk panel" });
-  await expect(talk.getByRole("radio", { name: "Hands-Free" })).toBeEnabled();
-  await talk.getByRole("radio", { name: "Hands-Free" }).click();
+  const handsFree = talk.getByRole("button", { name: "Hands-Free" });
+  await expect(handsFree).toBeEnabled();
+  if ((await handsFree.getAttribute("aria-pressed")) !== "true") await handsFree.click();
   const start = talk.getByRole("button", { name: "Action: Wake device", exact: true });
   const tone = (value: number) => page.evaluate(v => { (window as any).voiceTest.gain.gain.value = v; }, value);
   const response = () => {
@@ -908,9 +912,15 @@ test("local sound effects stay off across reload without muting Pipeline voice",
     if (!compact && await expand.isVisible()) await expand.click();
     const [face, mic, note] = await Promise.all([wheel.boundingBox(),mute.boundingBox(),enable.boundingBox()]);
     expect(mic).toMatchObject({width:44,height:44});
-    expect(note).toMatchObject({width:44,height:44,y:mic!.y});
-    expect(mic!.y).toBeGreaterThanOrEqual(face!.y+face!.height);
-    expect(note!.x).toBeGreaterThan(mic!.x);
+    if (compact) {
+      expect(note).toMatchObject({width:44,height:44,y:mic!.y});
+      expect(mic!.y).toBeGreaterThanOrEqual(face!.y+face!.height);
+      expect(note!.x).toBeGreaterThan(mic!.x);
+    } else {
+      expect(note).toMatchObject({width:44,height:44,x:mic!.x});
+      expect(mic!.x).toBeGreaterThanOrEqual(face!.x+face!.width);
+      expect(note!.y).toBeGreaterThan(mic!.y);
+    }
   }
   await page.getByRole("button",{name:"Expand Voice Assistant"}).click();
   await ready.dblclick();
@@ -1027,8 +1037,9 @@ for (const width of [390, 1366]) {
       await page.getByRole("switch", { name: "Power", checked: false }).click();
       const talk = page.getByRole("complementary", { name: "Talk panel" });
       const choice = (name: string) => talk.getByRole("radio", { name, exact: true });
+      const handsFree = talk.getByRole("button", { name: "Hands-Free" });
       const wake = talk.getByRole("button", { name: "Action: Wake device", exact: true });
-      await expect(choice("Push-to-Talk")).toBeEnabled();
+      await expect(handsFree).toBeEnabled();
       const groups = talk.getByRole("radiogroup");
       async function geometry() {
         return groups.evaluateAll(elements => elements.map(el => {
@@ -1037,18 +1048,18 @@ for (const width of [390, 1366]) {
           return { x: x - panel.x, y: y - panel.y, width, height };
         }));
       }
-      await choice("Push-to-Talk").scrollIntoViewIfNeeded();
+      await groups.first().scrollIntoViewIfNeeded();
       const before = await geometry();
-      expect(before).toHaveLength(3);
+      expect(before).toHaveLength(2);
       expect(before.every(box => box.x >= 0 && box.x + box.width <= width)).toBe(true);
-      await choice("Push-to-Talk").click();
-      await expect(choice("Push-to-Talk")).toHaveAttribute("aria-checked", "true");
+      if ((await handsFree.getAttribute("aria-pressed")) === "true") await handsFree.click();
+      await expect(handsFree).toHaveAttribute("aria-pressed", "false");
       expect(await geometry()).toEqual(before);
 
       await choice("WebRTC").click();
       await expect(choice("Pipeline")).toHaveAttribute("aria-checked", "true");
-      await expect(choice("Hands-Free")).toHaveAttribute("aria-checked", "true");
-      await expect(choice("Push-to-Talk")).toBeDisabled();
+      await expect(handsFree).toHaveAttribute("aria-pressed", "true");
+      await expect(handsFree).toBeDisabled();
       expect(await geometry()).toEqual(before);
       await capture(page, `pipeline-webrtc-${width}-${theme}`);
       await wake.click();
@@ -1059,13 +1070,14 @@ for (const width of [390, 1366]) {
       await choice("Live").click();
       await expect(choice("WebSocket")).toBeDisabled();
       await expect(choice("WebRTC")).toHaveAttribute("aria-checked", "true");
-      await expect(choice("Hands-Free")).toHaveAttribute("aria-checked", "true");
-      await expect(choice("Push-to-Talk")).toBeDisabled();
+      await expect(handsFree).toHaveAttribute("aria-pressed", "true");
+      await expect(handsFree).toBeDisabled();
       expect(await geometry()).toEqual(before);
       await choice("Pipeline").click();
       await expect(choice("WebSocket")).toBeEnabled();
       await choice("WebSocket").click();
-      await expect(choice("Push-to-Talk")).toHaveAttribute("aria-checked", "true");
+      await expect(handsFree).toBeEnabled();
+      await expect(handsFree).toHaveAttribute("aria-pressed", "false");
       expect(await geometry()).toEqual(before);
     });
   }

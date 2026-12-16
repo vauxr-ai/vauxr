@@ -20,7 +20,7 @@ from aiohttp import WSMsgType, web
 
 import vauxr.agents.registry as agent_registry
 import vauxr.auth.connections as auth_connections
-from vauxr.agents.followup import Followups
+from vauxr.agents.announce_handler import AnnounceHandler
 from vauxr.auth.policy import Operation, Principal, allowed, audit_denial
 from vauxr.auth.service import authenticate, current, diagnose_token
 from vauxr.config import get_config
@@ -68,7 +68,7 @@ async def _send_json(ws: web.WebSocketResponse, obj: dict[str, Any]) -> None:
 
 class AgentServer:
     def __init__(self) -> None:
-        self._followups = Followups()
+        self._announce_handler = AnnounceHandler()
         self._realtime_requests: dict[str, tuple[_Connection, str, asyncio.Future]] = {}
         self._connections: dict[str, _Connection] = {}
         # Bounded admission history survives listener removal / local cancellation.
@@ -291,6 +291,12 @@ class AgentServer:
     def get_response_listener(self, device_id: str) -> DeviceResponseListener | None:
         return self._response_listeners.get(device_id)
 
+    def disconnect_device(self, device_id: str, ws: object | None = None) -> None:
+        self._announce_handler.disconnect_device(device_id, ws)
+
+    async def close(self) -> None:
+        await self._announce_handler.close()
+
     # --- WS handler ---
 
     async def handle_connection(self, ws: web.WebSocketResponse) -> None:
@@ -350,7 +356,7 @@ class AgentServer:
 
                 await self._handle_authenticated_message(conn, payload)
         finally:
-            self._followups.disconnect(conn)
+            self._announce_handler.disconnect(conn)
             auth_connections.release(conn.authority)
             auth_done.set()
             timeout_task.cancel()
@@ -470,7 +476,7 @@ class AgentServer:
                 return (route is not None and route.id == agent_id and not conn.ws.closed
                         and self._connections.get(route.id) is conn and current(conn.principal))
 
-            await self._followups.submit(conn, msg, selected, lambda result: _send_json(conn.ws, result))
+            await self._announce_handler.submit(conn, msg, selected, lambda result: _send_json(conn.ws, result))
             return
         if msg_type == "agent.ui.action":
             request_id = msg.get("requestId")

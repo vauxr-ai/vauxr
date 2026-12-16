@@ -7,6 +7,7 @@ export type IconName =
   | "agents"
   | "users"
   | "waveform"
+  | "hands-free"
   | "devices"
   | "api"
   | "settings"
@@ -97,6 +98,16 @@ export default function Icon({ name, size = 18, className, ...rest }: Props) {
           <circle cx="9" cy="7" r="4" />
           <path d="M22 21v-2a4 4 0 0 0-3-3.87" />
           <path d="M16 3.13a4 4 0 0 1 0 7.75" />
+        </svg>
+      );
+    case "hands-free":
+      return (
+        <svg {...common}>
+          <circle cx="12" cy="12" r="2" />
+          <path d="M16.24 7.76a6 6 0 0 1 0 8.49" />
+          <path d="M7.76 16.24a6 6 0 0 1 0-8.49" />
+          <path d="M19.07 4.93a10 10 0 0 1 0 14.14" />
+          <path d="M4.93 19.07a10 10 0 0 1 0-14.14" />
         </svg>
       );
     case "waveform":

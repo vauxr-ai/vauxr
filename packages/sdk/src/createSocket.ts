@@ -265,7 +265,7 @@ export function createSocket(opts: UseWebSocketOpts) {
                 opts.onTranscript(msg.text);
                 break;
               case "audio.start":
-                if (typeof msg.sample_rate === "number") {
+                if (typeof msg.sample_rate === "number" && Number.isFinite(msg.sample_rate) && msg.sample_rate > 0) {
                   audioRate = msg.sample_rate;
                   opts.onAudioStart(msg.sample_rate);
                 }

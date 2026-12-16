@@ -90,22 +90,20 @@ test("realtime playback survives transcript overlap and restart with bounded dia
     expect((await micStats()).peak).toBeLessThan(0.005);
     const stage = talk.locator(".emulator-stage");
     const deviceState = stage.locator(".emulator-state");
-    const header = page.locator(".assistant-header [role=status]");
+    await expect(page.locator(".assistant-header [role=status]")).toHaveCount(0);
     await expect(stage).toHaveAttribute("data-state", "listening");
-    await expect(deviceState).toHaveText("Live listening");
-    await expect(header).toHaveText("You can start speaking");
-    const geometry = () => Promise.all([header, deviceState, stage.locator(".emulator-face")].map(
+    await expect(deviceState).toHaveText("You can start speaking");
+    const geometry = () => Promise.all([deviceState, stage.locator(".emulator-face")].map(
       locator => locator.evaluate(el => {
         const { x, y, width, height } = el.getBoundingClientRect();
         return { x, y, width, height, whiteSpace: getComputedStyle(el).whiteSpace };
       }),
     ));
     const connecting = await geometry();
-    expect(connecting.slice(0, 2).map(line => line.whiteSpace)).toEqual(["nowrap", "nowrap"]);
+    expect(connecting[0].whiteSpace).toBe("nowrap");
     send({ type: "realtime.ready" });
     await expect.poll(async () => (await micStats()).peak).toBeGreaterThan(0.025);
     await expect(deviceState).toHaveText("Live listening");
-    await expect(header).toHaveText("Listening");
     await expect(stage).toHaveAttribute("data-state", "listening");
     expect(await geometry()).toEqual(connecting);
     const transcript = page.locator(".chat-card");
@@ -114,7 +112,6 @@ test("realtime playback survives transcript overlap and restart with bounded dia
     send({ type: "realtime.transcript", role: "user", turn_id: "final-user", text: "Final Live user", final: true });
     await expect(transcript).toContainText("Final Live user");
     await expect(deviceState).toHaveText("Live listening");
-    await expect(header).toHaveText("Listening");
 
     send({ type: "audio.start" });
     await expect(deviceState).toHaveText("Speaking");
@@ -123,7 +120,6 @@ test("realtime playback survives transcript overlap and restart with bounded dia
     send({ type: "realtime.transcript", role: "assistant", turn_id: "reply", text: "Live reply fragment" });
     await expect(transcript).toContainText("Live reply fragment");
     await expect(deviceState).toHaveText("Speaking");
-    await expect(header).toHaveText("Speaking");
     send({ type: "audio.end", follow_up: true });
     await expect(deviceState).toHaveText("Listening for follow-up");
     send({ type: "audio.end", follow_up: false });

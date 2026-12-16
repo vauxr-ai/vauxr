@@ -154,8 +154,8 @@ function OwnerApp() {
   const replyTimer = useRef<ReturnType<typeof setTimeout>>();
   const followUpTimer = useRef<ReturnType<typeof setTimeout>>();
   const clearVoiceTimers = () => {
-    if (replyTimer.current !== undefined) clearTimeout(replyTimer.current);
-    if (followUpTimer.current !== undefined) clearTimeout(followUpTimer.current);
+    if (replyTimer.current !== undefined) { clearTimeout(replyTimer.current); replyTimer.current = undefined; }
+    if (followUpTimer.current !== undefined) { clearTimeout(followUpTimer.current); followUpTimer.current = undefined; }
   };
   const stopCapture = () => {
     captureGeneration.current++;
@@ -385,6 +385,7 @@ function OwnerApp() {
       (realtime.state !== "stopped" && realtime.state !== "standby")
     )
       return;
+    clearVoiceTimers();
     client.disarmWake();
     acceptPush.current = true;
     audio.setPlaybackRate(rate);
@@ -431,6 +432,7 @@ function OwnerApp() {
     if (queued > 0) {
       // audio.end is a wire boundary; Action remains Stop reply until the
       // browser audio queue has drained (or the user barges in).
+      clearVoiceTimers();
       ws.setState("speaking");
       replyTimer.current = setTimeout(finish, queued);
     } else finish();
@@ -852,6 +854,7 @@ function OwnerApp() {
       // Reserve the red scan for connecting the device socket, not a media peer.
       : rtcStarting ? (capturing ? VauxrState.LISTENING : VauxrState.IDLE)
       : (liveState === "stopped" || liveState === "standby") && acceptPush.current ? VauxrState.ANNOUNCING
+      : liveState === "standby" ? VauxrState.STANDBY
       : liveState !== "stopped" ? client.state
           : pipelineTurn && followUpListening && ws.state === "connected" ? VauxrState.FOLLOW_UP
             : pipelineTurn && ws.state === "speaking" ? VauxrState.SPEAKING
@@ -965,7 +968,6 @@ function OwnerApp() {
           route={route.name}
           avatar={route.id ? {url: route.avatar_url, revision: route.avatar_revision} : undefined}
           human={identifiedHuman}
-          state={chatOnly ? "Chat-only · Voice unavailable" : voiceStatus}
           connection={powerSlot => (
             <ConfigPanel
               powerSlot={powerSlot}
@@ -1061,6 +1063,7 @@ function OwnerApp() {
               usesRtc ? realtime.state !== "stopped" && realtime.state !== "standby" : talking
             }
             playbackOnly={usesRtc && realtime.state === "playback"}
+            receiveOnly={usesRtc && realtime.receiveOnly}
             rtcStarting={rtcStarting}
             microphonePending={rtcStarting && liveState === "mic-permission"}
             followUpListening={followUpListening}

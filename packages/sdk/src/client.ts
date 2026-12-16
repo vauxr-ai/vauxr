@@ -129,7 +129,8 @@ export class VauxrClient {
       },
       onPushAudio: (pcm, rate) => {
         if (events?.onPushAudio) { events.onPushAudio(pcm, rate); return; }
-        if (this.state !== VauxrState.IDLE && this.state !== VauxrState.ANNOUNCING) return;
+        if (this.state !== VauxrState.IDLE && this.state !== VauxrState.STANDBY && this.state !== VauxrState.ANNOUNCING) return;
+        if (this.playbackTimer !== undefined) { clearTimeout(this.playbackTimer); this.playbackTimer = undefined; }
         this.pipelineState = VauxrState.ANNOUNCING;
         this.notifyState();
         this.audio.setPlaybackRate(rate);
@@ -203,7 +204,7 @@ export class VauxrClient {
       case "playback": return VauxrState.ANNOUNCING;
       case "speaking": return VauxrState.SPEAKING;
       case "processing": return VauxrState.PROCESSING;
-      case "standby": return VauxrState.STANDBY;
+      case "standby": return this.pipelineState === VauxrState.ANNOUNCING ? VauxrState.ANNOUNCING : VauxrState.STANDBY;
       case "mic-permission": return VauxrState.CONNECTING;
     }
     if (this.mode === "live") return this.pipelineState ?? VauxrState.IDLE;

@@ -105,7 +105,7 @@ async function setupStandby() {
     expect(screen.getByRole("radio", { name: "Live" })).toHaveAttribute("aria-checked", "true"),
   );
   await waitFor(() =>
-    expect(screen.getByText("Standby · Voice input paused")).toBeInTheDocument(),
+    expect(screen.getByText("Standby · voice input paused")).toBeInTheDocument(),
   );
   return view;
 }
@@ -124,6 +124,8 @@ it("plays 0x03 push audio during WebRTC standby and transitions cleanly back wit
 
   const pcm = new ArrayBuffer(3200);
   act(() => {
+    mocks.control.onAudioStart(24000);
+    mocks.control.onAudioFrame(pcm); // Unsolicited 0x02 stays dropped without an active turn.
     mocks.control.onPushAudio(pcm, 24000);
   });
 
@@ -144,7 +146,7 @@ it("plays 0x03 push audio during WebRTC standby and transitions cleanly back wit
   expect(mocks.realtime.stop).not.toHaveBeenCalled();
   expect(screen.queryByText("Playing announcement")).not.toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Action: Wake device" })).toBeInTheDocument();
-  expect(screen.getByText("Standby · Voice input paused")).toBeInTheDocument();
+  expect(screen.getByText("Standby · voice input paused")).toBeInTheDocument();
   await waitFor(() => expect(armSpy).toHaveBeenCalledTimes(1));
 
   armSpy.mockRestore();
@@ -167,3 +169,47 @@ it.each(["listening", "speaking", "connecting"])(
     expect(mocks.wsRef.setState).not.toHaveBeenCalledWith("speaking");
   },
 );
+
+it("plays 0x03 push audio after audio.start when idle/stopped and rearms wake cleanly on audio.end", async () => {
+  const armSpy = vi.spyOn(VauxrClient.prototype, "armWake").mockResolvedValue(undefined);
+  const disarmSpy = vi.spyOn(VauxrClient.prototype, "disarmWake").mockImplementation(() => {});
+  mocks.realtime.state = "stopped";
+  mocks.request.mockImplementation(async (path: string) => ({
+    ok: true,
+    json: async () => (path === "/api/agents" ? [] : { voice: { mode: "pipeline", interaction: "hands-free" } }),
+  }));
+
+  render(<App />);
+  fireEvent.click(screen.getByText("Connect"));
+  await waitFor(() => expect(armSpy).toHaveBeenCalledTimes(1));
+
+  disarmSpy.mockClear();
+  armSpy.mockClear();
+
+  const pcm = new ArrayBuffer(3200);
+  act(() => {
+    mocks.control.onAudioStart(24000);
+    mocks.control.onAudioFrame(pcm); // Turn TTS without an active turn is ignored.
+    mocks.control.onPushAudio(pcm, 24000);
+  });
+
+  expect(disarmSpy).toHaveBeenCalled();
+  expect(mocks.audio.setPlaybackRate).toHaveBeenLastCalledWith(24000);
+  expect(mocks.audio.queuePlayback).toHaveBeenCalledExactlyOnceWith(pcm);
+  expect(mocks.wsRef.setState).toHaveBeenLastCalledWith("speaking");
+  expect(screen.getByText("Playing announcement")).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Action: Stop reply" })).toBeInTheDocument();
+  expect(armSpy).not.toHaveBeenCalled();
+
+  act(() => {
+    mocks.control.onAudioEnd(false);
+  });
+
+  expect(mocks.audio.resetPlayback).toHaveBeenCalledOnce();
+  expect(mocks.wsRef.setState).toHaveBeenLastCalledWith("connected");
+  expect(screen.queryByText("Playing announcement")).not.toBeInTheDocument();
+  await waitFor(() => expect(armSpy).toHaveBeenCalledTimes(1));
+
+  armSpy.mockRestore();
+  disarmSpy.mockRestore();
+});

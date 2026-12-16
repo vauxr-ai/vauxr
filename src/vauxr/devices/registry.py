@@ -8,6 +8,8 @@ config updates through to disk.
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any, Literal
@@ -62,6 +64,30 @@ class DeviceEntry:
 _devices: dict[str, DeviceEntry] = {}
 _configs: dict[str, DeviceConfig] = {}
 _configs_loaded = False
+_state_waiters: dict[str, set[asyncio.Event]] = {}
+
+
+def notify_state_change(device_id: str) -> None:
+    """Wake tasks waiting for a device to settle or disconnect."""
+    waiters = _state_waiters.get(device_id)
+    if not waiters:
+        return
+    for event in tuple(waiters):
+        event.set()
+
+
+@contextmanager
+def watch_state(device_id: str) -> Iterator[asyncio.Event]:
+    """Subscribe to state/connection notifications for a device."""
+    event = asyncio.Event()
+    waiters = _state_waiters.setdefault(device_id, set())
+    waiters.add(event)
+    try:
+        yield event
+    finally:
+        waiters.discard(event)
+        if not waiters:
+            _state_waiters.pop(device_id, None)
 
 
 def _ensure_configs_loaded() -> None:
@@ -160,6 +186,7 @@ def register(
     else:
         entry.binding.principal = principal
     _devices[device_id] = entry
+    notify_state_change(device_id)
     return entry
 
 
@@ -177,6 +204,7 @@ def unregister(device_id: str, ws: Any | None = None) -> None:
         return
     abort_active_turn(device_id)
     _devices.pop(device_id, None)
+    notify_state_change(device_id)
 
 
 def get(device_id: str) -> DeviceEntry | None:
@@ -250,6 +278,7 @@ def set_state(device_id: str, state: ConnectionState) -> None:
         entry.binding.listening_prompt_revision = entry.binding.prompt_revision
     entry.state = state
     entry.last_seen = datetime.now(UTC)
+    notify_state_change(device_id)
 
 
 def abort_active_turn(device_id: str) -> None:
@@ -276,5 +305,6 @@ def reset() -> None:
     """Clear all in-memory state. Test helper only."""
     global _configs, _configs_loaded
     _devices.clear()
+    _state_waiters.clear()
     _configs = {}
     _configs_loaded = False
