@@ -1,132 +1,142 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 724" width="960" height="724" role="img" aria-labelledby="title desc">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1080 736" width="1080" height="736" role="img" aria-labelledby="title desc">
   <title id="title">Vauxr Plugin SDK Architecture</title>
-  <desc id="desc">Entry-point discovery via importlib.metadata (group vauxr.plugins) feeds PluginHost, which enforces fail-closed manifest validation and per-plugin error boundaries, manages data/plugins.json lifecycle state with installed-not-active defaults and active-usage guards, provides two-tier declarative settings backed by mode-0600 SecretStore, and exposes HostContext primitives for cycle-guarded consult_agent and announce. PluginHost instantiates four typed adapter Protocols (STTAdapter, TTSAdapter, RealtimeAdapter, and AgentAdapter) that plug into Vauxr core transports: Standard WebSocket, Pipecat WebRTC, and Inbound Agent WebSocket with AnnounceHandler.</desc>
+  <desc id="desc">Entry-point discovery via importlib.metadata (group vauxr.plugins) feeds PluginHost, which enforces fail-closed manifest validation and per-plugin error boundaries, manages data/plugins.json lifecycle state with installed-not-active defaults and active-usage guards, provides two-tier declarative settings backed by mode-0600 SecretStore, and exposes HostContext primitives for cycle-guarded consult_agent and announce. PluginHost instantiates five typed capability Protocols (STTAdapter, TTSAdapter, RealtimeAdapter, AgentAdapter, and ConnectorAdapter) that plug into Vauxr core transports: Standard WebSocket, Pipecat WebRTC, and Core Pairing (authz.json) plus Inbound Agent WebSocket (agents/server.py and announce_handler.py).</desc>
   <defs>
     <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
       <path d="M0 0L10 5L0 10Z" fill="#3656a3"/>
     </marker>
   </defs>
 
-  <rect width="960" height="724" rx="16" fill="#f3f5fc"/>
+  <rect width="1080" height="736" rx="16" fill="#f3f5fc"/>
 
   <!-- Connectors -->
   <g fill="none" stroke="#3656a3" stroke-width="2">
     <!-- Discovery -> PluginHost -->
-    <path d="M480 148V174" marker-end="url(#arrow)"/>
+    <path d="M540 148V174" marker-end="url(#arrow)"/>
 
-    <!-- PluginHost -> 4 Adapter Protocols -->
-    <path d="M480 386V404"/>
-    <path d="M140 404H820"/>
-    <path d="M140 404V420" marker-end="url(#arrow)"/>
-    <path d="M366 404V420" marker-end="url(#arrow)"/>
-    <path d="M594 404V420" marker-end="url(#arrow)"/>
-    <path d="M820 404V420" marker-end="url(#arrow)"/>
+    <!-- PluginHost -> 5 Capability Protocols -->
+    <path d="M540 386V404"/>
+    <path d="M132 404H948"/>
+    <path d="M132 404V420" marker-end="url(#arrow)"/>
+    <path d="M336 404V420" marker-end="url(#arrow)"/>
+    <path d="M540 404V420" marker-end="url(#arrow)"/>
+    <path d="M744 404V420" marker-end="url(#arrow)"/>
+    <path d="M948 404V420" marker-end="url(#arrow)"/>
 
-    <!-- 4 Adapter Protocols -> Core Transport Bus -> 3 Core Transports -->
-    <path d="M140 546V565"/>
-    <path d="M366 546V565"/>
-    <path d="M594 546V565"/>
-    <path d="M820 546V565"/>
-    <path d="M140 565H820"/>
-    <path d="M177 565V582" marker-end="url(#arrow)"/>
-    <path d="M480 565V582" marker-end="url(#arrow)"/>
-    <path d="M783 565V582" marker-end="url(#arrow)"/>
+    <!-- 5 Capability Protocols -> Core Transport Bus -> 3 Core Transports -->
+    <path d="M132 548V568"/>
+    <path d="M336 548V568"/>
+    <path d="M540 548V568"/>
+    <path d="M744 548V568"/>
+    <path d="M948 548V568"/>
+    <path d="M132 568H948"/>
+    <path d="M197 568V586" marker-end="url(#arrow)"/>
+    <path d="M540 568V586" marker-end="url(#arrow)"/>
+    <path d="M883 568V586" marker-end="url(#arrow)"/>
   </g>
 
   <g font-family="system-ui, -apple-system, sans-serif" text-anchor="middle" fill="#172342">
     <!-- Header -->
-    <text x="480" y="38" font-size="24" font-weight="700">Vauxr Plugin SDK Architecture</text>
-    <text x="480" y="60" font-size="14" fill="#42557d">Entry-point discovery, isolated host runtime, typed adapter protocols, and core transports</text>
+    <text x="540" y="38" font-size="24" font-weight="700">Vauxr Plugin SDK Architecture</text>
+    <text x="540" y="60" font-size="14" fill="#42557d">Entry-point discovery, isolated host runtime, five capability protocols, and core transports</text>
 
     <!-- Row 1: Discovery -->
-    <rect x="36" y="78" width="888" height="70" rx="10" fill="#ffffff" stroke="#7787ac"/>
-    <text x="480" y="103" font-size="16" font-weight="700">1 · Entry-Point Discovery (Bundled &amp; Third-Party Packages)</text>
-    <text x="480" y="128" font-family="monospace" font-size="13.5" fill="#2c4478">importlib.metadata.entry_points(group="vauxr.plugins") → PluginManifest + PluginFactory</text>
+    <rect x="36" y="78" width="1008" height="70" rx="10" fill="#ffffff" stroke="#7787ac"/>
+    <text x="540" y="103" font-size="16" font-weight="700">1 · Entry-Point Discovery (Bundled &amp; Third-Party Packages)</text>
+    <text x="540" y="128" font-family="monospace" font-size="13.5" fill="#2c4478">importlib.metadata.entry_points(group="vauxr.plugins") → PluginManifest + PluginDescriptor</text>
 
     <!-- Row 2: PluginHost Container -->
-    <rect x="36" y="176" width="888" height="210" rx="10" fill="#e7efff" stroke="#3656a3" stroke-width="1.5"/>
-    <text x="480" y="202" font-size="17" font-weight="700">2 · PluginHost (Isolated Core Runtime)</text>
+    <rect x="36" y="176" width="1008" height="210" rx="10" fill="#e7efff" stroke="#3656a3" stroke-width="1.5"/>
+    <text x="540" y="202" font-size="17" font-weight="700">2 · PluginHost (Isolated Core Runtime)</text>
 
     <!-- PluginHost Card 1: Manifest & Error Boundary -->
-    <rect x="56" y="218" width="416" height="72" rx="8" fill="#ffffff" stroke="#7787ac"/>
-    <text x="264" y="241" font-size="14.5" font-weight="700">Manifest Validation &amp; Error Boundary</text>
-    <text x="264" y="261" font-size="13">Schema, min_vauxr_version &amp; duplicate-ID checks</text>
-    <text x="264" y="279" font-size="12.5" fill="#42557d">Fail-closed per plugin; load errors never crash gateway</text>
+    <rect x="56" y="218" width="474" height="72" rx="8" fill="#ffffff" stroke="#7787ac"/>
+    <text x="293" y="241" font-size="14.5" font-weight="700">Manifest Validation &amp; Error Boundary</text>
+    <text x="293" y="261" font-size="13">Schema, min_vauxr_version &amp; duplicate-ID checks</text>
+    <text x="293" y="279" font-size="12.5" fill="#42557d">Fail-closed per plugin; load errors never crash gateway</text>
 
     <!-- PluginHost Card 2: Lifecycle & State -->
-    <rect x="488" y="218" width="416" height="72" rx="8" fill="#ffffff" stroke="#7787ac"/>
-    <text x="696" y="241" font-size="14.5" font-weight="700">Lifecycle &amp; State (data/plugins.json)</text>
-    <text x="696" y="261" font-size="13">installed ≠ active (3rd-party) · bundled safe defaults</text>
-    <text x="696" y="279" font-size="12.5" fill="#42557d">Hot enable/disable with active-usage guard</text>
+    <rect x="550" y="218" width="474" height="72" rx="8" fill="#ffffff" stroke="#7787ac"/>
+    <text x="787" y="241" font-size="14.5" font-weight="700">Lifecycle &amp; State (data/plugins.json)</text>
+    <text x="787" y="261" font-size="13">installed ≠ active (3rd-party) · bundled safe defaults</text>
+    <text x="787" y="279" font-size="12.5" fill="#42557d">Hot enable/disable with active-usage &amp; paired-connector guard</text>
 
     <!-- PluginHost Card 3: Two-Tier Settings -->
-    <rect x="56" y="300" width="416" height="72" rx="8" fill="#ffffff" stroke="#7787ac"/>
-    <text x="264" y="323" font-size="14.5" font-weight="700">Two-Tier Declarative Settings</text>
-    <text x="264" y="343" font-size="13">Plugin-level &amp; per-instance SettingField schemas</text>
-    <text x="264" y="361" font-family="monospace" font-size="12" fill="#42557d">plugin-settings.json + mode-0600 SecretStore</text>
+    <rect x="56" y="300" width="474" height="72" rx="8" fill="#ffffff" stroke="#7787ac"/>
+    <text x="293" y="323" font-size="14.5" font-weight="700">Two-Tier Declarative Settings</text>
+    <text x="293" y="343" font-size="13">Plugin-level &amp; per-instance SettingField schemas</text>
+    <text x="293" y="361" font-family="monospace" font-size="12" fill="#42557d">plugin-settings.json + mode-0600 SecretStore</text>
 
     <!-- PluginHost Card 4: HostContext Primitives -->
-    <rect x="488" y="300" width="416" height="72" rx="8" fill="#ffffff" stroke="#7787ac"/>
-    <text x="696" y="323" font-size="14.5" font-weight="700">HostContext Primitives</text>
-    <text x="696" y="343" font-family="monospace" font-size="12.5">host.consult_agent() · cycle &amp; depth guard</text>
-    <text x="696" y="361" font-family="monospace" font-size="12">host.announce() → core 0x03 &amp; Live followup</text>
+    <rect x="550" y="300" width="474" height="72" rx="8" fill="#ffffff" stroke="#7787ac"/>
+    <text x="787" y="323" font-size="14.5" font-weight="700">HostContext Primitives</text>
+    <text x="787" y="343" font-family="monospace" font-size="12">host.consult_agent() → Agent &amp; Connector (cycle-guarded)</text>
+    <text x="787" y="361" font-family="monospace" font-size="12">host.announce() → core 0x03 &amp; Live followup</text>
 
-    <!-- Row 3: 4 Adapter Protocols -->
+    <!-- Row 3: 5 Capability Protocols -->
     <!-- STTAdapter -->
-    <rect x="36" y="422" width="208" height="124" rx="10" fill="#ffffff" stroke="#7787ac"/>
-    <text x="140" y="447" font-family="monospace" font-size="15" font-weight="700">STTAdapter</text>
-    <text x="140" y="470" font-family="monospace" font-size="12">transcribe() (WS turn)</text>
-    <text x="140" y="490" font-family="monospace" font-size="12">create_pipecat_stt()</text>
-    <text x="140" y="510" font-family="monospace" font-size="12">readiness()</text>
-    <text x="140" y="532" font-size="12" fill="#42557d">Whisper · Parakeet · Wyoming</text>
+    <rect x="36" y="422" width="192" height="126" rx="10" fill="#ffffff" stroke="#7787ac"/>
+    <text x="132" y="447" font-family="monospace" font-size="14.5" font-weight="700">STTAdapter</text>
+    <text x="132" y="470" font-family="monospace" font-size="11">transcribe() (WS turn)</text>
+    <text x="132" y="490" font-family="monospace" font-size="11">create_pipecat_stt()</text>
+    <text x="132" y="510" font-family="monospace" font-size="11">readiness()</text>
+    <text x="132" y="534" font-size="11.5" fill="#42557d">Whisper · Parakeet · Wyoming</text>
 
     <!-- TTSAdapter -->
-    <rect x="262" y="422" width="208" height="124" rx="10" fill="#ffffff" stroke="#7787ac"/>
-    <text x="366" y="447" font-family="monospace" font-size="15" font-weight="700">TTSAdapter</text>
-    <text x="366" y="470" font-family="monospace" font-size="12">synthesize() (0x02/0x03)</text>
-    <text x="366" y="490" font-family="monospace" font-size="12">create_pipecat_tts()</text>
-    <text x="366" y="510" font-family="monospace" font-size="12">list_voices() · readiness()</text>
-    <text x="366" y="532" font-size="12" fill="#42557d">Piper · Kokoro · OpenAI TTS</text>
+    <rect x="240" y="422" width="192" height="126" rx="10" fill="#ffffff" stroke="#7787ac"/>
+    <text x="336" y="447" font-family="monospace" font-size="14.5" font-weight="700">TTSAdapter</text>
+    <text x="336" y="470" font-family="monospace" font-size="11">synthesize() (0x02/0x03)</text>
+    <text x="336" y="490" font-family="monospace" font-size="11">create_pipecat_tts()</text>
+    <text x="336" y="510" font-family="monospace" font-size="11">list_voices · readiness</text>
+    <text x="336" y="534" font-size="11.5" fill="#42557d">Piper · Kokoro · OpenAI TTS</text>
 
     <!-- RealtimeAdapter -->
-    <rect x="490" y="422" width="208" height="124" rx="10" fill="#ffffff" stroke="#7787ac"/>
-    <text x="594" y="447" font-family="monospace" font-size="15" font-weight="700">RealtimeAdapter</text>
-    <text x="594" y="470" font-family="monospace" font-size="11.5">create_pipecat_live_service()</text>
-    <text x="594" y="490" font-size="12.5">consult_agent · transcript</text>
-    <text x="594" y="510" font-size="12.5">[[follow_up]] · OutputGain</text>
-    <text x="594" y="532" font-size="12" fill="#42557d">OpenAI Live (GPT-Live)</text>
+    <rect x="444" y="422" width="192" height="126" rx="10" fill="#ffffff" stroke="#7787ac"/>
+    <text x="540" y="447" font-family="monospace" font-size="14.5" font-weight="700">RealtimeAdapter</text>
+    <text x="540" y="470" font-family="monospace" font-size="10.5">create_pipecat_live_service</text>
+    <text x="540" y="490" font-size="12">consult_agent · transcript</text>
+    <text x="540" y="510" font-size="12">[[follow_up]] · OutputGain</text>
+    <text x="540" y="534" font-size="11.5" fill="#42557d">OpenAI Live (GPT-Live)</text>
 
     <!-- AgentAdapter -->
-    <rect x="716" y="422" width="208" height="124" rx="10" fill="#ffffff" stroke="#7787ac"/>
-    <text x="820" y="447" font-family="monospace" font-size="15" font-weight="700">AgentAdapter</text>
-    <text x="820" y="470" font-family="monospace" font-size="12">answer(turn) → AgentDelta</text>
-    <text x="820" y="490" font-size="12.5">capabilities · start / stop</text>
-    <text x="820" y="510" font-size="12.5">OpenClaw · LangChain</text>
-    <text x="820" y="532" font-size="12" fill="#42557d">3rd-Party Agent Plugins</text>
+    <rect x="648" y="422" width="192" height="126" rx="10" fill="#ffffff" stroke="#7787ac"/>
+    <text x="744" y="447" font-family="monospace" font-size="14.5" font-weight="700">AgentAdapter</text>
+    <text x="744" y="470" font-family="monospace" font-size="11">answer(turn) → AgentDelta</text>
+    <text x="744" y="490" font-size="12">capabilities · start / stop</text>
+    <text x="744" y="510" font-size="12">Local &amp; Outbound-API</text>
+    <text x="744" y="534" font-size="11.5" fill="#42557d">LangChain · 3rd-Party</text>
+
+    <!-- ConnectorAdapter -->
+    <rect x="852" y="422" width="192" height="126" rx="10" fill="#ffffff" stroke="#3656a3" stroke-width="1.5"/>
+    <text x="948" y="447" font-family="monospace" font-size="14.5" font-weight="700">ConnectorAdapter</text>
+    <text x="948" y="470" font-family="monospace" font-size="11">connect_metadata(origin)</text>
+    <text x="948" y="490" font-family="monospace" font-size="10.5">on_paired/connected/revoked</text>
+    <text x="948" y="510" font-family="monospace" font-size="11">answer() · health() · live</text>
+    <text x="948" y="534" font-size="11.5" fill="#42557d">OpenClaw · Paired Platforms</text>
 
     <!-- Row 4: Core Transports -->
     <!-- Standard WS -->
-    <rect x="36" y="584" width="282" height="102" rx="10" fill="#ffffff" stroke="#7787ac"/>
-    <text x="177" y="610" font-size="15.5" font-weight="700">Standard WS Transport</text>
-    <text x="177" y="633" font-family="monospace" font-size="12.5">/device · pipeline.py</text>
-    <text x="177" y="653" font-family="monospace" font-size="12">0x01 mic · 0x02 reply · 0x03 push</text>
-    <text x="177" y="673" font-size="12.5" fill="#42557d">announcements.py · chat.py</text>
+    <rect x="36" y="588" width="322" height="104" rx="10" fill="#ffffff" stroke="#7787ac"/>
+    <text x="197" y="614" font-size="15.5" font-weight="700">Standard WS Transport</text>
+    <text x="197" y="637" font-family="monospace" font-size="12.5">/device · pipeline.py</text>
+    <text x="197" y="657" font-family="monospace" font-size="12">0x01 mic · 0x02 reply · 0x03 push</text>
+    <text x="197" y="677" font-size="12.5" fill="#42557d">announcements.py · chat.py</text>
 
     <!-- Pipecat WebRTC -->
-    <rect x="339" y="584" width="282" height="102" rx="10" fill="#e7efff" stroke="#7787ac"/>
-    <text x="480" y="610" font-size="15.5" font-weight="700">Pipecat WebRTC Transport</text>
-    <text x="480" y="633" font-family="monospace" font-size="12.5">/device/webrtc/offer · realtime/</text>
-    <text x="480" y="653" font-size="12.5">Pipeline &amp; Live · TranscriptRelay</text>
-    <text x="480" y="673" font-size="12.5" fill="#42557d">OutputGain · realtime/followup.py</text>
+    <rect x="379" y="588" width="322" height="104" rx="10" fill="#e7efff" stroke="#7787ac"/>
+    <text x="540" y="614" font-size="15.5" font-weight="700">Pipecat WebRTC Transport</text>
+    <text x="540" y="637" font-family="monospace" font-size="12.5">/device/webrtc/offer · realtime/</text>
+    <text x="540" y="657" font-size="12.5">Pipeline &amp; Live · TranscriptRelay</text>
+    <text x="540" y="677" font-size="12.5" fill="#42557d">OutputGain · realtime/followup.py</text>
 
-    <!-- Inbound Agent WS -->
-    <rect x="642" y="584" width="282" height="102" rx="10" fill="#ffffff" stroke="#7787ac"/>
-    <text x="783" y="610" font-size="15.5" font-weight="700">Inbound Agent WS Transport</text>
-    <text x="783" y="633" font-family="monospace" font-size="12.5">/agent · agents/server.py</text>
-    <text x="783" y="653" font-family="monospace" font-size="12">AnnounceHandler · authz policy</text>
-    <text x="783" y="673" font-size="12.5" fill="#42557d">Generic core transport; OpenClaw on top</text>
+    <!-- Core Pairing & Inbound Agent WS -->
+    <rect x="722" y="588" width="322" height="104" rx="10" fill="#ffffff" stroke="#7787ac"/>
+    <text x="883" y="614" font-size="15.5" font-weight="700">Core Pairing &amp; Inbound Agent WS</text>
+    <text x="883" y="637" font-family="monospace" font-size="12">authz.json · /api/integrations/v1/*</text>
+    <text x="883" y="657" font-family="monospace" font-size="12">/agent · agents/server.py</text>
+    <text x="883" y="677" font-size="12" fill="#42557d">AnnounceHandler · ConnectorAdapter on top</text>
 
     <!-- Footer -->
-    <text x="480" y="709" font-size="13" fill="#42557d">Core owns authz, device/agent transports, and cross-agent consultation; plugins never import each other.</text>
+    <text x="540" y="720" font-size="13" fill="#42557d">Core owns authz.json pairing, device/agent transports, and cross-agent consultation; plugins never mint credentials or import each other.</text>
   </g>
 </svg>
