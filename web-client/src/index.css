@@ -1717,3 +1717,69 @@ button.icon-close {
   font-size: 13px;
   color: rgb(var(--status-ok-ink));
 }
+.plugin-card-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+.plugin-title-group {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+.plugin-meta-pills,
+.plugin-capabilities {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.plugin-cap-badge {
+  border-color: rgb(var(--accent-500) / 0.35);
+  background: rgb(var(--accent-500) / 0.1);
+  color: var(--text);
+}
+.plugin-status-enabled {
+  border-color: rgb(var(--status-ok) / 0.45);
+  background: rgb(var(--status-ok) / 0.12);
+  color: rgb(var(--status-ok-ink));
+}
+.plugin-status-disabled {
+  border-color: var(--line);
+  background: var(--panel-raised);
+  color: var(--muted);
+}
+.plugin-status-failed {
+  border-color: rgb(var(--status-error) / 0.5);
+  background: rgb(var(--status-error) / 0.12);
+  color: var(--text);
+}
+.plugin-toggle {
+  gap: 8px;
+  font-size: 13px;
+  font-weight: 550;
+  color: var(--text);
+}
+.plugin-conflict-alert {
+  display: grid;
+  gap: 6px;
+}
+.plugin-conflict-alert ul {
+  margin: 0;
+  padding-left: 18px;
+  font-size: 12px;
+}
+.plugin-schema-form {
+  display: grid;
+  gap: 16px;
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
+}
+.plugin-form-actions {
+  display: flex;
+  justify-content: flex-start;
+}
