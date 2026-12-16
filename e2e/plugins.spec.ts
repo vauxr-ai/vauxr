@@ -229,7 +229,7 @@ test("runtime plugin discovery, live toggle, active-usage guard, secret masking,
   await expect(speechToggle).toBeChecked();
 
   // Verify secret masking and schema-driven settings persistence.
-  const secretInput = speechCard.getByLabel("API Key");
+  const secretInput = speechCard.getByLabel("API Key", { exact: true });
   await expect(secretInput).toHaveValue("");
   await expect(speechCard).not.toContainText("initial-secret-never-shown");
   await expect(speechCard).toContainText("Credential configured. Leave blank to retain.");
@@ -251,7 +251,7 @@ test("runtime plugin discovery, live toggle, active-usage guard, secret masking,
   await page.getByRole("button", { name: "Refresh plugins" }).click();
   await expect(speechCard.getByLabel("Worker threads")).toHaveValue("8");
   await expect(speechCard.getByLabel("Language")).toHaveValue("en");
-  await expect(speechCard.getByLabel("API Key")).toHaveValue("");
+  await expect(speechCard.getByLabel("API Key", { exact: true })).toHaveValue("");
   await expect(routerCard.getByLabel("Model profile")).toHaveValue("openai-main");
   await expect(routerCard.getByLabel("Delegate target")).toHaveValue("paired-claw");
 });
