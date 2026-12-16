@@ -25,6 +25,7 @@ dependencies = [
     "cryptography>=42",
     "numpy>=1.26",
     "onnxruntime>=1.18",
+    "packaging>=24.0",
     "uvloop>=0.19; sys_platform != 'win32'",
 ]
 

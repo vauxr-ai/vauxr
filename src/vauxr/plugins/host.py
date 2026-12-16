@@ -1,0 +1,1089 @@
+"""Vauxr PluginHost runtime: entry-point discovery, fail-closed validation, lifecycle, and HostContext."""
+
+from __future__ import annotations
+
+import asyncio
+import contextvars
+import inspect
+import logging
+import re
+from collections import OrderedDict
+from collections.abc import Awaitable, Callable, Iterable, Mapping, Sequence
+from contextlib import aclosing
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
+from importlib.metadata import PackageNotFoundError, entry_points, version as pkg_version
+from pathlib import Path
+from types import MappingProxyType
+from typing import Any, Literal
+
+from packaging.version import InvalidVersion, Version
+
+from vauxr.config_files import read_json, update_json
+from vauxr.plugins.sdk import (
+    CAPABILITY_KINDS,
+    MAX_CONSULT_DEPTH,
+    AgentAdapter,
+    AnnounceResult,
+    CapabilityKind,
+    ConnectorAdapter,
+    ConsultCycleError,
+    ConsultDepthError,
+    ConsultResult,
+    HostContext,
+    HumanContext,
+    PluginAdapter,
+    PluginConflictError,
+    PluginDescriptor,
+    PluginError,
+    PluginInstanceConfig,
+    PluginManifest,
+    RealtimeAdapter,
+    ResolvedModelProfile,
+    STTAdapter,
+    TTSAdapter,
+    TurnContext,
+)
+from vauxr.plugins.settings import PluginStore, validate_setting_fields
+from vauxr.settings.providers import ID, ProviderStore, directory as default_data_dir, resolve_profile, text as valid_text
+
+log = logging.getLogger("vauxr.plugins.host")
+
+ENTRY_POINT_GROUP = "vauxr.plugins"
+BUNDLED_PLUGIN_IDS: frozenset[str] = frozenset(
+    {"whisper", "piper", "parakeet-v3", "kokoro", "openai-tts", "openai-live", "langchain", "openclaw"}
+)
+DEFAULT_START_TIMEOUT = 15.0
+DEFAULT_STOP_TIMEOUT = 10.0
+ANNOUNCEMENT_TEXT_LIMIT = 2000
+_FOLLOW_UP_TAG = re.compile(r"\[\[follow_up\]\]", re.IGNORECASE)
+_IDEMPOTENCY_CACHE_LIMIT = 256
+
+PluginState = Literal["failed", "disabled", "enabled"]
+PluginOrigin = Literal["bundled", "third_party"]
+
+_CAPABILITY_PROTOCOLS: dict[CapabilityKind, type[object]] = {
+    "stt": STTAdapter,
+    "tts": TTSAdapter,
+    "realtime": RealtimeAdapter,
+    "agent": AgentAdapter,
+    "connector": ConnectorAdapter,
+}
+
+_consult_chain: contextvars.ContextVar[tuple[str, ...]] = contextvars.ContextVar(
+    "vauxr_consult_chain", default=()
+)
+_consult_root: contextvars.ContextVar[str | None] = contextvars.ContextVar(
+    "vauxr_consult_root", default=None
+)
+
+AnnounceDispatcher = Callable[[str, str, bool, str | None], Awaitable[AnnounceResult]]
+UsageChecker = Callable[[str, str | None], Sequence[dict[str, str]]]
+
+
+class _ManifestValidationError(ValueError):
+    def __init__(self, code: str, message: str) -> None:
+        super().__init__(message)
+        self.code = code
+
+
+@dataclass
+class PluginRecord:
+    """Runtime state and metadata for one discovered plugin entry."""
+
+    id: str
+    entry_point_name: str
+    origin: PluginOrigin
+    state: PluginState
+    manifest: PluginManifest | None = None
+    descriptor: PluginDescriptor | None = None
+    adapter: PluginAdapter | None = None
+    instances: dict[str, PluginAdapter] = field(default_factory=dict)
+    error_code: str = ""
+    error: str = ""
+    enabled_at: str | None = None
+
+
+@dataclass(frozen=True)
+class ConnectorBinding:
+    """Active routing binding from a Vauxr agent_id to a paired ConnectorAdapter integration."""
+
+    agent_id: str
+    connector_id: str
+    integration_id: str
+    paired_valid: bool = True
+
+
+def current_vauxr_version() -> str:
+    """Return the installed vauxr package version or 0.0.0.dev0 in source checkouts."""
+    try:
+        return pkg_version("vauxr")
+    except PackageNotFoundError:
+        return "0.0.0.dev0"
+
+
+def validate_manifest(
+    manifest: object,
+    *,
+    running_vauxr_version: str | None = None,
+    allow_dev_version: bool = True,
+) -> PluginManifest:
+    """Validate a PluginManifest fail-closed against the Plugin SDK contract."""
+    if not isinstance(manifest, PluginManifest):
+        raise _ManifestValidationError("invalid_manifest", "Expected PluginManifest instance")
+    if not isinstance(manifest.id, str) or not ID.fullmatch(manifest.id):
+        raise _ManifestValidationError("invalid_manifest", "Invalid plugin ID format")
+    if not valid_text(manifest.name):
+        raise _ManifestValidationError("invalid_manifest", "Plugin name must be a non-empty bounded string")
+    if not isinstance(manifest.version, str) or not manifest.version:
+        raise _ManifestValidationError("invalid_manifest", "Plugin version must be a PEP 440 string")
+    try:
+        Version(manifest.version)
+    except InvalidVersion as err:
+        raise _ManifestValidationError("invalid_manifest", "Plugin version is not valid PEP 440") from err
+    if not isinstance(manifest.min_vauxr_version, str) or not manifest.min_vauxr_version:
+        raise _ManifestValidationError("invalid_manifest", "min_vauxr_version must be a PEP 440 string")
+    try:
+        min_ver = Version(manifest.min_vauxr_version)
+    except InvalidVersion as err:
+        raise _ManifestValidationError(
+            "invalid_manifest", "min_vauxr_version is not valid PEP 440"
+        ) from err
+    if (
+        not isinstance(manifest.capabilities, frozenset)
+        or not manifest.capabilities
+        or not manifest.capabilities <= CAPABILITY_KINDS
+    ):
+        raise _ManifestValidationError(
+            "invalid_manifest", "capabilities must be a non-empty frozenset of supported capability kinds"
+        )
+    if type(manifest.multi_instance) is not bool:
+        raise _ManifestValidationError("invalid_manifest", "multi_instance must be a boolean")
+    if not isinstance(manifest.description, str) or len(manifest.description) > 500 or any(
+        ord(c) < 32 for c in manifest.description
+    ):
+        raise _ManifestValidationError("invalid_manifest", "Invalid plugin description")
+    if not isinstance(manifest.homepage, str) or (
+        manifest.homepage
+        and (not valid_text(manifest.homepage, 500) or not manifest.homepage.startswith(("http://", "https://")))
+    ):
+        raise _ManifestValidationError("invalid_manifest", "Invalid plugin homepage URL")
+    try:
+        validate_setting_fields(manifest.settings_fields, min_fields=0, max_fields=32)
+        validate_setting_fields(manifest.instance_settings_fields, min_fields=0, max_fields=32)
+    except ValueError as err:
+        raise _ManifestValidationError("invalid_manifest", str(err)) from err
+    if manifest.instance_settings_fields and not manifest.multi_instance and len(manifest.capabilities) <= 1:
+        raise _ManifestValidationError(
+            "invalid_manifest",
+            "instance_settings_fields requires multi_instance=True or multiple capabilities",
+        )
+
+    active_version_str = running_vauxr_version if running_vauxr_version is not None else current_vauxr_version()
+    try:
+        active_ver = Version(active_version_str)
+    except InvalidVersion:
+        active_ver = Version("0.0.0.dev0")
+    if active_ver == Version("0.0.0.dev0") and allow_dev_version:
+        if active_ver < min_ver:
+            log.warning(
+                "Allowing plugin %s (min_vauxr_version=%s) on dev build %s",
+                manifest.id,
+                manifest.min_vauxr_version,
+                active_version_str,
+            )
+    elif active_ver < min_ver:
+        raise _ManifestValidationError(
+            "incompatible_version",
+            f"Requires Vauxr >= {manifest.min_vauxr_version} (running {active_version_str})",
+        )
+    return manifest
+
+
+def verify_adapter_protocols(adapter: object, capabilities: Iterable[CapabilityKind]) -> None:
+    """Verify that an adapter instance satisfies every declared capability Protocol."""
+    for cap in capabilities:
+        protocol = _CAPABILITY_PROTOCOLS.get(cap)
+        if protocol is None or not isinstance(adapter, protocol):
+            raise TypeError(f"Adapter does not satisfy declared {cap!r} protocol")
+
+
+def _entry_point_origin(ep: Any) -> PluginOrigin:
+    explicit = getattr(ep, "origin", None)
+    if explicit in ("bundled", "third_party"):
+        return explicit
+    dist = getattr(ep, "dist", None)
+    dist_name = getattr(dist, "name", None)
+    if isinstance(dist_name, str) and dist_name.lower() == "vauxr":
+        return "bundled"
+    return "third_party"
+
+
+def _sanitize_error(err: BaseException) -> str:
+    msg = f"{type(err).__name__}: {err}" if str(err) else type(err).__name__
+    msg = "".join(ch if ord(ch) >= 32 else " " for ch in msg)
+    return msg[:300]
+
+
+class _ScopedHostContext:
+    """Per-plugin/instance HostContext implementation injected by PluginHost."""
+
+    def __init__(
+        self,
+        host: PluginHost,
+        plugin_id: str,
+        *,
+        instance_id: str | None = None,
+    ) -> None:
+        self._host = host
+        self._plugin_id = plugin_id
+        self._instance_id = instance_id
+
+    @property
+    def _caller_id(self) -> str:
+        return self._instance_id or self._plugin_id
+
+    async def consult_agent(
+        self,
+        target_agent_id: str,
+        prompt: str,
+        *,
+        device_id: str,
+        human: HumanContext | None = None,
+        background: bool = False,
+        timeout: float = 300.0,
+    ) -> ConsultResult:
+        return await self._host._consult_agent(
+            caller_id=self._caller_id,
+            caller_plugin_id=self._plugin_id,
+            target_agent_id=target_agent_id,
+            prompt=prompt,
+            device_id=device_id,
+            human=human,
+            background=background,
+            timeout=timeout,
+        )
+
+    async def announce(
+        self,
+        device_id: str,
+        text: str,
+        *,
+        follow_up: bool = False,
+        idempotency_key: str | None = None,
+    ) -> AnnounceResult:
+        return await self._host._announce(
+            plugin_id=self._plugin_id,
+            device_id=device_id,
+            text_message=text,
+            follow_up=follow_up,
+            idempotency_key=idempotency_key,
+        )
+
+    def resolve_model_profile(self, profile_id: str) -> ResolvedModelProfile:
+        return self._host._resolve_model_profile(
+            plugin_id=self._plugin_id,
+            instance_id=self._instance_id,
+            profile_id=profile_id,
+        )
+
+    def get_settings(self, *, instance_id: str | None = None) -> PluginInstanceConfig:
+        effective_instance = instance_id if instance_id is not None else self._instance_id
+        return self._host.get_plugin_config(self._plugin_id, instance_id=effective_instance)
+
+
+class PluginHost:
+    """Central runtime host for Vauxr plugins, capability registries, and HostContext primitives."""
+
+    def __init__(
+        self,
+        data_dir: Path | None = None,
+        *,
+        vauxr_version: str | None = None,
+        allow_dev_version: bool = True,
+        entry_points_loader: Callable[[], Iterable[Any]] | None = None,
+        announce_dispatcher: AnnounceDispatcher | None = None,
+        usage_checker: UsageChecker | None = None,
+        start_timeout: float = DEFAULT_START_TIMEOUT,
+        stop_timeout: float = DEFAULT_STOP_TIMEOUT,
+        max_consult_depth: int = MAX_CONSULT_DEPTH,
+    ) -> None:
+        self.data_dir = Path(data_dir) if data_dir is not None else default_data_dir()
+        self.state_path = self.data_dir / "plugins.json"
+        self.settings_store = PluginStore(self.data_dir)
+        self.vauxr_version = vauxr_version if vauxr_version is not None else current_vauxr_version()
+        self.allow_dev_version = allow_dev_version
+        self._entry_points_loader = entry_points_loader
+        self._announce_dispatcher = announce_dispatcher
+        self._usage_checker = usage_checker
+        self.start_timeout = start_timeout
+        self.stop_timeout = stop_timeout
+        self.max_consult_depth = max_consult_depth
+
+        self._discovered = False
+        self._plugins: dict[str, PluginRecord] = {}
+        self._failed_entries: list[PluginRecord] = []
+
+        self._stt: dict[str, STTAdapter] = {}
+        self._tts: dict[str, TTSAdapter] = {}
+        self._realtime: dict[str, RealtimeAdapter] = {}
+        self._agent: dict[str, AgentAdapter] = {}
+        self._connector: dict[str, ConnectorAdapter] = {}
+
+        self._connector_bindings: dict[str, ConnectorBinding] = {}
+        self._background_tasks: set[asyncio.Task[None]] = set()
+        self._idempotency_keys: OrderedDict[tuple[str, str, str], None] = OrderedDict()
+
+    # --- Dynamic capability registries (read-only views) ---
+
+    @property
+    def stt_registry(self) -> Mapping[str, STTAdapter]:
+        return MappingProxyType(self._stt)
+
+    @property
+    def tts_registry(self) -> Mapping[str, TTSAdapter]:
+        return MappingProxyType(self._tts)
+
+    @property
+    def realtime_registry(self) -> Mapping[str, RealtimeAdapter]:
+        return MappingProxyType(self._realtime)
+
+    @property
+    def agent_registry(self) -> Mapping[str, AgentAdapter]:
+        return MappingProxyType(self._agent)
+
+    @property
+    def connector_registry(self) -> Mapping[str, ConnectorAdapter]:
+        return MappingProxyType(self._connector)
+
+    def registry_for(self, capability: CapabilityKind) -> Mapping[str, PluginAdapter]:
+        registries: dict[CapabilityKind, Mapping[str, PluginAdapter]] = {
+            "stt": self.stt_registry,
+            "tts": self.tts_registry,
+            "realtime": self.realtime_registry,
+            "agent": self.agent_registry,
+            "connector": self.connector_registry,
+        }
+        if capability not in registries:
+            raise ValueError(f"Unknown capability kind: {capability!r}")
+        return registries[capability]
+
+    @property
+    def plugins(self) -> Mapping[str, PluginRecord]:
+        return MappingProxyType(self._plugins)
+
+    @property
+    def failed_entries(self) -> tuple[PluginRecord, ...]:
+        return tuple(self._failed_entries)
+
+    def context_for(self, plugin_id: str, *, instance_id: str | None = None) -> HostContext:
+        """Return a scoped HostContext for a discovered plugin."""
+        if plugin_id not in self._plugins:
+            raise KeyError(f"Unknown plugin: {plugin_id!r}")
+        return _ScopedHostContext(self, plugin_id, instance_id=instance_id)
+
+    # --- Connector integration routing bindings ---
+
+    def register_connector_binding(
+        self,
+        agent_id: str,
+        connector_id: str,
+        integration_id: str,
+        *,
+        paired_valid: bool = True,
+    ) -> None:
+        self._connector_bindings[agent_id] = ConnectorBinding(
+            agent_id=agent_id,
+            connector_id=connector_id,
+            integration_id=integration_id,
+            paired_valid=paired_valid,
+        )
+
+    def unregister_connector_binding(self, agent_id: str) -> None:
+        self._connector_bindings.pop(agent_id, None)
+
+    # --- Persistence (data/plugins.json) ---
+
+    def read_state(self) -> dict[str, Any]:
+        if not self.state_path.exists():
+            return {"version": 1, "plugins": {}}
+        data = read_json(self.state_path)
+        if (
+            not isinstance(data, dict)
+            or set(data) != {"version", "plugins"}
+            or type(data["version"]) is not int
+            or data["version"] != 1
+            or not isinstance(data["plugins"], dict)
+        ):
+            raise ValueError("Invalid plugins.json schema")
+        for plugin_id, row in data["plugins"].items():
+            if (
+                not isinstance(plugin_id, str)
+                or not isinstance(row, dict)
+                or type(row.get("enabled")) is not bool
+            ):
+                raise ValueError("Invalid plugin state entry in plugins.json")
+        return data
+
+    def _persist_plugin_state(
+        self,
+        plugin_id: str,
+        *,
+        enabled: bool,
+        origin: PluginOrigin,
+        enabled_at: str | None = None,
+    ) -> None:
+        def change(existing: dict[str, Any]) -> dict[str, Any]:
+            base = existing if existing else {"version": 1, "plugins": {}}
+            plugins_map = dict(base.get("plugins", {}))
+            entry = dict(plugins_map.get(plugin_id, {}))
+            entry["enabled"] = enabled
+            entry["origin"] = origin
+            if enabled and enabled_at is not None:
+                entry["enabled_at"] = enabled_at
+            plugins_map[plugin_id] = entry
+            return {"version": 1, "plugins": plugins_map}
+
+        update_json(self.state_path, change)
+
+    def _desired_enabled(self, plugin_id: str, origin: PluginOrigin, persisted: dict[str, Any]) -> bool:
+        entry = persisted.get("plugins", {}).get(plugin_id)
+        if isinstance(entry, dict) and type(entry.get("enabled")) is bool:
+            return entry["enabled"]
+        # Bundled plugins default to enabled; third-party plugins default to disabled (installed != active).
+        return origin == "bundled"
+
+    # --- Discovery & Fail-Closed Validation ---
+
+    def _iter_entry_points(self) -> Iterable[Any]:
+        if self._entry_points_loader is not None:
+            return self._entry_points_loader()
+        return entry_points(group=ENTRY_POINT_GROUP)
+
+    def discover(self) -> Mapping[str, PluginRecord]:
+        """Discover and validate entry points inside per-plugin error boundaries."""
+        self._plugins.clear()
+        self._failed_entries.clear()
+        candidates_by_id: dict[str, list[PluginRecord]] = {}
+
+        for ep in self._iter_entry_points():
+            ep_name = str(getattr(ep, "name", "<unknown>"))
+            origin = _entry_point_origin(ep)
+            try:
+                loaded = ep.load()
+            except Exception as err:  # noqa: BLE001
+                failed = PluginRecord(
+                    id=ep_name,
+                    entry_point_name=ep_name,
+                    origin=origin,
+                    state="failed",
+                    error_code="import_error",
+                    error=_sanitize_error(err),
+                )
+                self._failed_entries.append(failed)
+                if ep_name not in self._plugins:
+                    self._plugins[ep_name] = failed
+                continue
+
+            try:
+                descriptor = loaded if isinstance(loaded, PluginDescriptor) else loaded() if callable(loaded) else None
+                if not isinstance(descriptor, PluginDescriptor) or not callable(descriptor.factory):
+                    raise _ManifestValidationError(
+                        "invalid_descriptor",
+                        "Entry point must resolve to a PluginDescriptor or factory returning one",
+                    )
+                manifest = validate_manifest(
+                    descriptor.manifest,
+                    running_vauxr_version=self.vauxr_version,
+                    allow_dev_version=self.allow_dev_version,
+                )
+            except _ManifestValidationError as err:
+                failed_id = (
+                    descriptor.manifest.id
+                    if isinstance(locals().get("descriptor"), PluginDescriptor)
+                    and isinstance(descriptor.manifest, PluginManifest)
+                    and isinstance(descriptor.manifest.id, str)
+                    and descriptor.manifest.id
+                    else ep_name
+                )
+                failed = PluginRecord(
+                    id=failed_id,
+                    entry_point_name=ep_name,
+                    origin=origin,
+                    state="failed",
+                    error_code=err.code,
+                    error=_sanitize_error(err),
+                )
+                self._failed_entries.append(failed)
+                if failed_id not in self._plugins:
+                    self._plugins[failed_id] = failed
+                continue
+            except Exception as err:  # noqa: BLE001
+                failed = PluginRecord(
+                    id=ep_name,
+                    entry_point_name=ep_name,
+                    origin=origin,
+                    state="failed",
+                    error_code="invalid_descriptor",
+                    error=_sanitize_error(err),
+                )
+                self._failed_entries.append(failed)
+                if ep_name not in self._plugins:
+                    self._plugins[ep_name] = failed
+                continue
+
+            record = PluginRecord(
+                id=manifest.id,
+                entry_point_name=ep_name,
+                origin=origin,
+                state="disabled",
+                manifest=manifest,
+                descriptor=descriptor,
+            )
+            candidates_by_id.setdefault(manifest.id, []).append(record)
+
+        for plugin_id, candidates in candidates_by_id.items():
+            if len(candidates) == 1:
+                self._plugins[plugin_id] = candidates[0]
+                continue
+            bundled = [c for c in candidates if c.origin == "bundled"]
+            third_party = [c for c in candidates if c.origin != "bundled"]
+            if len(bundled) == 1:
+                self._plugins[plugin_id] = bundled[0]
+                for conflict in third_party:
+                    conflict.state = "failed"
+                    conflict.error_code = "duplicate_id"
+                    conflict.error = f"Third-party plugin cannot shadow bundled plugin {plugin_id!r}"
+                    self._failed_entries.append(conflict)
+            else:
+                for conflict in candidates:
+                    conflict.state = "failed"
+                    conflict.error_code = "duplicate_id"
+                    conflict.error = f"Duplicate plugin ID {plugin_id!r} declared by multiple packages"
+                    self._failed_entries.append(conflict)
+                self._plugins[plugin_id] = candidates[0]
+
+        self._discovered = True
+        return self.plugins
+
+    # --- Lifecycle: start / stop / hot enable / hot disable ---
+
+    async def start(self) -> None:
+        """Discover plugins and activate those enabled by policy or data/plugins.json."""
+        if not self._discovered:
+            self.discover()
+        persisted = self.read_state()
+        for plugin_id, record in list(self._plugins.items()):
+            if record.state == "failed":
+                continue
+            if self._desired_enabled(plugin_id, record.origin, persisted):
+                try:
+                    await self.enable_plugin(plugin_id, persist=False)
+                except Exception as err:  # noqa: BLE001
+                    record.state = "failed"
+                    record.error_code = "start_failed"
+                    record.error = _sanitize_error(err)
+                    log.warning("Plugin %s failed to start: %s", plugin_id, record.error)
+
+    async def stop(self) -> None:
+        """Stop all active plugins and cancel background consultation tasks."""
+        tasks = list(self._background_tasks)
+        self._background_tasks.clear()
+        for task in tasks:
+            task.cancel()
+        if tasks:
+            await asyncio.gather(*tasks, return_exceptions=True)
+
+        for plugin_id, record in list(self._plugins.items()):
+            if record.state == "enabled":
+                self._unregister_adapter(plugin_id, record.manifest)
+                await self._stop_adapter_best_effort(record.adapter)
+                record.adapter = None
+                record.state = "disabled"
+
+    async def enable_plugin(self, plugin_id: str, *, persist: bool = True) -> PluginRecord:
+        """Hot-enable a discovered plugin, updating capability registries without restart."""
+        record = self._plugins.get(plugin_id)
+        if record is None:
+            raise KeyError(f"Unknown plugin: {plugin_id!r}")
+        if record.state == "failed" or record.manifest is None or record.descriptor is None:
+            raise PluginError(f"Cannot enable failed plugin {plugin_id!r}: {record.error_code or record.error}")
+        if record.state == "enabled":
+            return record
+
+        config = self.get_plugin_config(plugin_id)
+        host_ctx = _ScopedHostContext(self, plugin_id)
+        try:
+            adapter = record.descriptor.factory(config, host_ctx)
+            verify_adapter_protocols(adapter, record.manifest.capabilities)
+        except Exception as err:
+            raise PluginError(f"Failed to instantiate plugin {plugin_id!r}: {_sanitize_error(err)}") from err
+
+        start_fn = getattr(adapter, "start", None)
+        if callable(start_fn):
+            try:
+                maybe_coro = start_fn(host_ctx)
+                if inspect.isawaitable(maybe_coro):
+                    await asyncio.wait_for(maybe_coro, timeout=self.start_timeout)
+            except Exception as err:
+                await self._stop_adapter_best_effort(adapter)
+                if persist:
+                    self._persist_plugin_state(plugin_id, enabled=False, origin=record.origin)
+                raise PluginError(f"Plugin {plugin_id!r} start() failed: {_sanitize_error(err)}") from err
+
+        record.adapter = adapter
+        record.state = "enabled"
+        record.error_code = ""
+        record.error = ""
+        record.enabled_at = datetime.now(UTC).isoformat()
+        self._register_adapter(plugin_id, record.manifest, adapter)
+        if persist:
+            self._persist_plugin_state(
+                plugin_id,
+                enabled=True,
+                origin=record.origin,
+                enabled_at=record.enabled_at,
+            )
+        return record
+
+    async def disable_plugin(self, plugin_id: str, *, force: bool = False) -> PluginRecord:
+        """Hot-disable a plugin with fail-closed active-usage guard."""
+        record = self._plugins.get(plugin_id)
+        if record is None:
+            raise KeyError(f"Unknown plugin: {plugin_id!r}")
+        if record.state == "disabled":
+            return record
+        if record.state == "failed":
+            return record
+
+        conflicts = self.check_active_usage(plugin_id)
+        if conflicts:
+            if not force:
+                raise PluginConflictError(
+                    f"Cannot disable plugin {plugin_id!r} while referenced by active configuration or sessions",
+                    conflicts=tuple(conflicts),
+                )
+            in_flight = [c for c in conflicts if c.get("kind") == "active_turn"]
+            if in_flight:
+                raise PluginConflictError(
+                    f"Cannot force-disable plugin {plugin_id!r} while a turn is in flight",
+                    conflicts=tuple(in_flight),
+                )
+
+        self._unregister_adapter(plugin_id, record.manifest)
+        adapter = record.adapter
+        record.adapter = None
+        record.state = "disabled"
+        await self._stop_adapter_best_effort(adapter)
+        self._persist_plugin_state(plugin_id, enabled=False, origin=record.origin)
+        return record
+
+    def _register_adapter(self, plugin_id: str, manifest: PluginManifest, adapter: PluginAdapter) -> None:
+        for cap in manifest.capabilities:
+            if cap == "stt":
+                self._stt[plugin_id] = adapter  # type: ignore[assignment]
+            elif cap == "tts":
+                self._tts[plugin_id] = adapter  # type: ignore[assignment]
+            elif cap == "realtime":
+                self._realtime[plugin_id] = adapter  # type: ignore[assignment]
+            elif cap == "agent":
+                self._agent[plugin_id] = adapter  # type: ignore[assignment]
+            elif cap == "connector":
+                self._connector[plugin_id] = adapter  # type: ignore[assignment]
+
+    def _unregister_adapter(self, plugin_id: str, manifest: PluginManifest | None) -> None:
+        caps = manifest.capabilities if manifest is not None else CAPABILITY_KINDS
+        for cap in caps:
+            if cap == "stt":
+                self._stt.pop(plugin_id, None)
+            elif cap == "tts":
+                self._tts.pop(plugin_id, None)
+            elif cap == "realtime":
+                self._realtime.pop(plugin_id, None)
+            elif cap == "agent":
+                self._agent.pop(plugin_id, None)
+            elif cap == "connector":
+                self._connector.pop(plugin_id, None)
+
+    async def _stop_adapter_best_effort(self, adapter: object) -> None:
+        stop_fn = getattr(adapter, "stop", None)
+        if callable(stop_fn):
+            try:
+                maybe_coro = stop_fn()
+                if inspect.isawaitable(maybe_coro):
+                    await asyncio.wait_for(maybe_coro, timeout=self.stop_timeout)
+            except Exception as err:  # noqa: BLE001
+                log.warning("Plugin stop() raised during teardown: %s", _sanitize_error(err))
+
+    # --- Active-Usage Guard ---
+
+    def check_active_usage(self, plugin_id: str, *, instance_id: str | None = None) -> list[dict[str, str]]:
+        """Inspect speech/agent/authz config and live runtime hooks for active plugin references."""
+        conflicts: list[dict[str, str]] = []
+        target_ids = {plugin_id}
+        if instance_id:
+            target_ids.add(instance_id)
+
+        # 1. Inspect data/speech.json
+        speech_path = self.data_dir / "speech.json"
+        if speech_path.exists():
+            try:
+                speech = read_json(speech_path)
+            except Exception:  # noqa: BLE001
+                speech = None
+            if isinstance(speech, dict):
+                defaults = speech.get("defaults", {})
+                if isinstance(defaults, dict):
+                    for slot in ("stt_backend", "tts_backend", "realtime_backend"):
+                        if defaults.get(slot) in target_ids:
+                            conflicts.append({"kind": "speech_default", "slot": slot, "target": str(defaults[slot])})
+                devices = speech.get("devices", {})
+                if isinstance(devices, dict):
+                    for device_id, settings in devices.items():
+                        if isinstance(settings, dict):
+                            for slot in ("stt_backend", "tts_backend", "realtime_backend"):
+                                if settings.get(slot) in target_ids:
+                                    conflicts.append(
+                                        {"kind": "speech_device", "device_id": str(device_id), "slot": slot}
+                                    )
+                agents_cfg = speech.get("agents", {})
+                if isinstance(agents_cfg, dict):
+                    for agent_id, policy in agents_cfg.items():
+                        selection = policy.get("selection") if isinstance(policy, dict) else None
+                        if isinstance(selection, dict):
+                            for slot in ("stt_backend", "tts_backend", "realtime_backend"):
+                                if selection.get(slot) in target_ids:
+                                    conflicts.append(
+                                        {"kind": "speech_agent", "agent_id": str(agent_id), "slot": slot}
+                                    )
+                assignments = speech.get("assignments", {})
+                if isinstance(assignments, dict):
+                    for device_id, assigned_agent in assignments.items():
+                        if assigned_agent in target_ids:
+                            conflicts.append(
+                                {"kind": "agent_assignment", "device_id": str(device_id), "agent_id": str(assigned_agent)}
+                            )
+                available = speech.get("available_agent_ids", {})
+                if isinstance(available, dict):
+                    for device_id, ids in available.items():
+                        if isinstance(ids, list) and any(item in target_ids for item in ids):
+                            conflicts.append({"kind": "available_agent", "device_id": str(device_id), "target": plugin_id})
+
+        # 2. Inspect data/agents.json
+        agents_path = self.data_dir / "agents.json"
+        if agents_path.exists():
+            try:
+                agents_doc = read_json(agents_path)
+            except Exception:  # noqa: BLE001
+                agents_doc = None
+            if isinstance(agents_doc, dict):
+                if agents_doc.get("active_agent") in target_ids:
+                    conflicts.append({"kind": "active_agent", "agent_id": str(agents_doc["active_agent"])})
+                for row in agents_doc.get("agents", []):
+                    if isinstance(row, dict) and (row.get("id") in target_ids or row.get("type") in target_ids):
+                        conflicts.append({"kind": "registered_agent", "agent_id": str(row.get("id", ""))})
+
+        # 3. Inspect registered connector bindings
+        for binding in self._connector_bindings.values():
+            if binding.connector_id in target_ids and binding.paired_valid:
+                conflicts.append(
+                    {
+                        "kind": "paired_connector",
+                        "integration_id": binding.integration_id,
+                        "agent_id": binding.agent_id,
+                    }
+                )
+
+        # 4. Inspect live usage checker callback if configured
+        if self._usage_checker is not None:
+            conflicts.extend(dict(item) for item in self._usage_checker(plugin_id, instance_id))
+
+        return conflicts
+
+    # --- Two-Tier Declarative Settings & SecretStore ---
+
+    def get_plugin_config(self, plugin_id: str, *, instance_id: str | None = None) -> PluginInstanceConfig:
+        """Resolve Tier 1 (and optional Tier 2) settings and secrets for a plugin."""
+        record = self._plugins.get(plugin_id)
+        if record is None or record.manifest is None:
+            raise KeyError(f"Unknown or unvalidated plugin: {plugin_id!r}")
+        if instance_id is None:
+            non_secrets, secrets = self.settings_store.resolve_tier1(
+                plugin_id, record.manifest.settings_fields
+            )
+        else:
+            non_secrets, secrets = self.settings_store.resolve_tier2(
+                plugin_id,
+                instance_id,
+                record.manifest.settings_fields,
+                record.manifest.instance_settings_fields,
+            )
+        return PluginInstanceConfig(
+            plugin_id=plugin_id,
+            instance_id=instance_id,
+            settings=MappingProxyType(non_secrets),
+            secrets=MappingProxyType(secrets),
+        )
+
+    def plugin_settings_view(self, plugin_id: str) -> dict[str, Any]:
+        """Return masked public Tier 1 settings view (secrets as booleans only)."""
+        record = self._plugins.get(plugin_id)
+        if record is None or record.manifest is None:
+            raise KeyError(f"Unknown or unvalidated plugin: {plugin_id!r}")
+        return self.settings_store.view_plugin_fields(
+            plugin_id, record.manifest.name, record.manifest.settings_fields
+        )
+
+    def save_plugin_settings(self, plugin_id: str, body: object) -> dict[str, Any]:
+        """Validate and persist Tier 1 plugin settings & mode-0600 secrets."""
+        record = self._plugins.get(plugin_id)
+        if record is None or record.manifest is None:
+            raise KeyError(f"Unknown or unvalidated plugin: {plugin_id!r}")
+        return self.settings_store.save_plugin_fields(
+            plugin_id, record.manifest.name, record.manifest.settings_fields, body
+        )
+
+    def instance_settings_view(self, plugin_id: str, instance_id: str) -> dict[str, Any]:
+        """Return masked public Tier 2 instance settings view (secrets as booleans only)."""
+        record = self._plugins.get(plugin_id)
+        if record is None or record.manifest is None:
+            raise KeyError(f"Unknown or unvalidated plugin: {plugin_id!r}")
+        return self.settings_store.view_instance_fields(
+            plugin_id,
+            instance_id,
+            record.manifest.settings_fields,
+            record.manifest.instance_settings_fields,
+        )
+
+    def save_instance_settings(self, plugin_id: str, instance_id: str, body: object) -> dict[str, Any]:
+        """Validate and persist Tier 2 instance settings & mode-0600 secrets."""
+        record = self._plugins.get(plugin_id)
+        if record is None or record.manifest is None:
+            raise KeyError(f"Unknown or unvalidated plugin: {plugin_id!r}")
+        return self.settings_store.save_instance_fields(
+            plugin_id,
+            instance_id,
+            record.manifest.settings_fields,
+            record.manifest.instance_settings_fields,
+            body,
+        )
+
+    # --- HostContext Runtime Implementations ---
+
+    def _device_allows_agent(self, device_id: str, target_agent_id: str) -> bool:
+        speech_path = self.data_dir / "speech.json"
+        if not speech_path.exists():
+            return True
+        try:
+            speech = read_json(speech_path)
+        except Exception:  # noqa: BLE001
+            return True
+        if not isinstance(speech, dict):
+            return True
+        available = speech.get("available_agent_ids")
+        if isinstance(available, dict) and device_id in available:
+            allowed = available[device_id]
+            if isinstance(allowed, list):
+                return target_agent_id in allowed
+        return True
+
+    async def _consult_agent(
+        self,
+        *,
+        caller_id: str,
+        caller_plugin_id: str,
+        target_agent_id: str,
+        prompt: str,
+        device_id: str,
+        human: HumanContext | None,
+        background: bool,
+        timeout: float,
+    ) -> ConsultResult:
+        chain = _consult_chain.get()
+        root = _consult_root.get()
+        effective_root = root if root is not None else caller_id
+        if target_agent_id in chain or target_agent_id == effective_root:
+            path = " -> ".join((effective_root, *chain, target_agent_id))
+            raise ConsultCycleError(f"Consultation cycle detected: {path}")
+        if len(chain) >= self.max_consult_depth:
+            raise ConsultDepthError(f"Maximum consultation depth ({self.max_consult_depth}) exceeded")
+        if not self._device_allows_agent(device_id, target_agent_id):
+            raise ValueError(f"Agent {target_agent_id!r} is not permitted for device {device_id!r}")
+
+        # Resolve target uniformly across AgentAdapter and ConnectorAdapter.
+        agent_adapter = self._agent.get(target_agent_id)
+        connector_adapter: ConnectorAdapter | None = None
+        integration_id: str | None = None
+        if agent_adapter is None:
+            binding = self._connector_bindings.get(target_agent_id)
+            if binding is not None:
+                connector_adapter = self._connector.get(binding.connector_id)
+                if connector_adapter is None:
+                    raise ValueError(f"Connector plugin {binding.connector_id!r} is not enabled")
+                if connector_adapter.auth_mode == "paired_ws" and not binding.paired_valid:
+                    raise ValueError(f"Connector integration {binding.integration_id!r} is not paired or revoked")
+                integration_id = binding.integration_id
+            elif target_agent_id in self._connector:
+                connector_adapter = self._connector[target_agent_id]
+                if connector_adapter.auth_mode == "paired_ws":
+                    raise ValueError(f"Paired connector {target_agent_id!r} requires a valid integration binding")
+                integration_id = target_agent_id
+            else:
+                raise ValueError(f"Target agent {target_agent_id!r} is unavailable")
+
+        turn_ctx = TurnContext(
+            agent_id=target_agent_id,
+            device_id=device_id,
+            session_key=f"consult:{device_id}:{target_agent_id}",
+            text=prompt,
+            human=human,
+            origin="consult",
+        )
+
+        async def run_turn() -> ConsultResult:
+            next_chain = (*chain, target_agent_id)
+            chain_token = _consult_chain.set(next_chain)
+            root_token = _consult_root.set(effective_root)
+            try:
+                stream = (
+                    agent_adapter.answer(turn_ctx)
+                    if agent_adapter is not None
+                    else connector_adapter.answer(integration_id, turn_ctx)  # type: ignore[union-attr,arg-type]
+                )
+                parts: list[str] = []
+                yielded = False
+                follow_up = False
+                async with asyncio.timeout(timeout):
+                    async with aclosing(stream) as deltas:
+                        async for delta in deltas:
+                            if delta.text:
+                                parts.append(delta.text)
+                            if delta.yielded:
+                                yielded = True
+                            if delta.follow_up is not None:
+                                follow_up = delta.follow_up
+                return ConsultResult(text="".join(parts), yielded=yielded, follow_up=follow_up)
+            finally:
+                _consult_chain.reset(chain_token)
+                _consult_root.reset(root_token)
+
+        if background:
+            async def _bg() -> None:
+                try:
+                    outcome = await run_turn()
+                    if outcome.text.strip():
+                        await self._announce(
+                            plugin_id=caller_plugin_id,
+                            device_id=device_id,
+                            text_message=outcome.text,
+                            follow_up=outcome.follow_up,
+                            idempotency_key=None,
+                        )
+                except asyncio.CancelledError:
+                    raise
+                except Exception as err:  # noqa: BLE001
+                    log.warning("Background consultation to %s failed: %s", target_agent_id, _sanitize_error(err))
+
+            task = asyncio.create_task(_bg())
+            self._background_tasks.add(task)
+            task.add_done_callback(self._background_tasks.discard)
+            return ConsultResult(text="", yielded=True)
+
+        return await run_turn()
+
+    async def _announce(
+        self,
+        *,
+        plugin_id: str,
+        device_id: str,
+        text_message: str,
+        follow_up: bool,
+        idempotency_key: str | None,
+    ) -> AnnounceResult:
+        if not isinstance(text_message, str):
+            return AnnounceResult(status="rejected", reason="invalid_text")
+        had_tag = bool(_FOLLOW_UP_TAG.search(text_message))
+        cleaned = _FOLLOW_UP_TAG.sub("", text_message).strip()
+        if not cleaned or len(cleaned) > ANNOUNCEMENT_TEXT_LIMIT:
+            return AnnounceResult(status="rejected", reason="text_out_of_bounds")
+        resolved_follow_up = follow_up or had_tag
+
+        if idempotency_key is not None:
+            cache_key = (plugin_id, device_id, idempotency_key)
+            if cache_key in self._idempotency_keys:
+                return AnnounceResult(status="duplicate", reason="idempotency_key")
+            self._idempotency_keys[cache_key] = None
+            while len(self._idempotency_keys) > _IDEMPOTENCY_CACHE_LIMIT:
+                self._idempotency_keys.popitem(last=False)
+
+        if self._announce_dispatcher is not None:
+            return await self._announce_dispatcher(
+                device_id, cleaned, resolved_follow_up, idempotency_key
+            )
+
+        import vauxr.announcements as announcements
+        import vauxr.devices.registry as device_registry
+
+        device = device_registry.get(device_id)
+        if device is None:
+            return AnnounceResult(status="offline", reason="device_not_connected")
+        outcome = await announcements.submit_announcement(device, cleaned)
+        status_map = {
+            announcements.AnnouncementResult.SENT: "played",
+            announcements.AnnouncementResult.QUEUED: "queued",
+            announcements.AnnouncementResult.FULL: "full",
+            announcements.AnnouncementResult.OFFLINE: "offline",
+            announcements.AnnouncementResult.UNAVAILABLE: "rejected",
+        }
+        return AnnounceResult(status=status_map[outcome])
+
+    def _resolve_model_profile(
+        self,
+        *,
+        plugin_id: str,
+        instance_id: str | None,
+        profile_id: str,
+    ) -> ResolvedModelProfile:
+        record = self._plugins.get(plugin_id)
+        if record is None or record.state != "enabled" or record.adapter is None:
+            raise ValueError(f"Plugin {plugin_id!r} is not active")
+        adapter = record.instances.get(instance_id) if instance_id else record.adapter
+        if adapter is None or not isinstance(adapter, AgentAdapter):
+            raise ValueError(f"Plugin {plugin_id!r} is not authorized to resolve model profiles")
+        allowed_providers = adapter.capabilities.compatible_model_providers
+        if not allowed_providers:
+            raise ValueError(f"Plugin {plugin_id!r} does not declare compatible_model_providers")
+
+        store = ProviderStore(self.data_dir)
+        profile = next((p for p in store.read()["profiles"] if p["id"] == profile_id), None)
+        if profile is None:
+            raise ValueError("Provider profile unavailable")
+        if profile["provider"] not in allowed_providers:
+            raise ValueError(
+                f"Provider {profile['provider']!r} is not in compatible_model_providers for {plugin_id!r}"
+            )
+        resolved = resolve_profile(profile_id, directory=self.data_dir)
+        return ResolvedModelProfile(
+            id=profile["id"],
+            name=profile["name"],
+            provider=resolved["provider"],
+            endpoint=resolved["endpoint"],
+            model=resolved["model"],
+            api_key=resolved["api_key"],
+        )
+
+
+__all__ = [
+    "BUNDLED_PLUGIN_IDS",
+    "ConnectorBinding",
+    "DEFAULT_START_TIMEOUT",
+    "DEFAULT_STOP_TIMEOUT",
+    "ENTRY_POINT_GROUP",
+    "PluginHost",
+    "PluginOrigin",
+    "PluginRecord",
+    "PluginState",
+    "current_vauxr_version",
+    "validate_manifest",
+    "verify_adapter_protocols",
+]
