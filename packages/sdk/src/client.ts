@@ -29,6 +29,8 @@ export interface VauxrClientOptions {
   onTranscript?: (text: string) => void;
   onControl?: (message: Control) => void;
   onError?: (error: Error) => void;
+  /** Invoked when the server closes the device WebSocket with terminal close code 4003 (authorization revoked). */
+  onRevoked?: (event: { code: number; reason: string }) => void;
   /** Host-owned turn scheduling (e.g. local VAD and policy). */
   transportEvents?: Partial<UseWebSocketOpts>;
 }
@@ -76,6 +78,10 @@ export class VauxrClient {
     const events = options.transportEvents;
     this.socket = createSocket({
       reconnect: options.reconnect ?? true,
+      onRevoked: event => {
+        options.onRevoked?.(event);
+        events?.onRevoked?.(event);
+      },
       onTransportLost: () => {
         this.authenticated = false;
         const wake = this.wakeRequest ?? this.resumeWake;

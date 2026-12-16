@@ -41,9 +41,78 @@ export function connectVoice(
 
 Use an absolute `ws://` or `wss://` URL ending in `/device`, without credentials, query, or fragment. Use HTTPS (with WSS) or `localhost` for browser media access. Unexpected connection loss releases media and retries with jittered exponential backoff (`reconnect: false` to opt out).
 
+## Device Enrollment (v1)
+
+`@vauxr/sdk` includes the canonical Ed25519 enrollment v1 cryptographic flow for both browsers and Node 20+ (via WebCrypto `globalThis.crypto.subtle`).
+
+### Out-of-Band Enrollment (Node, Electron, External Apps)
+
+```ts
+import { enrollDevice, createMemoryCredentialStore } from "@vauxr/sdk";
+
+const store = createMemoryCredentialStore(); // Or implement CredentialStore for file/DB persistence
+const controller = new AbortController();
+
+const identity = await enrollDevice({
+  serverUrl: "https://vauxr.local",
+  name: "Desktop Voice Assistant",
+  store,
+  pollIntervalMs: 2000,
+  signal: controller.signal,
+  onApprovalRequired: ({ userCode, verificationUrl, expiresAt }) => {
+    console.info(`Approve code ${userCode} at ${verificationUrl} before ${new Date(expiresAt * 1000).toISOString()}`);
+  },
+});
+
+// identity.deviceId and identity.token are now ready for VauxrClient.connect()
+```
+
+### Same-Origin Owner Browser Enrollment
+
+Pass `autoApprove: true` when the caller already has an authenticated same-origin owner session cookie:
+
+```ts
+import { enrollDevice, createBrowserCredentialStore } from "@vauxr/sdk";
+
+const identity = await enrollDevice({
+  serverUrl: location.origin,
+  name: "Browser voice",
+  store: createBrowserCredentialStore(),
+  autoApprove: true,
+  post: ownerPost, // Same-origin owner cookie + CSRF JSON POST helper
+});
+```
+
+### Pluggable `CredentialStore`
+
+Implement `{ get(), set(identity), clear() }` to persist `DeviceIdentity` (key pair, `deviceId`, `token`, and `pendingRedemption`) in any async backend. Built-in implementations:
+
+- `createBrowserCredentialStore()` — IndexedDB with strict durability and readback verification
+- `createMemoryCredentialStore()` — in-memory store for tests and headless runtimes
+
+### Handling Revocation (WebSocket Close Code `4003`)
+
+When a device credential is revoked on the server, the device WebSocket closes with terminal code `4003` and stops reconnecting. Use `onRevoked` with `createRevocationHandler` to clear stored credentials and prompt or trigger re-enrollment:
+
+```ts
+import { VauxrClient, createRevocationHandler } from "@vauxr/sdk";
+
+const client = new VauxrClient({
+  onRevoked: createRevocationHandler({
+    store,
+    onReenrollRequired: () => {
+      console.warn("Device authorization revoked; re-enrollment required.");
+    },
+  }),
+});
+```
+
 ## Exports
 
 - `VauxrClient`, `VauxrState` — high-level device session, turn lifecycle, and state machine
+- `enrollDevice`, `recoverPendingEnrollment`, `buildEnrollmentTranscript`, `signEnrollmentTranscript`, `generateDeviceKeyPair` — enrollment v1 cryptographic flow and protocol helpers (also available at `@vauxr/sdk/enrollment`)
+- `createBrowserCredentialStore`, `createMemoryCredentialStore` — pluggable `CredentialStore` implementations
+- `handleDeviceRevocation`, `createRevocationHandler`, `isRevocationCloseCode`, `DEVICE_REVOKED_CLOSE_CODE` — WS `4003` revocation handling
 - `createWebAudioAdapter` — default Web Audio capture and PCM playback (`AudioAdapter`)
 - `createSocket` — low-level device WebSocket client
 - `createRealtime` — WebRTC live/pipeline media helper
