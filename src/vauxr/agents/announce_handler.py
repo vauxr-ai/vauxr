@@ -1,4 +1,4 @@
-"""Connection-scoped delivery of asynchronous voice replies."""
+"""Connection-scoped delivery of proactive agent announcements."""
 from __future__ import annotations
 
 import asyncio
@@ -28,10 +28,10 @@ _DEVICE_PREFILL_SECONDS = 0.30
 _DRAIN_MARGIN_SECONDS = 0.15
 _CHECK_SECONDS = 0.05
 _MAX_KEYS = 1024
-FOLLOWUP_QUEUE_LIMIT = 16
+ANNOUNCE_QUEUE_LIMIT = 16
 
 
-class Followups:
+class AnnounceHandler:
     """Validate proactive agent speech and submit it to the shared device 0x03 queue."""
 
     def disconnect(self, peer: object) -> None:
@@ -151,7 +151,7 @@ class Followups:
             on_done=result,
         )
         # Reserve before any await so concurrent requests serialize in FIFO order.
-        queued = announcements.enqueue_speech(entry, item, limit=FOLLOWUP_QUEUE_LIMIT)
+        queued = announcements.enqueue_speech(entry, item, limit=ANNOUNCE_QUEUE_LIMIT)
         if queued == announcements.AnnouncementResult.FULL:
             await result("rejected", "capacity")
             return
@@ -204,10 +204,10 @@ async def _play(
                 if not chunk:
                     continue
                 if rate is None or rate <= 0 or len(chunk) % 2:
-                    raise ValueError("Follow-up TTS must provide a sample rate and aligned PCM16")
+                    raise ValueError("Announcement TTS must provide a sample rate and aligned PCM16")
                 bytes_per_second = rate * 2
                 if sent + len(chunk) > _MAX_AUDIO_SECONDS * bytes_per_second:
-                    raise ValueError("Follow-up audio is too long")
+                    raise ValueError("Announcement audio is too long")
                 if not owns() or not valid():
                     return "cancelled"
                 if not started:
@@ -272,7 +272,7 @@ async def _play(
         done, _ = await asyncio.wait((playback, ownership), return_when=asyncio.FIRST_COMPLETED)
         return playback.result() if playback in done else "cancelled"
     except Exception:  # noqa: BLE001 - provider failures must stay inside this playback task.
-        log.warning("Follow-up playback failed")
+        log.warning("Announcement playback failed")
         return "rejected" if owns() and valid() else "cancelled"
     finally:
         for task in (playback, ownership):

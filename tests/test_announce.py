@@ -180,7 +180,7 @@ async def test_warm_quiet_waits_for_voice_and_held_followup(client, monkeypatch)
     from types import SimpleNamespace
 
     from tests.auth_helpers import seed
-    from vauxr.agents import followup
+    from vauxr.agents import announce_handler
     from vauxr.auth.policy import Role
     from vauxr.auth.service import authenticate
     from vauxr.realtime.session import get_manager
@@ -194,7 +194,7 @@ async def test_warm_quiet_waits_for_voice_and_held_followup(client, monkeypatch)
         _reply_active=lambda: False, _awaiting_reply=False, _turn_active=False, _mic_paused=False,
     )
     monkeypatch.setitem(get_manager()._sessions, "dev1", session)
-    followups = client.server.app[APP_STATE].agent_server._followups
+    handler = client.server.app[APP_STATE].agent_server._announce_handler
     statuses = []
     held = asyncio.Event()
     playing = asyncio.Event()
@@ -212,8 +212,8 @@ async def test_warm_quiet_waits_for_voice_and_held_followup(client, monkeypatch)
         await release.wait()
         return "played"
 
-    monkeypatch.setattr(followup, "_play", play)
-    await followups.submit(object(), {
+    monkeypatch.setattr(announce_handler, "_play", play)
+    await handler.submit(object(), {
         "type": "agent.followup", "deviceId": "dev1", "idempotencyKey": "one", "text": "follow-up",
     }, lambda: True, report)
     await asyncio.wait_for(held.wait(), 1)

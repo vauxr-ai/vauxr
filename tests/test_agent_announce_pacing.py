@@ -7,7 +7,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from vauxr.agents import followup
+from vauxr.agents import announce_handler
 from vauxr.devices import registry
 
 
@@ -32,7 +32,7 @@ def speaker(monkeypatch: pytest.MonkeyPatch) -> AsyncIterator:
     entry.output_sample_rate = 16000
     manager = SimpleNamespace(seed_followup_context=AsyncMock(), send_prompt_audio_end=AsyncMock(return_value=True))
     monkeypatch.setattr("vauxr.realtime.session.get_manager", lambda: manager)
-    monkeypatch.setattr(followup, "resolve", lambda _device_id: None)
+    monkeypatch.setattr(announce_handler, "resolve", lambda _device_id: None)
     try:
         yield ws, entry, manager
     finally:
@@ -71,10 +71,10 @@ async def test_rolling_prefill_refills_but_stays_bounded(
 
         monkeypatch.setattr(ws, "send_bytes", slow_send)
     monkeypatch.setattr(loop, "time", lambda: now)
-    monkeypatch.setattr(followup.asyncio, "sleep", advance)
-    monkeypatch.setattr(followup, "synthesize", synth)
+    monkeypatch.setattr(announce_handler.asyncio, "sleep", advance)
+    monkeypatch.setattr(announce_handler, "synthesize", synth)
     try:
-        assert await followup._play(entry, "test", lambda: True) == "played"
+        assert await announce_handler._play(entry, "test", lambda: True) == "played"
     finally:
         monkeypatch.setattr(loop, "time", real_time)
 
@@ -126,10 +126,10 @@ async def test_waits_for_estimated_drain_before_seed_and_listen(
     manager.seed_followup_context.side_effect = seed
     manager.send_prompt_audio_end.side_effect = end
     monkeypatch.setattr(loop, "time", lambda: now)
-    monkeypatch.setattr(followup.asyncio, "sleep", advance)
-    monkeypatch.setattr(followup, "synthesize", synth)
+    monkeypatch.setattr(announce_handler.asyncio, "sleep", advance)
+    monkeypatch.setattr(announce_handler, "synthesize", synth)
     try:
-        assert await followup._play(entry, "test", lambda: True, follow_up=listen) == "played"
+        assert await announce_handler._play(entry, "test", lambda: True, follow_up=listen) == "played"
     finally:
         monkeypatch.setattr(loop, "time", real_time)
     assert steps == ["seed", "end"]
@@ -168,10 +168,10 @@ async def test_cancels_pending_playback(speaker, monkeypatch: pytest.MonkeyPatch
             waiting.set()
 
     monkeypatch.setattr(ws, "send_bytes", send)
-    monkeypatch.setattr(followup, "synthesize", synth)
-    monkeypatch.setattr(followup, "_CHECK_SECONDS", .005)
+    monkeypatch.setattr(announce_handler, "synthesize", synth)
+    monkeypatch.setattr(announce_handler, "_CHECK_SECONDS", .005)
     valid = True
-    task = asyncio.create_task(followup._play(entry, "test", lambda: valid))
+    task = asyncio.create_task(announce_handler._play(entry, "test", lambda: valid))
     await asyncio.wait_for(waiting.wait(), 1)
     if loss == "abort":
         assert entry.abort_event is not None
@@ -209,9 +209,9 @@ async def test_stalled_io_is_bounded(speaker, monkeypatch: pytest.MonkeyPatch, b
 
     if blocked == "socket":
         monkeypatch.setattr(ws, "send_bytes", stalled_send)
-    monkeypatch.setattr(followup, "synthesize", synth)
-    monkeypatch.setattr(followup, "_PLAY_STALL_SECONDS", .02)
-    assert await asyncio.wait_for(followup._play(entry, "test", lambda: True), .25) == "rejected"
+    monkeypatch.setattr(announce_handler, "synthesize", synth)
+    monkeypatch.setattr(announce_handler, "_PLAY_STALL_SECONDS", .02)
+    assert await asyncio.wait_for(announce_handler._play(entry, "test", lambda: True), .25) == "rejected"
     manager.send_prompt_audio_end.assert_awaited_once_with(entry.id, follow_up=False)
 
 
@@ -234,10 +234,10 @@ async def test_long_playback_budget_tracks_pcm_duration(speaker, monkeypatch: py
         await real_sleep(0)
 
     monkeypatch.setattr(loop, "time", lambda: real_time() + offset)
-    monkeypatch.setattr(followup.asyncio, "sleep", advance)
-    monkeypatch.setattr(followup, "synthesize", synth)
+    monkeypatch.setattr(announce_handler.asyncio, "sleep", advance)
+    monkeypatch.setattr(announce_handler, "synthesize", synth)
     try:
-        assert await followup._play(entry, "x" * 2000, lambda: True) == "played"
+        assert await announce_handler._play(entry, "x" * 2000, lambda: True) == "played"
         assert offset >= 68
         manager.send_prompt_audio_end.assert_awaited_once_with(entry.id, follow_up=False)
     finally:

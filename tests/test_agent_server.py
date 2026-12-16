@@ -248,7 +248,7 @@ async def test_agent_followup(setup, monkeypatch, scenario, initial, expected) -
     from unittest.mock import AsyncMock, Mock
 
     from tests.auth_helpers import seed
-    from vauxr.agents import followup
+    from vauxr.agents import announce_handler
     from vauxr.auth.policy import Role
     from vauxr.auth.service import authenticate
     from vauxr.devices import registry
@@ -277,10 +277,10 @@ async def test_agent_followup(setup, monkeypatch, scenario, initial, expected) -
         on_sample_rate(16000)
         yield b"pcm!"
 
-    monkeypatch.setattr(followup, "synthesize", synth)
-    monkeypatch.setattr(followup, "_CHECK_SECONDS", 0.001)
+    monkeypatch.setattr(announce_handler, "synthesize", synth)
+    monkeypatch.setattr(announce_handler, "_CHECK_SECONDS", 0.001)
     if scenario == "expired":
-        monkeypatch.setattr(followup, "HOLD_SECONDS", 0.02)
+        monkeypatch.setattr(announce_handler, "HOLD_SECONDS", 0.02)
     cs, client = setup
     agent, tok = await create_integration("Speaker agent", "openclaw")
     cr.activate(agent.id)
@@ -456,7 +456,7 @@ async def test_proactive_followup_queues_fifo_across_voice_turn_and_rechecks_bus
     setup: tuple[AgentServer, TestClient], monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     from tests.auth_helpers import seed
-    from vauxr.agents import followup
+    from vauxr.agents import announce_handler
     from vauxr.auth.policy import Role
     from vauxr.auth.service import authenticate
     from vauxr.devices import registry
@@ -484,9 +484,9 @@ async def test_proactive_followup_queues_fifo_across_voice_turn_and_rechecks_bus
         on_sample_rate(16000)
         yield text.encode("ascii").ljust(4, b"!")[:4]
 
-    monkeypatch.setattr(followup, "synthesize", synth)
-    monkeypatch.setattr(followup, "_CHECK_SECONDS", 0.05)
-    monkeypatch.setattr(followup, "_DRAIN_MARGIN_SECONDS", 0.0)
+    monkeypatch.setattr(announce_handler, "synthesize", synth)
+    monkeypatch.setattr(announce_handler, "_CHECK_SECONDS", 0.05)
+    monkeypatch.setattr(announce_handler, "_DRAIN_MARGIN_SECONDS", 0.0)
 
     cs, client = setup
     agent, tok = await create_integration("Proactive agent", "openclaw")
@@ -496,7 +496,7 @@ async def test_proactive_followup_queues_fifo_across_voice_turn_and_rechecks_bus
     principal = authenticate("fifo-device-token")
     device_ws = DeviceWs()
 
-    orig_play = followup._play
+    orig_play = announce_handler._play
 
     async def tracked_play(entry, text, valid, *, follow_up=False):
         status = await orig_play(entry, text, valid, follow_up=follow_up)
@@ -506,7 +506,7 @@ async def test_proactive_followup_queues_fifo_across_voice_turn_and_rechecks_bus
             first_done.set()
         return status
 
-    monkeypatch.setattr(followup, "_play", tracked_play)
+    monkeypatch.setattr(announce_handler, "_play", tracked_play)
 
     try:
         async with client.ws_connect("/agent") as agent_ws:
@@ -562,7 +562,7 @@ async def test_proactive_followup_queues_during_webrtc_active_and_drains_on_stan
     from unittest.mock import AsyncMock
 
     from tests.auth_helpers import seed
-    from vauxr.agents import followup
+    from vauxr.agents import announce_handler
     from vauxr.auth.policy import Role
     from vauxr.auth.service import authenticate
     from vauxr.devices import registry
@@ -590,9 +590,9 @@ async def test_proactive_followup_queues_during_webrtc_active_and_drains_on_stan
         on_sample_rate(16000)
         yield b"pcm!"
 
-    monkeypatch.setattr(followup, "synthesize", synth)
-    monkeypatch.setattr(followup, "_CHECK_SECONDS", 0.05)
-    monkeypatch.setattr(followup, "_DRAIN_MARGIN_SECONDS", 0.0)
+    monkeypatch.setattr(announce_handler, "synthesize", synth)
+    monkeypatch.setattr(announce_handler, "_CHECK_SECONDS", 0.05)
+    monkeypatch.setattr(announce_handler, "_DRAIN_MARGIN_SECONDS", 0.0)
 
     manager = RealtimeManager()
     monkeypatch.setattr("vauxr.realtime.session.get_manager", lambda: manager)
@@ -691,7 +691,7 @@ async def test_proactive_followup_queue_cap_disconnect_and_shutdown_cleanup(
     setup: tuple[AgentServer, TestClient], monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     from tests.auth_helpers import seed
-    from vauxr.agents import followup
+    from vauxr.agents import announce_handler
     from vauxr.auth.policy import Role
     from vauxr.auth.service import authenticate
     from vauxr.devices import registry
@@ -711,8 +711,8 @@ async def test_proactive_followup_queue_cap_disconnect_and_shutdown_cleanup(
         async def send_bytes(self, frame: bytes) -> None:
             self.output.append(frame)
 
-    monkeypatch.setattr(followup, "FOLLOWUP_QUEUE_LIMIT", 3)
-    monkeypatch.setattr(followup, "_CHECK_SECONDS", 0.05)
+    monkeypatch.setattr(announce_handler, "ANNOUNCE_QUEUE_LIMIT", 3)
+    monkeypatch.setattr(announce_handler, "_CHECK_SECONDS", 0.05)
 
     cs, client = setup
     agent, tok = await create_integration("Cap agent", "openclaw")
@@ -782,7 +782,7 @@ async def test_announce_and_proactive_followup_share_single_fifo_queue(
 ) -> None:
     from tests.auth_helpers import seed
     from vauxr import announcements
-    from vauxr.agents import followup
+    from vauxr.agents import announce_handler
     from vauxr.auth.policy import Role
     from vauxr.auth.service import authenticate
     from vauxr.devices import registry
@@ -821,11 +821,11 @@ async def test_announce_and_proactive_followup_share_single_fifo_queue(
             active_count -= 1
 
     monkeypatch.setattr(announcements, "synthesize", synth)
-    monkeypatch.setattr(followup, "synthesize", synth)
+    monkeypatch.setattr(announce_handler, "synthesize", synth)
     monkeypatch.setattr(announcements, "_ANNOUNCEMENT_DRAIN_MARGIN", 0.0)
     monkeypatch.setattr(announcements, "_ANNOUNCEMENT_CHECK", 0.005)
-    monkeypatch.setattr(followup, "_DRAIN_MARGIN_SECONDS", 0.0)
-    monkeypatch.setattr(followup, "_CHECK_SECONDS", 0.005)
+    monkeypatch.setattr(announce_handler, "_DRAIN_MARGIN_SECONDS", 0.0)
+    monkeypatch.setattr(announce_handler, "_CHECK_SECONDS", 0.005)
 
     cs, client = setup
     agent, tok = await create_integration("Shared queue agent", "openclaw")
