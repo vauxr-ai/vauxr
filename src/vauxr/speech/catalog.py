@@ -123,20 +123,23 @@ def validate_backend(
 def shipped_backends(cfg: Config, *, host: PluginHost | None = None) -> tuple[Backend, ...]:
     """Collect default shipped deployments from all enabled speech/realtime plugins."""
     active_host = host if host is not None else get_default_host()
-    seen_plugins: set[str] = set()
-    seen_ids: set[str] = set()
-    backends: list[Backend] = []
+    adapters_by_id: dict[str, Any] = {}
     for kind in ("stt", "tts", "realtime"):
         for plugin_id, adapter in active_host.registry_for(kind).items():
-            if plugin_id in seen_plugins:
-                continue
-            seen_plugins.add(plugin_id)
-            provider_fn = getattr(adapter, "shipped_backends", None)
-            if callable(provider_fn):
-                for backend in provider_fn(cfg):
-                    if backend.id not in seen_ids:
-                        seen_ids.add(backend.id)
-                        backends.append(backend)
+            adapters_by_id.setdefault(plugin_id, adapter)
+    ordered = sorted(
+        adapters_by_id.items(),
+        key=lambda item: (getattr(item[1], "shipped_priority", 100), item[0]),
+    )
+    seen_ids: set[str] = set()
+    backends: list[Backend] = []
+    for _plugin_id, adapter in ordered:
+        provider_fn = getattr(adapter, "shipped_backends", None)
+        if callable(provider_fn):
+            for backend in provider_fn(cfg):
+                if backend.id not in seen_ids:
+                    seen_ids.add(backend.id)
+                    backends.append(backend)
     return tuple(backends)
 
 

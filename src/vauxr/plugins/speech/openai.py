@@ -70,6 +70,7 @@ def _host_port_from_url(url: str) -> tuple[str, int]:
 class OpenAIPluginAdapter:
     """Unified OpenAI STTAdapter + TTSAdapter + RealtimeAdapter (multi-instance)."""
 
+    shipped_priority: int = 20
     supported_adapters: Mapping[str, frozenset[str]] = {
         "stt": frozenset({openai_speech.ADAPTER}),
         "tts": frozenset({openai_speech.ADAPTER}),

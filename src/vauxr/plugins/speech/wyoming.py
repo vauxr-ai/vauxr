@@ -49,6 +49,7 @@ MANIFEST = PluginManifest(
 class WyomingPluginAdapter:
     """Bundled Wyoming STTAdapter + TTSAdapter implementation."""
 
+    shipped_priority: int = 10
     supported_adapters: Mapping[str, frozenset[str]] = {
         "stt": frozenset({"wyoming", "whisper", "parakeet-v3"}),
         "tts": frozenset({"wyoming", "piper", "kokoro"}),
