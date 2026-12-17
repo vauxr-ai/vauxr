@@ -33,8 +33,19 @@ async def transcribe(
     backend: Backend | None = None,
     device_id: str | None = None,
 ) -> str:
-    """Send audio chunks to the selected Wyoming STT service, return the first transcript text."""
+    """Send audio chunks to the selected STT service, return the first transcript text."""
     backend = backend or resolve().stt
+    if backend.adapter == "openai":
+        import vauxr.speech.openai as openai_speech
+
+        text = await openai_speech.transcribe(
+            chunks, sample_rate=sample_rate, timeout=timeout, backend=backend,
+        )
+        if text.strip():
+            from vauxr.devices.metrics import record
+
+            record(device_id, "stt_transcriptions")
+        return text
     host, port = backend.host, backend.port
 
     reader, writer = await asyncio.wait_for(asyncio.open_connection(host, port), timeout=timeout)

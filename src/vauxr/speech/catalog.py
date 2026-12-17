@@ -14,7 +14,7 @@ if TYPE_CHECKING:
     from vauxr.config import Config
 
 _ADAPTERS = {
-    "stt": {"wyoming", "whisper", "parakeet-v3"},
+    "stt": {"wyoming", "whisper", "parakeet-v3", openai_tts.ADAPTER},
     "tts": {"wyoming", "piper", "kokoro", openai_tts.ADAPTER},
     "realtime": {"openai-live"},
 }

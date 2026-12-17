@@ -86,6 +86,7 @@ _PASSTHROUGH_KEYS = frozenset({
     "STREAMING_TTS_IDLE_PAUSE_MS",
     "OPERATOR_TOKEN",
     "OPENAI_API_KEY",
+    "HUSH_API_KEY",
 })
 
 
