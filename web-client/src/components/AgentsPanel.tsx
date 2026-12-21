@@ -365,7 +365,7 @@ export default function AgentsPanel({
             }}>{tab === "configuration" ? "Configuration" : "Diagnostics"}</button>)}
         </div>
         <section className="runtime-panel" role="tabpanel" id={`${runtimeTabsId}-configuration-panel`} aria-labelledby={`${runtimeTabsId}-configuration`} hidden={runtimeTab !== "configuration"}>
-        {diagnostics.type === "support" ? <SupportSettings /> : diagnostics.type === "langchain" ? <SupportSettings agentId={diagnostics.id} /> : null}
+        {diagnostics.type === "support" ? <SupportSettings /> : diagnostics.type === "langchain" ? <SupportSettings agentId={diagnostics.id} definitionId={diagnostics.definition_id} agents={agents} /> : null}
           {!["support","langchain"].includes(diagnostics.type) && <p>Runtime configuration is managed by this agent’s integration. See Diagnostics for its configuration source and connection guidance.</p>}
         </section>
         <section className="runtime-panel" role="tabpanel" id={`${runtimeTabsId}-diagnostics-panel`} aria-labelledby={`${runtimeTabsId}-diagnostics`} hidden={runtimeTab !== "diagnostics"}>

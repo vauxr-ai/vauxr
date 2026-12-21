@@ -258,7 +258,7 @@ async def test_definition_discovery_and_support_instantiation_same_contract():
         headers = owner_headers(client)
         assert (await client.get("/api/local-agents")).status == 401
         listing = await (await client.get("/api/local-agents", headers=headers)).json()
-        assert {row["id"] for row in listing["definitions"]} == {"household", "vauxr-support"}
+        assert {row["id"] for row in listing["definitions"]} == {"household", "vauxr-support", "fast-delegate"}
         registry.ensure_support()
         assert (await client.delete("/api/local-agents/vauxr-support", headers=headers)).status == 409
         assert registry.get_by_id("vauxr-support") is not None
