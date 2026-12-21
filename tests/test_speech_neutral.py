@@ -157,7 +157,7 @@ async def test_realtime_seed_and_segment_adapters_share_neutral_snapshot(neutral
     pytest.importorskip("pipecat")
     from pipecat.frames.frames import Frame, TranscriptionFrame
 
-    import vauxr.realtime.wyoming as realtime_wyoming
+    import vauxr.realtime.speech as realtime_speech
     import vauxr.speech.stt as speech_stt
     from vauxr.realtime.session import RealtimeSession
 
@@ -180,12 +180,12 @@ async def test_realtime_seed_and_segment_adapters_share_neutral_snapshot(neutral
             yield Frame()
 
     monkeypatch.setattr(speech_stt, "transcribe", transcribe)
-    monkeypatch.setattr(realtime_wyoming, "transcribe", transcribe)
-    monkeypatch.setattr(realtime_wyoming, "synthesize", synthesize)
+    monkeypatch.setattr(realtime_speech, "transcribe", transcribe)
+    monkeypatch.setattr(realtime_speech, "synthesize", synthesize)
     await session.seed_buffered_turn(b"\0\0", expected)
     selected = lambda: session._speech_selection or speech.resolve("device")
-    stt = realtime_wyoming.WyomingSTTService(selection=selected, sample_rate=16000)
-    tts = realtime_wyoming.WyomingTTSService(selection=selected)
+    stt = realtime_speech.SpeechSTTService(selection=selected, sample_rate=16000)
+    tts = realtime_speech.SpeechTTSService(selection=selected)
     monkeypatch.setattr(tts, "_stream_audio_frames_from_iterator", frames)
     await tts.on_turn_context_created("reply")
     neutral_store.update({"tts_backend": "speaker-a"}, "device")

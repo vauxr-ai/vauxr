@@ -244,7 +244,7 @@ class PluginInstanceConfig:
 
 Grounded in:
 - `src/vauxr/speech/stt.py`: `transcribe(chunks, sample_rate=16000, timeout=30.0, *, backend=..., device_id=...) -> str`
-- `src/vauxr/realtime/wyoming.py`: `WyomingSTTService(SegmentedSTTService)` with `selection`, `device_id`, and `admit_segment`
+- `src/vauxr/realtime/speech.py`: `SpeechSTTService(SegmentedSTTService)` with `selection`, `device_id`, and `admit_segment`
 - `src/vauxr/speech/store.py`: `readiness(backend)`
 
 ```python
@@ -299,7 +299,7 @@ class STTAdapter(Protocol):
 Grounded in:
 - `src/vauxr/speech/tts.py`: `synthesize(text, *, selection=..., device_id=..., target_rate=..., abort_event=..., on_sample_rate=...) -> AsyncIterator[bytes]`
 - `src/vauxr/plugins/speech/openai/client.py`: `synthesize(...)`, `readiness(backend)`, `VOICES`
-- `src/vauxr/realtime/wyoming.py`: `WyomingTTSService(TTSService)`
+- `src/vauxr/realtime/speech.py`: `SpeechTTSService(TTSService)`
 - `src/vauxr/pipeline.py` (`0x02` reply frames), `src/vauxr/announcements.py` and `src/vauxr/agents/announce_handler.py` (`0x03` proactive push frames)
 
 ```python

@@ -1,4 +1,4 @@
-"""Pipecat adapters over the shared Wyoming clients.
+"""Pipecat adapters over the core speech STT/TTS dispatchers.
 
 TTS intentionally buffers a complete segment before handing PCM to Pipecat.
 This preserves existing behavior; it is not chunk-streaming latency validation.
@@ -25,7 +25,7 @@ from vauxr.speech.stt import transcribe
 from vauxr.speech.tts import synthesize
 
 
-class WyomingSTTService(SegmentedSTTService):
+class SpeechSTTService(SegmentedSTTService):
     def __init__(
         self, *, selection: Callable[[], Selection] = resolve,
         device_id: str | None = None,
@@ -42,7 +42,7 @@ class WyomingSTTService(SegmentedSTTService):
 
     @property
     def wants_wav_segments(self) -> bool:
-        return False  # Wyoming audio-chunk payloads are raw PCM, not WAV containers.
+        return False  # Speech STT dispatch expects raw PCM chunks, not WAV containers.
 
     async def process_frame(self, frame: Frame, direction: FrameDirection) -> None:
         if self._admit_segment is not None and direction == FrameDirection.DOWNSTREAM:
@@ -76,7 +76,7 @@ class WyomingSTTService(SegmentedSTTService):
             yield ErrorFrame("Speech STT provider unavailable")
 
 
-class WyomingTTSService(TTSService):
+class SpeechTTSService(TTSService):
     def __init__(
         self,
         *,

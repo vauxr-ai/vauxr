@@ -232,9 +232,9 @@ class OpenAIPluginAdapter:
         device_id: str | None = None,
         admit_segment: Callable[[], Awaitable[bool]] | None = None,
     ) -> STTService | None:
-        from vauxr.realtime.wyoming import WyomingSTTService
+        from vauxr.realtime.speech import SpeechSTTService
 
-        return WyomingSTTService(
+        return SpeechSTTService(
             selection=selection,
             device_id=device_id,
             admit_segment=admit_segment,
@@ -307,9 +307,9 @@ class OpenAIPluginAdapter:
         device_id: str | None = None,
         **kwargs: Any,
     ) -> TTSService | None:
-        from vauxr.realtime.wyoming import WyomingTTSService
+        from vauxr.realtime.speech import SpeechTTSService
 
-        return WyomingTTSService(
+        return SpeechTTSService(
             selection=selection,
             device_id=device_id,
             **kwargs,

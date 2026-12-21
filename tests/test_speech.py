@@ -306,9 +306,9 @@ async def test_realtime_adapter_reply_snapshot(store, monkeypatch):
     pytest.importorskip("pipecat")
     from pipecat.frames.frames import Frame
 
-    import vauxr.realtime.wyoming as realtime_wyoming
+    import vauxr.realtime.speech as realtime_speech
 
-    service = realtime_wyoming.WyomingTTSService(selection=lambda: store.resolve("a"))
+    service = realtime_speech.SpeechTTSService(selection=lambda: store.resolve("a"))
     captured = []
 
     async def synthesize(text, *, selection, **kwargs):
@@ -319,7 +319,7 @@ async def test_realtime_adapter_reply_snapshot(store, monkeypatch):
         async for _ in iterator:
             yield Frame()
 
-    monkeypatch.setattr(realtime_wyoming, "synthesize", synthesize)
+    monkeypatch.setattr(realtime_speech, "synthesize", synthesize)
     monkeypatch.setattr(service, "_stream_audio_frames_from_iterator", frames)
     await service.on_turn_context_created("reply-1")
     for segment in ("first", "second"):
@@ -423,7 +423,7 @@ async def test_realtime_rejected_turn_cannot_retry_resolution(store, monkeypatch
     from pipecat.transports.smallwebrtc.connection import SmallWebRTCConnection
 
     import vauxr.realtime.session as realtime_session
-    import vauxr.realtime.wyoming as realtime_wyoming
+    import vauxr.realtime.speech as realtime_speech
 
     # Capture the actual session wiring before any transport tasks start.
     processors = []
@@ -445,8 +445,8 @@ async def test_realtime_rejected_turn_cannot_retry_resolution(store, monkeypatch
             await session.start(connection)
     finally:
         await connection._pc.close()
-    stt = next(p for p in processors if isinstance(p, realtime_wyoming.WyomingSTTService))
-    tts = next(p for p in processors if isinstance(p, realtime_wyoming.WyomingTTSService))
+    stt = next(p for p in processors if isinstance(p, realtime_speech.SpeechSTTService))
+    tts = next(p for p in processors if isinstance(p, realtime_speech.SpeechTTSService))
     session._send_audio_end = AsyncMock()
     session._speech_selection = store.resolve("a")  # previous successful turn
     session._turn_active = True
@@ -464,7 +464,7 @@ async def test_realtime_rejected_turn_cannot_retry_resolution(store, monkeypatch
     resolver = Mock(side_effect=store.resolve)
     monkeypatch.setattr(realtime_session, "resolve", resolver)
     transcribe = AsyncMock(return_value="normal turn")
-    monkeypatch.setattr(realtime_wyoming, "transcribe", transcribe)
+    monkeypatch.setattr(realtime_speech, "transcribe", transcribe)
     await AIService.start(stt, StartFrame())
     audio = b"\x01\x00" * 16000
     frames = [frame async for frame in stt.run_stt(audio)]
@@ -585,7 +585,7 @@ async def test_enrolled_browser_webrtc_routes_rtp_to_pipeline(
     from vauxr.provisioning.lifecycle_schema import empty_state
     from vauxr.realtime import app as realtime_app
     from vauxr.realtime import session as realtime_session
-    from vauxr.realtime import wyoming
+    from vauxr.realtime import speech as realtime_speech
     from vauxr.server import make_app
 
     registry.reset()
@@ -641,8 +641,8 @@ async def test_enrolled_browser_webrtc_routes_rtp_to_pipeline(
         ))
 
     monkeypatch.setattr(langchain, "answer", answer)
-    monkeypatch.setattr(wyoming, "transcribe", transcribe)
-    monkeypatch.setattr(wyoming, "synthesize", synthesize)
+    monkeypatch.setattr(realtime_speech, "transcribe", transcribe)
+    monkeypatch.setattr(realtime_speech, "synthesize", synthesize)
     remote = RTCPeerConnection(RTCConfiguration(iceServers=[]))
     heard = asyncio.Event()
     receiver: asyncio.Task[None] | None = None
@@ -751,7 +751,7 @@ async def test_pipeline_webrtc_speech_start_uses_device_wire_contract(store, mon
 
     import vauxr.devices.registry as registry
     import vauxr.realtime.session as realtime_session
-    from vauxr.realtime.wyoming import WyomingSTTService
+    from vauxr.realtime.speech import SpeechSTTService
 
     processors = []
 
@@ -773,7 +773,7 @@ async def test_pipeline_webrtc_speech_start_uses_device_wire_contract(store, mon
     try:
         with pytest.raises(Captured):
             await session.start(connection)
-        stt = next(p for p in processors if isinstance(p, WyomingSTTService))
+        stt = next(p for p in processors if isinstance(p, SpeechSTTService))
         stt.push_frame = AsyncMock()
         await stt.process_frame(VADUserStartedSpeakingFrame(), FrameDirection.DOWNSTREAM)
         messages = [json.loads(call.args[0]) for call in ws.send_str.call_args_list]
@@ -809,7 +809,7 @@ async def test_pipeline_webrtc_audio_gate_precedes_snapshot_interrupt_and_transc
 
     import vauxr.devices.registry as registry
     import vauxr.realtime.session as realtime_session
-    from vauxr.realtime import wyoming
+    from vauxr.realtime import speech as realtime_speech
     from vauxr.realtime.llm import AgentLLMService
 
     assert version("pipecat-ai") == "1.9.0"
@@ -833,7 +833,7 @@ async def test_pipeline_webrtc_audio_gate_precedes_snapshot_interrupt_and_transc
         return heard
 
     monkeypatch.setattr(realtime_session, "resolve", resolve)
-    monkeypatch.setattr(wyoming, "transcribe", transcribe)
+    monkeypatch.setattr(realtime_speech, "transcribe", transcribe)
 
     class Captured(Exception):
         pass
@@ -941,7 +941,7 @@ async def test_pipeline_webrtc_audio_gate_precedes_snapshot_interrupt_and_transc
                 assert not interrupted.is_set()
                 # A queued onset can reach the controller after a pause or
                 # PROCESSING transition. Exercise the production strategy too.
-                stt = next(p for p in processors if isinstance(p, wyoming.WyomingSTTService))
+                stt = next(p for p in processors if isinstance(p, realtime_speech.SpeechSTTService))
                 await stt.push_frame(VADUserStartedSpeakingFrame())
                 await send_pcm()
                 assert not interrupted.is_set()
