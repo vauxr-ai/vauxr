@@ -8,7 +8,7 @@ import struct
 import pytest
 
 import vauxr.config as cfg_mod
-from vauxr.plugins.speech.wyoming_protocol import WyomingEvent, encode_event, parse_wyoming_events
+from vauxr.plugins.speech.wyoming.protocol import WyomingEvent, encode_event, parse_wyoming_events
 from vauxr.speech.tts import _make_resampler, synthesize
 
 

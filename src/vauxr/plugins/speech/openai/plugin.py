@@ -13,7 +13,7 @@ from collections.abc import AsyncIterator, Awaitable, Callable, Mapping, Sequenc
 from typing import TYPE_CHECKING, Any
 from urllib.parse import urlsplit
 
-import vauxr.plugins.speech.openai_client as openai_speech
+from vauxr.plugins.speech.openai import client as openai_speech
 from vauxr.config import get_config
 from vauxr.plugins.sdk import (
     HostContext,
@@ -395,5 +395,5 @@ class OpenAIPluginAdapter:
         )
 
 
-def plugin_descriptor() -> PluginDescriptor:
+def plugin() -> PluginDescriptor:
     return PluginDescriptor(manifest=MANIFEST, factory=OpenAIPluginAdapter)

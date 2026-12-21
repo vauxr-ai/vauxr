@@ -14,7 +14,7 @@ import vauxr.speech.store as speech
 from vauxr.auth.policy import Role
 from vauxr.speech.store import Backend, SpeechStore
 from tests.auth_helpers import seed
-from vauxr.plugins.speech.wyoming_protocol import WyomingError, WyomingEvent, encode_event, parse_wyoming_events
+from vauxr.plugins.speech.wyoming.protocol import WyomingError, WyomingEvent, encode_event, parse_wyoming_events
 
 
 @pytest.fixture

@@ -22,7 +22,7 @@ from vauxr.plugins.sdk import (
 )
 from vauxr.plugins.settings import SettingField
 from vauxr.speech.models import Backend, Selection
-from vauxr.plugins.speech.wyoming_protocol import WyomingEvent, encode_event, parse_wyoming_events
+from vauxr.plugins.speech.wyoming.protocol import WyomingEvent, encode_event, parse_wyoming_events
 
 if TYPE_CHECKING:
     from pipecat.services.stt_service import STTService
@@ -91,7 +91,7 @@ class WyomingPluginAdapter:
         backend: Backend,
         device_id: str | None = None,
     ) -> str:
-        from vauxr.plugins.speech.wyoming_client import transcribe_wyoming
+        from vauxr.plugins.speech.wyoming.stt import transcribe_wyoming
 
         return await transcribe_wyoming(
             chunks,
@@ -127,7 +127,7 @@ class WyomingPluginAdapter:
         on_sample_rate: Callable[[int], None] | None = None,
         device_id: str | None = None,
     ) -> AsyncIterator[bytes]:
-        from vauxr.plugins.speech.wyoming_client import synthesize_wyoming
+        from vauxr.plugins.speech.wyoming.tts import synthesize_wyoming
 
         async for chunk in synthesize_wyoming(
             text,
@@ -281,5 +281,5 @@ class WyomingPluginAdapter:
         return ReadinessStatus(state="unavailable", detail=f"stt={stt_state}, tts={tts_state}")
 
 
-def plugin_descriptor() -> PluginDescriptor:
+def plugin() -> PluginDescriptor:
     return PluginDescriptor(manifest=MANIFEST, factory=WyomingPluginAdapter)

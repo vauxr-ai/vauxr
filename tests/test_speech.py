@@ -212,7 +212,7 @@ async def test_cold_realtime_fallback_uses_wake_snapshot(store, monkeypatch):
 
 @pytest.mark.parametrize("generic", [False, True])
 async def test_wyoming_adapter_wire_voice_and_readiness(store, generic):
-    from vauxr.plugins.speech.wyoming_protocol import WyomingEvent, encode_event, parse_wyoming_events
+    from vauxr.plugins.speech.wyoming.protocol import WyomingEvent, encode_event, parse_wyoming_events
     from vauxr.speech.stt import transcribe
     from vauxr.speech.tts import synthesize
 

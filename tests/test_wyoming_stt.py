@@ -8,7 +8,7 @@ import json
 import pytest
 
 import vauxr.config as cfg_mod
-from vauxr.plugins.speech.wyoming_protocol import (
+from vauxr.plugins.speech.wyoming.protocol import (
     WyomingEvent,
     encode_event,
     parse_wyoming_events,

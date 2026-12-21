@@ -11,12 +11,12 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
-import struct
 import urllib.parse
 from collections.abc import AsyncIterator, Callable, Sequence
 
 import aiohttp
 
+from vauxr.speech.audio import pcm_to_wav
 from vauxr.speech.models import Backend, Selection
 
 log = logging.getLogger("vauxr.openai_tts")
@@ -78,37 +78,6 @@ def _headers(
         return speech_auth_headers(backend, api_key_override=api_key_override)
     except ValueError as err:
         raise error_cls(str(err)) from None
-
-
-def pcm_to_wav(chunks: Sequence[bytes], sample_rate: int = 16000) -> bytes:
-    """Wrap mono signed 16-bit little-endian PCM chunks in a RIFF WAV header in RAM."""
-    pcm = b"".join(chunks)
-    if len(pcm) % 2:
-        pcm = pcm[:-1]
-    if not pcm:
-        return b""
-    channels = 1
-    bits_per_sample = 16
-    byte_rate = sample_rate * channels * (bits_per_sample // 8)
-    block_align = channels * (bits_per_sample // 8)
-    data_size = len(pcm)
-    header = struct.pack(
-        "<4sI4s4sIHHIIHH4sI",
-        b"RIFF",
-        36 + data_size,
-        b"WAVE",
-        b"fmt ",
-        16,
-        1,
-        channels,
-        sample_rate,
-        byte_rate,
-        block_align,
-        bits_per_sample,
-        b"data",
-        data_size,
-    )
-    return header + pcm
 
 
 async def readiness(

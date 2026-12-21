@@ -27,10 +27,11 @@ from vauxr.plugins.sdk import (
     TTSAdapter,
     VoiceInfo,
 )
-from vauxr.plugins.speech import OpenAIPluginAdapter, WyomingPluginAdapter
+from vauxr.plugins.speech.openai import OpenAIPluginAdapter
+from vauxr.plugins.speech.wyoming import WyomingPluginAdapter
 from vauxr.speech import catalog, store as speech_store
 from vauxr.speech.models import Backend
-from vauxr.plugins.speech.wyoming_protocol import WyomingEvent, encode_event, parse_wyoming_events
+from vauxr.plugins.speech.wyoming.protocol import WyomingEvent, encode_event, parse_wyoming_events
 from vauxr.web.server import make_http_app
 
 
@@ -420,3 +421,59 @@ async def test_active_turn_usage_checker_blocks_force_disable(tmp_path, monkeypa
         set_active_host(None)
         await host.stop()
         config.reset_config()
+
+
+def test_speech_plugins_init_discovers_subpackages_dynamically_without_hardcoded_imports(monkeypatch):
+    import importlib
+    import inspect
+    import pkgutil
+
+    import vauxr.plugins.speech as speech_plugins
+
+    source = inspect.getsource(speech_plugins)
+    assert "openai" not in source
+    assert "wyoming" not in source
+
+    eps = speech_plugins.bundled_speech_entry_points()
+    names = {ep.name for ep in eps}
+    assert {"openai", "wyoming"}.issubset(names)
+
+    # Isolate a broken subpackage without blocking healthy siblings.
+    real_iter = pkgutil.iter_modules
+    real_import = importlib.import_module
+
+    def fake_iter(path):
+        yield from real_iter(path)
+        yield pkgutil.ModuleInfo(module_finder=None, name="broken_speech_plugin", ispkg=True)
+
+    def fake_import(name, package=None):
+        if name == "vauxr.plugins.speech.broken_speech_plugin":
+            raise RuntimeError("boom during import")
+        return real_import(name, package)
+
+    monkeypatch.setattr(pkgutil, "iter_modules", fake_iter)
+    monkeypatch.setattr(importlib, "import_module", fake_import)
+
+    isolated = {ep.name: ep for ep in speech_plugins.bundled_speech_entry_points()}
+    assert "openai" in isolated
+    assert "wyoming" in isolated
+    assert "broken_speech_plugin" in isolated
+    with pytest.raises(RuntimeError, match="boom during import"):
+        isolated["broken_speech_plugin"].load()
+
+
+def test_core_pcm_to_wav_utility():
+    from vauxr.plugins.speech.openai.client import pcm_to_wav as openai_pcm_to_wav
+    from vauxr.speech.audio import pcm_to_wav
+
+    assert openai_pcm_to_wav is pcm_to_wav
+    assert pcm_to_wav([]) == b""
+    assert pcm_to_wav([b"\x01"]) == b""
+
+    pcm = b"\x01\x02\x03\x04\x05"  # 5 bytes -> trimmed to 4 bytes (2 samples)
+    wav = pcm_to_wav([pcm], sample_rate=16000)
+    assert wav[:4] == b"RIFF"
+    assert wav[8:12] == b"WAVE"
+    assert wav[36:40] == b"data"
+    assert struct.unpack("<I", wav[40:44])[0] == 4
+    assert wav[44:] == b"\x01\x02\x03\x04"

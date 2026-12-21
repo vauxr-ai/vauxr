@@ -298,7 +298,7 @@ class STTAdapter(Protocol):
 
 Grounded in:
 - `src/vauxr/speech/tts.py`: `synthesize(text, *, selection=..., device_id=..., target_rate=..., abort_event=..., on_sample_rate=...) -> AsyncIterator[bytes]`
-- `src/vauxr/plugins/speech/openai_client.py`: `synthesize(...)`, `readiness(backend)`, `VOICES`
+- `src/vauxr/plugins/speech/openai/client.py`: `synthesize(...)`, `readiness(backend)`, `VOICES`
 - `src/vauxr/realtime/wyoming.py`: `WyomingTTSService(TTSService)`
 - `src/vauxr/pipeline.py` (`0x02` reply frames), `src/vauxr/announcements.py` and `src/vauxr/agents/announce_handler.py` (`0x03` proactive push frames)
 
