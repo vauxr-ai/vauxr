@@ -25,7 +25,8 @@ from vauxr.plugins.sdk import (
     VoiceInfo,
 )
 from vauxr.plugins.settings import SettingField
-from vauxr.settings.providers import resolve_openai_api_key
+from vauxr.plugins.speech.openai.auth import resolve_openai_api_key
+from vauxr.settings.providers import ProviderSpec
 from vauxr.speech.models import Backend, Selection
 
 if TYPE_CHECKING:
@@ -73,6 +74,15 @@ class OpenAIPluginAdapter:
     """Unified OpenAI STTAdapter + TTSAdapter + RealtimeAdapter (multi-instance)."""
 
     shipped_priority: int = 20
+    PROVIDER_SPEC: ProviderSpec = ProviderSpec(
+        id="openai",
+        allowed_auth=frozenset({"none", "environment", "inline"}),
+        env_var="OPENAI_API_KEY",
+        default_endpoint="https://api.openai.com",
+        require_auth_on_default_endpoint=True,
+        restrict_env_auth_to_default_endpoint=True,
+        speech_profile_adapters=frozenset({openai_speech.ADAPTER}),
+    )
     supported_adapters: Mapping[str, frozenset[str]] = {
         "stt": frozenset({openai_speech.ADAPTER}),
         "tts": frozenset({openai_speech.ADAPTER}),
@@ -319,15 +329,18 @@ class OpenAIPluginAdapter:
         output_gain_db: float,
     ) -> FrameProcessor:
         del host, instructions, messages, output_gain_db
-        from vauxr.realtime.live import LiveService
+        from vauxr.plugins.speech.openai.live import OpenAILiveService
 
         api_key = self._effective_api_key()
-        return LiveService(
+        return OpenAILiveService(
             session,
-            session.agent_id,
+            getattr(session, "agent_id", ""),
             {"realtime_model": model, "realtime_voice": voice_id},
             api_key=api_key,
         )
+
+    def is_realtime_configured(self, backend: Backend | None = None) -> bool:
+        return bool(self._effective_api_key(instance_id=backend.id if backend else None))
 
     async def speak_followup(
         self,

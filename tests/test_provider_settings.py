@@ -401,3 +401,70 @@ async def test_openai_custom_endpoint_profile_binding_and_hush_discovery(setting
             "voices": ["af_bella", "af_heart", "alloy", "nova"],
             "source": "openai-models",
         }
+
+
+def test_dynamic_provider_spec_registration_and_no_core_provider_hardcoding(tmp_path, monkeypatch):
+    from pathlib import Path
+    import vauxr.settings.providers as providers_mod
+    from vauxr.settings.providers import ProviderSpec, register_provider_spec
+
+    monkeypatch.setattr(providers_mod, "_registered_specs", dict(providers_mod._registered_specs))
+    register_provider_spec(
+        ProviderSpec(
+            id="acme",
+            allowed_auth=frozenset({"none", "environment", "inline"}),
+            env_var="ACME_TEST_API_KEY",
+            default_endpoint="https://api.acme.example",
+            require_auth_on_default_endpoint=True,
+            restrict_env_auth_to_default_endpoint=True,
+        )
+    )
+    store = ProviderStore(tmp_path)
+    # Reject auth=none on default endpoint
+    with pytest.raises(ValueError):
+        store.save(
+            "acme-default",
+            {
+                "name": "Acme",
+                "provider": "acme",
+                "endpoint": "https://api.acme.example",
+                "model": "acme-1",
+                "auth": "none",
+            },
+        )
+    # Reject auth=environment on custom endpoint
+    with pytest.raises(ValueError):
+        store.save(
+            "acme-custom",
+            {
+                "name": "Acme Custom",
+                "provider": "acme",
+                "endpoint": "https://selfhosted.acme.example",
+                "model": "acme-1",
+                "auth": "environment",
+            },
+        )
+    # Environment auth on default endpoint uses the spec's env_var dynamically
+    monkeypatch.setenv("ACME_TEST_API_KEY", "acme-env-secret")
+    view = store.save(
+        "acme-default",
+        {
+            "name": "Acme",
+            "provider": "acme",
+            "endpoint": "https://api.acme.example",
+            "model": "acme-1",
+            "auth": "environment",
+        },
+    )
+    assert "acme" in view["capabilities"]["providers"]
+    assert view["capabilities"]["environment_configured"]["acme"] is True
+    assert resolve_profile("acme-default", tmp_path)["api_key"] == "acme-env-secret"
+
+    # Guardrail: core live.py and providers.py remain free of hardcoded OpenAI/provider names
+    repo_root = Path(__file__).resolve().parents[1]
+    for rel in ("src/vauxr/realtime/live.py", "src/vauxr/settings/providers.py"):
+        source = (repo_root / rel).read_text(encoding="utf-8")
+        for forbidden in ("openai", "OPENAI_API_KEY", "api.openai.com", "gpt-live", "ollama"):
+            assert forbidden not in source.lower() and forbidden not in source, (
+                f"Found hardcoded {forbidden!r} in core file {rel}"
+            )

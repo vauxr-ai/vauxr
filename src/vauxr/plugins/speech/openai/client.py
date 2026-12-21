@@ -72,7 +72,7 @@ def _headers(
     error_cls: type[OpenAISpeechError] = OpenAITTSError,
     api_key_override: str | None = None,
 ) -> dict[str, str]:
-    from vauxr.settings.providers import speech_auth_headers
+    from vauxr.plugins.speech.openai.auth import speech_auth_headers
 
     try:
         return speech_auth_headers(backend, api_key_override=api_key_override)

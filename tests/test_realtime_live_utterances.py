@@ -6,7 +6,8 @@ from unittest.mock import AsyncMock
 import pytest
 
 pytest.importorskip("pipecat")
-from vauxr.realtime.live import BackendWorker, LiveService, OpenAILiveLLMService
+from vauxr.plugins.speech.openai.live import LiveService, OpenAILiveLLMService
+from vauxr.realtime.live import BackendWorker
 
 
 @pytest.fixture
@@ -110,7 +111,7 @@ async def test_consult_update_speaks_handoff_only_without_final_text(live, monke
 async def test_multiturn_delegation_survives_automatic_flush_delay(live, monkeypatch):
     # Speed up the background flush delay without bypassing _flush_later itself.
     real_sleep = asyncio.sleep
-    monkeypatch.setattr("vauxr.realtime.live.asyncio.sleep", lambda _delay: real_sleep(0))
+    monkeypatch.setattr("vauxr.plugins.speech.openai.live.asyncio.sleep", lambda _delay: real_sleep(0))
 
     calls: list[tuple[str, dict]] = []
 
@@ -185,7 +186,7 @@ async def test_multiturn_delegation_survives_automatic_flush_delay(live, monkeyp
 
 async def test_automatic_flush_records_superseded_casual_turns_and_preserves_latest_utterance(live, monkeypatch):
     real_sleep = asyncio.sleep
-    monkeypatch.setattr("vauxr.realtime.live.asyncio.sleep", lambda _delay: real_sleep(0))
+    monkeypatch.setattr("vauxr.plugins.speech.openai.live.asyncio.sleep", lambda _delay: real_sleep(0))
 
     # Casual Turn 1 (never delegated): stays buffered until superseded by Turn 2.
     await live._open_turn("user")

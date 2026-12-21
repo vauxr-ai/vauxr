@@ -738,15 +738,17 @@ class SpeechStore:
 
 
     def _realtime_configured(self, device_id: str | None, agent_id: str | None) -> bool:
-        from vauxr.settings.providers import resolve_openai_api_key
-
         if not get_config().realtime.enabled or self.policy_view(device_id, agent_id)["chat_only"]:
             return False
         rt_id = self.voice_settings(device_id or "", agent_id).get("realtime_backend") or ""
         rt_backend = self.backends.get(rt_id) if rt_id else None
-        if rt_backend is not None and not is_backend_enabled(rt_backend):
+        if rt_backend is None:
             return False
-        return bool(resolve_openai_api_key())
+        resolved = resolve_adapter("realtime", rt_backend.adapter)
+        if resolved is None:
+            return False
+        check = getattr(resolved[1], "is_realtime_configured", None)
+        return bool(check(rt_backend)) if callable(check) else True
 
 
 _store: SpeechStore | None = None
