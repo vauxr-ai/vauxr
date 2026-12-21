@@ -132,7 +132,7 @@ async def test_owner_csrf_masking_and_real_tts_resolution(settings_client, caplo
         headers=headers,
     )
     assert response.status == 200
-    from vauxr.speech.openai import _headers
+    from vauxr.plugins.speech.openai_client import _headers
     from vauxr.speech.store import get_store
 
     assert _headers(get_store().backends["openai-tts"])["Authorization"] == "Bearer hidden"
@@ -293,8 +293,8 @@ async def test_wyoming_describe_returns_suggestions_without_saving(settings_clie
 
 
 async def test_openai_custom_endpoint_profile_binding_and_hush_discovery(settings_client, monkeypatch):
+    from vauxr.plugins.speech.openai_client import _headers
     from vauxr.settings.http import discover_speech
-    from vauxr.speech.openai import _headers
     from vauxr.speech.store import get_store
 
     monkeypatch.setenv("OPENAI_API_KEY", "secret-openai-env-key")

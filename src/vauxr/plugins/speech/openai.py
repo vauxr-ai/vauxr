@@ -1,8 +1,9 @@
 """Built-in unified OpenAI plugin (STTAdapter + TTSAdapter + RealtimeAdapter).
 
-Supports both official OpenAI APIs (api.openai.com) and custom OpenAI-compatible
-endpoints (e.g. self-hosted, Groq, Speaches, or local gateways) via shared
-SecretStore / env fallback and per-instance custom base_url / api_key overrides.
+Supports official OpenAI APIs (api.openai.com) and custom OpenAI-compatible
+endpoints — including the upcoming Vauxr Hush API (api.vauxr.ai), self-hosted
+gateways, Groq, or Speaches — via shared SecretStore / env fallback and
+per-instance custom base_url / api_key overrides.
 """
 
 from __future__ import annotations
@@ -12,7 +13,7 @@ from collections.abc import AsyncIterator, Awaitable, Callable, Mapping, Sequenc
 from typing import TYPE_CHECKING, Any
 from urllib.parse import urlsplit
 
-import vauxr.speech.openai as openai_speech
+import vauxr.plugins.speech.openai_client as openai_speech
 from vauxr.config import get_config
 from vauxr.plugins.sdk import (
     HostContext,
@@ -42,7 +43,8 @@ MANIFEST = PluginManifest(
     multi_instance=True,
     description=(
         "Unified OpenAI and OpenAI-compatible STT, TTS, and GPT-Live Realtime "
-        "provider with custom endpoint (base_url) support."
+        "provider with custom endpoint (base_url) support — ready for the "
+        "upcoming Vauxr Hush API (api.vauxr.ai) and self-hosted gateways."
     ),
     settings_fields=(
         SettingField(key="api_key", label="OpenAI API Key", type="secret", required=False),

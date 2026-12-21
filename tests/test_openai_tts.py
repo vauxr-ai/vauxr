@@ -8,7 +8,7 @@ import pytest
 from aiohttp import web
 from aiohttp.test_utils import TestServer
 
-import vauxr.speech.openai as openai_tts
+import vauxr.plugins.speech.openai_client as openai_tts
 import vauxr.speech.store as speech
 from vauxr import config
 from vauxr.speech.catalog import load_backends, validate_backend
