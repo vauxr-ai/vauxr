@@ -1065,6 +1065,11 @@ async def _startup(app: web.Application) -> None:
             log.error("Server will start but openclaw-direct will fail until OpenClaw reconnects")
             state.openclaw_client = client
 
+    for connector in plugin_host.connector_registry.values():
+        bind_fn = getattr(connector, "set_runtime_transports", None)
+        if callable(bind_fn):
+            bind_fn(agent_server=state.agent_server, direct_client=state.openclaw_client)
+
 
 async def _cleanup(app: web.Application) -> None:
     from vauxr import announcements

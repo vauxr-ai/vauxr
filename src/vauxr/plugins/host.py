@@ -8,8 +8,8 @@ import inspect
 import logging
 import re
 from collections import OrderedDict
-from collections.abc import Awaitable, Callable, Iterable, Mapping, Sequence
-from contextlib import aclosing
+from collections.abc import Awaitable, Callable, Iterable, Iterator, Mapping, Sequence
+from contextlib import aclosing, contextmanager
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from importlib.metadata import PackageNotFoundError, entry_points, version as pkg_version
@@ -26,6 +26,7 @@ from vauxr.plugins.sdk import (
     AgentAdapter,
     AnnounceResult,
     CapabilityKind,
+    ClientPackageArtifact,
     ConnectorAdapter,
     ConsultCycleError,
     ConsultDepthError,
@@ -73,6 +74,66 @@ _consult_chain: contextvars.ContextVar[tuple[str, ...]] = contextvars.ContextVar
 _consult_root: contextvars.ContextVar[str | None] = contextvars.ContextVar(
     "vauxr_consult_root", default=None
 )
+
+
+@dataclass(frozen=True)
+class TurnTransports:
+    """Request-scoped transport handles passed implicitly into adapter answer() calls."""
+
+    agent_server: Any = None
+    direct_client: Any = None
+    on_revoked: Callable[[], Awaitable[None]] | None = None
+
+
+_turn_transports: contextvars.ContextVar[TurnTransports | None] = contextvars.ContextVar(
+    "vauxr_turn_transports", default=None
+)
+
+
+def get_turn_transports() -> TurnTransports | None:
+    """Return the active request-scoped transport handles, if bound."""
+    return _turn_transports.get()
+
+
+@contextmanager
+def bind_turn_transports(
+    *,
+    agent_server: Any = None,
+    direct_client: Any = None,
+    on_revoked: Callable[[], Awaitable[None]] | None = None,
+) -> Iterator[None]:
+    """Bind request-scoped transport handles for the duration of a turn."""
+    token = _turn_transports.set(
+        TurnTransports(
+            agent_server=agent_server,
+            direct_client=direct_client,
+            on_revoked=on_revoked,
+        )
+    )
+    try:
+        yield
+    finally:
+        _turn_transports.reset(token)
+
+
+def iter_bundled_entry_points() -> tuple[Any, ...]:
+    """Discover bundled entry points across speech, agent, and connector plugin namespaces."""
+    from vauxr.plugins.agents import bundled_agent_entry_points
+    from vauxr.plugins.connectors import bundled_connector_entry_points
+    from vauxr.plugins.speech import bundled_speech_entry_points
+
+    discovered: list[Any] = []
+    seen: set[str] = set()
+    for bundle_fn in (
+        bundled_speech_entry_points,
+        bundled_agent_entry_points,
+        bundled_connector_entry_points,
+    ):
+        for ep in bundle_fn():
+            if ep.name not in seen:
+                discovered.append(ep)
+                seen.add(ep.name)
+    return tuple(discovered)
 
 AnnounceDispatcher = Callable[[str, str, bool, str | None], Awaitable[AnnounceResult]]
 UsageChecker = Callable[[str, str | None], Sequence[dict[str, str]]]
@@ -452,7 +513,6 @@ class PluginHost:
     def _iter_entry_points(self) -> Iterable[Any]:
         if self._entry_points_loader is not None:
             return self._entry_points_loader()
-        from vauxr.plugins.speech import bundled_speech_entry_points
 
         discovered = list(entry_points(group=ENTRY_POINT_GROUP))
         seen_bundled = {
@@ -460,9 +520,10 @@ class PluginHost:
             for ep in discovered
             if _entry_point_origin(ep) == "bundled"
         }
-        for ep in bundled_speech_entry_points():
+        for ep in iter_bundled_entry_points():
             if ep.name not in seen_bundled:
                 discovered.append(ep)
+                seen_bundled.add(ep.name)
         return discovered
 
     def discover(self) -> Mapping[str, PluginRecord]:
@@ -723,7 +784,7 @@ class PluginHost:
                 record.error_code = "start_failed"
                 record.error = _sanitize_error(err)
                 continue
-            if callable(getattr(adapter, "start", None)):
+            if callable(getattr(adapter, "start", None)) and not getattr(adapter, "sync_start_ready", False):
                 continue
             record.adapter = adapter
             record.state = "enabled"
@@ -772,7 +833,7 @@ class PluginHost:
     # --- Active-Usage Guard ---
 
     def owned_adapter_names(self, plugin_id: str) -> frozenset[str]:
-        """Return all speech/realtime adapter names owned by a plugin."""
+        """Return all speech/realtime/agent/connector adapter names owned by a plugin."""
         record = self._plugins.get(plugin_id)
         names: set[str] = {plugin_id}
         adapter = record.adapter if record is not None else None
@@ -781,7 +842,160 @@ class PluginHost:
             for values in declared.values():
                 if isinstance(values, (set, frozenset, tuple, list)):
                     names.update(str(v) for v in values)
+        for source in (adapter, getattr(record.descriptor, "factory", None) if record and record.descriptor else None):
+            agent_types = getattr(source, "supported_agent_types", None)
+            if isinstance(agent_types, (set, frozenset, tuple, list)):
+                names.update(str(v) for v in agent_types)
         return frozenset(names)
+
+    # --- Dynamic Agent & Connector Resolution ---
+
+    def _adapter_supports_agent_type(self, plugin_id: str, obj: Any, agent_type: str) -> bool:
+        if plugin_id == agent_type:
+            return True
+        declared = getattr(obj, "supported_agent_types", None)
+        if isinstance(declared, (set, frozenset, tuple, list)):
+            return agent_type in declared
+        return False
+
+    def resolve_agent_plugin(
+        self, agent_type: str
+    ) -> tuple[Literal["agent", "connector"], str, AgentAdapter | ConnectorAdapter] | None:
+        """Resolve an active AgentAdapter or ConnectorAdapter owning agent_type."""
+        for plugin_id, adapter in self._agent.items():
+            if self._adapter_supports_agent_type(plugin_id, adapter, agent_type):
+                return ("agent", plugin_id, adapter)
+        for plugin_id, adapter in self._connector.items():
+            if self._adapter_supports_agent_type(plugin_id, adapter, agent_type):
+                return ("connector", plugin_id, adapter)
+        return None
+
+    def _bundled_agent_connector_descriptors(self) -> list[PluginDescriptor]:
+        descriptors: list[PluginDescriptor] = []
+        for ep in iter_bundled_entry_points():
+            try:
+                loaded = ep.load()
+                descriptor = loaded if isinstance(loaded, PluginDescriptor) else loaded() if callable(loaded) else None
+                if (
+                    isinstance(descriptor, PluginDescriptor)
+                    and (descriptor.manifest.capabilities & {"agent", "connector"})
+                ):
+                    descriptors.append(descriptor)
+            except Exception:  # noqa: BLE001
+                continue
+        return descriptors
+
+    def known_agent_types(self) -> frozenset[str]:
+        """Return all agent type identifiers declared by discovered agent/connector plugins."""
+        types: set[str] = set()
+        seen_ids: set[str] = set()
+        for plugin_id, record in self._plugins.items():
+            if record.manifest is None:
+                continue
+            if not (record.manifest.capabilities & {"agent", "connector"}):
+                continue
+            seen_ids.add(plugin_id)
+            types.add(plugin_id)
+            for source in (
+                record.adapter,
+                record.descriptor.factory if record.descriptor is not None else None,
+            ):
+                declared = getattr(source, "supported_agent_types", None)
+                if isinstance(declared, (set, frozenset, tuple, list)):
+                    types.update(str(v) for v in declared)
+        for descriptor in self._bundled_agent_connector_descriptors():
+            pid = descriptor.manifest.id
+            if pid in seen_ids:
+                continue
+            types.add(pid)
+            declared = getattr(descriptor.factory, "supported_agent_types", None)
+            if isinstance(declared, (set, frozenset, tuple, list)):
+                types.update(str(v) for v in declared)
+        return frozenset(types)
+
+    def agent_and_connector_adapters(self, *, include_disabled: bool = True) -> tuple[Any, ...]:
+        """Return active (and optionally instantiated metadata) agent/connector adapters."""
+        adapters: list[Any] = []
+        for plugin_id, record in self._plugins.items():
+            if record.manifest is None or not (record.manifest.capabilities & {"agent", "connector"}):
+                continue
+            if record.adapter is not None:
+                adapters.append(record.adapter)
+                continue
+            if include_disabled and record.descriptor is not None and record.state != "failed":
+                try:
+                    config = self.get_plugin_config(plugin_id)
+                    host_ctx = _ScopedHostContext(self, plugin_id)
+                    adapters.append(record.descriptor.factory(config, host_ctx))
+                except Exception:  # noqa: BLE001
+                    continue
+        return tuple(adapters)
+
+    def agent_type_owner(self, agent_type: str, *, include_disabled: bool = True) -> Any | None:
+        """Return the adapter owning agent_type (optionally inspecting disabled discovered plugins)."""
+        resolved = self.resolve_agent_plugin(agent_type)
+        if resolved is not None:
+            return resolved[2]
+        if not include_disabled:
+            return None
+        for plugin_id, record in self._plugins.items():
+            if record.manifest is None or not (record.manifest.capabilities & {"agent", "connector"}):
+                continue
+            factory = record.descriptor.factory if record.descriptor is not None else None
+            if self._adapter_supports_agent_type(plugin_id, factory, agent_type) and record.descriptor is not None:
+                try:
+                    config = self.get_plugin_config(plugin_id)
+                    host_ctx = _ScopedHostContext(self, plugin_id)
+                    return record.descriptor.factory(config, host_ctx)
+                except Exception:  # noqa: BLE001
+                    return None
+        for descriptor in self._bundled_agent_connector_descriptors():
+            pid = descriptor.manifest.id
+            if self._adapter_supports_agent_type(pid, descriptor.factory, agent_type):
+                try:
+                    config = PluginInstanceConfig(
+                        plugin_id=pid,
+                        instance_id=None,
+                        settings=MappingProxyType({}),
+                        secrets=MappingProxyType({}),
+                    )
+                    host_ctx = _ScopedHostContext(self, pid)
+                    return descriptor.factory(config, host_ctx)
+                except Exception:  # noqa: BLE001
+                    return None
+        return None
+
+    def connector_package_artifact(
+        self, plugin_id: str, *, origin: str = ""
+    ) -> tuple[ClientPackageArtifact, bytes] | None:
+        """Resolve a downloadable client package artifact from a ConnectorAdapter plugin."""
+        adapter: Any = self._connector.get(plugin_id)
+        if adapter is None:
+            record = self._plugins.get(plugin_id)
+            if (
+                record is not None
+                and record.manifest is not None
+                and "connector" in record.manifest.capabilities
+                and record.descriptor is not None
+                and record.state != "failed"
+            ):
+                try:
+                    config = self.get_plugin_config(plugin_id)
+                    host_ctx = _ScopedHostContext(self, plugin_id)
+                    adapter = record.descriptor.factory(config, host_ctx)
+                except Exception:  # noqa: BLE001
+                    return None
+        if adapter is None or not isinstance(adapter, ConnectorAdapter):
+            return None
+        setup = adapter.connect_metadata(origin)
+        artifact = setup.client_package
+        bytes_fn = getattr(adapter, "client_package_bytes", None)
+        if artifact is None or not callable(bytes_fn):
+            return None
+        payload = bytes_fn()
+        if not isinstance(payload, (bytes, bytearray)):
+            return None
+        return artifact, bytes(payload)
 
     def check_active_usage(self, plugin_id: str, *, instance_id: str | None = None) -> list[dict[str, str]]:
         """Inspect speech/agent/authz config and live runtime hooks for active plugin references."""
@@ -1189,9 +1403,13 @@ __all__ = [
     "PluginOrigin",
     "PluginRecord",
     "PluginState",
+    "TurnTransports",
+    "bind_turn_transports",
     "current_vauxr_version",
     "get_active_host",
     "get_default_host",
+    "get_turn_transports",
+    "iter_bundled_entry_points",
     "set_active_host",
     "validate_manifest",
     "verify_adapter_protocols",

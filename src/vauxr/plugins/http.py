@@ -13,7 +13,7 @@ from aiohttp import web
 import vauxr.agents.registry as agent_registry
 from vauxr.config import get_config
 from vauxr.plugins.host import PluginHost, PluginRecord, set_active_host
-from vauxr.plugins.sdk import AgentAdapter, PluginConflictError, PluginError
+from vauxr.plugins.sdk import AgentAdapter, ConnectorAdapter, PluginConflictError, PluginError
 from vauxr.settings.providers import ID, ProviderStore
 from vauxr.web.owner import session_principal
 
@@ -129,6 +129,18 @@ def _serialize_plugin(
     base: dict[str, Any] = dict(catalog_entry) if catalog_entry else {}
     if "source" in base and "package_source" not in base:
         base["package_source"] = base["source"]
+    if record.adapter is not None and isinstance(record.adapter, ConnectorAdapter):
+        setup = record.adapter.connect_metadata("")
+        if setup.client_package is not None:
+            pkg = setup.client_package
+            base.setdefault("distribution", "archive")
+            base.setdefault("filename", pkg.filename)
+            base.setdefault("download", pkg.download_path)
+            base.setdefault("sha256", pkg.sha256)
+            if pkg.revision:
+                base.setdefault("revision", pkg.revision)
+            if pkg.source_url:
+                base.setdefault("package_source", pkg.source_url)
 
     return {
         **base,
@@ -157,7 +169,7 @@ def attach_plugin_routes(
     boundary: Callable[[Handler], Handler],
     *,
     catalog_fn: Callable[[], list[dict[str, str]]],
-    package_fn: Callable[[], bytes],
+    package_fn: Callable[[], bytes] | None = None,
 ) -> None:
     """Register owner-authenticated plugin catalog, lifecycle, and settings endpoints."""
     if PLUGIN_HOST not in app:
@@ -205,15 +217,22 @@ def attach_plugin_routes(
                 entries.append(_serialize_plugin(host, record))
         return web.json_response(entries, headers={"Cache-Control": "no-store"})
 
-    async def download_openclaw_package(request: web.Request) -> web.Response:
+    async def download_plugin_package(request: web.Request) -> web.Response:
         denied = _require_owner(request)
         if denied is not None:
             return denied
+        plugin_id = request.match_info["plugin_id"]
+        host = get_plugin_host(request.app)
+        origin = f"{request.scheme}://{request.host}" if request.host else ""
+        resolved = host.connector_package_artifact(plugin_id, origin=origin)
+        if resolved is None:
+            return web.json_response({"error": "plugin package not found"}, status=404)
+        artifact, payload = resolved
         return web.Response(
-            body=package_fn(),
+            body=payload,
             content_type="application/gzip",
             headers={
-                "Content-Disposition": 'attachment; filename="vauxr-openclaw-9b3b0f5f.tgz"',
+                "Content-Disposition": f'attachment; filename="{artifact.filename}"',
                 "Cache-Control": "no-store",
                 "X-Content-Type-Options": "nosniff",
             },
@@ -327,7 +346,7 @@ def attach_plugin_routes(
         )
 
     app.router.add_get("/api/plugins", boundary(list_plugins))
-    app.router.add_get("/api/plugins/openclaw/package", boundary(download_openclaw_package))
+    app.router.add_get("/api/plugins/{plugin_id}/package", boundary(download_plugin_package))
     app.router.add_patch("/api/plugins/{plugin_id}", boundary(patch_plugin))
     app.router.add_get("/api/plugins/{plugin_id}/settings", boundary(plugin_settings))
     app.router.add_put("/api/plugins/{plugin_id}/settings", boundary(plugin_settings))
