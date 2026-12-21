@@ -251,6 +251,7 @@ function OwnerApp() {
       (pcm: Int16Array) => {
         if (micMutedRef.current || !talkingRef.current || !captureReadyRef.current) return;
         if (socketHandsFree) {
+          if (responseExpected.current && !acceptPlayback.current) return;
           segmenter.current.push(
             pcm,
             () => {

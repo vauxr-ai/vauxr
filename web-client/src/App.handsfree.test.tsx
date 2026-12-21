@@ -50,6 +50,29 @@ async function setup() {
 function chunks(value: number, count: number) {
   act(() => { for (let i = 0; i < count; i++) mocks.pcm!(new Int16Array(1600).fill(value)); });
 }
+it("ignores ambient mic noise while awaiting a Standard WS reply before audio.start", async () => {
+  await setup();
+  await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Action: Wake device" })); });
+  chunks(2000, 2);
+  expect(mocks.ws.sendVoiceStart).toHaveBeenCalledTimes(1);
+  act(() => mocks.control.onReady());
+  chunks(0, 7);
+  expect(mocks.ws.sendJson).toHaveBeenCalledWith({ type: "voice.end" });
+
+  // While awaiting the agent response (before onAudioStart), ambient noise must
+  // not abort the in-flight turn or emit a second voice.start / voice.end.
+  const voiceEndCalls = mocks.ws.sendJson.mock.calls.filter(([m]: any) => m?.type === "voice.end").length;
+  chunks(2000, 3);
+  chunks(0, 7);
+  expect(mocks.ws.sendVoiceStart).toHaveBeenCalledTimes(1);
+  expect(mocks.ws.sendJson.mock.calls.filter(([m]: any) => m?.type === "voice.end")).toHaveLength(voiceEndCalls);
+
+  // Once playback starts, barge-in works again.
+  act(() => { mocks.control.onAudioStart(16000); mocks.control.onAudioFrame(new ArrayBuffer(3200)); });
+  expect(mocks.audio.queuePlayback).toHaveBeenCalledTimes(1);
+  chunks(2000, 2);
+  expect(mocks.ws.sendVoiceStart).toHaveBeenCalledTimes(2);
+});
 it("segments successive turns, closes playback on barge-in and suppresses stale response PCM", async () => {
   await setup();
   await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Action: Wake device" })); });
