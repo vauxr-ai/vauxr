@@ -21,8 +21,8 @@ from pipecat.transcriptions.language import Language
 from pipecat.utils.time import time_now_iso8601
 
 from vauxr.speech.store import Selection, resolve
-from vauxr.speech.wyoming_stt import transcribe
-from vauxr.speech.wyoming_tts import synthesize
+from vauxr.speech.stt import transcribe
+from vauxr.speech.tts import synthesize
 
 
 class WyomingSTTService(SegmentedSTTService):

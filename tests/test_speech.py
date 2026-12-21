@@ -212,8 +212,9 @@ async def test_cold_realtime_fallback_uses_wake_snapshot(store, monkeypatch):
 
 @pytest.mark.parametrize("generic", [False, True])
 async def test_wyoming_adapter_wire_voice_and_readiness(store, generic):
-    from vauxr.speech.wyoming_stt import WyomingEvent, encode_event, parse_wyoming_events, transcribe
-    from vauxr.speech.wyoming_tts import synthesize
+    from vauxr.plugins.speech.wyoming_protocol import WyomingEvent, encode_event, parse_wyoming_events
+    from vauxr.speech.stt import transcribe
+    from vauxr.speech.tts import synthesize
 
     requests = []
 
@@ -281,7 +282,7 @@ async def test_wyoming_adapter_wire_voice_and_readiness(store, generic):
 
 
 async def test_cold_realtime_seed_preserves_complete_selection(store, monkeypatch):
-    import vauxr.speech.wyoming_stt as wyoming_stt
+    import vauxr.speech.stt as speech_stt
     from vauxr.realtime.session import RealtimeSession
 
     session = RealtimeSession("a", None)
@@ -295,7 +296,7 @@ async def test_cold_realtime_seed_preserves_complete_selection(store, monkeypatc
         store.update({"tts_backend": "kokoro"})
         return "hello"
 
-    monkeypatch.setattr(wyoming_stt, "transcribe", stt)
+    monkeypatch.setattr(speech_stt, "transcribe", stt)
     await session.seed_buffered_turn(b"\0\0", before)
     assert session._speech_selection == before
     session._seed_user_text.assert_awaited_once_with("hello")

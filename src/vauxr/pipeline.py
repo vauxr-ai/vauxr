@@ -23,8 +23,8 @@ from vauxr.protocol import encode_text_message
 from vauxr.segment_queue import SegmentQueue
 from vauxr.speech.store import Selection, resolve
 from vauxr.utils import make_binary_frame
-from vauxr.speech.wyoming_stt import transcribe
-from vauxr.speech.wyoming_tts import synthesize
+from vauxr.speech.stt import transcribe
+from vauxr.speech.tts import synthesize
 
 if TYPE_CHECKING:
 

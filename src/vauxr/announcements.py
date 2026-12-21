@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING, Any
 import vauxr.devices.registry as registry
 from vauxr.protocol import encode_text_message
 from vauxr.speech.store import resolve
-from vauxr.speech.wyoming_tts import synthesize
+from vauxr.speech.tts import synthesize
 from vauxr.utils import make_binary_frame
 
 if TYPE_CHECKING:

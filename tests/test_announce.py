@@ -17,7 +17,7 @@ import vauxr.announcements as announcements
 import vauxr.buttons as buttons
 import vauxr.config as cfg_mod
 import vauxr.devices.registry as registry
-import vauxr.speech.wyoming_tts as wyoming_tts
+import vauxr.speech.tts as speech_tts
 from tests.auth_helpers import create_agent, owner_headers
 from vauxr.server import APP_STATE, make_app
 
@@ -55,7 +55,7 @@ def _isolated(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
         for _ in range(3):
             yield b"\x00\x01" * 50
 
-    monkeypatch.setattr(wyoming_tts, "synthesize", fake_synth)
+    monkeypatch.setattr(speech_tts, "synthesize", fake_synth)
     monkeypatch.setattr(announcements, "synthesize", fake_synth)
     monkeypatch.setattr(announcements, "_ANNOUNCEMENT_DRAIN_MARGIN", 0)
     monkeypatch.setattr(announcements, "_ANNOUNCEMENT_CHECK", .005)

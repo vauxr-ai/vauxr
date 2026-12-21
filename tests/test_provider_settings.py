@@ -270,7 +270,7 @@ async def test_wyoming_describe_returns_suggestions_without_saving(settings_clie
 
     from vauxr.settings.http import discover_speech
     from vauxr.speech.store import get_store
-    from vauxr.speech.wyoming_protocol import WyomingEvent, encode_event
+    from vauxr.plugins.speech.wyoming_protocol import WyomingEvent, encode_event
 
     async def peer(reader, writer):
         await reader.readline()

@@ -30,7 +30,7 @@ from vauxr.plugins.sdk import (
 from vauxr.plugins.speech import OpenAIPluginAdapter, WyomingPluginAdapter
 from vauxr.speech import catalog, store as speech_store
 from vauxr.speech.models import Backend
-from vauxr.speech.wyoming_protocol import WyomingEvent, encode_event, parse_wyoming_events
+from vauxr.plugins.speech.wyoming_protocol import WyomingEvent, encode_event, parse_wyoming_events
 from vauxr.web.server import make_http_app
 
 

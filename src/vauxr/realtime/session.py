@@ -679,7 +679,7 @@ class RealtimeSession:
             return
 
         try:
-            from vauxr.speech.wyoming_stt import transcribe
+            from vauxr.speech.stt import transcribe
 
             self._speech_selection = selection or resolve(self.device_id)
             text = await transcribe([pcm], backend=self._speech_selection.stt, device_id=self.device_id)

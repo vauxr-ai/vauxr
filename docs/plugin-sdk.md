@@ -243,7 +243,7 @@ class PluginInstanceConfig:
 ### 4.2 `STTAdapter`
 
 Grounded in:
-- `src/vauxr/speech/wyoming_stt.py`: `transcribe(chunks, sample_rate=16000, timeout=30.0, *, backend=..., device_id=...) -> str`
+- `src/vauxr/speech/stt.py`: `transcribe(chunks, sample_rate=16000, timeout=30.0, *, backend=..., device_id=...) -> str`
 - `src/vauxr/realtime/wyoming.py`: `WyomingSTTService(SegmentedSTTService)` with `selection`, `device_id`, and `admit_segment`
 - `src/vauxr/speech/store.py`: `readiness(backend)`
 
@@ -297,7 +297,7 @@ class STTAdapter(Protocol):
 ### 4.3 `TTSAdapter`
 
 Grounded in:
-- `src/vauxr/speech/wyoming_tts.py`: `synthesize(text, *, selection=..., device_id=..., target_rate=..., abort_event=..., on_sample_rate=...) -> AsyncIterator[bytes]`
+- `src/vauxr/speech/tts.py`: `synthesize(text, *, selection=..., device_id=..., target_rate=..., abort_event=..., on_sample_rate=...) -> AsyncIterator[bytes]`
 - `src/vauxr/plugins/speech/openai_client.py`: `synthesize(...)`, `readiness(backend)`, `VOICES`
 - `src/vauxr/realtime/wyoming.py`: `WyomingTTSService(TTSService)`
 - `src/vauxr/pipeline.py` (`0x02` reply frames), `src/vauxr/announcements.py` and `src/vauxr/agents/announce_handler.py` (`0x03` proactive push frames)
@@ -328,7 +328,7 @@ class TTSAdapter(Protocol):
         - Invoke on_sample_rate(effective_rate) once before or with the first chunk.
         - If target_rate is provided and differs from the provider's native rate,
           resample to target_rate (adapters may reuse the core Butterworth LPF
-          resampler from vauxr.speech.wyoming_tts).
+          resampler from vauxr.speech.tts).
         - Stop yielding promptly when abort_event is set.
         """
         ...

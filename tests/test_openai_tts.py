@@ -13,7 +13,7 @@ import vauxr.speech.store as speech
 from vauxr import config
 from vauxr.speech.catalog import load_backends, validate_backend
 from vauxr.speech.store import Backend, SpeechStore
-from vauxr.speech.wyoming_tts import synthesize
+from vauxr.speech.tts import synthesize
 
 PCM = struct.pack("<2400h", *([1000, -1000] * 1200))  # 100 ms at 24 kHz
 
@@ -145,7 +145,7 @@ def test_catalog_offers_openai_as_option_with_piper_default(tmp_path, monkeypatc
 
 
 async def test_openai_stt_and_dynamic_tts_sample_rate(monkeypatch):
-    from vauxr.speech.wyoming_stt import transcribe
+    from vauxr.speech.stt import transcribe
 
     captured: dict[str, object] = {}
 

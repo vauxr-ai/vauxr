@@ -1,23 +1,17 @@
-"""Wyoming TTS client.
+"""Provider-agnostic core TTS dispatcher and shared PCM resampler.
 
-Port of `src/wyoming-tts.ts`. Streams synthesized PCM back as it arrives,
-optionally resampling to a device-specific output rate via cascaded biquad
-LPF + linear interpolation.
+Routes synthesis requests through PluginHost / TTSAdapter implementations
+without coupling core speech to any specific wire protocol.
 """
 
 from __future__ import annotations
 
 import asyncio
-import logging
 import math
 import struct
 from collections.abc import AsyncIterator, Callable
 
 from vauxr.speech.store import Selection, resolve
-from vauxr.speech.catalog import synthesis_event
-from vauxr.speech.wyoming_protocol import WyomingError, encode_event, parse_wyoming_events
-
-log = logging.getLogger("vauxr.wyoming_tts")
 
 
 def _make_biquad_lpf(cutoff_hz: float, sample_rate: float, q: float) -> Callable[[float], float]:
@@ -48,8 +42,7 @@ def _make_biquad_lpf(cutoff_hz: float, sample_rate: float, q: float) -> Callable
 def _make_resampler(from_rate: int, to_rate: int) -> Callable[[bytes], bytes]:
     """Stateful resampler: 4th-order Butterworth LPF + linear interpolation.
 
-    Cutoff must be below BOTH rates' Nyquist limits (see wyoming-tts.ts
-    comment in `createResampler` for the bug this avoids).
+    Cutoff must be below BOTH rates' Nyquist limits to avoid aliasing.
     """
     cutoff = min(from_rate, to_rate) / 2 * 0.9
     lpf1 = _make_biquad_lpf(cutoff, from_rate, 0.54119610)
@@ -81,10 +74,6 @@ def _make_resampler(from_rate: int, to_rate: int) -> Callable[[bytes], bytes]:
         return bytes(out)
 
     return resample
-
-
-class _Aborted(Exception):
-    """Internal signal used to bail out of synthesize() on abort."""
 
 
 async def synthesize(
@@ -134,78 +123,3 @@ async def synthesize(
         yield chunk
     if had_audio and not (abort_event and abort_event.is_set()):
         record(device_id, "tts_syntheses")
-
-
-async def synthesize_wyoming(
-    text: str,
-    *,
-    selection: Selection,
-    device_id: str | None = None,
-    target_rate: int | None = None,
-    abort_event: asyncio.Event | None = None,
-    on_sample_rate: Callable[[int], None] | None = None,
-) -> AsyncIterator[bytes]:
-    """Stream synthesized PCM from a Wyoming TCP TTS service."""
-    from vauxr.devices.metrics import record
-
-    had_audio = False
-    host, port = selection.tts.host, selection.tts.port
-
-    reader, writer = await asyncio.wait_for(asyncio.open_connection(host, port), timeout=30)
-
-    try:
-        writer.write(encode_event(synthesis_event(text, selection)))
-        await writer.drain()
-
-        buf = b""
-        source_rate = 0
-        resample: Callable[[bytes], bytes] | None = None
-        sample_rate_fired = False
-
-        while True:
-            if abort_event is not None and abort_event.is_set():
-                raise _Aborted()
-
-            data = await asyncio.wait_for(reader.read(8192), timeout=30)
-            if not data:
-                raise WyomingError("TTS connection closed before audio-stop")
-            buf += data
-            events, buf = parse_wyoming_events(buf)
-
-            stop = False
-            for ev in events:
-                if ev.type == "error":
-                    raise WyomingError("TTS provider returned a Wyoming error")
-                if ev.type == "audio-start" and isinstance(ev.data.get("rate"), (int, float)):
-                    source_rate = int(ev.data["rate"])
-                elif ev.type == "audio-chunk":
-                    if source_rate == 0 and isinstance(ev.data.get("rate"), (int, float)):
-                        source_rate = int(ev.data["rate"])
-                    if ev.payload:
-                        had_audio = True
-                        # Fire on_sample_rate once, on first chunk we can ship.
-                        if not sample_rate_fired and on_sample_rate is not None and source_rate:
-                            effective = target_rate if (target_rate and target_rate != source_rate) else source_rate
-                            on_sample_rate(effective)
-                            sample_rate_fired = True
-                        if target_rate and source_rate and source_rate != target_rate:
-                            if resample is None:
-                                resample = _make_resampler(source_rate, target_rate)
-                            yield resample(ev.payload)
-                        else:
-                            yield ev.payload
-                elif ev.type == "audio-stop":
-                    stop = True
-
-            if stop:
-                if had_audio and not (abort_event and abort_event.is_set()):
-                    record(device_id, "tts_syntheses")
-                break
-    except _Aborted:
-        return
-    finally:
-        writer.close()
-        try:
-            await writer.wait_closed()
-        except (ConnectionResetError, BrokenPipeError):
-            pass

@@ -292,7 +292,7 @@ async def synthesize(
     url_override: str | None = None,
     api_key_override: str | None = None,
 ) -> AsyncIterator[bytes]:
-    from vauxr.speech.wyoming_tts import _make_resampler
+    from vauxr.speech.tts import _make_resampler
 
     backend = selection.tts
     body = {

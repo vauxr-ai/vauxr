@@ -18,7 +18,7 @@ from vauxr.auth.service import get_store as auth_store
 from vauxr.config_files import unique_object
 from vauxr.devices import registry
 from vauxr.speech.store import VoiceConflict, get_store
-from vauxr.speech.wyoming_tts import synthesize
+from vauxr.speech.tts import synthesize
 
 SENTENCE = "Hello! This is a preview of my voice."
 

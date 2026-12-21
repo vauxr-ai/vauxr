@@ -14,8 +14,7 @@ from typing import TYPE_CHECKING, Any
 from vauxr.config_files import invalid, read_json
 from vauxr.plugins.host import PluginHost, get_default_host
 from vauxr.plugins.sdk import CapabilityKind
-from vauxr.speech.models import Backend, Selection
-from vauxr.speech.wyoming_protocol import WyomingEvent
+from vauxr.speech.models import Backend
 
 if TYPE_CHECKING:
     from vauxr.config import Config
@@ -179,7 +178,3 @@ def load_backends(cfg: Config, *, host: PluginHost | None = None) -> tuple[Backe
     if not isinstance(data, dict):
         raise invalid(path, "$", "expected an object")
     return parse_backends(data.get("providers"), path, host=host, allow_disabled=True)
-
-
-def synthesis_event(text: str, selection: Selection) -> WyomingEvent:
-    return WyomingEvent("synthesize", {"text": text, "voice": {"name": selection.voice_id}})
