@@ -8,12 +8,12 @@ import json
 import pytest
 
 import vauxr.config as cfg_mod
-from vauxr.speech.wyoming_stt import (
+from vauxr.plugins.speech.wyoming.protocol import (
     WyomingEvent,
     encode_event,
     parse_wyoming_events,
-    transcribe,
 )
+from vauxr.speech.stt import transcribe
 
 
 @pytest.fixture(autouse=True)

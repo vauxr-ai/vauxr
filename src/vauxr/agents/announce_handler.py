@@ -12,7 +12,7 @@ from vauxr.auth.service import current
 from vauxr.devices import registry
 from vauxr.pipeline import strip_follow_up_tag
 from vauxr.speech.store import get_store, resolve
-from vauxr.speech.wyoming_tts import synthesize
+from vauxr.speech.tts import synthesize
 from vauxr.utils import make_binary_frame
 
 log = logging.getLogger(__name__)

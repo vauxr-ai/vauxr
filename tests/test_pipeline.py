@@ -15,8 +15,8 @@ import vauxr.agents.registry as agent_registry
 import vauxr.config as cfg_mod
 import vauxr.devices.registry as dev_reg
 import vauxr.pipeline as pipeline
-import vauxr.speech.wyoming_stt as wyoming_stt
-import vauxr.speech.wyoming_tts as wyoming_tts
+import vauxr.speech.stt as speech_stt
+import vauxr.speech.tts as speech_tts
 from vauxr.agents.server import AgentServer
 from vauxr.pipeline import resolve_follow_up, run_text_turn, run_voice_turn
 from vauxr.server import _VoiceTurnOutput
@@ -113,7 +113,7 @@ def _patch_stt(monkeypatch: pytest.MonkeyPatch, result: str | Exception):
             raise result
         return result
 
-    monkeypatch.setattr(wyoming_stt, "transcribe", fake)
+    monkeypatch.setattr(speech_stt, "transcribe", fake)
     monkeypatch.setattr(pipeline, "transcribe", fake)
 
 
@@ -123,7 +123,7 @@ def _patch_tts(monkeypatch: pytest.MonkeyPatch, calls: list[str] | None = None):
             calls.append(text)
         yield b"fake-audio"
 
-    monkeypatch.setattr(wyoming_tts, "synthesize", fake)
+    monkeypatch.setattr(speech_tts, "synthesize", fake)
     monkeypatch.setattr(pipeline, "synthesize", fake)
 
 

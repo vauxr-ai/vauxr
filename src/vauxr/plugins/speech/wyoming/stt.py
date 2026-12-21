@@ -1,40 +1,31 @@
-"""Wyoming STT client.
-
-Port of `src/wyoming-stt.ts`. Connects via TCP, sends `audio-start` /
-`audio-chunk` / `audio-stop`, returns the first `transcript.text`.
-
-The Wyoming protocol multiplexes JSON event headers and optional binary
-payloads over a stream. Each event is a newline-delimited JSON header,
-optionally followed by `data_length` bytes of separate JSON data and
-`payload_length` bytes of raw binary.
-"""
+"""Wyoming TCP STT wire client."""
 
 from __future__ import annotations
 
 import asyncio
 import logging
+from collections.abc import Sequence
 
-from vauxr.speech.store import Backend, resolve
-from vauxr.speech.wyoming_protocol import (
+from vauxr.plugins.speech.wyoming.protocol import (
     WyomingError,
     WyomingEvent,
     encode_event,
     parse_wyoming_events,
 )
+from vauxr.speech.models import Backend
 
-log = logging.getLogger("vauxr.wyoming_stt")
+log = logging.getLogger("vauxr.wyoming.stt")
 
 
-async def transcribe(
-    chunks: list[bytes],
+async def transcribe_wyoming(
+    chunks: Sequence[bytes],
     sample_rate: int = 16000,
     timeout: float = 30.0,
     *,
-    backend: Backend | None = None,
+    backend: Backend,
     device_id: str | None = None,
 ) -> str:
-    """Send audio chunks to the selected Wyoming STT service, return the first transcript text."""
-    backend = backend or resolve().stt
+    """Send audio chunks to a Wyoming TCP STT service, return the first transcript text."""
     host, port = backend.host, backend.port
 
     reader, writer = await asyncio.wait_for(asyncio.open_connection(host, port), timeout=timeout)
@@ -79,6 +70,7 @@ async def transcribe(
         text = await asyncio.wait_for(_read_transcript(), timeout=timeout)
         if text.strip():
             from vauxr.devices.metrics import record
+
             record(device_id, "stt_transcriptions")
         return text
     finally:

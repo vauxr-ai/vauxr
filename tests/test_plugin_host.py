@@ -50,7 +50,8 @@ class FakeDist:
 class FakeEntryPoint:
     name: str
     loader: Callable[[], Any]
-    dist: FakeDist
+    dist: FakeDist | None
+    value: str = ""
 
     def load(self) -> Any:
         return self.loader()
@@ -679,3 +680,58 @@ async def test_two_tier_settings_and_mode_0600_secret_masking(tmp_path: Path):
     assert host.context_for("multi-agent").get_settings().secrets["api_key"] == "shared-secret-value"
 
     await host.stop()
+
+
+async def test_entry_point_provenance_derives_bundled_vs_third_party(tmp_path: Path):
+    def _descriptor(plugin_id: str) -> PluginDescriptor:
+        return PluginDescriptor(
+            manifest=PluginManifest(
+                id=plugin_id,
+                name=f"Plugin {plugin_id}",
+                version="1.0.0",
+                capabilities=frozenset({"stt"}),
+                min_vauxr_version="2026.1.0",
+            ),
+            factory=lambda cfg, h: StubSTT(),
+        )
+
+    # 1. dist.name == "vauxr" (case/whitespace normalized) -> bundled & enabled by default,
+    #    even for an arbitrary plugin ID not listed anywhere in core.
+    bundled_ep = FakeEntryPoint(
+        name="custom-bundled",
+        loader=lambda: (lambda: _descriptor("custom-bundled")),
+        dist=FakeDist(" Vauxr "),
+        value="vauxr.plugins.speech.custom_bundled:plugin",
+    )
+    # 2. Third-party dist pointing ep.value at internal vauxr.plugins.* cannot spoof bundled status.
+    spoof_ep = FakeEntryPoint(
+        name="spoof-bundled",
+        loader=lambda: (lambda: _descriptor("spoof-bundled")),
+        dist=FakeDist("vauxr-plugin-custom"),
+        value="vauxr.plugins.speech.wyoming:plugin",
+    )
+    # 3. Missing dist (ep.dist is None) fails safe to third_party & disabled by default.
+    no_dist_ep = FakeEntryPoint(
+        name="missing-dist",
+        loader=lambda: (lambda: _descriptor("missing-dist")),
+        dist=None,
+        value="vauxr.plugins.speech.openai:plugin",
+    )
+
+    host = PluginHost(
+        tmp_path,
+        vauxr_version="2026.12.16",
+        entry_points_loader=lambda: [bundled_ep, spoof_ep, no_dist_ep],
+    )
+    await host.start()
+    try:
+        assert host.plugins["custom-bundled"].origin == "bundled"
+        assert host.plugins["custom-bundled"].state == "enabled"
+
+        assert host.plugins["spoof-bundled"].origin == "third_party"
+        assert host.plugins["spoof-bundled"].state == "disabled"
+
+        assert host.plugins["missing-dist"].origin == "third_party"
+        assert host.plugins["missing-dist"].state == "disabled"
+    finally:
+        await host.stop()

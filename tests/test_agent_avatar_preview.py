@@ -20,7 +20,7 @@ from vauxr.auth.service import get_store as auth_store
 from vauxr.devices import registry
 from vauxr.speech.models import Backend
 from vauxr.speech.store import get_store
-from vauxr.speech.wyoming_protocol import WyomingEvent, encode_event
+from vauxr.plugins.speech.wyoming.protocol import WyomingEvent, encode_event
 
 client = test_agent_rename.client
 

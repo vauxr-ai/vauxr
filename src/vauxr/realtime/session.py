@@ -168,7 +168,7 @@ class RealtimeSession:
         self._interrupted_media: set[asyncio.Event] = set()
         self._listen_timer: asyncio.Task | None = None
         self._bot_stop_credits = 0
-        # Bot-speaking bookkeeping. Wyoming TTS speaks one sentence per run_tts,
+        # Bot-speaking bookkeeping. Segmented TTS speaks one sentence per run_tts,
         # so a single reply produces several BotStarted/BotStoppedSpeaking pairs.
         self._bot_speaking = 0
         self._drain_timer: asyncio.Task | None = None
@@ -262,7 +262,7 @@ class RealtimeSession:
             SuppressibleVADUserTurnStartStrategy,
             VADStopUserTurnStopStrategy,
         )
-        from vauxr.realtime.wyoming import WyomingSTTService, WyomingTTSService
+        from vauxr.realtime.speech import SpeechSTTService, SpeechTTSService
 
         self._connection = connection
         if get_config().realtime.esp32_mode:
@@ -280,7 +280,20 @@ class RealtimeSession:
         from vauxr.realtime.output_buffer import OutputJitterBuffer
 
         output_buffer = OutputJitterBuffer(smooth_onset=True)
-        stt = WyomingSTTService(
+        from vauxr.plugins.host import get_default_host
+
+        plugin_host = get_default_host()
+        stt_adapter = next(iter(plugin_host.stt_registry.values()), None)
+        stt_factory = getattr(stt_adapter, "create_pipecat_stt", None) if stt_adapter else None
+        stt = (
+            stt_factory(
+                selection=self._require_speech_selection,
+                device_id=self.device_id,
+                admit_segment=self._begin_speech_segment,
+            )
+            if callable(stt_factory)
+            else None
+        ) or SpeechSTTService(
             device_id=self.device_id, selection=self._require_speech_selection,
             admit_segment=self._begin_speech_segment,
         )
@@ -288,12 +301,21 @@ class RealtimeSession:
         # on sentence boundaries; otherwise TOKEN mode and the upstream
         # IdleSegmenter (in AgentLLMService) owns segmentation.
         seg = get_segmentation(self.device_id)
-        tts = WyomingTTSService(
+        agg_mode = TextAggregationMode.SENTENCE if seg.sentence else TextAggregationMode.TOKEN
+        tts_adapter = next(iter(plugin_host.tts_registry.values()), None)
+        tts_factory = getattr(tts_adapter, "create_pipecat_tts", None) if tts_adapter else None
+        tts = (
+            tts_factory(
+                selection=self._require_speech_selection,
+                device_id=self.device_id,
+                text_aggregation_mode=agg_mode,
+            )
+            if callable(tts_factory)
+            else None
+        ) or SpeechTTSService(
             device_id=self.device_id,
             selection=self._require_speech_selection,
-            text_aggregation_mode=(
-                TextAggregationMode.SENTENCE if seg.sentence else TextAggregationMode.TOKEN
-            )
+            text_aggregation_mode=agg_mode,
         )
         llm = AgentLLMService(
             device_id=self.device_id,
@@ -343,7 +365,7 @@ class RealtimeSession:
             context,
             user_params=LLMUserAggregatorParams(
                 user_turn_strategies=UserTurnStrategies(
-                    # Wyoming only returns text after the segment ends, so a
+                    # Segmented STT only returns text after the segment ends, so a
                     # word-count gate would not interrupt until after STT.
                     start=[SuppressibleVADUserTurnStartStrategy(is_suppressed=self._turns_suppressed)],
                     stop=[VADStopUserTurnStopStrategy()],
@@ -487,7 +509,7 @@ class RealtimeSession:
                     text = frame.text.strip()
                     log.info("realtime[%s]: transcript %r", session.device_id, text)
                     # A pause or empty-turn timeout can retire the turn while
-                    # Wyoming is still working. Do not route a late transcript.
+                    # STT is still working. Do not route a late transcript.
                     if not session._turn_active:
                         log.info(
                             "realtime[%s]: dropping orphaned transcript "
@@ -657,7 +679,7 @@ class RealtimeSession:
             return
 
         try:
-            from vauxr.speech.wyoming_stt import transcribe
+            from vauxr.speech.stt import transcribe
 
             self._speech_selection = selection or resolve(self.device_id)
             text = await transcribe([pcm], backend=self._speech_selection.stt, device_id=self.device_id)
@@ -883,7 +905,7 @@ class RealtimeSession:
         A reply is considered "in progress" while any bot-speaking frame is
         active *or* the post-reply drain timer is pending — the latter keeps the
         stricter barge-in profile latched across the brief inter-sentence gaps
-        that Wyoming TTS produces (one BotStarted/Stopped pair per sentence), so
+        that segmented TTS produces (one BotStarted/Stopped pair per sentence), so
         we don't thrash set_params() back to the snappy profile mid-reply and let
         echo slip through. Restored to the idle profile once the reply drains.
 

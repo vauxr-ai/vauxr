@@ -27,7 +27,7 @@ import vauxr.realtime.session as realtime_session
 from vauxr.realtime.llm import AgentLLMService
 from vauxr.realtime.session import RealtimeSession
 from vauxr.realtime.transport import use_websocket_control
-from vauxr.realtime.wyoming import WyomingSTTService, WyomingTTSService
+from vauxr.realtime.speech import SpeechSTTService, SpeechTTSService
 
 
 @pytest.fixture(autouse=True)
@@ -65,8 +65,8 @@ async def test_service_store_settings_are_complete(
     config.reset_config()
     try:
         services = [
-            WyomingSTTService(),
-            WyomingTTSService(),
+            SpeechSTTService(),
+            SpeechTTSService(),
             AgentLLMService(device_id="test", agent_server=SimpleNamespace()),
         ]
         for service in services:

@@ -12,7 +12,7 @@ from aiohttp import web
 
 import vauxr.agents.registry as agent_registry
 from vauxr.config import get_config
-from vauxr.plugins.host import PluginHost, PluginRecord
+from vauxr.plugins.host import PluginHost, PluginRecord, set_active_host
 from vauxr.plugins.sdk import AgentAdapter, PluginConflictError, PluginError
 from vauxr.settings.providers import ID, ProviderStore
 from vauxr.web.owner import session_principal
@@ -162,8 +162,21 @@ def attach_plugin_routes(
     """Register owner-authenticated plugin catalog, lifecycle, and settings endpoints."""
     if PLUGIN_HOST not in app:
         host = PluginHost(data_dir=Path(get_config().data_dir))
-        host.discover()
+        host.start_sync_bundled()
         app[PLUGIN_HOST] = host
+
+        async def _start_default_host(current_app: web.Application) -> None:
+            h = current_app[PLUGIN_HOST]
+            await h.start()
+            set_active_host(h)
+
+        async def _stop_default_host(current_app: web.Application) -> None:
+            h = current_app[PLUGIN_HOST]
+            await h.stop()
+            set_active_host(None)
+
+        app.on_startup.append(_start_default_host)
+        app.on_cleanup.append(_stop_default_host)
 
     def _require_owner(request: web.Request) -> web.Response | None:
         if session_principal(request) is None:

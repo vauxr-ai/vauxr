@@ -1,4 +1,4 @@
-"""Shared Wyoming event framing and provider-neutral protocol errors."""
+"""Wyoming event framing and protocol errors."""
 
 from __future__ import annotations
 
@@ -8,7 +8,7 @@ from typing import Any
 
 
 class WyomingError(RuntimeError):
-    """The configured speech service rejected or failed a protocol request."""
+    """The configured Wyoming speech service rejected or failed a protocol request."""
 
 
 @dataclass

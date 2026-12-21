@@ -14,7 +14,7 @@ import vauxr.speech.store as speech
 from vauxr.auth.policy import Role
 from vauxr.speech.store import Backend, SpeechStore
 from tests.auth_helpers import seed
-from vauxr.speech.wyoming_protocol import WyomingError, WyomingEvent, encode_event, parse_wyoming_events
+from vauxr.plugins.speech.wyoming.protocol import WyomingError, WyomingEvent, encode_event, parse_wyoming_events
 
 
 @pytest.fixture
@@ -48,8 +48,8 @@ def test_neutral_initial_defaults_and_persisted_kind_validation(neutral_store):
 
 @pytest.mark.parametrize("kind", ["stt", "tts"])
 async def test_wyoming_error_is_shared_and_does_not_wait_for_disconnect(neutral_store, kind):
-    from vauxr.speech.wyoming_stt import transcribe
-    from vauxr.speech.wyoming_tts import synthesize
+    from vauxr.speech.stt import transcribe
+    from vauxr.speech.tts import synthesize
 
     async def handler(reader, writer):
         try:
@@ -157,8 +157,8 @@ async def test_realtime_seed_and_segment_adapters_share_neutral_snapshot(neutral
     pytest.importorskip("pipecat")
     from pipecat.frames.frames import Frame, TranscriptionFrame
 
-    import vauxr.realtime.wyoming as realtime_wyoming
-    import vauxr.speech.wyoming_stt as wyoming_stt
+    import vauxr.realtime.speech as realtime_speech
+    import vauxr.speech.stt as speech_stt
     from vauxr.realtime.session import RealtimeSession
 
     session = RealtimeSession("device", None)
@@ -179,13 +179,13 @@ async def test_realtime_seed_and_segment_adapters_share_neutral_snapshot(neutral
         async for _ in iterator:
             yield Frame()
 
-    monkeypatch.setattr(wyoming_stt, "transcribe", transcribe)
-    monkeypatch.setattr(realtime_wyoming, "transcribe", transcribe)
-    monkeypatch.setattr(realtime_wyoming, "synthesize", synthesize)
+    monkeypatch.setattr(speech_stt, "transcribe", transcribe)
+    monkeypatch.setattr(realtime_speech, "transcribe", transcribe)
+    monkeypatch.setattr(realtime_speech, "synthesize", synthesize)
     await session.seed_buffered_turn(b"\0\0", expected)
     selected = lambda: session._speech_selection or speech.resolve("device")
-    stt = realtime_wyoming.WyomingSTTService(selection=selected, sample_rate=16000)
-    tts = realtime_wyoming.WyomingTTSService(selection=selected)
+    stt = realtime_speech.SpeechSTTService(selection=selected, sample_rate=16000)
+    tts = realtime_speech.SpeechTTSService(selection=selected)
     monkeypatch.setattr(tts, "_stream_audio_frames_from_iterator", frames)
     await tts.on_turn_context_created("reply")
     neutral_store.update({"tts_backend": "speaker-a"}, "device")

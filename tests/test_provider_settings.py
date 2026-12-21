@@ -132,7 +132,7 @@ async def test_owner_csrf_masking_and_real_tts_resolution(settings_client, caplo
         headers=headers,
     )
     assert response.status == 200
-    from vauxr.speech.openai import _headers
+    from vauxr.plugins.speech.openai.client import _headers
     from vauxr.speech.store import get_store
 
     assert _headers(get_store().backends["openai-tts"])["Authorization"] == "Bearer hidden"
@@ -270,7 +270,7 @@ async def test_wyoming_describe_returns_suggestions_without_saving(settings_clie
 
     from vauxr.settings.http import discover_speech
     from vauxr.speech.store import get_store
-    from vauxr.speech.wyoming_protocol import WyomingEvent, encode_event
+    from vauxr.plugins.speech.wyoming.protocol import WyomingEvent, encode_event
 
     async def peer(reader, writer):
         await reader.readline()
@@ -290,3 +290,181 @@ async def test_wyoming_describe_returns_suggestions_without_saving(settings_clie
         result = await discover_speech("piper")
         assert result["voices"] == ["discovered-voice"]
         assert get_store().path.read_bytes() == original
+
+
+async def test_openai_custom_endpoint_profile_binding_and_hush_discovery(settings_client, monkeypatch):
+    from vauxr.plugins.speech.openai.client import _headers
+    from vauxr.settings.http import discover_speech
+    from vauxr.speech.store import get_store
+
+    monkeypatch.setenv("OPENAI_API_KEY", "secret-openai-env-key")
+    client = settings_client
+    headers = owner_headers(client)
+
+    async def hush_models(request):
+        if request.headers.get("Authorization") != "Bearer hush-secret-token":
+            return web.json_response({"error": "unauthorized"}, status=401)
+        return web.json_response(
+            {
+                "object": "list",
+                "data": [
+                    {
+                        "id": "kokoro-82m",
+                        "object": "model",
+                        "kind": "tts",
+                        "sample_rate": 24000,
+                        "voices": ["af_heart", "af_bella"],
+                        "voice_aliases": {"alloy": "af_heart", "nova": "af_bella"},
+                    },
+                    {
+                        "id": "whisper-large-v3-turbo",
+                        "object": "model",
+                        "kind": "stt",
+                        "sample_rate": 16000,
+                        "voices": [],
+                        "voice_aliases": {},
+                    },
+                ],
+            }
+        )
+
+    upstream_app = web.Application()
+    upstream_app.router.add_get("/v1/models", hush_models)
+    async with TestServer(upstream_app) as hush:
+        endpoint = f"http://127.0.0.1:{hush.port}"
+
+        # Reject environment auth on custom OpenAI endpoint (protects OPENAI_API_KEY)
+        bad_profile = {
+            "name": "Bad Hush",
+            "provider": "openai",
+            "endpoint": endpoint,
+            "model": "kokoro-82m",
+            "auth": "environment",
+        }
+        assert (
+            await client.put("/api/settings/providers/profiles/hush", json=bad_profile, headers=headers)
+        ).status == 400
+
+        # Save valid inline openai profile for custom endpoint
+        hush_profile = {
+            "name": "Vauxr Hush",
+            "provider": "openai",
+            "endpoint": endpoint,
+            "model": "kokoro-82m",
+            "auth": "inline",
+            "credential": "hush-secret-token",
+        }
+        r_prof = await client.put("/api/settings/providers/profiles/hush", json=hush_profile, headers=headers)
+        assert r_prof.status == 200
+        assert "hush-secret-token" not in await r_prof.text()
+
+        # Create hush-stt and hush-tts deployments using the single openai adapter
+        hush_stt = {
+            "id": "hush-stt",
+            "kind": "stt",
+            "adapter": "openai",
+            "model": "whisper-large-v3-turbo",
+            "host": "127.0.0.1",
+            "port": hush.port,
+            "voices": [],
+        }
+        hush_tts = {
+            "id": "hush-tts",
+            "kind": "tts",
+            "adapter": "openai",
+            "model": "kokoro-82m",
+            "host": "127.0.0.1",
+            "port": hush.port,
+            "voices": ["af_heart", "nova"],
+        }
+        assert (await client.put("/api/settings/speech/hush-stt", json=hush_stt, headers=headers)).status == 200
+        assert (await client.put("/api/settings/speech/hush-tts", json=hush_tts, headers=headers)).status == 200
+
+        # Bind Hush profile to both hush-stt and hush-tts
+        for bid in ("hush-stt", "hush-tts"):
+            assert (
+                await client.put(
+                    "/api/settings/providers/speech-auth",
+                    json={"backend_id": bid, "profile_id": "hush"},
+                    headers=headers,
+                )
+            ).status == 200
+            assert _headers(get_store().backends[bid])["Authorization"] == "Bearer hush-secret-token"
+
+        # Discover models & voices filtered by kind from /v1/models
+        stt_disc = await discover_speech("hush-stt")
+        assert stt_disc == {"models": ["whisper-large-v3-turbo"], "voices": [], "source": "openai-models"}
+
+        tts_disc = await discover_speech("hush-tts")
+        assert tts_disc == {
+            "models": ["kokoro-82m"],
+            "voices": ["af_bella", "af_heart", "alloy", "nova"],
+            "source": "openai-models",
+        }
+
+
+def test_dynamic_provider_spec_registration_and_no_core_provider_hardcoding(tmp_path, monkeypatch):
+    from pathlib import Path
+    import vauxr.settings.providers as providers_mod
+    from vauxr.settings.providers import ProviderSpec, register_provider_spec
+
+    monkeypatch.setattr(providers_mod, "_registered_specs", dict(providers_mod._registered_specs))
+    register_provider_spec(
+        ProviderSpec(
+            id="acme",
+            allowed_auth=frozenset({"none", "environment", "inline"}),
+            env_var="ACME_TEST_API_KEY",
+            default_endpoint="https://api.acme.example",
+            require_auth_on_default_endpoint=True,
+            restrict_env_auth_to_default_endpoint=True,
+        )
+    )
+    store = ProviderStore(tmp_path)
+    # Reject auth=none on default endpoint
+    with pytest.raises(ValueError):
+        store.save(
+            "acme-default",
+            {
+                "name": "Acme",
+                "provider": "acme",
+                "endpoint": "https://api.acme.example",
+                "model": "acme-1",
+                "auth": "none",
+            },
+        )
+    # Reject auth=environment on custom endpoint
+    with pytest.raises(ValueError):
+        store.save(
+            "acme-custom",
+            {
+                "name": "Acme Custom",
+                "provider": "acme",
+                "endpoint": "https://selfhosted.acme.example",
+                "model": "acme-1",
+                "auth": "environment",
+            },
+        )
+    # Environment auth on default endpoint uses the spec's env_var dynamically
+    monkeypatch.setenv("ACME_TEST_API_KEY", "acme-env-secret")
+    view = store.save(
+        "acme-default",
+        {
+            "name": "Acme",
+            "provider": "acme",
+            "endpoint": "https://api.acme.example",
+            "model": "acme-1",
+            "auth": "environment",
+        },
+    )
+    assert "acme" in view["capabilities"]["providers"]
+    assert view["capabilities"]["environment_configured"]["acme"] is True
+    assert resolve_profile("acme-default", tmp_path)["api_key"] == "acme-env-secret"
+
+    # Guardrail: core live.py and providers.py remain free of hardcoded OpenAI/provider names
+    repo_root = Path(__file__).resolve().parents[1]
+    for rel in ("src/vauxr/realtime/live.py", "src/vauxr/settings/providers.py"):
+        source = (repo_root / rel).read_text(encoding="utf-8")
+        for forbidden in ("openai", "OPENAI_API_KEY", "api.openai.com", "gpt-live", "ollama"):
+            assert forbidden not in source.lower() and forbidden not in source, (
+                f"Found hardcoded {forbidden!r} in core file {rel}"
+            )

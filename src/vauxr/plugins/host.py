@@ -50,9 +50,6 @@ from vauxr.settings.providers import ID, ProviderStore, directory as default_dat
 log = logging.getLogger("vauxr.plugins.host")
 
 ENTRY_POINT_GROUP = "vauxr.plugins"
-BUNDLED_PLUGIN_IDS: frozenset[str] = frozenset(
-    {"whisper", "piper", "parakeet-v3", "kokoro", "openai-tts", "openai-live", "langchain", "openclaw"}
-)
 DEFAULT_START_TIMEOUT = 15.0
 DEFAULT_STOP_TIMEOUT = 10.0
 ANNOUNCEMENT_TEXT_LIMIT = 2000
@@ -209,12 +206,9 @@ def verify_adapter_protocols(adapter: object, capabilities: Iterable[CapabilityK
 
 
 def _entry_point_origin(ep: Any) -> PluginOrigin:
-    explicit = getattr(ep, "origin", None)
-    if explicit in ("bundled", "third_party"):
-        return explicit
     dist = getattr(ep, "dist", None)
     dist_name = getattr(dist, "name", None)
-    if isinstance(dist_name, str) and dist_name.lower() == "vauxr":
+    if isinstance(dist_name, str) and dist_name.strip().lower() == "vauxr":
         return "bundled"
     return "third_party"
 
@@ -458,7 +452,18 @@ class PluginHost:
     def _iter_entry_points(self) -> Iterable[Any]:
         if self._entry_points_loader is not None:
             return self._entry_points_loader()
-        return entry_points(group=ENTRY_POINT_GROUP)
+        from vauxr.plugins.speech import bundled_speech_entry_points
+
+        discovered = list(entry_points(group=ENTRY_POINT_GROUP))
+        seen_bundled = {
+            str(getattr(ep, "name", ""))
+            for ep in discovered
+            if _entry_point_origin(ep) == "bundled"
+        }
+        for ep in bundled_speech_entry_points():
+            if ep.name not in seen_bundled:
+                discovered.append(ep)
+        return discovered
 
     def discover(self) -> Mapping[str, PluginRecord]:
         """Discover and validate entry points inside per-plugin error boundaries."""
@@ -673,10 +678,59 @@ class PluginHost:
         self._unregister_adapter(plugin_id, record.manifest)
         adapter = record.adapter
         record.adapter = None
+        record.instances.clear()
         record.state = "disabled"
         await self._stop_adapter_best_effort(adapter)
         self._persist_plugin_state(plugin_id, enabled=False, origin=record.origin)
         return record
+
+    def get_instance_adapter(self, plugin_id: str, instance_id: str) -> PluginAdapter:
+        """Instantiate or return a Tier 2 adapter for a multi_instance plugin."""
+        record = self._plugins.get(plugin_id)
+        if record is None or record.state != "enabled" or record.manifest is None or record.descriptor is None:
+            raise KeyError(f"Plugin {plugin_id!r} is not enabled")
+        if not record.manifest.multi_instance:
+            raise PluginError(f"Plugin {plugin_id!r} does not support multiple instances")
+        if not ID.fullmatch(instance_id):
+            raise ValueError(f"Invalid instance ID: {instance_id!r}")
+        existing = record.instances.get(instance_id)
+        if existing is not None:
+            return existing
+        config = self.get_plugin_config(plugin_id, instance_id=instance_id)
+        host_ctx = _ScopedHostContext(self, plugin_id, instance_id=instance_id)
+        adapter = record.descriptor.factory(config, host_ctx)
+        verify_adapter_protocols(adapter, record.manifest.capabilities)
+        record.instances[instance_id] = adapter
+        return adapter
+
+    def start_sync_bundled(self) -> None:
+        """Synchronously discover and activate bundled plugins that do not require async start()."""
+        if not self._discovered:
+            self.discover()
+        persisted = self.read_state()
+        for plugin_id, record in list(self._plugins.items()):
+            if record.state != "disabled" or record.manifest is None or record.descriptor is None:
+                continue
+            if not self._desired_enabled(plugin_id, record.origin, persisted):
+                continue
+            config = self.get_plugin_config(plugin_id)
+            host_ctx = _ScopedHostContext(self, plugin_id)
+            try:
+                adapter = record.descriptor.factory(config, host_ctx)
+                verify_adapter_protocols(adapter, record.manifest.capabilities)
+            except Exception as err:  # noqa: BLE001
+                record.state = "failed"
+                record.error_code = "start_failed"
+                record.error = _sanitize_error(err)
+                continue
+            if callable(getattr(adapter, "start", None)):
+                continue
+            record.adapter = adapter
+            record.state = "enabled"
+            record.error_code = ""
+            record.error = ""
+            record.enabled_at = datetime.now(UTC).isoformat()
+            self._register_adapter(plugin_id, record.manifest, adapter)
 
     def _register_adapter(self, plugin_id: str, manifest: PluginManifest, adapter: PluginAdapter) -> None:
         for cap in manifest.capabilities:
@@ -717,10 +771,23 @@ class PluginHost:
 
     # --- Active-Usage Guard ---
 
+    def owned_adapter_names(self, plugin_id: str) -> frozenset[str]:
+        """Return all speech/realtime adapter names owned by a plugin."""
+        record = self._plugins.get(plugin_id)
+        names: set[str] = {plugin_id}
+        adapter = record.adapter if record is not None else None
+        declared = getattr(adapter, "supported_adapters", None)
+        if isinstance(declared, Mapping):
+            for values in declared.values():
+                if isinstance(values, (set, frozenset, tuple, list)):
+                    names.update(str(v) for v in values)
+        return frozenset(names)
+
     def check_active_usage(self, plugin_id: str, *, instance_id: str | None = None) -> list[dict[str, str]]:
         """Inspect speech/agent/authz config and live runtime hooks for active plugin references."""
         conflicts: list[dict[str, str]] = []
-        target_ids = {plugin_id}
+        owned_adapters = self.owned_adapter_names(plugin_id)
+        target_ids = set(owned_adapters)
         if instance_id:
             target_ids.add(instance_id)
 
@@ -732,6 +799,16 @@ class PluginHost:
             except Exception:  # noqa: BLE001
                 speech = None
             if isinstance(speech, dict):
+                providers = speech.get("providers", [])
+                if isinstance(providers, list):
+                    for row in providers:
+                        if (
+                            isinstance(row, dict)
+                            and row.get("adapter") in owned_adapters
+                            and isinstance(row.get("id"), str)
+                            and row["id"]
+                        ):
+                            target_ids.add(row["id"])
                 defaults = speech.get("defaults", {})
                 if isinstance(defaults, dict):
                     for slot in ("stt_backend", "tts_backend", "realtime_backend"):
@@ -1073,8 +1150,37 @@ class PluginHost:
         )
 
 
+_active_host: PluginHost | None = None
+_default_host: PluginHost | None = None
+_default_host_dir: Path | None = None
+
+
+def get_active_host() -> PluginHost | None:
+    """Return the explicitly attached runtime PluginHost, if any."""
+    return _active_host
+
+
+def set_active_host(host: PluginHost | None) -> None:
+    """Attach or clear the active runtime PluginHost."""
+    global _active_host
+    _active_host = host
+
+
+def get_default_host() -> PluginHost:
+    """Return the active PluginHost for the current data_dir, or a bundled default host."""
+    global _default_host, _default_host_dir
+    target_dir = default_data_dir().resolve()
+    if _active_host is not None and _active_host.data_dir.resolve() == target_dir:
+        return _active_host
+    if _default_host is None or _default_host_dir != target_dir:
+        host = PluginHost(data_dir=target_dir)
+        host.start_sync_bundled()
+        _default_host = host
+        _default_host_dir = target_dir
+    return _default_host
+
+
 __all__ = [
-    "BUNDLED_PLUGIN_IDS",
     "ConnectorBinding",
     "DEFAULT_START_TIMEOUT",
     "DEFAULT_STOP_TIMEOUT",
@@ -1084,6 +1190,9 @@ __all__ = [
     "PluginRecord",
     "PluginState",
     "current_vauxr_version",
+    "get_active_host",
+    "get_default_host",
+    "set_active_host",
     "validate_manifest",
     "verify_adapter_protocols",
 ]

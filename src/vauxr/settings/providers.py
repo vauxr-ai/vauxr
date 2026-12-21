@@ -1,20 +1,107 @@
 """Validated connection profiles; secrets never form part of a public view.
 
 Runtime consumers call resolve_profile(id). Speech deployments retain their own
-model/voice selections; sharing a profile shares authentication only.
+model/voice selections; sharing a profile shares authentication only. Provider
+rules and capabilities are discovered dynamically from registered ProviderSpec
+metadata (built-in runtimes and PluginHost plugins) rather than hardcoded here.
 """
 
 from __future__ import annotations
 
 import os
 import re
+from dataclasses import dataclass
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from vauxr.config import EnvVars, get_config
+from vauxr.config import get_config
 from vauxr.config_files import locked, read_json, update_json, write_json
 
 ID = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}\Z")
+
+
+@dataclass(frozen=True)
+class ProviderSpec:
+    """Declarative validation and capability contract for one provider type."""
+
+    id: str
+    allowed_auth: frozenset[str] = frozenset({"none", "inline", "environment"})
+    env_var: str | None = None
+    default_endpoint: str | None = None
+    require_auth_on_default_endpoint: bool = False
+    restrict_env_auth_to_default_endpoint: bool = False
+    speech_profile_adapters: frozenset[str] = frozenset()
+
+
+_registered_specs: dict[str, ProviderSpec] = {}
+
+
+def register_provider_spec(spec: ProviderSpec) -> None:
+    """Register a ProviderSpec for profile validation and capability discovery."""
+    _registered_specs[spec.id] = spec
+
+
+def _extract_provider_spec(obj: object) -> ProviderSpec | None:
+    if obj is None:
+        return None
+    spec = getattr(obj, "PROVIDER_SPEC", None)
+    if isinstance(spec, ProviderSpec):
+        return spec
+    provider_fn = getattr(obj, "provider_spec", None)
+    if callable(provider_fn):
+        candidate = provider_fn()
+        if isinstance(candidate, ProviderSpec):
+            return candidate
+    return None
+
+
+def provider_specs(*, include_disabled: bool = True) -> dict[str, ProviderSpec]:
+    """Collect active ProviderSpec entries from built-in runtimes, plugins, and registrations."""
+    specs: dict[str, ProviderSpec] = {}
+    try:
+        from vauxr.agents.support import builtin_provider_specs
+
+        for spec in builtin_provider_specs():
+            if isinstance(spec, ProviderSpec):
+                specs[spec.id] = spec
+    except Exception:  # noqa: BLE001
+        pass
+
+    try:
+        from vauxr.plugins.host import get_default_host
+
+        host = get_default_host()
+        for record in host.plugins.values():
+            if not include_disabled and record.state != "enabled":
+                continue
+            spec = _extract_provider_spec(record.adapter)
+            if spec is None and record.descriptor is not None:
+                spec = _extract_provider_spec(record.descriptor.factory)
+            if spec is not None:
+                specs[spec.id] = spec
+    except Exception:  # noqa: BLE001
+        pass
+
+    if include_disabled:
+        try:
+            from vauxr.plugins.speech import bundled_speech_entry_points
+
+            for ep in bundled_speech_entry_points():
+                descriptor = ep.load()()
+                spec = _extract_provider_spec(getattr(descriptor, "factory", None))
+                if spec is not None:
+                    specs.setdefault(spec.id, spec)
+        except Exception:  # noqa: BLE001
+            pass
+
+    specs.update(_registered_specs)
+    return specs
+
+
+def _env_credential(spec: ProviderSpec | None) -> str | None:
+    if spec is None or not spec.env_var:
+        return None
+    return os.environ.get(spec.env_var) or None
 
 
 def directory() -> Path:
@@ -39,11 +126,9 @@ def validate_profile(profile: object) -> dict:
         raise ValueError("Invalid profile ID")
     if not all(text(profile[k]) for k in ("name", "model")):
         raise ValueError("Name and model must be nonempty bounded strings")
-    if profile["provider"] not in ("ollama", "openai") or profile["auth"] not in (
-        "none",
-        "environment",
-        "inline",
-    ):
+    specs = provider_specs(include_disabled=True)
+    spec = specs.get(profile["provider"]) if isinstance(profile["provider"], str) else None
+    if spec is None or profile["auth"] not in ("none", "environment", "inline"):
         raise ValueError("Unsupported provider or authentication method")
     endpoint = profile["endpoint"]
     try:
@@ -59,15 +144,25 @@ def validate_profile(profile: object) -> dict:
             or url.port == 0
         ):
             raise ValueError
-        if profile["provider"] == "openai" and endpoint != "https://api.openai.com":
+        if profile["auth"] not in spec.allowed_auth:
             raise ValueError
-        if profile["provider"] == "ollama" and profile["auth"] != "none":
+        if (
+            spec.default_endpoint is not None
+            and spec.require_auth_on_default_endpoint
+            and endpoint == spec.default_endpoint
+            and profile["auth"] == "none"
+        ):
             raise ValueError
-        if profile["provider"] == "openai" and profile["auth"] == "none":
+        if (
+            spec.default_endpoint is not None
+            and spec.restrict_env_auth_to_default_endpoint
+            and endpoint != spec.default_endpoint
+            and profile["auth"] == "environment"
+        ):
             raise ValueError
     except (ValueError, TypeError):
         raise ValueError(
-            "Use an HTTP(S) Ollama endpoint without credentials, or https://api.openai.com for OpenAI"
+            "Use an HTTP(S) endpoint without embedded credentials"
         ) from None
     return dict(profile)
 
@@ -133,24 +228,35 @@ class ProviderStore:
         profiles = {p["id"]: p for p in (validate_profile(p) for p in data["profiles"])}
         if len(profiles) != len(data["profiles"]):
             raise ValueError("Duplicate profile IDs")
+        specs = provider_specs(include_disabled=True)
+        speech_capable_providers = {
+            spec_id for spec_id, spec in specs.items() if spec.speech_profile_adapters
+        }
         for backend, profile in data["speech_auth"].items():
             if (
                 not isinstance(backend, str)
                 or not isinstance(profile, str)
-                or profiles.get(profile, {}).get("provider") != "openai"
+                or profiles.get(profile, {}).get("provider") not in speech_capable_providers
             ):
-                raise ValueError("Speech authentication requires an OpenAI profile")
+                raise ValueError("Speech authentication requires a speech-capable provider profile")
 
     def view(self) -> dict:
         data = self.read()
         secrets = self.secrets.read()
+        active_specs = provider_specs(include_disabled=False)
+        all_specs = provider_specs(include_disabled=True)
+        env_configured = {
+            spec_id: bool(_env_credential(spec))
+            for spec_id, spec in active_specs.items()
+            if spec.env_var
+        }
         return {
             **data,
             "profiles": [
                 {
                     **p,
                     "credential_configured": bool(
-                        EnvVars.OPENAI_API_KEY.read()
+                        _env_credential(all_specs.get(p["provider"]))
                         if p["auth"] == "environment"
                         else secrets.get("provider:" + p["id"])
                         if p["auth"] == "inline"
@@ -160,11 +266,17 @@ class ProviderStore:
                 for p in data["profiles"]
             ],
             "capabilities": {
-                "providers": ["ollama", "openai"],
-                "speech_profile_adapters": ["openai"],
+                "providers": sorted(active_specs),
+                "speech_profile_adapters": sorted(
+                    {adapter for spec in active_specs.values() for adapter in spec.speech_profile_adapters}
+                ),
                 "realtime_auth": "environment",
                 "discovery": "models only; metadata, no inference",
-                "openai_environment_configured": bool(EnvVars.OPENAI_API_KEY.read()),
+                "environment_configured": env_configured,
+                **{
+                    f"{spec_id}_environment_configured": configured
+                    for spec_id, configured in env_configured.items()
+                },
             },
         }
 
@@ -195,6 +307,15 @@ class ProviderStore:
             previous = next((p for p in data["profiles"] if p["id"] == identity), None)
             if previous and previous["provider"] != profile["provider"]:
                 raise ValueError("Create a new profile to change provider type")
+            if (
+                previous
+                and previous["endpoint"] != profile["endpoint"]
+                and profile["auth"] == "inline"
+                and credential is None
+                and not clear
+                and self.secrets.read().get("provider:" + identity)
+            ):
+                raise ValueError("Re-enter or clear the saved credential when changing a profile endpoint")
             data["profiles"] = [p for p in data["profiles"] if p["id"] != identity] + [profile]
             self.validate(data)
             self.secrets.change(
@@ -208,8 +329,12 @@ class ProviderStore:
         from vauxr.speech.store import get_store
 
         backend = get_store().backends.get(backend_id)
-        if backend is None or backend.adapter != "openai":
-            raise ValueError("Shared authentication is supported for OpenAI Pipeline TTS only")
+        active_specs = provider_specs(include_disabled=False)
+        speech_adapters = {
+            adapter for spec in active_specs.values() for adapter in spec.speech_profile_adapters
+        }
+        if backend is None or backend.adapter not in speech_adapters:
+            raise ValueError("Shared authentication is not supported for this speech backend")
         if profile_id is not None and not isinstance(profile_id, str):
             raise ValueError("Choose a profile or null for environment authentication")
 
@@ -233,14 +358,15 @@ def resolve_profile(profile_id: str, directory: Path | None = None) -> dict:
     profile = next((p for p in store.read()["profiles"] if p["id"] == profile_id), None)
     if profile is None:
         raise ValueError("Provider profile unavailable")
+    spec = provider_specs(include_disabled=True).get(profile["provider"])
     key = (
-        EnvVars.OPENAI_API_KEY.read()
+        _env_credential(spec)
         if profile["auth"] == "environment"
         else store.secrets.read().get("provider:" + profile_id)
         if profile["auth"] == "inline"
         else None
     )
-    if profile["provider"] == "openai" and not key:
+    if profile["auth"] != "none" and not key:
         raise ValueError("Provider credential is not configured")
     return {
         "provider": profile["provider"],
@@ -248,9 +374,3 @@ def resolve_profile(profile_id: str, directory: Path | None = None) -> dict:
         "model": profile["model"],
         "api_key": key,
     }
-
-
-def speech_credential(backend_id: str) -> str | None:
-    store = ProviderStore()
-    identity = store.read()["speech_auth"].get(backend_id)
-    return resolve_profile(identity)["api_key"] if identity else EnvVars.OPENAI_API_KEY.read()

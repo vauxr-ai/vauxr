@@ -15,8 +15,8 @@ import vauxr.agents.registry as agent_registry
 import vauxr.config as cfg_mod
 import vauxr.devices.registry as registry
 import vauxr.pipeline as pipeline
-import vauxr.speech.wyoming_stt as wyoming_stt
-import vauxr.speech.wyoming_tts as wyoming_tts
+import vauxr.speech.stt as speech_stt
+import vauxr.speech.tts as speech_tts
 from vauxr.server import APP_STATE, make_app
 
 
@@ -47,9 +47,9 @@ async def setup(monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[TestClient]:
     async def fake_synth(text: str, **_k):
         yield b"\x01\x02\x03\x04"
 
-    monkeypatch.setattr(wyoming_stt, "transcribe", fake_transcribe)
+    monkeypatch.setattr(speech_stt, "transcribe", fake_transcribe)
     monkeypatch.setattr(pipeline, "transcribe", fake_transcribe)
-    monkeypatch.setattr(wyoming_tts, "synthesize", fake_synth)
+    monkeypatch.setattr(speech_tts, "synthesize", fake_synth)
     monkeypatch.setattr(pipeline, "synthesize", fake_synth)
 
     class FakeOpenClaw:

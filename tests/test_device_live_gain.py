@@ -76,8 +76,16 @@ async def test_live_start_snapshots_gain_before_bootstrap(store, monkeypatch):
     monkeypatch.setattr(live, "get_store", lambda: store)
     monkeypatch.setattr(live.agent_registry, "get_for_device",
                         lambda _: SimpleNamespace(type="openclaw", id="agent"))
+    import vauxr.speech.catalog as speech_catalog
+
     service = SimpleNamespace(request=bootstrap, device_activity=None, audio_diagnostics=None)
-    monkeypatch.setattr(live, "LiveService", lambda *_: service)
+    adapter = SimpleNamespace(create_pipecat_live_service=lambda **_: service)
+    orig_resolve = speech_catalog.resolve_adapter
+    monkeypatch.setattr(
+        speech_catalog,
+        "resolve_adapter",
+        lambda kind, name, **kw: ("test", adapter) if kind == "realtime" else orig_resolve(kind, name, **kw),
+    )
     monkeypatch.setattr(live, "SmallWebRTCTransport",
                         lambda **_: SimpleNamespace(input=lambda: "input", output=lambda: "output"))
     monkeypatch.setattr(live, "use_receive_only_audio_clock", lambda *_, **__: None)

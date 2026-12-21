@@ -186,7 +186,7 @@ async def test_interrupt_invalidates_pending_output_and_cancel_is_terminal():
 
 
 async def test_browser_pipeline_has_no_device_activity(monkeypatch):
-    from vauxr.realtime.live import LiveService
+    from vauxr.plugins.speech.openai.live import LiveService
     monkeypatch.setenv('OPENAI_API_KEY', 'local-test-only')
     from vauxr.realtime.session import RealtimeSession
     s = RealtimeSession("browser-policy", None)

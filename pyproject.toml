@@ -55,6 +55,10 @@ realtime = [
 [project.scripts]
 vauxr = "vauxr.cli:main"
 
+[project.entry-points."vauxr.plugins"]
+wyoming = "vauxr.plugins.speech.wyoming:plugin"
+openai = "vauxr.plugins.speech.openai:plugin"
+
 [project.urls]
 Homepage = "https://github.com/vauxr-ai/vauxr"
 

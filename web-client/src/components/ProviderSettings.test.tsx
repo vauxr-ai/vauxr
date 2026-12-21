@@ -249,3 +249,73 @@ it("keeps the TTS provider draft protected after saving the announcement message
   expect(confirmDiscard).toHaveBeenCalledWith("Discard unsaved Settings edits?");
   expect(screen.getByRole("textbox", { name: "Deployment ID", exact: true })).toHaveValue("draft-model");
 });
+
+it("allows custom host, port, and inline credential profile for openai STT", async () => {
+  const user = userEvent.setup();
+  const customProfile = {
+    id: "custom-gw",
+    name: "Custom OpenAI Gateway",
+    provider: "openai",
+    endpoint: "http://localhost:8000",
+    model: "whisper-large-v3-turbo",
+    auth: "inline",
+    credential_configured: true,
+  };
+  const calls: Array<{ path: string; body: unknown }> = [];
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (path: string, init?: RequestInit) => {
+      if (init?.method === "PUT") {
+        calls.push({ path, body: JSON.parse(String(init.body)) });
+        return response({ providers: [] });
+      }
+      if (path === "/api/settings/providers") {
+        return response({ ...empty, profiles: [customProfile] });
+      }
+      if (path === "/api/settings/speech") {
+        return response({
+          providers: [],
+          adapters: {
+            stt: ["openai", "parakeet-v3", "whisper", "wyoming"],
+            tts: ["kokoro", "openai", "piper", "wyoming"],
+            realtime: ["openai", "openai-live"],
+          },
+        });
+      }
+      return response({ defaults: {} });
+    }),
+  );
+  render(<SettingsPanel wsUrl="" token="" wsState="disconnected" addLog={vi.fn()} />);
+  await screen.findByText("Global STT default");
+  await user.click(screen.getByRole("button", { name: /Add voice provider/ }));
+  await user.type(screen.getByLabelText("Deployment ID"), "custom-stt");
+  await user.selectOptions(screen.getByLabelText("Adapter"), "openai");
+  const hostInput = screen.getByLabelText("Host");
+  const portInput = screen.getByLabelText("Port");
+  expect(hostInput).not.toHaveAttribute("readonly");
+  expect(portInput).not.toHaveAttribute("readonly");
+  await user.clear(hostInput);
+  await user.type(hostInput, "localhost");
+  await user.clear(portInput);
+  await user.type(portInput, "8000");
+  await user.type(screen.getByLabelText("Model"), "whisper-large-v3-turbo");
+  await user.selectOptions(screen.getByLabelText("Credential profile"), "custom-gw");
+  await user.click(screen.getByRole("button", { name: "Save voice provider" }));
+  await waitFor(() => expect(calls).toHaveLength(2));
+  expect(calls[0]).toEqual({
+    path: "/api/settings/speech/custom-stt",
+    body: {
+      id: "custom-stt",
+      kind: "stt",
+      adapter: "openai",
+      model: "whisper-large-v3-turbo",
+      host: "localhost",
+      port: 8000,
+      voices: [],
+    },
+  });
+  expect(calls[1]).toEqual({
+    path: "/api/settings/providers/speech-auth",
+    body: { backend_id: "custom-stt", profile_id: "custom-gw" },
+  });
+});

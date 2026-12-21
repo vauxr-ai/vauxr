@@ -8,8 +8,8 @@ import struct
 import pytest
 
 import vauxr.config as cfg_mod
-from vauxr.speech.wyoming_stt import WyomingEvent, encode_event, parse_wyoming_events
-from vauxr.speech.wyoming_tts import _make_resampler, synthesize
+from vauxr.plugins.speech.wyoming.protocol import WyomingEvent, encode_event, parse_wyoming_events
+from vauxr.speech.tts import _make_resampler, synthesize
 
 
 @pytest.fixture(autouse=True)

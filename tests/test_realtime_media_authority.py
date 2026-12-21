@@ -25,7 +25,7 @@ import vauxr.agents.registry as agent_registry
 import vauxr.devices.registry as device_registry
 import vauxr.realtime.llm as realtime_llm
 import vauxr.realtime.session as realtime_session
-import vauxr.realtime.wyoming as realtime_wyoming
+import vauxr.realtime.speech as realtime_speech
 from vauxr.agents.server import AgentServer, _Connection
 from vauxr.provisioning.lifecycle import Lifecycle
 from vauxr.realtime.llm import AgentLLMService, OutputDrainTap
@@ -114,7 +114,7 @@ async def test_disconnected_media_authority(env, monkeypatch, response, finish):
         await release_tts.wait()
         yield b"\0\0" * 4800
 
-    monkeypatch.setattr(realtime_wyoming, "synthesize", synthesize)
+    monkeypatch.setattr(realtime_speech, "synthesize", synthesize)
 
     class Output(BaseOutputTransport):
         async def start(self, frame):
@@ -158,7 +158,7 @@ async def test_disconnected_media_authority(env, monkeypatch, response, finish):
 
     receiver = asyncio.create_task(receive())
     task = PipelineTask(Pipeline([
-        llm, realtime_wyoming.WyomingTTSService(),
+        llm, realtime_speech.SpeechTTSService(),
         output, OutputDrainTap(consumption.drained),
     ]), params=PipelineParams(audio_out_sample_rate=24000))
     old._task = task
@@ -337,7 +337,7 @@ async def test_barge_in_drops_old_end_without_blocking_spoken_repair(monkeypatch
             read.clear()
         yield b"\0\x40" * 4800
 
-    monkeypatch.setattr(realtime_wyoming, "synthesize", synthesize)
+    monkeypatch.setattr(realtime_speech, "synthesize", synthesize)
     device_registry.register("speaker", ws=Socket())
     server = Agent()
     session = realtime_session.RealtimeSession("speaker", server)
@@ -366,7 +366,7 @@ async def test_barge_in_drops_old_end_without_blocking_spoken_repair(monkeypatch
                          turn_complete_factory=session._agent_turn_complete_callback)
     output = Output(TransportParams(audio_out_enabled=True, audio_out_sample_rate=24000))
     task = PipelineTask(Pipeline([
-        llm, realtime_wyoming.WyomingTTSService(), output, OutputDrainTap(consumption.drained),
+        llm, realtime_speech.SpeechTTSService(), output, OutputDrainTap(consumption.drained),
     ]), params=PipelineParams(audio_out_sample_rate=24000))
     session._task = task
 

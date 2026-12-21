@@ -17,6 +17,18 @@ from vauxr.web.owner import session_principal
 EMPTY = {"provider": "", "endpoint": "", "model": ""}
 
 
+def builtin_provider_specs() -> tuple[object, ...]:
+    """Return ProviderSpec declarations for built-in local agent runtimes."""
+    from vauxr.settings.providers import ProviderSpec
+
+    return (
+        ProviderSpec(
+            id="ollama",
+            allowed_auth=frozenset({"none"}),
+        ),
+    )
+
+
 def settings() -> dict[str, str]:
     path = Path(get_config().data_dir) / "support.json"
     return validate(read_json(path)) if path.exists() else dict(EMPTY)

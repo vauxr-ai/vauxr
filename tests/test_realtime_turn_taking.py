@@ -224,8 +224,8 @@ async def test_ws_pipeline_records_turn_into_log(monkeypatch: pytest.MonkeyPatch
     import vauxr.agents.registry as agent_registry
     import vauxr.pipeline as pipeline
     import vauxr.realtime.session as realtime_session
-    import vauxr.speech.wyoming_stt as wyoming_stt
-    import vauxr.speech.wyoming_tts as wyoming_tts
+    import vauxr.speech.stt as speech_stt
+    import vauxr.speech.tts as speech_tts
     from vauxr.agents.server import AgentServer
     from vauxr.pipeline import run_voice_turn
 
@@ -244,13 +244,13 @@ async def test_ws_pipeline_records_turn_into_log(monkeypatch: pytest.MonkeyPatch
     async def fake_stt(*_a, **_k):
         return "what's the weather"
 
-    monkeypatch.setattr(wyoming_stt, "transcribe", fake_stt)
+    monkeypatch.setattr(speech_stt, "transcribe", fake_stt)
     monkeypatch.setattr(pipeline, "transcribe", fake_stt)
 
     async def fake_tts(text: str, **_k):
         yield b"audio"
 
-    monkeypatch.setattr(wyoming_tts, "synthesize", fake_tts)
+    monkeypatch.setattr(speech_tts, "synthesize", fake_tts)
     monkeypatch.setattr(pipeline, "synthesize", fake_tts)
 
     class _Ws:
