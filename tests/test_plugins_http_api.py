@@ -36,11 +36,16 @@ from vauxr.settings.providers import ProviderStore
 from vauxr.web.server import make_http_app
 
 
+@dataclass(frozen=True)
+class _FakeDist:
+    name: str
+
+
 @dataclass
 class _FakeEntryPoint:
     name: str
     payload: Any
-    origin: str = "third_party"
+    dist: _FakeDist | None = _FakeDist("vauxr-plugin-third-party")
 
     def load(self) -> Any:
         if isinstance(self.payload, BaseException):
@@ -183,7 +188,7 @@ def _sample_entry_points(agent_instance_box: list[_FakeAgent] | None = None) -> 
     return [
         _FakeEntryPoint(
             name="demo-stt",
-            origin="bundled",
+            dist=_FakeDist("vauxr"),
             payload=PluginDescriptor(
                 manifest=PluginManifest(
                     id="demo-stt",
@@ -205,7 +210,7 @@ def _sample_entry_points(agent_instance_box: list[_FakeAgent] | None = None) -> 
         ),
         _FakeEntryPoint(
             name="demo-agent",
-            origin="third_party",
+            dist=_FakeDist("vauxr-plugin-demo-agent"),
             payload=PluginDescriptor(
                 manifest=PluginManifest(
                     id="demo-agent",
@@ -230,7 +235,7 @@ def _sample_entry_points(agent_instance_box: list[_FakeAgent] | None = None) -> 
         ),
         _FakeEntryPoint(
             name="demo-helper",
-            origin="bundled",
+            dist=_FakeDist("vauxr"),
             payload=PluginDescriptor(
                 manifest=PluginManifest(
                     id="demo-helper",
@@ -244,7 +249,7 @@ def _sample_entry_points(agent_instance_box: list[_FakeAgent] | None = None) -> 
         ),
         _FakeEntryPoint(
             name="demo-tts-rt-conn",
-            origin="bundled",
+            dist=_FakeDist("vauxr"),
             payload=PluginDescriptor(
                 manifest=PluginManifest(
                     id="demo-tts",
@@ -258,7 +263,7 @@ def _sample_entry_points(agent_instance_box: list[_FakeAgent] | None = None) -> 
         ),
         _FakeEntryPoint(
             name="demo-realtime",
-            origin="bundled",
+            dist=_FakeDist("vauxr"),
             payload=PluginDescriptor(
                 manifest=PluginManifest(
                     id="demo-realtime",
@@ -272,7 +277,7 @@ def _sample_entry_points(agent_instance_box: list[_FakeAgent] | None = None) -> 
         ),
         _FakeEntryPoint(
             name="demo-connector",
-            origin="bundled",
+            dist=_FakeDist("vauxr"),
             payload=PluginDescriptor(
                 manifest=PluginManifest(
                     id="demo-connector",
@@ -286,7 +291,7 @@ def _sample_entry_points(agent_instance_box: list[_FakeAgent] | None = None) -> 
         ),
         _FakeEntryPoint(
             name="broken-plugin",
-            origin="third_party",
+            dist=_FakeDist("vauxr-plugin-broken"),
             payload=ImportError("missing optional dependency"),
         ),
     ]
@@ -313,7 +318,7 @@ async def test_server_startup_and_shutdown_wires_plugin_host(tmp_path):
     eps = [
         _FakeEntryPoint(
             name="boot-agent",
-            origin="bundled",
+            dist=_FakeDist("vauxr"),
             payload=PluginDescriptor(
                 manifest=PluginManifest(
                     id="boot-agent",

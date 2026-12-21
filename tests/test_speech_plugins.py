@@ -275,13 +275,14 @@ async def test_catalog_routes_dynamically_through_plugin_host_for_third_party_pl
     class FakeEP:
         name: str
         descriptor: PluginDescriptor
-        origin: str = "third_party"
+        dist: Any = None
 
         def load(self):
             return lambda: self.descriptor
 
     ep = FakeEP(
         name="acme-tts",
+        dist=SimpleNamespace(name="vauxr-plugin-acme"),
         descriptor=PluginDescriptor(
             manifest=PluginManifest(
                 id="acme-tts",
@@ -437,6 +438,7 @@ def test_speech_plugins_init_discovers_subpackages_dynamically_without_hardcoded
     eps = speech_plugins.bundled_speech_entry_points()
     names = {ep.name for ep in eps}
     assert {"openai", "wyoming"}.issubset(names)
+    assert all(getattr(getattr(ep, "dist", None), "name", None) == "vauxr" for ep in eps)
 
     # Isolate a broken subpackage without blocking healthy siblings.
     real_iter = pkgutil.iter_modules

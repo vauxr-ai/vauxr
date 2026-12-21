@@ -50,9 +50,6 @@ from vauxr.settings.providers import ID, ProviderStore, directory as default_dat
 log = logging.getLogger("vauxr.plugins.host")
 
 ENTRY_POINT_GROUP = "vauxr.plugins"
-BUNDLED_PLUGIN_IDS: frozenset[str] = frozenset(
-    {"wyoming", "openai", "whisper", "piper", "parakeet-v3", "kokoro", "openai-tts", "openai-live", "langchain", "openclaw"}
-)
 DEFAULT_START_TIMEOUT = 15.0
 DEFAULT_STOP_TIMEOUT = 10.0
 ANNOUNCEMENT_TEXT_LIMIT = 2000
@@ -209,12 +206,9 @@ def verify_adapter_protocols(adapter: object, capabilities: Iterable[CapabilityK
 
 
 def _entry_point_origin(ep: Any) -> PluginOrigin:
-    explicit = getattr(ep, "origin", None)
-    if explicit in ("bundled", "third_party"):
-        return explicit
     dist = getattr(ep, "dist", None)
     dist_name = getattr(dist, "name", None)
-    if isinstance(dist_name, str) and dist_name.lower() == "vauxr":
+    if isinstance(dist_name, str) and dist_name.strip().lower() == "vauxr":
         return "bundled"
     return "third_party"
 
@@ -1187,7 +1181,6 @@ def get_default_host() -> PluginHost:
 
 
 __all__ = [
-    "BUNDLED_PLUGIN_IDS",
     "ConnectorBinding",
     "DEFAULT_START_TIMEOUT",
     "DEFAULT_STOP_TIMEOUT",

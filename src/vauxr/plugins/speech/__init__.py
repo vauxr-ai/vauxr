@@ -11,12 +11,19 @@ from vauxr.plugins.sdk import PluginDescriptor
 
 
 @dataclass(frozen=True)
+class _BundledDist:
+    """Distribution provenance for uninstalled dev-tree speech plugin entries."""
+
+    name: str = "vauxr"
+
+
+@dataclass(frozen=True)
 class _BundledEntryPoint:
     """In-process entry point used when package metadata is not yet reinstalled."""
 
     name: str
     loader: Any = None
-    origin: str = "bundled"
+    dist: _BundledDist = _BundledDist()
     error: Exception | None = None
 
     def load(self) -> Any:
