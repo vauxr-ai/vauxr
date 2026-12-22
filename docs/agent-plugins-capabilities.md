@@ -248,10 +248,3 @@ Custom applications using `@vauxr/sdk` follow the exact same handshake to advert
 - **Strict privilege isolation:** Granting `client.actions` **never** grants `webhooks.invoke` or any server-side configuration/write authority.
 
 ![Vauxr Support Client Action Turn Sequence](images/agent-ui-navigate-sequence.svg)
-
----
-
-## 3. Open Decisions (For PR Review)
-
-1. **Legacy `household` agent (`src/vauxr/plugins/agents/household.py`):** Should `household` be migrated as a second bundled `Agent` plugin (requesting `webhooks.invoke` with an empty deny-by-default allowlist), or retired so **Vauxr Support** is the single bundled agent?
-2. **`langchain` dependency packaging:** Should `langchain-core` stay in Vauxr's default `[project].dependencies` (`pyproject.toml`) so **Vauxr Support** works out of the box, or move to an optional extra (such as `vauxr[support]`)?
