@@ -1,15 +1,15 @@
 # Agent Plugins & Permission-Scoped Host Capabilities
 
-> **Contract:** Permanent specification for Vauxr `AgentAdapter` plugins and permission-scoped host capabilities. Extends the [Vauxr Plugin SDK](plugin-sdk.md) (`src/vauxr/plugins/sdk.py`) and `PluginHost` (`src/vauxr/plugins/host.py`).
+> **Contract:** Permanent specification for Vauxr `Agent` plugins and permission-scoped host capabilities. Extends the [Vauxr Plugin SDK](plugin-sdk.md) (`src/vauxr/plugins/sdk.py`) and `PluginHost` (`src/vauxr/plugins/host.py`).
 
 ---
 
 ## 1. Core Model: 1 Plugin = 1 Agent
 
-Vauxr models conversational agents as **concrete `AgentAdapter` plugins** registered under the standard `vauxr.plugins` entry-point group — never as generic framework wrappers.
+Vauxr models conversational agents as **concrete `Agent` plugins** registered under the standard `vauxr.plugins` entry-point group — never as generic framework wrappers.
 
 - **No generic `langchain` framework plugin:** Framework choice is an internal implementation detail of each agent, not a Vauxr plugin type. Core routing (`src/vauxr/pipeline.py`, `src/vauxr/chat.py`, `src/vauxr/realtime/llm.py`, and `host.consult_agent()`) interacts exclusively with the `AgentAdapter` protocol in `src/vauxr/plugins/sdk.py`.
-- **Vauxr Support as the first bundled `AgentAdapter` plugin:** **Vauxr Support** (migrating from `src/vauxr/plugins/agents/support.py` into a dedicated bundled plugin package under `src/vauxr/plugins/agents/vauxr_support/`) is Vauxr's first bundled `AgentAdapter` plugin. It uses LangChain (`langchain-core`) internally as a reference implementation for agent builders.
+- **Vauxr Support as the first bundled `Agent` plugin:** **Vauxr Support** (migrating from `src/vauxr/plugins/agents/support.py` into a dedicated bundled plugin package under `src/vauxr/plugins/agents/vauxr_support/`) is Vauxr's first bundled `Agent` plugin. It uses LangChain (`langchain-core`) internally as a reference implementation for agent builders.
 - **Third-party agents bring their own package and framework:** External authors keep source code in their own repository or wheel, declare whatever runtime dependencies they want in `pyproject.toml` (LangChain, PydanticAI, CrewAI, plain `aiohttp`, etc.), and register an entry point under `[project.entry-points."vauxr.plugins"]`. Because plugins install into Vauxr's shared Python environment, shared libraries (such as `langchain-core` or `pydantic`) remain a single installed copy.
 - **Ollama and configured LLM providers stay first-class in core:** Model profiles live in `ProviderStore` (`src/vauxr/settings/providers.py`, persisted in `data/provider-settings.json` with secrets in mode-`0600` `SecretStore`). Agents declare `AgentCapabilities.compatible_model_providers` (for example `("openai", "ollama")`) and resolve credentials at runtime through `host.resolve_model_profile(profile_id)` — never by reading `data/settings-secrets.json` or bypassing `ProviderStore`.
 
@@ -24,7 +24,7 @@ Vauxr enforces a strict separation of responsibility between the gateway and age
 | Responsibility | Owner |
 | --- | --- |
 | Capability definitions, end-user permission grants, allowlists, secrets, transport routing, and execution | **Vauxr Core** (`PluginHost`, `src/vauxr/server.py`, `src/vauxr/web/webhooks.py`) |
-| LLM tool names, tool descriptions, system prompts, argument extraction, and deciding when to call a tool | **Agent Plugin** (`AgentAdapter`) |
+| LLM tool names, tool descriptions, system prompts, argument extraction, and deciding when to call a tool | **`Agent` Plugin** |
 
 ### 2.1 Declaring Capability Requests on `PluginManifest`
 
@@ -81,7 +81,7 @@ Validation rules in `validate_manifest()`:
 
 ### 2.2 Per-Turn Scoped Handles on `TurnContext`
 
-For every `AgentAdapter.answer(turn_ctx)` invocation, `PluginHost` binds a fresh, turn-scoped `TurnCapabilities` object onto `turn_ctx.capabilities` tied to `(plugin_id, instance_id, turn_ctx.agent_id, turn_ctx.device_id)`.
+For every `Agent` plugin `answer(turn_ctx)` invocation, `PluginHost` binds a fresh, turn-scoped `TurnCapabilities` object onto `turn_ctx.capabilities` tied to `(plugin_id, instance_id, turn_ctx.agent_id, turn_ctx.device_id)`.
 
 ```python
 from __future__ import annotations
@@ -216,7 +216,7 @@ UI_VIEW_VALUES = ("home", "devices", "agents", "plugins", "webhooks", "settings"
 
 
 async def run_open_page_tool(turn: TurnContext, view: str) -> str:
-    """Tool implementation owned by an AgentAdapter (e.g. Vauxr Support)."""
+    """Tool implementation owned by an Agent plugin (e.g. Vauxr Support)."""
     if view not in UI_VIEW_VALUES:
         return f"Unsupported view {view!r}; choose one of {', '.join(UI_VIEW_VALUES)}."
     if turn.capabilities is None:
@@ -256,7 +256,7 @@ From `PluginManifest.requested_capabilities`, the Plugins / Settings UI automati
 
 ## 4. Reference Consumer (`Vauxr Support`) & 3-PR Rollout Plan
 
-**Vauxr Support** is the reference consumer of this contract: a bundled LangChain-backed `AgentAdapter` plugin that uses `host.resolve_model_profile()` for LLM access and `turn.capabilities.ui.navigate()` to guide users directly to configuration views (for example opening `webhooks` when asked *"Take me to where I add a webhook"*).
+**Vauxr Support** is the reference consumer of this contract: a bundled LangChain-backed `Agent` plugin that uses `host.resolve_model_profile()` for LLM access and `turn.capabilities.ui.navigate()` to guide users directly to configuration views (for example opening `webhooks` when asked *"Take me to where I add a webhook"*).
 
 ### PR 1 — SDK & Host Capabilities Foundation
 - Extend `src/vauxr/plugins/sdk.py` with `CapabilityRequest`, `PluginManifest.requested_capabilities`, `TurnCapabilities`, `UICapability`, `WebhooksCapability`, `UINavigateResult`, `WebhookSummary`, `WebhookResult`, and `TurnContext.capabilities`.
@@ -264,18 +264,18 @@ From `PluginManifest.requested_capabilities`, the Plugins / Settings UI automati
 - Auto-generate plain-English capability controls on agent cards in `web-client/`.
 - Add the `ui.navigate` Device WS frame dispatch in `src/vauxr/server.py` and typed view router handler in `web-client/src/App.tsx`.
 
-### PR 2 — Migrate Vauxr Support to a Bundled `AgentAdapter` Plugin
-- Implement `Vauxr Support` as a bundled LangChain-backed `AgentAdapter` plugin (`src/vauxr/plugins/agents/vauxr_support/`) registered in `pyproject.toml` under `[project.entry-points."vauxr.plugins"]`.
+### PR 2 — Migrate Vauxr Support to a Bundled `Agent` Plugin
+- Implement `Vauxr Support` as a bundled LangChain-backed `Agent` plugin (`src/vauxr/plugins/agents/vauxr_support/`) registered in `pyproject.toml` under `[project.entry-points."vauxr.plugins"]`.
 - Wire `host.resolve_model_profile()` and `turn.capabilities.ui.navigate()` into Vauxr Support's LangChain tool set.
 - Remove legacy `active.type == "langchain"` / `agent.type == "langchain"` special-casing across `src/vauxr/agents/server.py`, `src/vauxr/chat.py`, `src/vauxr/speech/store.py`, `src/vauxr/agents/integration_metadata.py`, and `src/vauxr/agents/langchain.py`.
 
 ### PR 3 — External Agent Wheel Packaging & Developer Guide
-- Provide a standalone external `AgentAdapter` wheel template (`pyproject.toml` entry point, minimal adapter, and unit tests with fake `TurnCapabilities`).
+- Provide a standalone external `Agent` plugin wheel template (`pyproject.toml` entry point, minimal agent implementation, and unit tests with fake `TurnCapabilities`).
 - Update [Create a custom agent](how-to-create-custom-agent.md) with editable-install (`pip install -e .` / `uv pip install -e .`) workflow, capability declaration, and `host.resolve_model_profile()` usage.
 
 ---
 
 ## 5. Open Decisions (For PR Review)
 
-1. **Legacy `household` agent (`src/vauxr/plugins/agents/household.py`):** Should `household` be migrated as a second bundled `AgentAdapter` plugin (requesting `webhooks.invoke` with an empty deny-by-default allowlist), or retired so **Vauxr Support** is the single bundled agent?
+1. **Legacy `household` agent (`src/vauxr/plugins/agents/household.py`):** Should `household` be migrated as a second bundled `Agent` plugin (requesting `webhooks.invoke` with an empty deny-by-default allowlist), or retired so **Vauxr Support** is the single bundled agent?
 2. **`langchain` dependency packaging:** Should `langchain-core` stay in Vauxr's default `[project].dependencies` (`pyproject.toml`) so **Vauxr Support** works out of the box, or move to an optional extra (such as `vauxr[support]`)?

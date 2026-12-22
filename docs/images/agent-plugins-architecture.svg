@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 680" width="1120" height="680" role="img" aria-labelledby="title desc">
   <title id="title">Vauxr Agent Plugins and Permission-Scoped Host Capabilities</title>
-  <desc id="desc">Architecture diagram showing bundled Vauxr Support and third-party AgentAdapter plugins resolving LLM profiles through host.resolve_model_profile() and requesting scoped capabilities through the Vauxr Core Permission Gate (End-User Permission UI, turn.capabilities.ui, and turn.capabilities.webhooks), which routes exclusively to the originating Web Client over Device WS or the core Webhooks Engine.</desc>
+  <desc id="desc">Architecture diagram showing bundled Vauxr Support and third-party Agent plugins resolving LLM profiles through host.resolve_model_profile() and requesting scoped capabilities through the Vauxr Core Permission Gate (End-User Permission UI, turn.capabilities.ui, and turn.capabilities.webhooks), which routes exclusively to the originating Web Client over Device WS or the core Webhooks Engine.</desc>
   <defs>
     <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
       <path d="M0 0L10 5L0 10Z" fill="#3656a3"/>
@@ -16,7 +16,7 @@
   <!-- Header -->
   <g font-family="system-ui, -apple-system, sans-serif" text-anchor="middle" fill="#172342">
     <text x="560" y="38" font-size="24" font-weight="700">Agent Plugins &amp; Permission-Scoped Host Capabilities</text>
-    <text x="560" y="61" font-size="13.5" fill="#42557d">1 Plugin = 1 AgentAdapter · Core owns permissions, secrets &amp; execution · Plugins own prompts &amp; tool calls</text>
+    <text x="560" y="61" font-size="13.5" fill="#42557d">1 Plugin = 1 Agent · Core owns permissions, secrets &amp; execution · Plugins own prompts &amp; tool calls</text>
   </g>
 
   <!-- Column 1 Container: Agent Plugins -->
@@ -28,7 +28,7 @@
   <g font-family="system-ui, -apple-system, sans-serif" text-anchor="start" fill="#172342">
     <text x="58" y="156" font-size="14.5" font-weight="700">Vauxr Support (Bundled)</text>
     <text x="58" y="176" font-family="monospace" font-size="11.5" fill="#2c4478">plugins/agents/vauxr_support/</text>
-    <text x="58" y="200" font-size="12.5">• Reference AgentAdapter (LangChain)</text>
+    <text x="58" y="200" font-size="12.5">• Reference Agent plugin (LangChain)</text>
     <text x="58" y="222" font-size="12.5">• Requests ui.navigate (safe default)</text>
     <text x="58" y="244" font-size="12.5">• Owns prompts, tool names &amp; calls</text>
     <text x="58" y="265" font-size="11.5" fill="#42557d">No generic framework plugin wrapper</text>
