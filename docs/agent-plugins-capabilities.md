@@ -24,13 +24,13 @@ Vauxr enforces a strict separation of responsibility between the gateway, connec
 | Responsibility | Owner |
 | --- | --- |
 | Capability gates, end-user permission grants, allowlists, secrets, schema validation, and transport routing | **Vauxr Core** (`PluginHost`, `src/vauxr/server.py`, `src/vauxr/web/webhooks.py`) |
-| Client-specific action schemas and client-side execution (UI navigation, app commands, display/LED controls) | **Connected `@vauxr/sdk` Client** (including `web-client` and custom apps) |
+| Client-specific action schemas and client-side execution (UI navigation, app commands, display/LED controls) | **Connected Client** (`@vauxr/sdk` including `web-client` and custom apps, or `vauxr_client` for ESP32 devices) |
 | LLM tool names, tool descriptions, system prompts, argument extraction, and deciding when to call a tool | **`Agent` Plugin** |
 
 Host capabilities are organized into **two categories**:
 
 1. **Core Vauxr Capabilities (server-side, owned by Vauxr Core):** Server-side operations executed inside the gateway with core-owned schemas and secret handling. Example: **`turn.capabilities.webhooks`** (`webhooks.list()` and `webhooks.invoke(action_id)`), scoped to admin-allowlisted webhook action IDs and executed through `src/vauxr/web/webhooks.py`.
-2. **Client-Declared Actions (`turn.capabilities.client`, dynamic per connected client):** Typed actions declared dynamically by each connected `@vauxr/sdk` client during the `/device` WebSocket `hello` handshake (such as `web-client` declaring `ui.navigate`, or a custom app declaring `map.pan_to` or `cart.add_item`). Vauxr Core stays completely generic — with zero hardcoded `web-client` views or routes — by validating parameters against the client's declared JSON Schema, enforcing per-agent admin grants, and relaying `client.action.request` → `client.action.result` strictly to the originating `turn.device_id`.
+2. **Client-Declared Actions (`turn.capabilities.client`, dynamic per connected client):** Typed actions declared dynamically by each connected client (`@vauxr/sdk` or `vauxr_client` for ESP32 devices) during the `/device` WebSocket `hello` handshake (such as `web-client` declaring `ui.navigate`, or a custom app declaring `map.pan_to` or `cart.add_item`). Vauxr Core stays completely generic — with zero hardcoded `web-client` views or routes — by validating parameters against the client's declared JSON Schema, enforcing per-agent admin grants, and relaying `client.action.request` → `client.action.result` strictly to the originating `turn.device_id`.
 
 ### 2.1 Declaring Capability Requests on `PluginManifest`
 
