@@ -19,7 +19,7 @@ from aiohttp import WSMsgType, web
 import vauxr.agents.registry as agent_registry
 import vauxr.auth.connections as auth_connections
 import vauxr.devices.registry as registry
-from vauxr.agents.openclaw import OpenClawClient
+from vauxr.plugins.connectors.openclaw.client import OpenClawClient
 from vauxr.agents.server import AgentServer
 from vauxr.auth.policy import WS_OPERATIONS, Operation, Principal, Role, allowed, audit_denial
 from vauxr.auth.service import authenticate, current, diagnose_token, get_store
@@ -1064,6 +1064,11 @@ async def _startup(app: web.Application) -> None:
             log.error("Failed to connect to configured OpenClaw endpoint")
             log.error("Server will start but openclaw-direct will fail until OpenClaw reconnects")
             state.openclaw_client = client
+
+    for connector in plugin_host.connector_registry.values():
+        bind_fn = getattr(connector, "set_runtime_transports", None)
+        if callable(bind_fn):
+            bind_fn(agent_server=state.agent_server, direct_client=state.openclaw_client)
 
 
 async def _cleanup(app: web.Application) -> None:

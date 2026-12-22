@@ -17,7 +17,7 @@ from vauxr.protocol import encode_text_message
 
 if TYPE_CHECKING:
     from vauxr.agents.server import AgentServer
-    from vauxr.agents.openclaw import OpenClawClient
+    from vauxr.plugins.connectors.openclaw.client import OpenClawClient
 
 log = logging.getLogger("vauxr.button")
 

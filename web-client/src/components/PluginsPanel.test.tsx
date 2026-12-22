@@ -17,14 +17,9 @@ const samplePlugins: PluginEntry[] = [
     distribution: "builtin",
   },
   {
-    id: "openclaw",
-    name: "OpenClaw",
-    distribution: "archive",
-    revision: "9b3b0f5fca46b536aa69d258c2ec161ad2698b2a",
-    sha256: "abc123",
-    source: "https://github.com/vauxr-ai/vauxr-openclaw",
-    download: "/api/plugins/openclaw/package",
-    filename: "vauxr-openclaw-9b3b0f5f.tgz",
+    id: "langchain",
+    name: "LangChain",
+    distribution: "bundled",
   },
   {
     id: "demo-stt",
@@ -156,7 +151,7 @@ const samplePlugins: PluginEntry[] = [
 
 beforeEach(() => vi.restoreAllMocks());
 
-it("renders discovered plugins, all 5 capability badges, error state, and preserved OpenClaw catalog", async () => {
+it("renders discovered plugins, all 5 capability badges, error state, and integration catalog", async () => {
   vi.stubGlobal(
     "fetch",
     vi.fn(async () => jsonResp(samplePlugins)),
@@ -194,9 +189,8 @@ it("renders discovered plugins, all 5 capability badges, error state, and preser
   ).toBeDisabled();
 
   const catalog = screen.getByRole("region", { name: "Integration plugins" });
-  expect(
-    within(catalog).getByRole("link", { name: "Download OpenClaw plugin" }),
-  ).toBeInTheDocument();
+  expect(within(catalog).getByText("Vauxr Support")).toBeInTheDocument();
+  expect(within(catalog).getByText("LangChain")).toBeInTheDocument();
 });
 
 it("toggles plugin enable state and surfaces 409 active-usage conflict warnings", async () => {

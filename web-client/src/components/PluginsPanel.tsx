@@ -20,12 +20,7 @@ export type PluginEntry = {
   id: string;
   name: string;
   distribution?: string;
-  revision?: string;
-  sha256?: string;
   source?: string;
-  package_source?: string;
-  download?: string;
-  filename?: string;
   managed?: boolean;
   version?: string;
   description?: string;
@@ -430,44 +425,12 @@ export default function PluginsPanel({
                 Built in and enabled. Configure its independent runtime in
                 Agents → Vauxr Support.
               </p>
-            ) : plugin.distribution === "bundled" ? (
+            ) : (
               <p>
                 Included agent implementation. Choose a registered
                 implementation in Agents → + Add Agent and configure its model
                 runtime.
               </p>
-            ) : (
-              <>
-                <p>
-                  Available package · source revision{" "}
-                  <code className="break-all">{plugin.revision}</code>
-                </p>
-                <a href={plugin.download} download={plugin.filename}>
-                  Download OpenClaw plugin
-                </a>
-                <p>Install the downloaded archive in your OpenClaw runtime:</p>
-                <pre className="whitespace-pre-wrap break-all">
-                  openclaw plugins install --force --accept-capabilities ./
-                  {plugin.filename}
-                </pre>
-                <p>
-                  Restart that runtime's gateway using its supported restart
-                  control, then run <code>/vauxr pair</code> from an
-                  authenticated OpenClaw administration surface and approve its
-                  matching request in Apps &amp; Integrations. Existing
-                  installations retain their connection configuration.
-                </p>
-                <p>
-                  SHA-256: <code className="break-all">{plugin.sha256}</code>
-                </p>
-                <a
-                  href={plugin.package_source ?? plugin.source}
-                  target="_blank"
-                  rel="noreferrer"
-                >
-                  Inspect package source
-                </a>
-              </>
             )}
           </section>
         ))}

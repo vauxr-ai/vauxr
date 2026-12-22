@@ -172,7 +172,7 @@ active-idle and 180000 ms warm-quiet. These are not currently per-device overrid
 
 Two transports are distinct:
 
-- **Direct:** `agents/openclaw.py` connects outbound to the native OpenClaw gateway
+- **Direct:** `plugins/connectors/openclaw/client.py` connects outbound to the native OpenClaw gateway
   (`chat.send` / chat events), with gateway credentials and device session mapping.
 - **Plugin:** `vauxr-openclaw` connects inbound to **`/agent`**, sends `agent.auth`,
   and waits for `agent.ready`. Pipeline traffic uses `agent.transcript` and

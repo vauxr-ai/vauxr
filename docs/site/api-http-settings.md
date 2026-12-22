@@ -165,14 +165,13 @@ a plugin has registered a settings schema.
 
 | Method/path | Request | Success |
 | --- | --- | --- |
-| GET /api/plugins | None | Catalog array: `{id,name,distribution}` plus archive `revision,source,sha256,download,filename` |
-| GET /api/plugins/openclaw/package | None | application/gzip attachment, no-store, nosniff |
+| GET /api/plugins | None | Catalog array of discovered plugins and built-in/bundled entries |
 | GET /api/settings/plugins | None | `{plugins:[{id,name,fields,values,secrets}]}` |
 | PUT /api/settings/plugins/{plugin_id} | Object below | Complete plugin settings view |
 
-Catalog entries include builtin Support, bundled LangChain, archived OpenClaw.
-The archive has a pinned independent revision and checksum; it is not a package
-manager install endpoint. Distribution query error: 400 `{error:"invalid request"}`.
+Catalog entries include builtin Support, bundled LangChain, and discovered runtime plugins.
+External client packages are installed via standard package managers with `min_vauxr_version`
+compatibility checks. Query error: 400 `{error:"invalid request"}`.
 
 Declared fields expose `key,label,type,required,default,choices,min,max`. Types:
 string/integer/boolean/secret. `values` excludes secrets; `secrets` maps secret

@@ -247,9 +247,20 @@ class SpeechStore:
 
     def integration_modes(self, agent_id: str) -> list[str]:
         from vauxr.agents import registry
+        from vauxr.plugins.host import get_default_host
 
         agent = registry.get_by_id(agent_id)
-        return ["pipeline", "live"] if agent and agent.type == "openclaw" else ["pipeline"]
+        if agent is None:
+            return ["pipeline"]
+        owner = get_default_host().agent_type_owner(agent.type)
+        modes_fn = getattr(owner, "supported_modes_for", None)
+        if callable(modes_fn):
+            return list(modes_fn(agent))
+        if owner is not None and hasattr(owner, "capabilities"):
+            return list(owner.capabilities.supported_modes)
+        if owner is not None and getattr(owner, "supports_live_consult", False):
+            return ["pipeline", "live"]
+        return ["pipeline"]
 
     def chat_only_agent(self, agent_id: str) -> bool:
         return self.agents.get(agent_id, {}).get("enabled_modes") == []
@@ -264,8 +275,16 @@ class SpeechStore:
     @staticmethod
     def _local_pipeline(agent_id: str) -> bool:
         from vauxr.agents import registry
+        from vauxr.plugins.host import get_default_host
+
         agent = registry.get_by_id(agent_id)
-        return agent is not None and agent.type == "langchain"
+        if agent is None:
+            return False
+        owner = get_default_host().agent_type_owner(agent.type)
+        local_fn = getattr(owner, "is_local_pipeline", None)
+        if callable(local_fn):
+            return bool(local_fn(agent))
+        return agent.type == "langchain"
 
     def agent_defaults(self, agent_id: str) -> dict:
         policy = self.agents.get(agent_id)

@@ -148,8 +148,18 @@ class AgentServer:
         active = agent_registry.get_active()
         if active is None:
             return False
-        if active.type in ("openclaw-direct", "langchain"):
+        if active.type == "langchain":
             return True
+        from vauxr.plugins.host import get_default_host
+
+        resolved = get_default_host().resolve_agent_plugin(active.type)
+        if resolved is not None:
+            cap_kind, _plugin_id, adapter = resolved
+            if cap_kind == "agent":
+                return True
+            uses_ws = getattr(adapter, "uses_inbound_ws", None)
+            if callable(uses_ws) and not uses_ws(active):
+                return True
         conn = self._connections.get(active.id)
         return conn is not None and not conn.ws.closed and current(conn.principal)
 
@@ -177,33 +187,110 @@ class AgentServer:
             if previous is not None and not previous.done() and not previous.cancelling():
                 return False
 
-            async def respond() -> None:
+            async def respond_local() -> None:
                 if previous is not None and not previous.done():
                     await asyncio.gather(previous, return_exceptions=True)
                 try:
                     def is_current() -> bool:
                         selected = agent_registry.get_for_device(device_id)
-                        return (selected is not None and selected.id == active.id
-                                and self._response_listeners.get(device_id) is target)
+                        return (
+                            selected is not None
+                            and selected.id == active.id
+                            and self._response_listeners.get(device_id) is target
+                        )
+
                     reply = await answer(active.id, device_id, text, is_current=is_current)
                     selected = agent_registry.get_for_device(device_id)
-                    if (selected is not None and selected.id == active.id
-                            and self._response_listeners.get(device_id) is target):
+                    if (
+                        selected is not None
+                        and selected.id == active.id
+                        and self._response_listeners.get(device_id) is target
+                    ):
                         target["on_delta"]("langchain", reply)
                         target["on_end"]("langchain")
-                except Exception:
+                except Exception:  # noqa: BLE001
                     if self._response_listeners.get(device_id) is target:
                         target["on_error"]("langchain", "Agent runtime unavailable; check setup")
 
-            task = asyncio.create_task(respond())
+            task = asyncio.create_task(respond_local())
             self._local_tasks[device_id] = task
-            def finished(completed: asyncio.Task) -> None:
+
+            def finished_local(completed: asyncio.Task) -> None:
                 if self._local_tasks.get(device_id) is completed:
                     self._local_tasks.pop(device_id, None)
-            task.add_done_callback(finished)
+
+            task.add_done_callback(finished_local)
             return True
-        if active.type == "openclaw-direct":
-            return False
+        from contextlib import aclosing
+        from vauxr.plugins.host import get_default_host
+        from vauxr.plugins.sdk import TurnContext
+
+        resolved = get_default_host().resolve_agent_plugin(active.type)
+        if resolved is not None:
+            cap_kind, plugin_id, adapter = resolved
+            if cap_kind == "agent":
+                target = listener or self._response_listeners.get(device_id)
+                if target is None:
+                    return False
+
+                previous = self._local_tasks.get(device_id)
+                if previous is not None and not previous.done() and not previous.cancelling():
+                    return False
+
+                async def respond() -> None:
+                    if previous is not None and not previous.done():
+                        await asyncio.gather(previous, return_exceptions=True)
+                    try:
+                        def is_current() -> bool:
+                            selected = agent_registry.get_for_device(device_id)
+                            return (
+                                selected is not None
+                                and selected.id == active.id
+                                and self._response_listeners.get(device_id) is target
+                            )
+
+                        turn_ctx = TurnContext(
+                            agent_id=active.id,
+                            device_id=device_id,
+                            session_key=f"vauxr:{device_id}",
+                            text=text,
+                            origin="voice",
+                            is_current=is_current,
+                        )
+                        parts: list[str] = []
+                        run_id = plugin_id
+                        async with aclosing(adapter.answer(turn_ctx)) as deltas:  # type: ignore[union-attr]
+                            async for delta in deltas:
+                                if delta.run_id:
+                                    run_id = delta.run_id
+                                if delta.text:
+                                    parts.append(delta.text)
+                        reply = "".join(parts)
+                        selected = agent_registry.get_for_device(device_id)
+                        if (
+                            selected is not None
+                            and selected.id == active.id
+                            and self._response_listeners.get(device_id) is target
+                        ):
+                            target["on_delta"](run_id, reply)
+                            target["on_end"](run_id)
+                    except Exception:  # noqa: BLE001
+                        if self._response_listeners.get(device_id) is target:
+                            target["on_error"](plugin_id, "Agent runtime unavailable; check setup")
+
+                task = asyncio.create_task(respond())
+                self._local_tasks[device_id] = task
+
+                def finished(completed: asyncio.Task) -> None:
+                    if self._local_tasks.get(device_id) is completed:
+                        self._local_tasks.pop(device_id, None)
+
+                task.add_done_callback(finished)
+                return True
+
+            uses_ws = getattr(adapter, "uses_inbound_ws", None)
+            if callable(uses_ws) and not uses_ws(active):
+                return False
         conn = self._connections.get(active.id)
         if conn is None or conn.ws.closed or not current(conn.principal):
             log.warning("Active agent %s not connected — dropping transcript", active.name)

@@ -18,7 +18,6 @@ from vauxr.plugin_api import (
     AgentCapabilities,
     AgentDelta,
     AnnounceResult,
-    ClientPackageArtifact,
     ConnectorAdapter,
     ConnectorPeerInfo,
     ConnectorSetupInfo,
@@ -217,7 +216,6 @@ def test_all_capability_protocols_runtime_checkable():
                 display_name="Acme Connector",
                 auth_mode="paired_ws",
                 install_steps=("Install client",),
-                client_package=ClientPackageArtifact("pkg.tgz", "/dl", "abc"),
             )
 
         async def on_paired(self, integration: PairedIntegrationInfo, host: HostContext) -> None:

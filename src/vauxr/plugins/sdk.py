@@ -209,17 +209,6 @@ class PipecatSessionContext:
 
 
 @dataclass(frozen=True)
-class ClientPackageArtifact:
-    """Optional bundled client package metadata served by core."""
-
-    filename: str
-    download_path: str
-    sha256: str
-    revision: str = ""
-    source_url: str = ""
-
-
-@dataclass(frozen=True)
 class ConnectorSetupInfo:
     """Connect / enrollment UX metadata returned by ConnectorAdapter.connect_metadata()."""
 
@@ -228,7 +217,6 @@ class ConnectorSetupInfo:
     auth_mode: ConnectorAuthMode
     install_steps: tuple[str, ...]
     requested_scopes: tuple[str, ...] = ()
-    client_package: ClientPackageArtifact | None = None
     docs_url: str = ""
 
 
@@ -580,7 +568,6 @@ __all__ = [
     "AnnounceResult",
     "AnnounceStatus",
     "CapabilityKind",
-    "ClientPackageArtifact",
     "ConnectorAdapter",
     "ConnectorAuthMode",
     "ConnectorHealthState",

@@ -670,12 +670,12 @@ Grounded in:
 - `src/vauxr/provisioning/integration.py` + `src/vauxr/provisioning/integration_http.py` (`/api/integrations/v1/{action}`, `user_code` / `userCode`, owner approval, one-time delivery + durable-save ACK)
 - `src/vauxr/provisioning/lifecycle.py` (rotating bearer credentials, revocation)
 - `src/vauxr/agents/server.py` (`AgentServer`, `/agent` inbound WS transport) + `src/vauxr/agents/announce_handler.py` (`AnnounceHandler`)
-- `src/vauxr/agents/openclaw.py` (`OpenClawClient`), `src/vauxr/agents/integration_metadata.py`, and `src/vauxr/plugins/__init__.py` (bundled `openclaw-*.tgz` client package artifact)
+- `src/vauxr/plugins/connectors/openclaw/client.py` (`OpenClawClient`), `src/vauxr/agents/integration_metadata.py`, and `src/vauxr/plugins/connectors/openclaw/`
 
 > **Security Boundary — Core Owns Pairing Ceremony & Inbound WS Transport:**
 > Vauxr core **exclusively retains** ownership of the audited `data/authz.json` pairing ceremony (`userCode` verification, owner approval, one-time credential delivery with durable-save ACK, rotating bearer credentials, and revocation in `src/vauxr/auth/store.py`, `src/vauxr/provisioning/integration.py`, and `src/vauxr/provisioning/lifecycle.py`) as well as the generic inbound Agent WebSocket transport (`/agent` in `src/vauxr/agents/server.py` + `AnnounceHandler` in `src/vauxr/agents/announce_handler.py`).
 >
-> **`ConnectorAdapter` plugins never mint, read, persist, or bypass pairing credentials.** A connector plugin provides platform-specific enrollment UX metadata (install steps, requested scopes, optional bundled client package artifact), reacts to core-invoked lifecycle hooks, and routes turns/live consults over core's authenticated transport (or via operator-configured outbound tokens when `auth_mode == "outbound_token"`).
+> **`ConnectorAdapter` plugins never mint, read, persist, or bypass pairing credentials.** A connector plugin provides platform-specific enrollment UX metadata (install steps, requested scopes, documentation URL), reacts to core-invoked lifecycle hooks, and routes turns/live consults over core's authenticated transport (or via operator-configured outbound tokens when `auth_mode == "outbound_token"`). Connectors rely on standard package managers and `min_vauxr_version` compatibility checks rather than self-hosted tarballs.
 
 ```python
 ConnectorAuthMode = Literal["paired_ws", "outbound_token"]
@@ -690,17 +690,6 @@ ConnectorHealthState = Literal[
 
 
 @dataclass(frozen=True)
-class ClientPackageArtifact:
-    """Optional bundled client package metadata served by core (e.g. openclaw-*.tgz)."""
-
-    filename: str
-    download_path: str
-    sha256: str
-    revision: str = ""
-    source_url: str = ""
-
-
-@dataclass(frozen=True)
 class ConnectorSetupInfo:
     """Connect / enrollment UX metadata returned by ConnectorAdapter.connect_metadata()."""
 
@@ -709,7 +698,6 @@ class ConnectorSetupInfo:
     auth_mode: ConnectorAuthMode
     install_steps: tuple[str, ...]
     requested_scopes: tuple[str, ...] = ()
-    client_package: ClientPackageArtifact | None = None
     docs_url: str = ""
 
 
@@ -771,10 +759,11 @@ class ConnectorAdapter(Protocol):
         ...
 
     def connect_metadata(self, origin: str) -> ConnectorSetupInfo:
-        """Return enrollment instructions, requested scopes, and optional bundled
-        client package artifact metadata (e.g. openclaw-*.tgz) for the given gateway origin.
+        """Return enrollment instructions, requested scopes, and docs URL for the given gateway origin.
 
-        Must never return credentials or bypass core's /api/integrations/v1/* ceremony.
+        Connectors rely on standard package managers and `min_vauxr_version` checks
+        rather than self-hosted package tarballs. Must never return credentials or
+        bypass core's /api/integrations/v1/* ceremony.
         """
         ...
 
