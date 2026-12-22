@@ -415,8 +415,8 @@ async def test_plugins_api_discovery_capabilities_options_and_auth(tmp_path):
         assert "sk-super-secret-provider-key" not in raw_text
 
         by_id = {row["id"]: row for row in body}
-        # Existing OpenClaw / Support / LangChain distribution entries preserved.
-        assert by_id["openclaw"]["download"] == "/api/plugins/openclaw/package"
+        # Existing Support / LangChain distribution entries preserved; no self-hosted OpenClaw package download.
+        assert "download" not in by_id["openclaw"]
         assert by_id["support"]["distribution"] == "builtin"
         assert by_id["langchain"]["distribution"] == "bundled"
 

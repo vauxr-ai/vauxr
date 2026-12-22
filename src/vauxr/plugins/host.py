@@ -26,7 +26,6 @@ from vauxr.plugins.sdk import (
     AgentAdapter,
     AnnounceResult,
     CapabilityKind,
-    ClientPackageArtifact,
     ConnectorAdapter,
     ConsultCycleError,
     ConsultDepthError,
@@ -962,38 +961,6 @@ class PluginHost:
                 except Exception:  # noqa: BLE001
                     return None
         return None
-
-    def connector_package_artifact(
-        self, plugin_id: str, *, origin: str = ""
-    ) -> tuple[ClientPackageArtifact, bytes] | None:
-        """Resolve a downloadable client package artifact from a ConnectorAdapter plugin."""
-        adapter: Any = self._connector.get(plugin_id)
-        if adapter is None:
-            record = self._plugins.get(plugin_id)
-            if (
-                record is not None
-                and record.manifest is not None
-                and "connector" in record.manifest.capabilities
-                and record.descriptor is not None
-                and record.state != "failed"
-            ):
-                try:
-                    config = self.get_plugin_config(plugin_id)
-                    host_ctx = _ScopedHostContext(self, plugin_id)
-                    adapter = record.descriptor.factory(config, host_ctx)
-                except Exception:  # noqa: BLE001
-                    return None
-        if adapter is None or not isinstance(adapter, ConnectorAdapter):
-            return None
-        setup = adapter.connect_metadata(origin)
-        artifact = setup.client_package
-        bytes_fn = getattr(adapter, "client_package_bytes", None)
-        if artifact is None or not callable(bytes_fn):
-            return None
-        payload = bytes_fn()
-        if not isinstance(payload, (bytes, bytearray)):
-            return None
-        return artifact, bytes(payload)
 
     def check_active_usage(self, plugin_id: str, *, instance_id: str | None = None) -> list[dict[str, str]]:
         """Inspect speech/agent/authz config and live runtime hooks for active plugin references."""

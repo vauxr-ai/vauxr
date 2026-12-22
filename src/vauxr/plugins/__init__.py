@@ -5,28 +5,10 @@ from collections.abc import Awaitable, Callable
 
 from aiohttp import web
 
-from vauxr.plugins.connectors.openclaw import (
-    DOWNLOAD_PATH,
-    PACKAGE_FILENAME,
-    REVISION,
-    SOURCE_URL,
-    package_sha256,
-)
-
-
 def catalog() -> list[dict[str, str]]:
     return [
         {"id": "support", "name": "Vauxr Support", "distribution": "builtin"},
-        {
-            "id": "openclaw",
-            "name": "OpenClaw",
-            "distribution": "archive",
-            "revision": REVISION,
-            "source": SOURCE_URL,
-            "sha256": package_sha256(),
-            "download": DOWNLOAD_PATH,
-            "filename": PACKAGE_FILENAME,
-        },
+        {"id": "openclaw", "name": "OpenClaw"},
         {"id": "langchain", "name": "LangChain", "distribution": "bundled"},
     ]
 

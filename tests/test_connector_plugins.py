@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import hashlib
 import importlib
 import inspect
 import pkgutil
@@ -23,18 +22,13 @@ import vauxr.speech.store as speech_store
 from tests.auth_helpers import owner_headers
 from vauxr.config import reset_config
 from vauxr.plugins.connectors.openclaw import (
-    DOWNLOAD_PATH,
-    PACKAGE_FILENAME,
-    REVISION,
-    SOURCE_URL,
+    HOMEPAGE,
     OpenClawPluginAdapter,
-    package as openclaw_package,
 )
 from vauxr.plugins.host import PluginHost, bind_turn_transports
 from vauxr.plugins.http import PLUGIN_HOST
 from vauxr.plugins.sdk import (
     AgentDelta,
-    ClientPackageArtifact,
     ConnectorAdapter,
     ConnectorPeerInfo,
     ConnectorSetupInfo,
@@ -106,16 +100,12 @@ async def test_openclaw_connector_metadata_lifecycle_health_and_answer(
         assert connector.auth_mode == "paired_ws"
         assert connector.supports_live_consult is True
 
-        # Connect metadata includes pinned bundled archive artifact.
+        # Connect metadata references standard package manager install + docs.
         setup = connector.connect_metadata("https://gateway.example")
         assert setup.connector_id == "openclaw"
-        assert setup.client_package is not None
-        assert setup.client_package.filename == PACKAGE_FILENAME
-        assert setup.client_package.download_path == DOWNLOAD_PATH
-        assert setup.client_package.revision == REVISION
-        assert setup.client_package.source_url == SOURCE_URL
-        assert setup.client_package.sha256 == hashlib.sha256(openclaw_package()).hexdigest()
-        assert connector.client_package_bytes() == openclaw_package()
+        assert setup.docs_url == HOMEPAGE
+        assert len(setup.install_steps) >= 2
+        assert not hasattr(connector, "client_package_bytes")
 
         # Lifecycle hooks update bounded health state.
         ctx = host.context_for("openclaw")
@@ -220,104 +210,6 @@ async def test_openclaw_connector_metadata_lifecycle_health_and_answer(
         await host.stop()
         reset_config()
 
-
-async def test_generic_connector_package_download_route(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
-    monkeypatch.setenv("VAUXR_DATA_DIR", str(tmp_path))
-    monkeypatch.setenv("OWNER_HTTPS_ORIGIN", "https://owner.example")
-    monkeypatch.setenv("OWNER_TRUSTED_PROXIES", "127.0.0.1/32")
-    reset_config()
-
-    custom_bytes = b"custom-connector-tarball-payload"
-
-    class _CustomConnector:
-        @property
-        def connector_id(self) -> str:
-            return "custom-conn"
-
-        @property
-        def display_name(self) -> str:
-            return "Custom Connector"
-
-        @property
-        def auth_mode(self) -> str:
-            return "paired_ws"
-
-        @property
-        def supports_live_consult(self) -> bool:
-            return False
-
-        def connect_metadata(self, origin: str) -> ConnectorSetupInfo:
-            return ConnectorSetupInfo(
-                connector_id="custom-conn",
-                display_name="Custom Connector",
-                auth_mode="paired_ws",
-                install_steps=("Install custom package.",),
-                client_package=ClientPackageArtifact(
-                    filename="vauxr-custom-conn-1.0.0.tgz",
-                    download_path="/api/plugins/custom-conn/package",
-                    sha256=hashlib.sha256(custom_bytes).hexdigest(),
-                ),
-            )
-
-        def client_package_bytes(self) -> bytes:
-            return custom_bytes
-
-        async def on_paired(self, integration: PairedIntegrationInfo, host: HostContext) -> None:
-            return None
-
-        async def on_connected(self, integration_id: str, peer: ConnectorPeerInfo) -> None:
-            return None
-
-        async def on_disconnected(self, integration_id: str) -> None:
-            return None
-
-        async def on_revoked(self, integration_id: str) -> None:
-            return None
-
-        async def health(self, integration_id: str) -> ConnectorStatus:
-            return ConnectorStatus(state="disconnected")
-
-        async def answer(self, integration_id: str, turn_ctx: TurnContext) -> AsyncIterator[AgentDelta]:
-            yield AgentDelta(text="ok", is_final=True)
-
-    custom_ep = _FakeEntryPoint(
-        name="custom-conn",
-        payload=PluginDescriptor(
-            manifest=PluginManifest(
-                id="custom-conn",
-                name="Custom Connector",
-                version="1.0.0",
-                capabilities=frozenset({"connector"}),
-                min_vauxr_version="0.0.0.dev0",
-            ),
-            factory=lambda cfg, host: _CustomConnector(),
-        ),
-        dist=_FakeDist("vauxr"),
-    )
-
-    try:
-        app = make_http_app()
-        host = PluginHost(
-            data_dir=tmp_path,
-            entry_points_loader=lambda: [custom_ep],
-        )
-        host.start_sync_bundled()
-        app[PLUGIN_HOST] = host
-
-        async with TestClient(TestServer(app)) as client:
-            assert (await client.get("/api/plugins/custom-conn/package")).status == 401
-            headers = owner_headers(client)
-
-            resp = await client.get("/api/plugins/custom-conn/package", headers=headers)
-            assert resp.status == 200
-            assert await resp.read() == custom_bytes
-            assert resp.headers["Content-Disposition"] == 'attachment; filename="vauxr-custom-conn-1.0.0.tgz"'
-            assert resp.headers["Cache-Control"] == "no-store"
-
-            missing = await client.get("/api/plugins/nonexistent/package", headers=headers)
-            assert missing.status == 404
-    finally:
-        reset_config()
 
 
 def test_dynamic_pkgutil_discovery_and_isolation_for_connectors(

@@ -400,18 +400,6 @@
     },
     {
       "method": "GET",
-      "path": "/api/plugins/openclaw/package",
-      "classification": "http",
-      "reference": "api-http-settings.md",
-      "source": "src/vauxr/plugins/__init__.py",
-      "line": 50,
-      "handler": "boundary(handle)",
-      "source_url": "https://github.com/vauxr-ai/vauxr/blob/6d57a87c2ae8e0d442822482c58a041e1dbd1634/src/vauxr/plugins/__init__.py#L50",
-      "implicit_head": true,
-      "conditional": null
-    },
-    {
-      "method": "GET",
       "path": "/api/settings/plugins",
       "classification": "http",
       "reference": "api-http-settings.md",

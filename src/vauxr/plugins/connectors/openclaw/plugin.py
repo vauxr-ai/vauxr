@@ -1,23 +1,20 @@
 """Built-in OpenClaw connector plugin (ConnectorAdapter + LiveConsultConnectorAdapter).
 
 Covers paired inbound /agent WS (vauxr-openclaw) and outbound direct WS
-(openclaw-direct), bundled client archive metadata, lifecycle hooks, health
+(openclaw-direct), enrollment metadata, lifecycle hooks, health
 reporting, and turn/live-consult streaming.
 """
 
 from __future__ import annotations
 
 import asyncio
-import hashlib
 from collections.abc import AsyncIterator, Sequence
 from datetime import UTC, datetime
-from importlib.resources import files
 from typing import Any
 
 from vauxr.config import get_config
 from vauxr.plugins.sdk import (
     AgentDelta,
-    ClientPackageArtifact,
     ConnectorAuthMode,
     ConnectorHealthState,
     ConnectorPeerInfo,
@@ -34,11 +31,7 @@ from vauxr.plugins.sdk import (
     TurnContext,
 )
 
-REVISION = "9b3b0f5fca46b536aa69d258c2ec161ad2698b2a"
-PACKAGE_RESOURCE = "openclaw-9b3b0f5f.tgz"
-PACKAGE_FILENAME = "vauxr-openclaw-9b3b0f5f.tgz"
-DOWNLOAD_PATH = "/api/plugins/openclaw/package"
-SOURCE_URL = f"https://github.com/vauxr-ai/vauxr-openclaw/tree/{REVISION}"
+HOMEPAGE = "https://github.com/vauxr-ai/vauxr-openclaw"
 _MAX_TEXT_LIMIT = 32000
 
 MANIFEST = PluginManifest(
@@ -52,18 +45,8 @@ MANIFEST = PluginManifest(
         "Paired OpenClaw gateway connector supporting inbound /agent WebSocket "
         "integrations and direct outbound gateway connections."
     ),
-    homepage="https://github.com/vauxr-ai/vauxr-openclaw",
+    homepage=HOMEPAGE,
 )
-
-
-def package() -> bytes:
-    """Return the pinned bundled OpenClaw client archive bytes."""
-    return files(__package__).joinpath(PACKAGE_RESOURCE).read_bytes()
-
-
-def package_sha256() -> str:
-    """Return the SHA-256 hex digest of the bundled OpenClaw client archive."""
-    return hashlib.sha256(package()).hexdigest()
 
 
 class OpenClawPluginAdapter:
@@ -112,34 +95,21 @@ class OpenClawPluginAdapter:
     def supports_live_consult(self) -> bool:
         return True
 
-    # --- Connect metadata & bundled client artifact ---
+    # --- Connect metadata ---
 
     def connect_metadata(self, origin: str) -> ConnectorSetupInfo:
-        clean_origin = origin.rstrip("/") if origin else ""
-        artifact = ClientPackageArtifact(
-            filename=PACKAGE_FILENAME,
-            download_path=DOWNLOAD_PATH,
-            sha256=package_sha256(),
-            revision=REVISION,
-            source_url=SOURCE_URL,
-        )
-        install_target = f"{clean_origin}{DOWNLOAD_PATH}" if clean_origin else DOWNLOAD_PATH
+        del origin
         return ConnectorSetupInfo(
             connector_id=self.connector_id,
             display_name=self.display_name,
             auth_mode=self.auth_mode,
             install_steps=(
-                f"Download the pinned OpenClaw plugin archive from {install_target}.",
-                "Install the archive into your OpenClaw gateway.",
+                "Install the vauxr-openclaw plugin in your OpenClaw gateway using its package manager.",
                 "Pair the gateway with Vauxr using an enrollment code from Settings.",
             ),
             requested_scopes=("agent:connect", "agent:announce"),
-            client_package=artifact,
-            docs_url=SOURCE_URL,
+            docs_url=HOMEPAGE,
         )
-
-    def client_package_bytes(self) -> bytes:
-        return package()
 
     # --- Lifecycle hooks ---
 

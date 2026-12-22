@@ -176,7 +176,7 @@ contracts instead of duplicating their schemas.
 | POST | `/api/settings/providers/profiles/{profile_id}/discover`, `/api/settings/speech/{backend_id}/discover` | Explicit provider discovery; may contact configured service |
 | GET | `/api/settings/plugins` | [Plugin settings](../src/vauxr/plugins/settings.py) |
 | PUT | `/api/settings/plugins/{plugin_id}` | [Plugin settings validators](../src/vauxr/plugins/settings.py) |
-| GET | `/api/plugins`, `/api/plugins/openclaw/package` | [Distribution catalog and gzip package](../src/vauxr/plugins/__init__.py) |
+| GET | `/api/plugins` | [Plugin catalog](../src/vauxr/plugins/__init__.py) |
 | GET, POST | `/api/support` | [Support installation/configuration](../src/vauxr/agents/support.py) |
 | GET, POST | `/api/local-agents`, `/api/local-agents/{agent_id}/runtime` | [Local agent configuration/runtime](../src/vauxr/agents/local.py) |
 | DELETE | `/api/local-agents/{agent_id}` | Same local-agent handler |
