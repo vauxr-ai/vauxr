@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1080 736" width="1080" height="736" role="img" aria-labelledby="title desc">
   <title id="title">Vauxr Plugin SDK Architecture</title>
-  <desc id="desc">Entry-point discovery via importlib.metadata (group vauxr.plugins) feeds PluginHost, which enforces fail-closed manifest validation and per-plugin error boundaries, manages data/plugins.json lifecycle state with installed-not-active defaults and active-usage guards, provides two-tier declarative settings backed by mode-0600 SecretStore, and exposes HostContext primitives for cycle-guarded consult_agent and announce. PluginHost instantiates five typed capability Protocols (STTAdapter, TTSAdapter, RealtimeAdapter, AgentAdapter, and ConnectorAdapter) that plug into Vauxr core transports: Standard WebSocket, Pipecat WebRTC, and Core Pairing (authz.json) plus Inbound Agent WebSocket (agents/server.py and announce_handler.py).</desc>
+  <desc id="desc">Entry-point discovery via importlib.metadata (group vauxr.plugins) feeds PluginHost, which enforces fail-closed manifest validation and per-plugin error boundaries, manages data/plugins.json lifecycle state with installed-not-active defaults and active-usage guards, provides two-tier declarative settings backed by mode-0600 SecretStore, and exposes HostContext primitives for cycle-guarded consult_agent and announce. PluginHost instantiates five typed capability Protocols (STTAdapter, TTSAdapter, RealtimeAdapter, Agent, and ConnectorAdapter) that plug into Vauxr core transports: Standard WebSocket, Pipecat WebRTC, and Core Pairing (authz.json) plus Inbound Agent WebSocket (agents/server.py and announce_handler.py).</desc>
   <defs>
     <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
       <path d="M0 0L10 5L0 10Z" fill="#3656a3"/>
@@ -98,9 +98,9 @@
     <text x="540" y="510" font-size="12">[[follow_up]] · OutputGain</text>
     <text x="540" y="534" font-size="11.5" fill="#42557d">OpenAI Live (GPT-Live)</text>
 
-    <!-- AgentAdapter -->
+    <!-- Agent -->
     <rect x="648" y="422" width="192" height="126" rx="10" fill="#ffffff" stroke="#7787ac"/>
-    <text x="744" y="447" font-family="monospace" font-size="14.5" font-weight="700">AgentAdapter</text>
+    <text x="744" y="447" font-family="monospace" font-size="14.5" font-weight="700">Agent</text>
     <text x="744" y="470" font-family="monospace" font-size="11">answer(turn) → AgentDelta</text>
     <text x="744" y="490" font-size="12">capabilities · start / stop</text>
     <text x="744" y="510" font-size="12">Local &amp; Outbound-API</text>

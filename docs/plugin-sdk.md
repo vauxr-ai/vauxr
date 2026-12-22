@@ -6,7 +6,7 @@
 
 Vauxr is a self-hosted Python 3.12 `aiohttp` voice gateway that bridges physical devices and browser clients to speech providers (STT, TTS, Realtime Live), conversational agents, and paired external platforms.
 
-The **Vauxr Plugin SDK** defines a single, strongly typed, fail-closed extension contract built around five capability `Protocol` interfaces (`STTAdapter`, `TTSAdapter`, `RealtimeAdapter`, `AgentAdapter`, and `ConnectorAdapter`) hosted by a central `PluginHost`. Separating external paired platforms into `ConnectorAdapter` keeps `AgentAdapter` clean and focused on local, in-process, and outbound-API agents (such as LangChain and custom Python agents).
+The **Vauxr Plugin SDK** defines a single, strongly typed, fail-closed extension contract built around five capability `Protocol` interfaces (`STTAdapter`, `TTSAdapter`, `RealtimeAdapter`, `Agent`, and `ConnectorAdapter`) hosted by a central `PluginHost`. Separating external paired platforms into `ConnectorAdapter` keeps `Agent` clean and focused on local, in-process, and outbound-API agents (such as LangChain and custom Python agents).
 
 ![Vauxr Plugin SDK Architecture](diagrams/plugin-architecture.svg)
 
@@ -56,7 +56,7 @@ from typing import Literal
 from vauxr.plugins.settings import SettingField
 
 CapabilityKind = Literal["stt", "tts", "realtime", "agent", "connector"]
-PluginAdapter = STTAdapter | TTSAdapter | RealtimeAdapter | AgentAdapter | ConnectorAdapter
+PluginAdapter = STTAdapter | TTSAdapter | RealtimeAdapter | Agent | ConnectorAdapter
 
 
 @dataclass(frozen=True)
@@ -88,7 +88,7 @@ class PluginDescriptor:
 | `id` | Must match `vauxr.settings.providers.ID` (`[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}\Z`). Stable identifier used in `data/plugins.json`, `data/speech.json`, `data/agents.json`, and `SecretStore` keys. |
 | `name` | Non-empty bounded display string (`1..200` chars, no ASCII control characters, matching `vauxr.settings.providers.text()`). |
 | `version` | Valid PEP 440 version string (e.g. `"1.0.0"` or CalVer `"2026.12.16"`). |
-| `capabilities` | Non-empty `frozenset` subset of `{"stt", "tts", "realtime", "agent", "connector"}` (corresponding to `STTAdapter`, `TTSAdapter`, `RealtimeAdapter`, `AgentAdapter`, and `ConnectorAdapter`). A single plugin may declare multiple capabilities (e.g. an OpenAI plugin providing `{"tts", "realtime"}`). |
+| `capabilities` | Non-empty `frozenset` subset of `{"stt", "tts", "realtime", "agent", "connector"}` (corresponding to `STTAdapter`, `TTSAdapter`, `RealtimeAdapter`, `Agent`, and `ConnectorAdapter`). A single plugin may declare multiple capabilities (e.g. an OpenAI plugin providing `{"tts", "realtime"}`). |
 | `min_vauxr_version` | Minimum compatible Vauxr release (PEP 440). Compared against the running `vauxr` package version using `packaging.version.Version`. |
 | `multi_instance` | `True` if operators may create multiple configured instances of this plugin (e.g. multiple Wyoming servers or multiple LangChain agent definitions); `False` for singleton plugins. |
 | `settings_fields` | Optional Tier 1 plugin-level `SettingField` tuple (`0..32` fields, validated by `vauxr.plugins.settings`). |
@@ -115,7 +115,7 @@ Validation runs **fail-closed** in strict order before any plugin code is activa
 ### 3.1 `installed ≠ active` Invariant
 
 - **Third-party plugins:** Discovering a new third-party package in `vauxr.plugins` records it in the runtime catalog with `enabled: false`. It is **not** instantiated, its `start(host)` hook is **not** called, its speech backends do **not** appear as active selections, and it cannot handle turns or announcements until an authenticated owner explicitly enables it.
-- **Bundled plugins:** First-party plugins shipped with Vauxr (`whisper`, `piper`, `parakeet-v3`, `kokoro`, `openai-tts`, `openai-live`, `langchain` as `AgentAdapter`, and `openclaw` as `ConnectorAdapter`) default to `enabled: true` when absent from `data/plugins.json`, providing out-of-the-box speech and agent functionality.
+- **Bundled plugins:** First-party plugins shipped with Vauxr (`whisper`, `piper`, `parakeet-v3`, `kokoro`, `openai-tts`, `openai-live`, `langchain` as `Agent`, and `openclaw` as `ConnectorAdapter`) default to `enabled: true` when absent from `data/plugins.json`, providing out-of-the-box speech and agent functionality.
 
 ### 3.2 Persistence Schema (`data/plugins.json`)
 
@@ -168,7 +168,7 @@ Disabling a plugin (or deleting a plugin instance) is **fail-closed** and mirror
 
 1. **Static reference & paired-connector check:** `PluginHost` inspects:
    - `data/speech.json` (`defaults`, `agents[*].selection`, `devices[*]`) for any active reference to a `stt_backend`, `tts_backend`, or `realtime_backend` owned by the plugin.
-   - `data/agents.json` (`active_agent`, `agents[*]`) and `speech.json` `assignments` / `available_agent_ids` for any enabled `AgentAdapter` or paired `ConnectorAdapter` integration owned by the plugin.
+   - `data/agents.json` (`active_agent`, `agents[*]`) and `speech.json` `assignments` / `available_agent_ids` for any enabled `Agent` or paired `ConnectorAdapter` integration owned by the plugin.
    - `data/authz.json` (`integration.requests`, validated via `CredentialStore.integration_agent_valid()`) for any enrolled, non-revoked paired integration backed by a `ConnectorAdapter` plugin.
 2. **Live session & peer check:** `PluginHost` inspects:
    - `vauxr.devices.registry` (any device whose `state not in ("idle", "offline")`),
@@ -484,7 +484,7 @@ class RealtimeAdapter(Protocol):
         ...
 ```
 
-### 4.5 `AgentAdapter`
+### 4.5 `Agent`
 
 Grounded in:
 - `src/vauxr/agents/langchain.py`: `answer(agent_id, device_id, text, *, is_current=...) -> str`
@@ -493,7 +493,7 @@ Grounded in:
 - `src/vauxr/realtime/llm.py`: `AgentLLMService`
 - `src/vauxr/realtime/session.py` and `src/vauxr/realtime/transport.py`: core-wired WebRTC transport, speaker ID, recording, output gain, and teardown
 
-`AgentAdapter` is scoped strictly to **local, in-process, and outbound-API conversational agents** (such as the bundled **LangChain** adapter, custom Python agents, HTTP/gRPC agent clients, and delegator/router agents). External platforms that pair with Vauxr via owner-approved enrollment and connect over core's inbound Agent WebSocket transport (such as **OpenClaw**) are modeled separately by `ConnectorAdapter` (Section 4.6) so `AgentAdapter` carries zero pairing or inbound-transport coupling.
+`Agent` is scoped strictly to **local, in-process, and outbound-API conversational agents** (such as the bundled **LangChain** adapter, custom Python agents, HTTP/gRPC agent clients, and delegator/router agents). External platforms that pair with Vauxr via owner-approved enrollment and connect over core's inbound Agent WebSocket transport (such as **OpenClaw**) are modeled separately by `ConnectorAdapter` (Section 4.6) so `Agent` carries zero pairing or inbound-transport coupling.
 
 ```python
 from typing import Any
@@ -533,7 +533,7 @@ class TurnContext:
 
 @dataclass(frozen=True)
 class AgentDelta:
-    """One streamed increment from AgentAdapter.answer()."""
+    """One streamed increment from Agent.answer()."""
 
     text: str
     is_final: bool = False
@@ -552,7 +552,7 @@ class LiveBootstrapContext:
 
 @dataclass(frozen=True)
 class PipecatSessionContext:
-    """Core-wired Pipecat WebRTC session context passed to AgentAdapter.create_pipecat_pipeline()."""
+    """Core-wired Pipecat WebRTC session context passed to Agent.create_pipecat_pipeline()."""
 
     transport: SmallWebRTCTransport  # Core-wired WebRTC transport (speaker ID, recording, output gain, and teardown attached)
     stt: STTService | None  # Resolved from the device's configured STTAdapter (or None if unavailable)
@@ -564,7 +564,7 @@ class PipecatSessionContext:
 
 
 @runtime_checkable
-class AgentAdapter(Protocol):
+class Agent(Protocol):
     """Conversational agent adapter used by Pipeline WS, Pipeline WebRTC, Chat, and Live consult."""
 
     @property
@@ -625,17 +625,17 @@ Local and framework-backed agents (such as the bundled LangChain adapter or a cu
 
 #### Optional Custom Pipecat Pipeline Hook
 
-Most `AgentAdapter` plugins only implement `answer()` and leave `capabilities.supports_custom_pipeline = False` (with `create_pipecat_pipeline()` returning `None`), letting Vauxr core assemble the standard `STT -> answer() -> TTS` Pipecat pipeline automatically.
+Most `Agent` plugins only implement `answer()` and leave `capabilities.supports_custom_pipeline = False` (with `create_pipecat_pipeline()` returning `None`), letting Vauxr core assemble the standard `STT -> answer() -> TTS` Pipecat pipeline automatically.
 
 Power agents that need direct Pipecat frame-level control — such as a **Fast Delegator** (low-latency local responder delegating heavy work to another agent via `ctx.host.consult_agent`) or custom multi-stage voice pipelines — set `capabilities.supports_custom_pipeline = True` and return a `Pipeline` from `create_pipecat_pipeline(ctx)`. Core still constructs and owns `ctx.transport` (including speaker ID, recording, output gain, and session teardown) and passes the device's resolved `ctx.stt` / `ctx.tts` services (using core's default wrappers when an `STTAdapter` or `TTSAdapter` returned `None`) alongside `ctx.host`, `ctx.device_id`, `ctx.human`, and resolved `ctx.settings`.
 
 #### Optional Live-Consult Extension Protocol
 
-Local or outbound-API agents that declare `capabilities.supports_live_consult = True` additionally satisfy `LiveConsultAgentAdapter` so `RealtimeAdapter` sessions can bootstrap context, persist closed turns, and release transient scopes without coupling to `AgentServer`:
+Local or outbound-API agents that declare `capabilities.supports_live_consult = True` additionally satisfy `LiveConsultAgent` so `RealtimeAdapter` sessions can bootstrap context, persist closed turns, and release transient scopes without coupling to `AgentServer`:
 
 ```python
 @runtime_checkable
-class LiveConsultAgentAdapter(AgentAdapter, Protocol):
+class LiveConsultAgent(Agent, Protocol):
     async def bootstrap_live(
         self,
         *,
@@ -794,9 +794,9 @@ class ConnectorAdapter(Protocol):
     def answer(self, integration_id: str, turn_ctx: TurnContext) -> AsyncIterator[AgentDelta]:
         """Execute one turn for integration_id and yield incremental AgentDelta chunks.
 
-        Shares the exact TurnContext / AgentDelta contract as AgentAdapter.answer()
+        Shares the exact TurnContext / AgentDelta contract as Agent.answer()
         so src/vauxr/pipeline.py, src/vauxr/chat.py, src/vauxr/realtime/llm.py, and
-        host.consult_agent(...) route uniformly to any AgentAdapter or paired
+        host.consult_agent(...) route uniformly to any Agent or paired
         ConnectorAdapter with zero cross-plugin imports.
         """
         ...
@@ -804,7 +804,7 @@ class ConnectorAdapter(Protocol):
 
 #### Optional Live-Consult Extension for Paired Connectors
 
-Connectors declaring `supports_live_consult = True` (such as the bundled OpenClaw `ConnectorAdapter`) additionally satisfy `LiveConsultConnectorAdapter`, mirroring `LiveConsultAgentAdapter` with explicit `integration_id` scoping:
+Connectors declaring `supports_live_consult = True` (such as the bundled OpenClaw `ConnectorAdapter`) additionally satisfy `LiveConsultConnectorAdapter`, mirroring `LiveConsultAgent` with explicit `integration_id` scoping:
 
 ```python
 @runtime_checkable
@@ -910,8 +910,8 @@ class HostContext(Protocol):
 
         Unifies:
         - Realtime Live BackendWorker delegation (src/vauxr/realtime/live.py),
-        - Delegator / router AgentAdapter plugins, and
-        - Uniform routing to both local/outbound AgentAdapter plugins and paired
+        - Delegator / router Agent plugins, and
+        - Uniform routing to both local/outbound Agent plugins and paired
           ConnectorAdapter integrations without cross-plugin imports.
         """
         ...
@@ -957,7 +957,7 @@ class HostContext(Protocol):
 2. **Depth limit:** If `len(chain) >= MAX_CONSULT_DEPTH` (default `3`), `PluginHost` raises `ConsultDepthError`.
 3. **Authorization & availability:** `PluginHost` verifies `target_agent_id` exists in `vauxr.agents.registry`, its owning plugin is `enabled`, the target is permitted for `device_id` (respecting `available_agent_ids` when configured), and — when the target is backed by a `ConnectorAdapter` with `auth_mode == "paired_ws"` — its `data/authz.json` integration binding is valid and non-revoked.
 4. **Background mode (`background=True`):** Spawns a tracked, cancellation-owned task bound to the device/plugin lifecycle and returns `ConsultResult(text="", yielded=True)` immediately. When the background task completes with spoken output, the caller (or host) delivers it via `host.announce(...)`.
-5. **No cross-plugin imports:** Because `PluginHost` resolves `target_agent_id` uniformly to either an `AgentAdapter` or a paired `ConnectorAdapter` internally, `src/vauxr/chat.py`, `src/vauxr/pipeline.py`, `RealtimeAdapter` plugins, and delegator agents never import OpenClaw, LangChain, or any third-party package.
+5. **No cross-plugin imports:** Because `PluginHost` resolves `target_agent_id` uniformly to either an `Agent` or a paired `ConnectorAdapter` internally, `src/vauxr/chat.py`, `src/vauxr/pipeline.py`, `RealtimeAdapter` plugins, and delegator agents never import OpenClaw, LangChain, or any third-party package.
 
 ### 5.2 `host.announce` Routing
 
@@ -972,7 +972,7 @@ class HostContext(Protocol):
 
 `host.resolve_model_profile(profile_id)` wraps `resolve_profile()` in `src/vauxr/settings/providers.py` (combining `id` and `name` from `ProviderStore.read()["profiles"]` with the resolved `provider`, `endpoint`, `model`, and `api_key`):
 
-1. **Provider allowlist enforcement:** `PluginHost` checks `profile["provider"] in adapter.capabilities.compatible_model_providers` before returning credentials. Plugins that leave `compatible_model_providers = ()` (or plugins without an `AgentAdapter` capability) are denied fail-closed.
+1. **Provider allowlist enforcement:** `PluginHost` checks `profile["provider"] in adapter.capabilities.compatible_model_providers` before returning credentials. Plugins that leave `compatible_model_providers = ()` (or plugins without an `Agent` capability) are denied fail-closed.
 2. **Fail-closed errors:** Unknown `profile_id`, disallowed `provider`, or missing OpenAI credentials (`auth == "environment"` without `OPENAI_API_KEY` or `auth == "inline"` without a stored `provider:<profile_id>` secret) raise `ValueError` without leaking secret material.
 3. **No HTTP/log exposure:** `ResolvedModelProfile` is an internal runtime object only; adapters must never serialize it or its `api_key` into HTTP responses, telemetry, or logs.
 
@@ -995,7 +995,7 @@ Plugins declare configuration schemas using `SettingField` and `PluginSettings` 
 - **Supported types:**
   - `"string"`, `"integer"`, `"boolean"`, `"secret"` — validated by `validate_value()` with bounded string lengths, ASCII control-character rejection, optional `choices` (for `"string"`), and optional `min`/`max` bounds (for `"integer"`).
   - `"model_profile"` — renders a dropdown of configured Vauxr LLM profiles from `data/provider-settings.json` (`ProviderStore`), filtered by the agent's `capabilities.compatible_model_providers`. Stores the selected `profile_id` string (matching `vauxr.settings.providers.ID`) as a non-secret setting; the plugin resolves endpoint, model, and API key at runtime via `host.resolve_model_profile(profile_id)`. Cannot declare static `choices` or `min`/`max` bounds; hidden when `compatible_model_providers == ()`.
-  - `"agent_target"` — renders a dropdown of enabled `AgentAdapter`s and paired `ConnectorAdapter`s for delegator/router agents. Stores the selected `agent_id` string as a non-secret setting; the plugin delegates turns at runtime via `host.consult_agent(target_agent_id, ...)`. Cannot declare static `choices` or `min`/`max` bounds.
+  - `"agent_target"` — renders a dropdown of enabled `Agent` plugins and paired `ConnectorAdapter`s for delegator/router agents. Stores the selected `agent_id` string as a non-secret setting; the plugin delegates turns at runtime via `host.consult_agent(target_agent_id, ...)`. Cannot declare static `choices` or `min`/`max` bounds.
 - **Secret safety invariants:**
   - `type == "secret"` fields **cannot** declare a `default`.
   - Secrets are written exclusively through `SecretStore.change()` (`mkstemp` + atomic replace + `os.chmod(..., 0o600)`).
@@ -1010,7 +1010,7 @@ Plugins declare configuration schemas using `SettingField` and `PluginSettings` 
 
 The following capabilities are **explicitly outside the Plugin SDK boundary**:
 
-1. **Emotion & prosody pipeline hooks:** Expressive SSML/prosody annotations, emotion tags, speaking-rate/pitch control frames, and paralinguistic side-channels between `AgentAdapter` and `TTSAdapter` / `RealtimeAdapter` are not part of the adapter protocols.
+1. **Emotion & prosody pipeline hooks:** Expressive SSML/prosody annotations, emotion tags, speaking-rate/pitch control frames, and paralinguistic side-channels between `Agent` and `TTSAdapter` / `RealtimeAdapter` are not part of the adapter protocols.
 2. **Out-of-process / WASM plugin sandboxing:** Plugins run in-process within the Vauxr Python 3.12 runtime under per-plugin error boundaries and `HostContext` scoping. OS/container isolation is the deployment boundary.
 3. **In-UI package installation:** Installing or upgrading Python distributions (`pip` / `uv`) is an explicit operator action outside the web portal; the portal manages enable/disable and declarative settings only.
 4. **Custom device/agent wire protocols or custom pairing auth:** Plugins do not register arbitrary HTTP routes, alter the `/device` (`0x01`/`0x02`/`0x03`) or `/agent` wire protocols, or mint/bypass `data/authz.json` pairing credentials.
