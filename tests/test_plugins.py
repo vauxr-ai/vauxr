@@ -46,12 +46,11 @@ async def test_owner_catalog_and_download_boundary(monkeypatch, tmp_path):
             assert [p["id"] for p in entries[:3]] == ["support", "openclaw", "langchain"]
             assert {p["id"] for p in entries[3:]} == {"wyoming", "openai"}
             by_id = {p["id"]: p for p in entries}
-            for bundled_id in ("wyoming", "openai", "langchain", "openclaw"):
+            for bundled_id in ("wyoming", "openai", "openclaw"):
                 assert by_id[bundled_id]["source"] == "bundled"
                 assert by_id[bundled_id]["enabled"] is True
                 assert by_id[bundled_id]["managed"] is True
             assert by_id["openai"]["multi_instance"] is True
-            assert by_id["langchain"]["capabilities"] == ["agent"]
             assert by_id["openclaw"]["capabilities"] == ["connector"]
             archive = await client.get(entries[1]["download"], headers=headers)
             assert archive.status == 200

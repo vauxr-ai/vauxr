@@ -117,8 +117,7 @@ def bind_turn_transports(
 
 
 def iter_bundled_entry_points() -> tuple[Any, ...]:
-    """Discover bundled entry points across speech, agent, and connector plugin namespaces."""
-    from vauxr.plugins.agents import bundled_agent_entry_points
+    """Discover bundled entry points across speech and connector plugin namespaces."""
     from vauxr.plugins.connectors import bundled_connector_entry_points
     from vauxr.plugins.speech import bundled_speech_entry_points
 
@@ -126,7 +125,6 @@ def iter_bundled_entry_points() -> tuple[Any, ...]:
     seen: set[str] = set()
     for bundle_fn in (
         bundled_speech_entry_points,
-        bundled_agent_entry_points,
         bundled_connector_entry_points,
     ):
         for ep in bundle_fn():

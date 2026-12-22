@@ -58,7 +58,6 @@ vauxr = "vauxr.cli:main"
 [project.entry-points."vauxr.plugins"]
 wyoming = "vauxr.plugins.speech.wyoming:plugin"
 openai = "vauxr.plugins.speech.openai:plugin"
-langchain = "vauxr.plugins.agents.langchain:plugin"
 openclaw = "vauxr.plugins.connectors.openclaw:plugin"
 
 [project.urls]

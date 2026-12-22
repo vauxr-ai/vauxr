@@ -1,4 +1,4 @@
-"""Unit and guardrail tests for bundled LangChain (AgentAdapter) and OpenClaw (ConnectorAdapter) plugins."""
+"""Unit and guardrail tests for the bundled OpenClaw ConnectorAdapter plugin."""
 
 from __future__ import annotations
 
@@ -15,14 +15,10 @@ import pytest
 from aiohttp.test_utils import TestClient, TestServer
 
 import vauxr.agents.integration_metadata as integration_metadata
-import vauxr.agents.langchain as langchain_compat
 import vauxr.agents.registry as agent_registry
-import vauxr.agents.support as support_mod
 import vauxr.chat as chat_mod
-import vauxr.plugins.agents as agent_plugins
 import vauxr.plugins.connectors as connector_plugins
 import vauxr.plugins.http as plugins_http
-import vauxr.settings.providers as provider_settings
 import vauxr.speech.store as speech_store
 from tests.auth_helpers import owner_headers
 from vauxr.config import reset_config
@@ -34,10 +30,9 @@ from vauxr.plugins.connectors.openclaw import (
     OpenClawPluginAdapter,
     package as openclaw_package,
 )
-from vauxr.plugins.host import PluginHost, bind_turn_transports, set_active_host
+from vauxr.plugins.host import PluginHost, bind_turn_transports
 from vauxr.plugins.http import PLUGIN_HOST
 from vauxr.plugins.sdk import (
-    AgentAdapter,
     AgentDelta,
     ClientPackageArtifact,
     ConnectorAdapter,
@@ -48,7 +43,6 @@ from vauxr.plugins.sdk import (
     LiveConsultConnectorAdapter,
     PairedIntegrationInfo,
     PluginDescriptor,
-    PluginInstanceConfig,
     PluginManifest,
     TurnContext,
 )
@@ -70,86 +64,30 @@ class _FakeEntryPoint:
         return self.payload
 
 
-async def test_plugin_host_discovers_all_four_bundled_plugins(tmp_path: Path):
+async def test_plugin_host_discovers_all_three_bundled_plugins(tmp_path: Path):
     host = PluginHost(data_dir=tmp_path)
     await host.start()
     try:
-        bundled_ids = {"wyoming", "openai", "langchain", "openclaw"}
-        assert bundled_ids <= set(host.plugins)
+        bundled_ids = {"wyoming", "openai", "openclaw"}
+        assert bundled_ids == {
+            pid for pid, rec in host.plugins.items() if rec.origin == "bundled"
+        }
         for pid in bundled_ids:
             rec = host.plugins[pid]
             assert rec.origin == "bundled"
             assert rec.state == "enabled"
 
-        assert "langchain" in host.agent_registry
         assert "openclaw" in host.connector_registry
-        assert isinstance(host.agent_registry["langchain"], AgentAdapter)
         assert isinstance(host.connector_registry["openclaw"], ConnectorAdapter)
         assert isinstance(host.connector_registry["openclaw"], LiveConsultConnectorAdapter)
 
-        # Dynamic routing resolution across agent & connector types.
-        assert host.resolve_agent_plugin("langchain")[0:2] == ("agent", "langchain")
+        # Dynamic routing resolution for connector-owned agent types.
         assert host.resolve_agent_plugin("openclaw")[0:2] == ("connector", "openclaw")
         assert host.resolve_agent_plugin("openclaw-direct")[0:2] == ("connector", "openclaw")
         assert host.resolve_agent_plugin("unknown-type") is None
-        assert {"langchain", "openclaw", "openclaw-direct"} <= host.known_agent_types()
+        assert {"openclaw", "openclaw-direct"} <= host.known_agent_types()
     finally:
         await host.stop()
-
-
-async def test_langchain_plugin_capabilities_providers_definitions_and_answer(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-):
-    monkeypatch.setenv("VAUXR_DATA_DIR", str(tmp_path))
-    reset_config()
-    host = PluginHost(data_dir=tmp_path)
-    await host.start()
-    set_active_host(host)
-    try:
-        adapter = host.agent_registry["langchain"]
-        assert adapter.capabilities.supported_modes == ("pipeline",)
-        assert "ollama" in adapter.capabilities.compatible_model_providers
-        assert "openai" in adapter.capabilities.compatible_model_providers
-
-        readiness = await adapter.readiness()
-        assert readiness.state == "ready"
-
-        # Ollama & OpenAI ProviderSpecs are discovered from plugins without builtin_provider_specs.
-        assert not hasattr(support_mod, "builtin_provider_specs")
-        specs = provider_settings.provider_specs()
-        assert "ollama" in specs
-        assert specs["ollama"].allowed_auth == frozenset({"none"})
-        assert "openai" in specs
-
-        # Definitions discovery delegates dynamically through AgentAdapter plugins.
-        defs = agent_plugins.definitions()
-        assert {row["id"] for row in defs} == {"household", "vauxr-support"}
-        assert agent_plugins.definition("household")["framework"] == "langchain"
-        built = agent_plugins.build("vauxr-support")
-        assert built["household"] is True and len(built["system"]) > 10
-
-        # Answer streams through LangChainPluginAdapter.answer().
-        async def fake_answer(agent_id: str, device_id: str, text: str, *, is_current: Any = None) -> str:
-            assert is_current is not None and is_current()
-            return f"echo:{agent_id}:{device_id}:{text}"
-
-        monkeypatch.setattr(langchain_compat, "answer", fake_answer)
-        turn = TurnContext(
-            agent_id="vauxr-support",
-            device_id="dev-1",
-            session_key="vauxr:dev-1",
-            text="hello",
-            origin="chat",
-        )
-        deltas = [d async for d in adapter.answer(turn)]
-        assert len(deltas) == 1
-        assert deltas[0].text == "echo:vauxr-support:dev-1:hello"
-        assert deltas[0].is_final is True
-        assert deltas[0].run_id == "langchain"
-    finally:
-        set_active_host(None)
-        await host.stop()
-        reset_config()
 
 
 async def test_openclaw_connector_metadata_lifecycle_health_and_answer(
@@ -382,23 +320,18 @@ async def test_generic_connector_package_download_route(tmp_path: Path, monkeypa
         reset_config()
 
 
-def test_dynamic_pkgutil_discovery_and_isolation_for_agents_and_connectors(
+def test_dynamic_pkgutil_discovery_and_isolation_for_connectors(
     monkeypatch: pytest.MonkeyPatch,
 ):
     real_iter = pkgutil.iter_modules
     real_import = importlib.import_module
-
-    # Bundled agent plugins discovery
-    agent_eps = agent_plugins.bundled_agent_entry_points()
-    assert "langchain" in {ep.name for ep in agent_eps}
-    assert all(getattr(getattr(ep, "dist", None), "name", None) == "vauxr" for ep in agent_eps)
 
     # Bundled connector plugins discovery
     conn_eps = connector_plugins.bundled_connector_entry_points()
     assert "openclaw" in {ep.name for ep in conn_eps}
     assert all(getattr(getattr(ep, "dist", None), "name", None) == "vauxr" for ep in conn_eps)
 
-    # Broken subpackage isolation for both namespaces
+    # Broken subpackage isolation
     def fake_iter(path: Any):
         yield from real_iter(path)
         yield pkgutil.ModuleInfo(module_finder=None, name="broken_subpkg", ispkg=True)
@@ -410,11 +343,6 @@ def test_dynamic_pkgutil_discovery_and_isolation_for_agents_and_connectors(
 
     monkeypatch.setattr(pkgutil, "iter_modules", fake_iter)
     monkeypatch.setattr(importlib, "import_module", fake_import)
-
-    isolated_agents = {ep.name: ep for ep in agent_plugins.bundled_agent_entry_points()}
-    assert "langchain" in isolated_agents and "broken_subpkg" in isolated_agents
-    with pytest.raises(RuntimeError, match="boom during subpackage import"):
-        isolated_agents["broken_subpkg"].load()
 
     isolated_conns = {ep.name: ep for ep in connector_plugins.bundled_connector_entry_points()}
     assert "openclaw" in isolated_conns and "broken_subpkg" in isolated_conns
@@ -430,15 +358,11 @@ def test_dynamic_pkgutil_discovery_and_isolation_for_agents_and_connectors(
         integration_metadata,
         speech_store,
         plugins_http,
-        agent_plugins,
         connector_plugins,
-        provider_settings,
     ],
     ids=lambda mod: mod.__name__,
 )
-def test_guardrail_zero_hardcoded_openclaw_or_langchain_in_core_routing(module: Any):
-    """Core routing, registry, metadata, speech policy, HTTP API, and discovery must not hardcode plugins."""
+def test_guardrail_zero_hardcoded_openclaw_in_core_routing(module: Any):
+    """Core routing, registry, metadata, speech policy, HTTP API, and connector discovery must not hardcode openclaw."""
     source = inspect.getsource(module).lower()
     assert "openclaw" not in source, f"Found hardcoded 'openclaw' in {module.__name__}"
-    assert "langchain" not in source, f"Found hardcoded 'langchain' in {module.__name__}"
-    assert "builtin_provider_specs" not in source, f"Found removed bridge in {module.__name__}"
