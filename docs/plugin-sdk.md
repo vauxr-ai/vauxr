@@ -670,7 +670,7 @@ Grounded in:
 - `src/vauxr/provisioning/integration.py` + `src/vauxr/provisioning/integration_http.py` (`/api/integrations/v1/{action}`, `user_code` / `userCode`, owner approval, one-time delivery + durable-save ACK)
 - `src/vauxr/provisioning/lifecycle.py` (rotating bearer credentials, revocation)
 - `src/vauxr/agents/server.py` (`AgentServer`, `/agent` inbound WS transport) + `src/vauxr/agents/announce_handler.py` (`AnnounceHandler`)
-- `src/vauxr/agents/openclaw.py` (`OpenClawClient`), `src/vauxr/agents/integration_metadata.py`, and `src/vauxr/plugins/__init__.py` (bundled `openclaw-*.tgz` client package artifact)
+- `src/vauxr/plugins/connectors/openclaw/client.py` (`OpenClawClient`), `src/vauxr/agents/integration_metadata.py`, and `src/vauxr/plugins/connectors/openclaw/` (bundled `openclaw-*.tgz` client package artifact)
 
 > **Security Boundary — Core Owns Pairing Ceremony & Inbound WS Transport:**
 > Vauxr core **exclusively retains** ownership of the audited `data/authz.json` pairing ceremony (`userCode` verification, owner approval, one-time credential delivery with durable-save ACK, rotating bearer credentials, and revocation in `src/vauxr/auth/store.py`, `src/vauxr/provisioning/integration.py`, and `src/vauxr/provisioning/lifecycle.py`) as well as the generic inbound Agent WebSocket transport (`/agent` in `src/vauxr/agents/server.py` + `AnnounceHandler` in `src/vauxr/agents/announce_handler.py`).

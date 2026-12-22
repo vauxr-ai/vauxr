@@ -19,7 +19,7 @@ from aiohttp import WSMsgType, web
 import vauxr.agents.registry as agent_registry
 import vauxr.auth.connections as auth_connections
 import vauxr.devices.registry as registry
-from vauxr.agents.openclaw import OpenClawClient
+from vauxr.plugins.connectors.openclaw.client import OpenClawClient
 from vauxr.agents.server import AgentServer
 from vauxr.auth.policy import WS_OPERATIONS, Operation, Principal, Role, allowed, audit_denial
 from vauxr.auth.service import authenticate, current, diagnose_token, get_store

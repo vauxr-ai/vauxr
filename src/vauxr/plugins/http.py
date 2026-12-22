@@ -169,7 +169,6 @@ def attach_plugin_routes(
     boundary: Callable[[Handler], Handler],
     *,
     catalog_fn: Callable[[], list[dict[str, str]]],
-    package_fn: Callable[[], bytes] | None = None,
 ) -> None:
     """Register owner-authenticated plugin catalog, lifecycle, and settings endpoints."""
     if PLUGIN_HOST not in app:

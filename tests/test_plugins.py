@@ -8,12 +8,13 @@ from aiohttp.test_utils import TestClient, TestServer
 
 from tests.auth_helpers import owner_headers
 from vauxr import plugins
+from vauxr.plugins.connectors.openclaw import package as openclaw_package
 from vauxr.config import reset_config
 from vauxr.web.server import make_http_app
 
 
 def test_pinned_package_manifest_and_bounded_contents():
-    archive = plugins.package()
+    archive = openclaw_package()
     entry = plugins.catalog()[1]
     assert entry["sha256"] == hashlib.sha256(archive).hexdigest()
     assert entry["revision"] == "9b3b0f5fca46b536aa69d258c2ec161ad2698b2a"
@@ -54,7 +55,7 @@ async def test_owner_catalog_and_download_boundary(monkeypatch, tmp_path):
             assert by_id["openclaw"]["capabilities"] == ["connector"]
             archive = await client.get(entries[1]["download"], headers=headers)
             assert archive.status == 200
-            assert await archive.read() == plugins.package()
+            assert await archive.read() == openclaw_package()
             assert archive.headers["Content-Disposition"].startswith("attachment;")
             assert archive.headers["Cache-Control"] == "no-store"
     finally:

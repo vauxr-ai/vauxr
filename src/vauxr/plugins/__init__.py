@@ -1,7 +1,6 @@
 """Distribution of implemented Vauxr integration plugins."""
 from __future__ import annotations
 
-import hashlib
 from collections.abc import Awaitable, Callable
 
 from aiohttp import web
@@ -9,17 +8,10 @@ from aiohttp import web
 from vauxr.plugins.connectors.openclaw import (
     DOWNLOAD_PATH,
     PACKAGE_FILENAME,
-    PACKAGE_RESOURCE,
     REVISION,
     SOURCE_URL,
-    package as _openclaw_package,
+    package_sha256,
 )
-
-PACKAGE = PACKAGE_RESOURCE
-
-
-def package() -> bytes:
-    return _openclaw_package()
 
 
 def catalog() -> list[dict[str, str]]:
@@ -31,7 +23,7 @@ def catalog() -> list[dict[str, str]]:
             "distribution": "archive",
             "revision": REVISION,
             "source": SOURCE_URL,
-            "sha256": hashlib.sha256(package()).hexdigest(),
+            "sha256": package_sha256(),
             "download": DOWNLOAD_PATH,
             "filename": PACKAGE_FILENAME,
         },
