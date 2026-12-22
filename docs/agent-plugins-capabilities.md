@@ -17,14 +17,20 @@ Vauxr models each conversational agent as a standalone **`Agent` plugin** regist
 
 ---
 
-## 2. Typed, Permission-Scoped Host Capabilities
+## 2. Two-Category Permission-Scoped Host Capabilities
 
-Vauxr enforces a strict separation of responsibility between the gateway and agent plugins:
+Vauxr enforces a strict separation of responsibility between the gateway, connected clients, and agent plugins:
 
 | Responsibility | Owner |
 | --- | --- |
-| Capability definitions, end-user permission grants, allowlists, secrets, transport routing, and execution | **Vauxr Core** (`PluginHost`, `src/vauxr/server.py`, `src/vauxr/web/webhooks.py`) |
+| Capability gates, end-user permission grants, allowlists, secrets, schema validation, and transport routing | **Vauxr Core** (`PluginHost`, `src/vauxr/server.py`, `src/vauxr/web/webhooks.py`) |
+| Client-specific action schemas and client-side execution (UI navigation, app commands, display/LED controls) | **Connected `@vauxr/sdk` Client** (including `web-client` and custom apps) |
 | LLM tool names, tool descriptions, system prompts, argument extraction, and deciding when to call a tool | **`Agent` Plugin** |
+
+Host capabilities are organized into **two categories**:
+
+1. **Core Vauxr Capabilities (server-side, owned by Vauxr Core):** Server-side operations executed inside the gateway with core-owned schemas and secret handling. Example: **`turn.capabilities.webhooks`** (`webhooks.list()` and `webhooks.invoke(action_id)`), scoped to admin-allowlisted webhook action IDs and executed through `src/vauxr/web/webhooks.py`.
+2. **Client-Declared Actions (`turn.capabilities.client`, dynamic per connected client):** Typed actions declared dynamically by each connected `@vauxr/sdk` client during the `/device` WebSocket `hello` handshake (such as `web-client` declaring `ui.navigate`, or a custom app declaring `map.pan_to` or `cart.add_item`). Vauxr Core stays completely generic — with zero hardcoded `web-client` views or routes — by validating parameters against the client's declared JSON Schema, enforcing per-agent admin grants, and relaying `client.action.request` → `client.action.result` strictly to the originating `turn.device_id`.
 
 ### 2.1 Declaring Capability Requests on `PluginManifest`
 
@@ -39,11 +45,11 @@ from typing import Literal
 from vauxr.plugins.sdk import CapabilityKind
 from vauxr.plugins.settings import SettingField
 
-CapabilityId = Literal["ui.navigate", "webhooks.invoke"]
-CapabilityScopeKind = Literal["boolean", "webhook_allowlist"]
+CapabilityId = Literal["webhooks.invoke", "client.actions"]
+CapabilityScopeKind = Literal["webhook_allowlist", "client_action_allowlist"]
 
 CAPABILITY_IDS: frozenset[CapabilityId] = frozenset(
-    {"ui.navigate", "webhooks.invoke"}
+    {"webhooks.invoke", "client.actions"}
 )
 
 
@@ -53,7 +59,7 @@ class CapabilityRequest:
 
     id: CapabilityId
     reason: str
-    scope_kind: CapabilityScopeKind = "boolean"
+    scope_kind: CapabilityScopeKind
 
 
 @dataclass(frozen=True)
@@ -76,7 +82,7 @@ class PluginManifest:
 Validation rules in `validate_manifest()`:
 - Every `request.id` must be a member of `CAPABILITY_IDS` with no duplicate IDs per manifest.
 - `request.reason` must be a non-empty bounded plain-text string (`1..240` chars, no ASCII control characters) shown directly to the owner in the web portal.
-- `request.scope_kind` must match the capability's canonical scope (`"boolean"` for `ui.navigate`, `"webhook_allowlist"` for `webhooks.invoke`).
+- `request.scope_kind` must match the capability's canonical scope (`"webhook_allowlist"` for `webhooks.invoke`, `"client_action_allowlist"` for `client.actions`).
 - A plugin that does not request a capability receives a fail-closed handle whose calls always return `status="denied"`.
 
 ### 2.2 Per-Turn Scoped Handles on `TurnContext`
@@ -87,28 +93,16 @@ For every `Agent` plugin `answer(turn_ctx)` invocation, `PluginHost` binds a fre
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
-from typing import Literal, Protocol, runtime_checkable
+from typing import Any, Literal, Protocol, runtime_checkable
 
 from vauxr.plugins.sdk import HumanContext
 
-UIView = Literal["home", "devices", "agents", "plugins", "webhooks", "settings"]
-UI_VIEWS: frozenset[UIView] = frozenset(
-    {"home", "devices", "agents", "plugins", "webhooks", "settings"}
-)
-
-UINavigateStatus = Literal["navigated", "denied", "unavailable"]
 WebhookStatus = Literal["delivered", "denied", "not_found", "failed"]
-
-
-@dataclass(frozen=True)
-class UINavigateResult:
-    """Bounded outcome of turn.capabilities.ui.navigate()."""
-
-    status: UINavigateStatus
-    view: UIView
-    detail: str = ""
+ClientActionStatus = Literal[
+    "ok", "denied", "unavailable", "invalid_params", "timeout", "failed"
+]
 
 
 @dataclass(frozen=True)
@@ -138,11 +132,23 @@ class WebhookResult:
     detail: str = ""
 
 
-@runtime_checkable
-class UICapability(Protocol):
-    """Strict, device-scoped web-client navigation capability."""
+@dataclass(frozen=True)
+class ClientActionSummary:
+    """Typed action advertised by the connected client on turn.device_id."""
 
-    async def navigate(self, view: UIView) -> UINavigateResult: ...
+    name: str
+    description: str
+    params_schema: Mapping[str, Any]
+
+
+@dataclass(frozen=True)
+class ClientActionResult:
+    """Bounded execution outcome of turn.capabilities.client.invoke()."""
+
+    status: ClientActionStatus
+    name: str
+    data: Mapping[str, Any] | None = None
+    detail: str = ""
 
 
 @runtime_checkable
@@ -155,14 +161,25 @@ class WebhooksCapability(Protocol):
 
 
 @runtime_checkable
+class ClientActionsCapability(Protocol):
+    """Dynamic, device-scoped client-declared action capability."""
+
+    async def list_actions(self) -> tuple[ClientActionSummary, ...]: ...
+
+    async def invoke(
+        self, name: str, params: Mapping[str, Any]
+    ) -> ClientActionResult: ...
+
+
+@runtime_checkable
 class TurnCapabilities(Protocol):
     """Per-turn permission-scoped host capabilities exposed on TurnContext."""
 
     @property
-    def ui(self) -> UICapability: ...
+    def webhooks(self) -> WebhooksCapability: ...
 
     @property
-    def webhooks(self) -> WebhooksCapability: ...
+    def client(self) -> ClientActionsCapability: ...
 
 
 def _always_current() -> bool:
@@ -185,47 +202,85 @@ class TurnContext:
     capabilities: TurnCapabilities | None = None
 ```
 
-### 2.3 `turn.capabilities.ui.navigate(view: UIView)`
-
-- **Strict typed allowlist:** Only the six core portal views (`"home"`, `"devices"`, `"agents"`, `"plugins"`, `"webhooks"`, `"settings"`) are accepted. Any unrecognized string fails closed before touching the transport.
-- **Originating device only:** Routed exclusively over the Device WebSocket (`/device` in `src/vauxr/server.py`) to the `web-client` session attached to `turn.device_id`.
-- **Headless safety:** If `turn.device_id` is a headless physical speaker (or no `web-client` is currently attached to `turn.device_id`), `navigate()` immediately returns `UINavigateResult(status="unavailable", view=view)`. Core **never** guesses or redirects another browser tab or another device.
-- **Zero arbitrary execution:** The wire frame carries only `{"type": "ui.navigate", "view": "<UIView>"}` — never arbitrary URLs, query strings, JavaScript, or DOM selectors.
-- **Strict privilege isolation:** Granting `ui.navigate` **never** grants `webhooks.invoke` or any write/configuration authority.
-
-![Vauxr Support UI Navigation Turn Sequence](images/agent-ui-navigate-sequence.svg)
-
-### 2.4 `turn.capabilities.webhooks.list()` & `invoke(action_id: str)`
+### 2.3 Core Capability: `turn.capabilities.webhooks`
 
 - **Minimal metadata surface:** `list()` inspects the plugin's active webhook allowlist and returns `tuple[WebhookSummary, ...]` containing only `(id, name, description)` for allowlisted entries that still exist in `src/vauxr/web/webhooks.py`. Raw webhook URLs, `Authorization` headers, JSON bodies, and secrets never leave core.
 - **Per-call grant recheck:** `invoke(action_id)` re-evaluates the plugin's live permission grant on every call so revoking a webhook in Settings takes effect immediately — even during an active session. Ungranted IDs return `WebhookResult(status="denied", action_id=action_id)`.
 - **Unified execution path:** Authorized calls execute through `webhooks.execute_named(action_id, turn.device_id)` in `src/vauxr/web/webhooks.py` — the exact same server-side execution path used by physical device button gestures (`trust_env=False`, `allow_redirects=False`, bounded 5-second timeout, no upstream response body returned, and `external_state_verified=False`).
 
-### 2.5 Example: Binding Capabilities as Agent Tools
+### 2.4 Client-Declared Actions: `turn.capabilities.client`
 
-The agent plugin owns its tool schema and prompting while delegating authority and execution to `turn.capabilities`:
+Connected `@vauxr/sdk` clients (Vauxr's own `web-client`, custom web/mobile/desktop apps using Vauxr as a voice gateway, or display/LED hardware) declare their supported actions in the `/device` WebSocket `hello` message:
+
+```json
+{
+  "type": "hello",
+  "device_id": "web-desktop-01",
+  "actions": [
+    {
+      "name": "ui.navigate",
+      "description": "Open a view in the Vauxr web portal.",
+      "params_schema": {
+        "type": "object",
+        "properties": {
+          "view": {
+            "type": "string",
+            "enum": ["home", "devices", "agents", "plugins", "webhooks", "settings"]
+          }
+        },
+        "required": ["view"],
+        "additionalProperties": false
+      }
+    }
+  ]
+}
+```
+
+Custom applications using `@vauxr/sdk` follow the exact same handshake to advertise domain-specific actions (for example `map.pan_to`, `cart.add_item`, or `display.show_timer`).
+
+- **Generic Vauxr Core:** Core stores each connected device's declared action registry in memory for the lifetime of that `/device` WebSocket session and contains zero hardcoded `web-client` views or routes.
+- **Scoped discovery (`list_actions()`):** Returns `tuple[ClientActionSummary, ...]` containing only the actions both declared by the client on `turn.device_id` and permitted by the agent's `client.actions` grant.
+- **Schema validation & permission gate (`invoke(name, params)`):**
+  1. Re-evaluates the agent's live `client.actions` grant (granted globally via `"*"` or scoped to an allowlist of action names). Ungranted calls fail closed with `ClientActionResult(status="denied", name=name)`.
+  2. Checks that the connected client on `turn.device_id` declared `name`. On headless speakers or clients that did not declare `name`, returns `ClientActionResult(status="unavailable", name=name)` immediately — core **never** guesses or redirects another browser tab or device.
+  3. Validates `params` against the client's declared JSON Schema before sending anything over the wire; invalid payloads return `ClientActionResult(status="invalid_params", name=name)`.
+- **Correlated wire relay:** Core sends `{"type": "client.action.request", "request_id": "...", "name": "...", "params": {...}}` strictly to `turn.device_id` and awaits a bounded `{"type": "client.action.result", "request_id": "...", "status": "ok" | "failed", "data": {...}, "detail": "..."}` reply.
+- **Strict privilege isolation:** Granting `client.actions` **never** grants `webhooks.invoke` or any server-side configuration/write authority.
+
+![Vauxr Support Client Action Turn Sequence](images/agent-ui-navigate-sequence.svg)
+
+### 2.5 Example: Dogfooding Client-Declared Actions in `Vauxr Support`
+
+**Vauxr Support** uses the exact same `turn.capabilities.client` contract as any third-party agent. At turn time it inspects `turn.capabilities.client.list_actions()` and exposes its LangChain `open_vauxr_page` tool only when the connected client advertises `ui.navigate`:
 
 ```python
 from __future__ import annotations
 
-from typing import get_args
-
-from vauxr.plugins.sdk import TurnContext
-
-UI_VIEW_VALUES = ("home", "devices", "agents", "plugins", "webhooks", "settings")
+from vauxr.plugins.sdk import ClientActionSummary, TurnContext
 
 
-async def run_open_page_tool(turn: TurnContext, view: str) -> str:
-    """Tool implementation owned by an Agent plugin (e.g. Vauxr Support)."""
-    if view not in UI_VIEW_VALUES:
-        return f"Unsupported view {view!r}; choose one of {', '.join(UI_VIEW_VALUES)}."
+async def find_navigate_action(turn: TurnContext) -> ClientActionSummary | None:
+    """Return the ui.navigate declaration when advertised and permitted."""
+    if turn.capabilities is None:
+        return None
+    actions = await turn.capabilities.client.list_actions()
+    for action in actions:
+        if action.name == "ui.navigate":
+            return action
+    return None
+
+
+async def run_open_vauxr_page_tool(turn: TurnContext, view: str) -> str:
+    """LangChain open_vauxr_page tool handler owned by Vauxr Support."""
     if turn.capabilities is None:
         return "Navigation is unavailable for this turn."
-    result = await turn.capabilities.ui.navigate(view)  # type: ignore[arg-type]
-    if result.status == "navigated":
-        return f"Opened the {result.view} page in the web app."
+    result = await turn.capabilities.client.invoke("ui.navigate", {"view": view})
+    if result.status == "ok":
+        return f"Opened the {view} page in the web app."
     if result.status == "unavailable":
-        return "No web app is attached to this device; describe the steps instead."
+        return "This client does not support opening pages; describe the steps instead."
+    if result.status == "invalid_params":
+        return f"Unsupported view {view!r}; check the available pages."
     return "Page navigation is disabled for this agent in Settings."
 ```
 
@@ -237,41 +292,43 @@ async def run_open_page_tool(turn: TurnContext, view: str) -> str:
 
 From `PluginManifest.requested_capabilities`, the Plugins / Settings UI automatically renders plain-English controls on each agent's card — no JSON editing or raw capability IDs required:
 
-| Capability ID | Rendered Control | Plain-English Label | Default (Bundled `vauxr-support`) | Default (All Other Plugins) |
-| --- | --- | --- | --- | --- |
-| `ui.navigate` | Boolean toggle | *Allow opening pages in the web app* (with `request.reason` helper text) | **Enabled** (safe read-only opt-in default) | **Disabled** (deny-by-default) |
-| `webhooks.invoke` | Multi-select checklist of named webhooks from `data/webhooks.json` | *Allowed webhooks* (showing webhook names only) | **Empty allowlist** (deny-by-default) | **Empty allowlist** (deny-by-default) |
+| Capability ID | Category | Rendered Control | Plain-English Label | Default (Bundled `vauxr-support`) | Default (All Other Plugins) |
+| --- | --- | --- | --- | --- | --- |
+| `client.actions` | Client-Declared Actions | Global allow toggle or allowlist of action names discovered from connected clients | *Allowed client actions* (with `request.reason` helper text) | **`["ui.navigate"]`** (scoped read-only navigation default) | **Empty allowlist** (deny-by-default) |
+| `webhooks.invoke` | Core Capability | Multi-select checklist of named webhooks from `data/webhooks.json` | *Allowed webhooks* (showing webhook names only) | **Empty allowlist** (deny-by-default) | **Empty allowlist** (deny-by-default) |
 
-- **Deny-by-default for side effects:** `webhooks.invoke` is always deny-by-default with an empty allowlist for both bundled and third-party agents.
-- **Persistence:** Grants are stored atomically in `data/plugins.json` under each plugin/instance record (`capabilities: {"ui.navigate": true, "webhooks.invoke": ["wh_..."]}`) using `update_json()` in `src/vauxr/config_files.py`. No secrets are stored in `data/plugins.json`.
-- **Immediate effect:** Updating a toggle or webhook checklist via `src/vauxr/plugins/http.py` takes effect on the next capability call with no gateway restart.
+- **Deny-by-default for side effects:** `webhooks.invoke` is always deny-by-default with an empty allowlist for both bundled and third-party agents. Third-party agents also start with an empty `client.actions` allowlist until explicitly granted by the owner.
+- **Persistence:** Grants are stored atomically in `data/plugins.json` under each plugin/instance record (`capabilities: {"client.actions": ["ui.navigate"], "webhooks.invoke": ["wh_..."]}`, or `"*"` when an admin grants all client actions for an agent) using `update_json()` in `src/vauxr/config_files.py`. No secrets are stored in `data/plugins.json`.
+- **Immediate effect:** Updating an allowlist or global toggle via `src/vauxr/plugins/http.py` takes effect on the next capability call with no gateway restart.
 
 ### 3.2 Builder Experience
 
 1. Declare `requested_capabilities` in `PluginManifest` alongside `AgentCapabilities(compatible_model_providers=...)` and declarative `SettingField` entries.
 2. Resolve the configured LLM profile via `host.resolve_model_profile(profile_id)` (works identically for Ollama, OpenAI, and any other configured `ProviderStore` backend).
-3. Wrap `turn.capabilities.ui` and `turn.capabilities.webhooks` inside whatever tool abstraction the agent's framework uses, handling `denied` and `unavailable` responses cleanly in spoken replies.
+3. Inspect `turn.capabilities.client.list_actions()` and `turn.capabilities.webhooks.list()` dynamically at turn time to bind only the tools currently permitted and supported by the connected client, handling `denied`, `unavailable`, and `invalid_params` cleanly in spoken replies.
+4. For custom applications using Vauxr as a voice gateway, register typed actions with `@vauxr/sdk` so any authorized agent plugin can discover and invoke them without modifying Vauxr Core.
 
 ---
 
 ## 4. Reference Consumer (`Vauxr Support`) & 3-PR Rollout Plan
 
-**Vauxr Support** is the reference consumer of this contract: a bundled LangChain-backed `Agent` plugin that uses `host.resolve_model_profile()` for LLM access and `turn.capabilities.ui.navigate()` to guide users directly to configuration views (for example opening `webhooks` when asked *"Take me to where I add a webhook"*).
+**Vauxr Support** dogfoods the full two-category capability contract: a bundled LangChain-backed `Agent` plugin that uses `host.resolve_model_profile()` for LLM access, requests `client.actions` (default-scoped to `["ui.navigate"]`), checks `turn.capabilities.client.list_actions()`, and exposes its `open_vauxr_page` tool only when the connected client advertises `ui.navigate` (for example opening `webhooks` when asked *"Take me to where I add a webhook"*).
 
-### PR 1 — SDK & Host Capabilities Foundation
-- Extend `src/vauxr/plugins/sdk.py` with `CapabilityRequest`, `PluginManifest.requested_capabilities`, `TurnCapabilities`, `UICapability`, `WebhooksCapability`, `UINavigateResult`, `WebhookSummary`, `WebhookResult`, and `TurnContext.capabilities`.
-- Implement manifest validation, `data/plugins.json` grant storage, and per-turn scoped capability gates in `src/vauxr/plugins/host.py` and `src/vauxr/plugins/http.py`.
+### PR 1 — SDK, Host Capabilities & Client Action Protocol Foundation
+- Extend `src/vauxr/plugins/sdk.py` with `CapabilityRequest`, `PluginManifest.requested_capabilities`, `TurnCapabilities`, `WebhooksCapability`, `ClientActionsCapability`, `WebhookSummary`, `WebhookResult`, `ClientActionSummary`, `ClientActionResult`, and `TurnContext.capabilities`.
+- Implement manifest validation, `data/plugins.json` grant storage, JSON Schema parameter validation, and per-turn scoped capability gates in `src/vauxr/plugins/host.py` and `src/vauxr/plugins/http.py`.
+- Add client action declarations to the `/device` WS `hello` handshake and implement `client.action.request` / `client.action.result` wire frames in `src/vauxr/server.py`.
+- Add typed action registration to `@vauxr/sdk` and have `web-client/` declare `ui.navigate` (with its view enum JSON Schema) and handle `client.action.request` in its router.
 - Auto-generate plain-English capability controls on agent cards in `web-client/`.
-- Add the `ui.navigate` Device WS frame dispatch in `src/vauxr/server.py` and typed view router handler in `web-client/src/App.tsx`.
 
 ### PR 2 — Migrate Vauxr Support to a Bundled `Agent` Plugin
 - Implement `Vauxr Support` as a bundled LangChain-backed `Agent` plugin (`src/vauxr/plugins/agents/vauxr_support/`) registered in `pyproject.toml` under `[project.entry-points."vauxr.plugins"]`.
-- Wire `host.resolve_model_profile()` and `turn.capabilities.ui.navigate()` into Vauxr Support's LangChain tool set.
+- Wire `host.resolve_model_profile()` and `turn.capabilities.client` (`list_actions()` + `invoke("ui.navigate", ...)`) into Vauxr Support's LangChain `open_vauxr_page` tool.
 - Remove legacy `active.type == "langchain"` / `agent.type == "langchain"` special-casing across `src/vauxr/agents/server.py`, `src/vauxr/chat.py`, `src/vauxr/speech/store.py`, `src/vauxr/agents/integration_metadata.py`, and `src/vauxr/agents/langchain.py`.
 
 ### PR 3 — External Agent Wheel Packaging & Developer Guide
 - Provide a standalone external `Agent` plugin wheel template (`pyproject.toml` entry point, minimal agent implementation, and unit tests with fake `TurnCapabilities`).
-- Update [Create a custom agent](how-to-create-custom-agent.md) with editable-install (`pip install -e .` / `uv pip install -e .`) workflow, capability declaration, and `host.resolve_model_profile()` usage.
+- Update [Create a custom agent](how-to-create-custom-agent.md) with editable-install (`pip install -e .` / `uv pip install -e .`) workflow, capability declaration, `host.resolve_model_profile()` usage, and `@vauxr/sdk` client action registration.
 
 ---
 

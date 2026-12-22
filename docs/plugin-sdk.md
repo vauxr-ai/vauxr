@@ -1,6 +1,6 @@
 # Vauxr Plugin SDK & Entry-Point Contract
 
-> **Reference:** Permanent contract for implementing and operating Vauxr plugins — discovery, manifest validation, lifecycle, adapter protocols, host primitives, and declarative settings. For concrete `Agent` plugins and permission-scoped host capabilities (`ui.navigate`, `webhooks.invoke`), see [Agent Plugins & Host Capabilities](agent-plugins-capabilities.md).
+> **Reference:** Permanent contract for implementing and operating Vauxr plugins — discovery, manifest validation, lifecycle, adapter protocols, host primitives, and declarative settings. For concrete `Agent` plugins and two-category permission-scoped host capabilities (core capabilities such as `webhooks.invoke` and client-declared actions via `client.actions`), see [Agent Plugins & Host Capabilities](agent-plugins-capabilities.md).
 
 ## 1. Overview & Architecture Goals
 
