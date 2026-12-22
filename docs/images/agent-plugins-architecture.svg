@@ -1,0 +1,158 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 680" width="1120" height="680" role="img" aria-labelledby="title desc">
+  <title id="title">Vauxr Agent Plugins and Permission-Scoped Host Capabilities</title>
+  <desc id="desc">Architecture diagram showing bundled Vauxr Support and third-party AgentAdapter plugins resolving LLM profiles through host.resolve_model_profile() and requesting scoped capabilities through the Vauxr Core Permission Gate (End-User Permission UI, turn.capabilities.ui, and turn.capabilities.webhooks), which routes exclusively to the originating Web Client over Device WS or the core Webhooks Engine.</desc>
+  <defs>
+    <marker id="arr-cyan" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M0 1L9 5L0 9Z" fill="#38bdf8"/>
+    </marker>
+    <marker id="arr-emerald" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M0 1L9 5L0 9Z" fill="#34d399"/>
+    </marker>
+    <marker id="arr-pink" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M0 1L9 5L0 9Z" fill="#f472b6"/>
+    </marker>
+    <marker id="arr-amber" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M0 1L9 5L0 9Z" fill="#fbbf24"/>
+    </marker>
+  </defs>
+
+  <!-- Outer Dark Card Canvas (safe on GitHub light & dark themes) -->
+  <rect x="2" y="2" width="1116" height="676" rx="18" fill="#0f172a" stroke="#334155" stroke-width="2"/>
+
+  <!-- Header -->
+  <g font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" text-anchor="middle">
+    <text x="560" y="42" font-size="22" font-weight="700" fill="#f8fafc">Agent Plugins &amp; Permission-Scoped Host Capabilities</text>
+    <text x="560" y="66" font-size="13.5" fill="#94a3b8">1 Plugin = 1 AgentAdapter · Core owns permissions, secrets &amp; execution · Plugins own prompts &amp; tool calls</text>
+  </g>
+
+  <!-- Column 1 Container: Agent Plugins -->
+  <rect x="28" y="92" width="328" height="524" rx="14" fill="#131c31" stroke="#38bdf8" stroke-width="1.5"/>
+  <text x="192" y="120" font-family="system-ui, -apple-system, sans-serif" font-size="15" font-weight="700" text-anchor="middle" fill="#7dd3fc">1 · Agent Plugins (vauxr.plugins)</text>
+
+  <!-- Card 1A: Vauxr Support -->
+  <rect x="44" y="138" width="296" height="146" rx="10" fill="#1e293b" stroke="#38bdf8" stroke-width="1.2"/>
+  <g font-family="system-ui, -apple-system, sans-serif" text-anchor="start">
+    <text x="60" y="164" font-size="14.5" font-weight="700" fill="#f8fafc">Vauxr Support (Bundled)</text>
+    <text x="60" y="184" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11" fill="#7dd3fc">plugins/agents/vauxr_support/</text>
+    <text x="60" y="208" font-size="12.5" fill="#cbd5e1">• Reference AgentAdapter (LangChain)</text>
+    <text x="60" y="230" font-size="12.5" fill="#cbd5e1">• Requests ui.navigate (safe default)</text>
+    <text x="60" y="252" font-size="12.5" fill="#cbd5e1">• Owns prompts, tool names &amp; calls</text>
+    <text x="60" y="272" font-size="11.5" fill="#94a3b8">No generic framework plugin wrapper</text>
+  </g>
+
+  <!-- Card 1B: Third-Party Agent Wheel -->
+  <rect x="44" y="300" width="296" height="140" rx="10" fill="#1e293b" stroke="#a78bfa" stroke-width="1.2"/>
+  <g font-family="system-ui, -apple-system, sans-serif" text-anchor="start">
+    <text x="60" y="326" font-size="14.5" font-weight="700" fill="#f8fafc">Third-Party Agent Wheel</text>
+    <text x="60" y="346" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11" fill="#c4b5fd">External repo / PyPI wheel</text>
+    <text x="60" y="370" font-size="12.5" fill="#cbd5e1">• Any framework in own pyproject.toml</text>
+    <text x="60" y="392" font-size="12.5" fill="#cbd5e1">• Shared venv · installed ≠ active</text>
+    <text x="60" y="414" font-size="12.5" fill="#cbd5e1">• Declares requested_capabilities</text>
+  </g>
+
+  <!-- Card 1C: Model Profile Access -->
+  <rect x="44" y="456" width="296" height="144" rx="10" fill="#172554" stroke="#60a5fa" stroke-width="1.2"/>
+  <g font-family="system-ui, -apple-system, sans-serif" text-anchor="start">
+    <text x="60" y="482" font-size="14.5" font-weight="700" fill="#f8fafc">Model Profiles (HostContext)</text>
+    <text x="60" y="503" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11.5" fill="#93c5fd">host.resolve_model_profile(id)</text>
+    <text x="60" y="528" font-size="12.5" fill="#cbd5e1">• ProviderStore: Ollama, OpenAI, …</text>
+    <text x="60" y="550" font-size="12.5" fill="#cbd5e1">• Gated by compatible_model_providers</text>
+    <text x="60" y="572" font-size="12.5" fill="#cbd5e1">• Secrets never exposed to HTTP/logs</text>
+  </g>
+
+  <!-- Column 2 Container: Vauxr Core Permission Gate -->
+  <rect x="404" y="92" width="332" height="524" rx="14" fill="#1a1f36" stroke="#fbbf24" stroke-width="1.8"/>
+  <text x="570" y="120" font-family="system-ui, -apple-system, sans-serif" font-size="15" font-weight="700" text-anchor="middle" fill="#fde68a">2 · Vauxr Core Permission Gate</text>
+
+  <!-- Card 2A: End-User Permission UI -->
+  <rect x="420" y="138" width="300" height="132" rx="10" fill="#1e293b" stroke="#fbbf24" stroke-width="1.2"/>
+  <g font-family="system-ui, -apple-system, sans-serif" text-anchor="start">
+    <text x="436" y="164" font-size="14.5" font-weight="700" fill="#f8fafc">End-User Permission UI</text>
+    <text x="436" y="184" font-size="12" fill="#fde68a">Auto-generated on agent Settings card</text>
+    <text x="436" y="208" font-size="12.5" fill="#cbd5e1">• Toggle: Allow opening web app pages</text>
+    <text x="436" y="230" font-size="12.5" fill="#cbd5e1">• Checklist: Allowed named webhooks</text>
+    <text x="436" y="252" font-size="12" fill="#94a3b8">Grants persisted in data/plugins.json</text>
+  </g>
+
+  <!-- Card 2B: turn.capabilities.ui -->
+  <rect x="420" y="298" width="300" height="142" rx="10" fill="#1e293b" stroke="#34d399" stroke-width="1.2"/>
+  <g font-family="system-ui, -apple-system, sans-serif" text-anchor="start">
+    <text x="436" y="324" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="14" font-weight="700" fill="#6ee7b7">turn.capabilities.ui</text>
+    <text x="436" y="346" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11.5" fill="#cbd5e1">navigate(view: UIView)</text>
+    <text x="436" y="370" font-size="12.5" fill="#cbd5e1">• Strict 6-view typed allowlist only</text>
+    <text x="436" y="392" font-size="12.5" fill="#cbd5e1">• Bound to originating turn.device_id</text>
+    <text x="436" y="414" font-size="12.5" fill="#cbd5e1">• No URLs, JS, selectors, or webhooks</text>
+  </g>
+
+  <!-- Card 2C: turn.capabilities.webhooks -->
+  <rect x="420" y="456" width="300" height="144" rx="10" fill="#1e293b" stroke="#f472b6" stroke-width="1.2"/>
+  <g font-family="system-ui, -apple-system, sans-serif" text-anchor="start">
+    <text x="436" y="482" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="14" font-weight="700" fill="#f9a8d4">turn.capabilities.webhooks</text>
+    <text x="436" y="504" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11.5" fill="#cbd5e1">list() · invoke(action_id)</text>
+    <text x="436" y="528" font-size="12.5" fill="#cbd5e1">• Deny-by-default webhook allowlist</text>
+    <text x="436" y="550" font-size="12.5" fill="#cbd5e1">• Exposes (id, name, description) only</text>
+    <text x="436" y="572" font-size="12.5" fill="#cbd5e1">• Rechecks grant on every invocation</text>
+  </g>
+
+  <!-- Column 3 Container: Execution Targets -->
+  <rect x="784" y="92" width="308" height="524" rx="14" fill="#131c31" stroke="#34d399" stroke-width="1.5"/>
+  <text x="938" y="120" font-family="system-ui, -apple-system, sans-serif" font-size="15" font-weight="700" text-anchor="middle" fill="#6ee7b7">3 · Core Execution Targets</text>
+
+  <!-- Card 3A: Security Invariants -->
+  <rect x="800" y="138" width="276" height="132" rx="10" fill="#1e293b" stroke="#64748b" stroke-width="1.2"/>
+  <g font-family="system-ui, -apple-system, sans-serif" text-anchor="start">
+    <text x="816" y="164" font-size="14.5" font-weight="700" fill="#f8fafc">Runtime Invariants</text>
+    <text x="816" y="188" font-size="12.5" fill="#cbd5e1">• Fail-closed on ungranted calls</text>
+    <text x="816" y="210" font-size="12.5" fill="#cbd5e1">• Revocations apply mid-session</text>
+    <text x="816" y="232" font-size="12.5" fill="#cbd5e1">• Zero cross-plugin imports</text>
+    <text x="816" y="254" font-size="12.5" fill="#cbd5e1">• ui.navigate never grants webhooks</text>
+  </g>
+
+  <!-- Card 3B: Originating Web Client -->
+  <rect x="800" y="298" width="276" height="142" rx="10" fill="#112b2a" stroke="#34d399" stroke-width="1.2"/>
+  <g font-family="system-ui, -apple-system, sans-serif" text-anchor="start">
+    <text x="816" y="324" font-size="14.5" font-weight="700" fill="#f8fafc">Originating Web Client</text>
+    <text x="816" y="346" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11.5" fill="#6ee7b7">Device WS (/device)</text>
+    <text x="816" y="370" font-size="12.5" fill="#cbd5e1">• Targets turn.device_id only</text>
+    <text x="816" y="392" font-size="12.5" fill="#cbd5e1">• Headless speaker → unavailable</text>
+    <text x="816" y="414" font-size="12.5" fill="#cbd5e1">• Never guesses another tab</text>
+  </g>
+
+  <!-- Card 3C: Webhooks Engine -->
+  <rect x="800" y="456" width="276" height="144" rx="10" fill="#291829" stroke="#f472b6" stroke-width="1.2"/>
+  <g font-family="system-ui, -apple-system, sans-serif" text-anchor="start">
+    <text x="816" y="482" font-size="14.5" font-weight="700" fill="#f8fafc">Webhooks Engine</text>
+    <text x="816" y="504" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11.5" fill="#f9a8d4">src/vauxr/web/webhooks.py</text>
+    <text x="816" y="528" font-size="12.5" fill="#cbd5e1">• Same path as button gestures</text>
+    <text x="816" y="550" font-size="12.5" fill="#cbd5e1">• Calls webhooks.execute_named()</text>
+    <text x="816" y="572" font-size="12.5" fill="#cbd5e1">• URLs &amp; auth headers stay in core</text>
+  </g>
+
+  <!-- Flow Arrows -->
+  <g fill="none" stroke-width="2.2">
+    <!-- Plugins -> Permission UI (manifest requests) -->
+    <path d="M356 204 H402" stroke="#fbbf24" stroke-dasharray="5 4" marker-end="url(#arr-amber)"/>
+    <!-- Permission UI -> turn.capabilities.ui (policy enforcement) -->
+    <path d="M570 270 V296" stroke="#fbbf24" stroke-dasharray="4 3" marker-end="url(#arr-amber)"/>
+    <!-- Plugins -> turn.capabilities.ui -->
+    <path d="M356 369 H402" stroke="#34d399" marker-end="url(#arr-emerald)"/>
+    <!-- Plugins -> turn.capabilities.webhooks -->
+    <path d="M356 528 H402" stroke="#f472b6" marker-end="url(#arr-pink)"/>
+    <!-- turn.capabilities.ui -> Web Client -->
+    <path d="M736 369 H782" stroke="#34d399" marker-end="url(#arr-emerald)"/>
+    <!-- turn.capabilities.webhooks -> Webhooks Engine -->
+    <path d="M736 528 H782" stroke="#f472b6" marker-end="url(#arr-pink)"/>
+  </g>
+
+  <!-- Compact Arrow Labels -->
+  <g font-family="system-ui, -apple-system, sans-serif" font-size="10.5" font-weight="600" text-anchor="middle">
+    <text x="380" y="196" fill="#fde68a">request</text>
+    <text x="380" y="360" fill="#6ee7b7">ui call</text>
+    <text x="380" y="519" fill="#f9a8d4">hook</text>
+    <text x="760" y="360" fill="#6ee7b7">WS</text>
+    <text x="760" y="519" fill="#f9a8d4">exec</text>
+  </g>
+
+  <!-- Footer -->
+  <text x="560" y="650" font-family="system-ui, -apple-system, sans-serif" font-size="12.5" text-anchor="middle" fill="#94a3b8">Vauxr Core enforces every capability grant at runtime; plugins never touch data/webhooks.json, data/settings-secrets.json, or Device WS sockets directly.</text>
+</svg>
