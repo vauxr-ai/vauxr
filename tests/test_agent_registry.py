@@ -167,11 +167,11 @@ def test_load_migrates_legacy_langchain_support_and_drops_retired_household(tmp_
                 "active_agent": "legacy-household-id",
                 "agents": [
                     {
-                        "id": "int_f0b28072cf07e7cff3b5c99a34e6a0db",
+                        "id": "openclaw-existing-id",
                         "name": "Primary Assistant",
                         "type": "openclaw",
                         "createdAt": "2026-01-01T00:00:00Z",
-                        "integration": True,
+                        "integration": False,
                         "builtin": None,
                     },
                     {
@@ -196,13 +196,14 @@ def test_load_migrates_legacy_langchain_support_and_drops_retired_household(tmp_
         encoding="utf-8",
     )
 
-    registry.load()
+    cr._reset_for_tests()
+    cr.load()
 
-    agents = {a.id: a for a in registry.list_agents()}
-    assert "int_f0b28072cf07e7cff3b5c99a34e6a0db" in agents
+    agents = {a.id: a for a in cr.get_all()}
+    assert "openclaw-existing-id" in agents
     assert agents["4f7176a0eea23b535ebce6313003f872"].type == "vauxr-support"
     assert "legacy-household-id" not in agents
-    assert registry.get_active() is None or registry.get_active().id != "legacy-household-id"
+    assert cr.get_active() is None or cr.get_active().id != "legacy-household-id"
 
     persisted = json.loads(agents_file.read_text(encoding="utf-8"))
     by_id = {row["id"]: row for row in persisted["agents"]}
