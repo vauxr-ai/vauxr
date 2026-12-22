@@ -334,10 +334,23 @@ async def test_dev_version_gate_allows_override_or_rejects(tmp_path: Path):
     host_allow.discover()
     assert host_allow.plugins["future-plugin"].state == "disabled"
 
+    host_allow_vcs = PluginHost(
+        tmp_path, vauxr_version="0.0.0.dev1+g44d0ebc75", allow_dev_version=True, entry_points_loader=lambda: [ep]
+    )
+    host_allow_vcs.discover()
+    assert host_allow_vcs.plugins["future-plugin"].state == "disabled"
+
     host_strict = PluginHost(tmp_path, vauxr_version="0.0.0.dev0", allow_dev_version=False, entry_points_loader=lambda: [ep])
     host_strict.discover()
     assert host_strict.plugins["future-plugin"].state == "failed"
     assert host_strict.plugins["future-plugin"].error_code == "incompatible_version"
+
+    host_strict_vcs = PluginHost(
+        tmp_path, vauxr_version="0.0.0.dev1+g44d0ebc75", allow_dev_version=False, entry_points_loader=lambda: [ep]
+    )
+    host_strict_vcs.discover()
+    assert host_strict_vcs.plugins["future-plugin"].state == "failed"
+    assert host_strict_vcs.plugins["future-plugin"].error_code == "incompatible_version"
 
 
 async def test_plugins_json_persistence_and_reload(tmp_path: Path):

@@ -292,7 +292,7 @@ def validate_manifest(
         active_ver = Version(active_version_str)
     except InvalidVersion:
         active_ver = Version("0.0.0.dev0")
-    if active_ver == Version("0.0.0.dev0") and allow_dev_version:
+    if active_ver.is_devrelease and active_ver.base_version == "0.0.0" and allow_dev_version:
         if active_ver < min_ver:
             log.warning(
                 "Allowing plugin %s (min_vauxr_version=%s) on dev build %s",
