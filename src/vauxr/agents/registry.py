@@ -71,7 +71,7 @@ def _decode(data: object, path: Path) -> tuple[list[Agent], str]:
         raise invalid(path, "agents/active_agent", "expected an array and a string")
 
     host = get_default_host()
-    allowed_types = host.known_agent_types() | {"langchain"}
+    allowed_types = host.known_agent_types()
     adapters = host.agent_and_connector_adapters()
 
     agents = []
@@ -95,22 +95,8 @@ def _decode(data: object, path: Path) -> tuple[list[Agent], str]:
         ):
             raise invalid(path, field, "expected nonempty strings, a supported agent type and boolean flags")
 
-        if row["type"] == "langchain":
-            from vauxr.plugins.agents import definition
-
-            try:
-                definition(row.get("definition_id", ""))
-            except (StopIteration, TypeError):
-                raise invalid(path, field, "Unknown registered agent definition") from None
-        if row["id"] == "vauxr-support" and (
-            row["type"] != "langchain"
-            or row.get("definition_id") != "vauxr-support"
-            or not row.get("builtin")
-            or row.get("integration")
-        ):
-            raise invalid(path, field, "Default Support must retain its registered builtin identity")
-        if row["type"] == "langchain" and row.get("integration"):
-            raise invalid(path, field, "Registered local agents do not use integration credentials")
+        if row.get("definition_id") is not None:
+            raise invalid(path, field, "Legacy definition_id is no longer supported; use plugin agent type")
 
         owner = host.agent_type_owner(row["type"])
         validate_fn = getattr(owner, "validate_agent_row", None)
@@ -184,10 +170,6 @@ def load() -> None:
             for row in migrated["agents"]:
                 if not isinstance(row, dict):
                     _decode(current, path)
-                if row.get("type") in ("support", "langgraph"):
-                    row["definition_id"] = "vauxr-support" if row["type"] == "support" else "household"
-                    row["type"] = "langchain"
-                    continue
                 for adapter in adapters:
                     migrate_fn = getattr(adapter, "migrate_legacy_row", None)
                     if callable(migrate_fn) and migrate_fn(row):
@@ -236,10 +218,9 @@ def ensure_support() -> None:
         support_spec = {
             "id": "vauxr-support",
             "name": "Vauxr Support",
-            "type": "langchain",
+            "type": "vauxr-support",
             "createdAt": datetime.fromtimestamp(0, tz=UTC).isoformat(),
             "builtin": True,
-            "definition_id": "vauxr-support",
         }
     support_id = str(support_spec["id"])
     if get_by_id(support_id) is not None:
@@ -400,7 +381,7 @@ def rename(agent_id: str, name: str) -> bool:
 def remove(agent_id: str) -> bool:
     """Remove routing metadata, preserving protected builtins other than Support."""
     agent = get_by_id(agent_id)
-    if agent is None or (agent.builtin and agent.definition_id != "vauxr-support"):
+    if agent is None or (agent.builtin and agent.id != "vauxr-support"):
         return False
 
     def change(data: dict) -> dict:

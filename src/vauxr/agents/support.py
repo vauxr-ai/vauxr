@@ -17,18 +17,6 @@ from vauxr.web.owner import session_principal
 EMPTY = {"provider": "", "endpoint": "", "model": ""}
 
 
-def builtin_provider_specs() -> tuple[object, ...]:
-    """Return ProviderSpec declarations for built-in local agent runtimes."""
-    from vauxr.settings.providers import ProviderSpec
-
-    return (
-        ProviderSpec(
-            id="ollama",
-            allowed_auth=frozenset({"none"}),
-        ),
-    )
-
-
 def settings() -> dict[str, str]:
     path = Path(get_config().data_dir) / "support.json"
     return validate(read_json(path)) if path.exists() else dict(EMPTY)
@@ -90,12 +78,37 @@ def validate(body: object) -> dict[str, str]:
 
 
 async def answer(device_id: str, text: str) -> str:
-    """Compatibility entry point; Support runs the same registered contract."""
+    """Invoke the bundled vauxr-support Agent plugin with turn-scoped capabilities."""
+    from contextlib import aclosing
+
     from vauxr.agents import registry
-    from vauxr.agents.langchain import answer as registered_answer
+    from vauxr.plugins.host import get_default_host
+    from vauxr.plugins.sdk import TurnContext
 
     registry.ensure_support()
-    return await registered_answer("vauxr-support", device_id, text)
+    host = get_default_host()
+    resolved = host.resolve_agent_plugin("vauxr-support")
+    if resolved is None:
+        return "Vauxr Support plugin is disabled or unavailable."
+    _cap_kind, plugin_id, adapter = resolved
+    turn_ctx = TurnContext(
+        agent_id="vauxr-support",
+        device_id=device_id,
+        session_key=f"vauxr:{device_id}",
+        text=text,
+        origin="chat",
+        capabilities=host.create_turn_capabilities(
+            plugin_id,
+            agent_id="vauxr-support",
+            device_id=device_id,
+        ),
+    )
+    parts: list[str] = []
+    async with aclosing(adapter.answer(turn_ctx)) as deltas:  # type: ignore[union-attr]
+        async for delta in deltas:
+            if delta.text:
+                parts.append(delta.text)
+    return "".join(parts)
 
 
 def attach_support(

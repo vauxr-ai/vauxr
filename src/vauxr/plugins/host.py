@@ -20,12 +20,19 @@ from typing import Any, Literal
 from packaging.version import InvalidVersion, Version
 
 from vauxr.config_files import read_json, update_json
+from vauxr.plugins.schema import validate_json_schema
 from vauxr.plugins.sdk import (
+    CAPABILITY_IDS,
     CAPABILITY_KINDS,
+    CAPABILITY_SCOPE_KINDS,
     MAX_CONSULT_DEPTH,
-    AgentAdapter,
+    Agent,
     AnnounceResult,
+    CapabilityId,
     CapabilityKind,
+    CapabilityRequest,
+    ClientActionResult,
+    ClientActionSummary,
     ConnectorAdapter,
     ConsultCycleError,
     ConsultDepthError,
@@ -42,7 +49,10 @@ from vauxr.plugins.sdk import (
     ResolvedModelProfile,
     STTAdapter,
     TTSAdapter,
+    TurnCapabilities,
     TurnContext,
+    WebhookResult,
+    WebhookSummary,
 )
 from vauxr.plugins.settings import PluginStore, validate_setting_fields
 from vauxr.settings.providers import ID, ProviderStore, directory as default_data_dir, resolve_profile, text as valid_text
@@ -63,8 +73,15 @@ _CAPABILITY_PROTOCOLS: dict[CapabilityKind, type[object]] = {
     "stt": STTAdapter,
     "tts": TTSAdapter,
     "realtime": RealtimeAdapter,
-    "agent": AgentAdapter,
+    "agent": Agent,
     "connector": ConnectorAdapter,
+}
+
+_BUNDLED_DEFAULT_CAPABILITY_GRANTS: dict[str, dict[CapabilityId, tuple[str, ...]]] = {
+    "vauxr-support": {
+        "client.actions": ("ui.navigate",),
+        "webhooks.invoke": (),
+    },
 }
 
 _consult_chain: contextvars.ContextVar[tuple[str, ...]] = contextvars.ContextVar(
@@ -116,7 +133,8 @@ def bind_turn_transports(
 
 
 def iter_bundled_entry_points() -> tuple[Any, ...]:
-    """Discover bundled entry points across speech and connector plugin namespaces."""
+    """Discover bundled entry points across speech, connector, and agent plugin namespaces."""
+    from vauxr.plugins.agents import bundled_agent_entry_points
     from vauxr.plugins.connectors import bundled_connector_entry_points
     from vauxr.plugins.speech import bundled_speech_entry_points
 
@@ -125,6 +143,7 @@ def iter_bundled_entry_points() -> tuple[Any, ...]:
     for bundle_fn in (
         bundled_speech_entry_points,
         bundled_connector_entry_points,
+        bundled_agent_entry_points,
     ):
         for ep in bundle_fn():
             if ep.name not in seen:
@@ -233,6 +252,40 @@ def validate_manifest(
             "invalid_manifest",
             "instance_settings_fields requires multi_instance=True or multiple capabilities",
         )
+    if not isinstance(manifest.requested_capabilities, tuple):
+        raise _ManifestValidationError(
+            "invalid_manifest", "requested_capabilities must be a tuple of CapabilityRequest"
+        )
+    seen_cap_ids: set[str] = set()
+    for req in manifest.requested_capabilities:
+        if not isinstance(req, CapabilityRequest):
+            raise _ManifestValidationError(
+                "invalid_manifest", "requested_capabilities entries must be CapabilityRequest instances"
+            )
+        if req.id not in CAPABILITY_IDS:
+            raise _ManifestValidationError(
+                "invalid_manifest", f"Unsupported requested capability ID: {req.id!r}"
+            )
+        if req.id in seen_cap_ids:
+            raise _ManifestValidationError(
+                "invalid_manifest", f"Duplicate requested capability ID: {req.id!r}"
+            )
+        if (
+            not isinstance(req.reason, str)
+            or not 1 <= len(req.reason.strip()) <= 240
+            or any(ord(c) < 32 or ord(c) == 127 for c in req.reason)
+        ):
+            raise _ManifestValidationError(
+                "invalid_manifest",
+                f"CapabilityRequest.reason for {req.id!r} must be 1..240 plain-text chars",
+            )
+        expected_scope = CAPABILITY_SCOPE_KINDS[req.id]
+        if req.scope_kind != expected_scope:
+            raise _ManifestValidationError(
+                "invalid_manifest",
+                f"CapabilityRequest.scope_kind for {req.id!r} must be {expected_scope!r}",
+            )
+        seen_cap_ids.add(req.id)
 
     active_version_str = running_vauxr_version if running_vauxr_version is not None else current_vauxr_version()
     try:
@@ -344,6 +397,159 @@ class _ScopedHostContext:
         return self._host.get_plugin_config(self._plugin_id, instance_id=effective_instance)
 
 
+class _ScopedWebhooksCapability:
+    """Per-turn allowlist-gated named webhook capability."""
+
+    def __init__(self, host: PluginHost, plugin_id: str, device_id: str) -> None:
+        self._host = host
+        self._plugin_id = plugin_id
+        self._device_id = device_id
+
+    def _allowed_ids(self) -> tuple[str, ...]:
+        grants = self._host.get_capability_grants(self._plugin_id)
+        return grants.get("webhooks.invoke", ())
+
+    async def list(self) -> tuple[WebhookSummary, ...]:
+        allowed = set(self._allowed_ids())
+        if not allowed:
+            return ()
+        from vauxr.web import webhooks
+
+        return tuple(
+            WebhookSummary(id=hook.id, name=hook.name, description="")
+            for hook in webhooks.get_all()
+            if hook.id in allowed
+        )
+
+    async def invoke(self, action_id: str) -> WebhookResult:
+        if not isinstance(action_id, str) or not action_id:
+            return WebhookResult(status="denied", action_id=str(action_id), detail="Invalid action ID")
+        allowed = self._allowed_ids()
+        if action_id not in allowed:
+            return WebhookResult(status="denied", action_id=action_id, detail="Webhook not permitted")
+        from vauxr.web import webhooks
+
+        if webhooks.get(action_id) is None:
+            return WebhookResult(status="not_found", action_id=action_id, detail="Webhook not found")
+        outcome = await webhooks.execute_named(action_id, self._device_id)
+        http_status = outcome.get("http_status")
+        status_int = http_status if type(http_status) is int else None
+        if outcome.get("delivered") is True:
+            return WebhookResult(
+                status="delivered",
+                action_id=action_id,
+                http_status=status_int,
+                external_state_verified=False,
+            )
+        if outcome.get("delivered") is False:
+            return WebhookResult(
+                status="failed",
+                action_id=action_id,
+                http_status=status_int,
+                external_state_verified=False,
+                detail=f"HTTP {status_int}" if status_int is not None else "Delivery failed",
+            )
+        return WebhookResult(
+            status="failed",
+            action_id=action_id,
+            http_status=status_int,
+            external_state_verified=False,
+            detail=str(outcome.get("error", "Webhook delivery failed")),
+        )
+
+
+class _ScopedClientActionsCapability:
+    """Per-turn device-scoped client-declared action capability."""
+
+    def __init__(self, host: PluginHost, plugin_id: str, device_id: str) -> None:
+        self._host = host
+        self._plugin_id = plugin_id
+        self._device_id = device_id
+
+    def _allowed_actions(self) -> tuple[str, ...]:
+        grants = self._host.get_capability_grants(self._plugin_id)
+        return grants.get("client.actions", ())
+
+    def _is_permitted(self, name: str, allowed: tuple[str, ...]) -> bool:
+        return "*" in allowed or name in allowed
+
+    async def list_actions(self) -> tuple[ClientActionSummary, ...]:
+        allowed = self._allowed_actions()
+        if not allowed:
+            return ()
+        import vauxr.devices.registry as device_registry
+
+        declared = device_registry.get_client_actions(self._device_id)
+        return tuple(
+            action
+            for action_name, action in declared.items()
+            if self._is_permitted(action_name, allowed)
+        )
+
+    async def invoke(self, name: str, params: Mapping[str, Any]) -> ClientActionResult:
+        if not isinstance(name, str) or not name:
+            return ClientActionResult(status="denied", name=str(name), detail="Invalid action name")
+        allowed = self._allowed_actions()
+        if not self._is_permitted(name, allowed):
+            return ClientActionResult(status="denied", name=name, detail="Client action not permitted")
+        import vauxr.devices.registry as device_registry
+
+        declared = device_registry.get_client_actions(self._device_id)
+        action = declared.get(name)
+        if action is None:
+            return ClientActionResult(
+                status="unavailable",
+                name=name,
+                detail="Action is not declared by the connected device",
+            )
+        if not isinstance(params, Mapping):
+            return ClientActionResult(
+                status="invalid_params", name=name, detail="Parameters must be an object"
+            )
+        schema_error = validate_json_schema(dict(params), action.params_schema)
+        if schema_error is not None:
+            return ClientActionResult(status="invalid_params", name=name, detail=schema_error)
+        outcome = await device_registry.dispatch_client_action(self._device_id, name, params)
+        raw_status = outcome.get("status")
+        if raw_status == "ok":
+            return ClientActionResult(
+                status="ok",
+                name=name,
+                data=outcome.get("data"),
+                detail=str(outcome.get("detail", "")),
+            )
+        if raw_status == "timeout":
+            return ClientActionResult(
+                status="timeout", name=name, detail=str(outcome.get("detail", "Timed out"))
+            )
+        if raw_status == "unavailable":
+            return ClientActionResult(
+                status="unavailable", name=name, detail=str(outcome.get("detail", "Unavailable"))
+            )
+        return ClientActionResult(
+            status="failed",
+            name=name,
+            data=outcome.get("data"),
+            detail=str(outcome.get("detail", "Client action failed")),
+        )
+
+
+class _ScopedTurnCapabilities:
+    """Per-turn permission-scoped host capabilities bound onto TurnContext.capabilities."""
+
+    def __init__(self, host: PluginHost, plugin_id: str, device_id: str) -> None:
+        self._webhooks = _ScopedWebhooksCapability(host, plugin_id, device_id)
+        self._client = _ScopedClientActionsCapability(host, plugin_id, device_id)
+
+    @property
+    def webhooks(self) -> _ScopedWebhooksCapability:
+        return self._webhooks
+
+    @property
+    def client(self) -> _ScopedClientActionsCapability:
+        return self._client
+
+
 class PluginHost:
     """Central runtime host for Vauxr plugins, capability registries, and HostContext primitives."""
 
@@ -379,7 +585,7 @@ class PluginHost:
         self._stt: dict[str, STTAdapter] = {}
         self._tts: dict[str, TTSAdapter] = {}
         self._realtime: dict[str, RealtimeAdapter] = {}
-        self._agent: dict[str, AgentAdapter] = {}
+        self._agent: dict[str, Agent] = {}
         self._connector: dict[str, ConnectorAdapter] = {}
 
         self._connector_bindings: dict[str, ConnectorBinding] = {}
@@ -401,7 +607,7 @@ class PluginHost:
         return MappingProxyType(self._realtime)
 
     @property
-    def agent_registry(self) -> Mapping[str, AgentAdapter]:
+    def agent_registry(self) -> Mapping[str, Agent]:
         return MappingProxyType(self._agent)
 
     @property
@@ -472,10 +678,121 @@ class PluginHost:
             if (
                 not isinstance(plugin_id, str)
                 or not isinstance(row, dict)
-                or type(row.get("enabled")) is not bool
+                or ("enabled" in row and type(row.get("enabled")) is not bool)
             ):
                 raise ValueError("Invalid plugin state entry in plugins.json")
+            caps = row.get("capabilities")
+            if caps is not None:
+                if not isinstance(caps, dict):
+                    raise ValueError("Invalid capabilities entry in plugins.json")
+                for cap_id, items in caps.items():
+                    if cap_id not in CAPABILITY_IDS or not isinstance(items, list):
+                        raise ValueError("Invalid capability grant in plugins.json")
+                    if any(
+                        not isinstance(item, str)
+                        or not 1 <= len(item) <= 128
+                        or any(ord(c) < 32 or ord(c) == 127 for c in item)
+                        for item in items
+                    ):
+                        raise ValueError("Invalid capability allowlist entry in plugins.json")
         return data
+
+    def _default_capability_grants(self, record: PluginRecord) -> dict[CapabilityId, tuple[str, ...]]:
+        if record.manifest is None:
+            return {}
+        requested = {req.id for req in record.manifest.requested_capabilities}
+        defaults: dict[CapabilityId, tuple[str, ...]] = {}
+        bundled_defaults = (
+            _BUNDLED_DEFAULT_CAPABILITY_GRANTS.get(record.id, {})
+            if record.origin == "bundled"
+            else {}
+        )
+        for cap_id in requested:
+            defaults[cap_id] = bundled_defaults.get(cap_id, ())
+        return defaults
+
+    def get_capability_grants(self, plugin_id: str) -> dict[CapabilityId, tuple[str, ...]]:
+        """Return live per-capability allowlists for a plugin (re-read from plugins.json)."""
+        record = self._plugins.get(plugin_id)
+        if record is None or record.manifest is None:
+            return {}
+        requested = {req.id for req in record.manifest.requested_capabilities}
+        if not requested:
+            return {}
+        grants = self._default_capability_grants(record)
+        try:
+            persisted = self.read_state()
+        except (OSError, ValueError):
+            return grants
+        row = persisted.get("plugins", {}).get(plugin_id)
+        if isinstance(row, dict) and isinstance(row.get("capabilities"), dict):
+            stored_caps = row["capabilities"]
+            for cap_id in requested:
+                if cap_id in stored_caps:
+                    grants[cap_id] = tuple(stored_caps[cap_id])
+        return grants
+
+    def set_capability_grants(
+        self,
+        plugin_id: str,
+        grants: Mapping[str, Sequence[str]],
+    ) -> dict[CapabilityId, list[str]]:
+        """Validate and atomically persist capability allowlist grants in data/plugins.json."""
+        record = self._plugins.get(plugin_id)
+        if record is None or record.manifest is None:
+            raise KeyError(f"Unknown or unvalidated plugin: {plugin_id!r}")
+        if not isinstance(grants, Mapping):
+            raise ValueError("Capability grants must be a mapping")
+        requested = {req.id for req in record.manifest.requested_capabilities}
+        normalized: dict[CapabilityId, list[str]] = {}
+        for cap_id, raw_items in grants.items():
+            if cap_id not in CAPABILITY_IDS or cap_id not in requested:
+                raise ValueError(f"Capability {cap_id!r} is not requested by plugin {plugin_id!r}")
+            if not isinstance(raw_items, (list, tuple)):
+                raise ValueError(f"Allowlist for {cap_id!r} must be a list of strings")
+            cleaned: list[str] = []
+            seen: set[str] = set()
+            for item in raw_items:
+                if (
+                    not isinstance(item, str)
+                    or not 1 <= len(item.strip()) <= 128
+                    or any(ord(c) < 32 or ord(c) == 127 for c in item)
+                ):
+                    raise ValueError(f"Invalid allowlist entry for {cap_id!r}")
+                val = item.strip()
+                if val not in seen:
+                    cleaned.append(val)
+                    seen.add(val)
+            normalized[cap_id] = cleaned  # type: ignore[index]
+
+        def change(existing: dict[str, Any]) -> dict[str, Any]:
+            base = existing if existing else {"version": 1, "plugins": {}}
+            plugins_map = dict(base.get("plugins", {}))
+            entry = dict(plugins_map.get(plugin_id, {}))
+            if "enabled" not in entry:
+                entry["enabled"] = record.state == "enabled"
+            if "origin" not in entry:
+                entry["origin"] = record.origin
+            existing_caps = dict(entry.get("capabilities", {}))
+            existing_caps.update(normalized)
+            entry["capabilities"] = existing_caps
+            plugins_map[plugin_id] = entry
+            return {"version": 1, "plugins": plugins_map}
+
+        update_json(self.state_path, change)
+        return {k: list(v) for k, v in self.get_capability_grants(plugin_id).items()}
+
+    def create_turn_capabilities(
+        self,
+        plugin_id: str,
+        *,
+        instance_id: str | None = None,
+        agent_id: str,
+        device_id: str,
+    ) -> TurnCapabilities:
+        """Bind a fresh, turn-scoped TurnCapabilities handle for one Agent turn."""
+        del instance_id, agent_id
+        return _ScopedTurnCapabilities(self, plugin_id, device_id)
 
     def _persist_plugin_state(
         self,
@@ -857,7 +1174,7 @@ class PluginHost:
 
     def resolve_agent_plugin(
         self, agent_type: str
-    ) -> tuple[Literal["agent", "connector"], str, AgentAdapter | ConnectorAdapter] | None:
+    ) -> tuple[Literal["agent", "connector"], str, Agent | ConnectorAdapter] | None:
         """Resolve an active AgentAdapter or ConnectorAdapter owning agent_type."""
         for plugin_id, adapter in self._agent.items():
             if self._adapter_supports_agent_type(plugin_id, adapter, agent_type):
@@ -1187,6 +1504,9 @@ class PluginHost:
             else:
                 raise ValueError(f"Target agent {target_agent_id!r} is unavailable")
 
+        target_plugin_id = target_agent_id if agent_adapter is not None else (
+            connector_adapter.connector_id if connector_adapter is not None else target_agent_id
+        )
         turn_ctx = TurnContext(
             agent_id=target_agent_id,
             device_id=device_id,
@@ -1194,6 +1514,11 @@ class PluginHost:
             text=prompt,
             human=human,
             origin="consult",
+            capabilities=self.create_turn_capabilities(
+                target_plugin_id,
+                agent_id=target_agent_id,
+                device_id=device_id,
+            ),
         )
 
         async def run_turn() -> ConsultResult:
@@ -1304,7 +1629,7 @@ class PluginHost:
         if record is None or record.state != "enabled" or record.adapter is None:
             raise ValueError(f"Plugin {plugin_id!r} is not active")
         adapter = record.instances.get(instance_id) if instance_id else record.adapter
-        if adapter is None or not isinstance(adapter, AgentAdapter):
+        if adapter is None or not isinstance(adapter, Agent):
             raise ValueError(f"Plugin {plugin_id!r} is not authorized to resolve model profiles")
         allowed_providers = adapter.capabilities.compatible_model_providers
         if not allowed_providers:

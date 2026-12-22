@@ -254,7 +254,7 @@ async def execute_named(webhook_id: str, device_id: str) -> dict[str, object]:
 
     hook = get(webhook_id)
     if hook is None:
-        return {"error": "Household action unavailable; configure named webhooks in Settings"}
+        return {"error": "Webhook action unavailable; configure named webhooks in Settings"}
     headers = {"Content-Type": "application/json"}
     if hook.authorization:
         headers["Authorization"] = hook.authorization

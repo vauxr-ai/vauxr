@@ -24,8 +24,6 @@ def public_metadata(agent: Agent) -> IntegrationMetadata:
         "configuration": (
             "builtin"
             if agent.builtin
-            else "local"
-            if agent.type == "langchain"
             else "enrolled"
             if agent.integration
             else "registered"

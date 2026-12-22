@@ -32,7 +32,7 @@ def test_builtin_install_is_idempotent_and_preserves_existing_route(tmp_path):
     assert registry.get_by_id("vauxr-support").builtin is True
     registry.load()
     assert registry.activate("vauxr-support")
-    assert registry.get_active().type == "langchain"
+    assert registry.get_active().type == "vauxr-support"
     assert registry.activate("example")
     assert registry.remove("vauxr-support") is True
     registry.load()

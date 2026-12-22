@@ -227,15 +227,13 @@ export default function AgentsPanel({
             onClick={() => {setSelectedId(agent.id); setNameDraft(agent.name); setEditingName(true); setSaved(""); setError("");}}><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true"><path d="m15 5 4 4M4 20l4-1L20 7a2.8 2.8 0 0 0-4-4L5 15Z" /></svg></button></h3>}
                   </div>
                   <p>
-                    {agent.type === "langchain"
-                      ? "LangChain · registered"
-                      : agent.type === "langgraph"
-                        ? "Standalone agent"
-                        : agent.type === "support"
-                          ? "Built-in · independent runtime"
-                          : agent.type === "openclaw-direct"
-                            ? "OpenClaw direct"
-                            : "OpenClaw connection"}
+                    {agent.type === "vauxr-support" || agent.type === "support"
+                      ? "Built-in · agent plugin"
+                      : agent.type === "openclaw-direct"
+                        ? "OpenClaw direct"
+                        : agent.type === "openclaw"
+                          ? "OpenClaw connection"
+                          : "Agent plugin"}
                   </p>
                 </div>
                 {agent.chat_only && <span className="pill">Chat-only · no voice</span>}
@@ -272,20 +270,20 @@ export default function AgentsPanel({
                 <button className="agent-route-action" aria-label={`Runtime settings for ${agent.name}`} title="Agent runtime settings"
                   onClick={event => { (diagnosticsReturnFocus as {current: HTMLElement | null}).current = dismissActionMenu(event.currentTarget); setError(""); setDiagnosticsId(agent.id); }}><Icon name="agent-runtime" size={20}/>Runtime settings</button>
                 <span className="agent-action-tooltip-trigger"
-                  tabIndex={agent.active || (agent.builtin && agent.definition_id !== "vauxr-support") ? 0 : undefined}
-                  aria-label={agent.active || (agent.builtin && agent.definition_id !== "vauxr-support") ? `Delete ${agent.name} unavailable` : undefined}
-                  aria-describedby={agent.active || (agent.builtin && agent.definition_id !== "vauxr-support") ? `delete-reason-${agent.id}` : undefined}
+                  tabIndex={agent.active || (agent.builtin && agent.id !== "vauxr-support") ? 0 : undefined}
+                  aria-label={agent.active || (agent.builtin && agent.id !== "vauxr-support") ? `Delete ${agent.name} unavailable` : undefined}
+                  aria-describedby={agent.active || (agent.builtin && agent.id !== "vauxr-support") ? `delete-reason-${agent.id}` : undefined}
                   onPointerEnter={event => { if (event.pointerType !== "touch") positionDeleteTooltip(event.currentTarget, {x:event.clientX,y:event.clientY}); }}
                   onPointerMove={event => { if (event.pointerType !== "touch") positionDeleteTooltip(event.currentTarget, {x:event.clientX,y:event.clientY}); }}
                   onFocus={event => { if (event.currentTarget.matches(":focus-visible")) positionDeleteTooltip(event.currentTarget); }}
-                  onPointerDown={event => { if (agent.active || (agent.builtin && agent.definition_id !== "vauxr-support")) {
+                  onPointerDown={event => { if (agent.active || (agent.builtin && agent.id !== "vauxr-support")) {
                     event.currentTarget.focus();
                     positionDeleteTooltip(event.currentTarget, event.pointerType === "touch" ? undefined : {x:event.clientX,y:event.clientY});
                   } }}>
-                  <button type="button" className="agent-delete-action" disabled={agent.active || (agent.builtin && agent.definition_id !== "vauxr-support") || busy} onClick={event => {
+                  <button type="button" className="agent-delete-action" disabled={agent.active || (agent.builtin && agent.id !== "vauxr-support") || busy} onClick={event => {
                     (deleteReturnFocus as {current:HTMLElement|null}).current=dismissActionMenu(event.currentTarget); setDeleteId(agent.id); setDeleteError("");
                   }}><Icon name="trash" size={20}/>Delete agent</button>
-                  {(agent.active || (agent.builtin && agent.definition_id !== "vauxr-support")) && <span role="tooltip" className="agent-action-tooltip" id={`delete-reason-${agent.id}`}>
+                  {(agent.active || (agent.builtin && agent.id !== "vauxr-support")) && <span role="tooltip" className="agent-action-tooltip" id={`delete-reason-${agent.id}`}>
                     {agent.active ? "Set another agent as default first" : "Bundled agent cannot be deleted"}
                   </span>}
                 </span>
@@ -365,21 +363,19 @@ export default function AgentsPanel({
             }}>{tab === "configuration" ? "Configuration" : "Diagnostics"}</button>)}
         </div>
         <section className="runtime-panel" role="tabpanel" id={`${runtimeTabsId}-configuration-panel`} aria-labelledby={`${runtimeTabsId}-configuration`} hidden={runtimeTab !== "configuration"}>
-        {diagnostics.type === "support" ? <SupportSettings /> : diagnostics.type === "langchain" ? <SupportSettings agentId={diagnostics.id} /> : null}
-          {!["support","langchain"].includes(diagnostics.type) && <p>Runtime configuration is managed by this agent’s integration. See Diagnostics for its configuration source and connection guidance.</p>}
+        {diagnostics.type === "support" ? <SupportSettings /> : !["openclaw", "openclaw-direct"].includes(diagnostics.type) ? <SupportSettings agentId={diagnostics.id} /> : null}
+          {["openclaw", "openclaw-direct"].includes(diagnostics.type) && <p>Runtime configuration is managed by this agent’s integration. See Diagnostics for its configuration source and connection guidance.</p>}
         </section>
         <section className="runtime-panel" role="tabpanel" id={`${runtimeTabsId}-diagnostics-panel`} aria-labelledby={`${runtimeTabsId}-diagnostics`} hidden={runtimeTab !== "diagnostics"}>
         <p>Provider changes apply to new turns. Reconnect WebRTC after changing providers. Readiness checks availability, not model inference; unavailable providers do not fall back automatically.</p>
         <p>
-          {diagnostics.type === "langchain"
-            ? "LangChain · registered"
-            : diagnostics.type === "langgraph"
-              ? "Standalone agent"
-              : diagnostics.type === "support"
-                ? "Built-in · independent runtime"
-                : diagnostics.type === "openclaw-direct"
-                  ? "OpenClaw direct"
-                  : "OpenClaw connection"}
+          {diagnostics.type === "vauxr-support" || diagnostics.type === "support"
+            ? "Built-in · agent plugin"
+            : diagnostics.type === "openclaw-direct"
+              ? "OpenClaw direct"
+              : diagnostics.type === "openclaw"
+                ? "OpenClaw connection"
+                : "Agent plugin"}
         </p>
         <p>
           This route is shared by devices. Changing its display name does

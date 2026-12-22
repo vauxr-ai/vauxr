@@ -6,6 +6,9 @@ import PluginSchemaForm, {
   type PluginSettingsPayload,
   type SettingField,
 } from "./PluginSchemaForm";
+import PluginPermissionsForm, {
+  type CapabilityRequest,
+} from "./PluginPermissionsForm";
 
 export type PluginConflict = {
   kind: string;
@@ -36,6 +39,8 @@ export type PluginEntry = {
     values: Record<string, string | number | boolean>;
     secrets: Record<string, boolean>;
   };
+  requested_capabilities?: CapabilityRequest[];
+  capability_grants?: Record<string, string[]>;
   options?: PluginFieldOptions;
 };
 
@@ -239,6 +244,58 @@ export default function PluginsPanel({
     }
   }
 
+  async function savePluginCapabilities(
+    plugin: PluginEntry,
+    grants: Record<string, string[]>,
+  ) {
+    setBusyId(plugin.id);
+    setErrorById((prev) => ({ ...prev, [plugin.id]: "" }));
+    setStatusById((prev) => ({ ...prev, [plugin.id]: "" }));
+    try {
+      const response = await ownerFetch(
+        `/api/plugins/${encodeURIComponent(plugin.id)}/capabilities`,
+        {
+          method: "PUT",
+          body: JSON.stringify({ grants }),
+        },
+      );
+      if (!response.ok) {
+        setErrorById((prev) => ({
+          ...prev,
+          [plugin.id]: "Permissions could not be saved. Refresh and try again.",
+        }));
+        return;
+      }
+      const view = (await response.json()) as {
+        capability_grants: Record<string, string[]>;
+        options?: PluginFieldOptions;
+      };
+      setPlugins((prev) =>
+        prev.map((item) =>
+          item.id === plugin.id
+            ? {
+                ...item,
+                capability_grants: view.capability_grants,
+                options: view.options ?? item.options,
+              }
+            : item,
+        ),
+      );
+      setDirtyIds((ids) => ids.filter((id) => id !== plugin.id));
+      setStatusById((prev) => ({
+        ...prev,
+        [plugin.id]: "Permissions saved.",
+      }));
+    } catch {
+      setErrorById((prev) => ({
+        ...prev,
+        [plugin.id]: "Permissions could not be saved. Refresh and try again.",
+      }));
+    } finally {
+      setBusyId(null);
+    }
+  }
+
   return (
     <div className="settings-stack">
       <section className="settings-stack" aria-label="Installed plugins">
@@ -388,6 +445,26 @@ export default function PluginsPanel({
                       )
                     }
                     onSave={(payload) => savePluginSettings(plugin, payload)}
+                  />
+                )}
+
+              {plugin.status !== "failed" &&
+                plugin.requested_capabilities &&
+                plugin.requested_capabilities.length > 0 && (
+                  <PluginPermissionsForm
+                    pluginId={plugin.id}
+                    pluginName={plugin.name}
+                    requests={plugin.requested_capabilities}
+                    grants={plugin.capability_grants ?? {}}
+                    webhooks={plugin.options?.webhooks ?? []}
+                    clientActions={plugin.options?.client_actions ?? []}
+                    busy={isBusy}
+                    onDirty={() =>
+                      setDirtyIds((ids) =>
+                        ids.includes(plugin.id) ? ids : [...ids, plugin.id],
+                      )
+                    }
+                    onSave={(grants) => savePluginCapabilities(plugin, grants)}
                   />
                 )}
             </article>

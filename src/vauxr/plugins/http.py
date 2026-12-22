@@ -13,7 +13,7 @@ from aiohttp import web
 import vauxr.agents.registry as agent_registry
 from vauxr.config import get_config
 from vauxr.plugins.host import PluginHost, PluginRecord, set_active_host
-from vauxr.plugins.sdk import AgentAdapter, PluginConflictError, PluginError
+from vauxr.plugins.sdk import Agent, PluginConflictError, PluginError
 from vauxr.settings.providers import ID, ProviderStore
 from vauxr.web.owner import session_principal
 
@@ -28,7 +28,7 @@ def get_plugin_host(app: web.Application) -> PluginHost:
 
 
 def _compatible_providers(record: PluginRecord) -> tuple[str, ...] | None:
-    if record.adapter is not None and isinstance(record.adapter, AgentAdapter):
+    if record.adapter is not None and isinstance(record.adapter, Agent):
         return record.adapter.capabilities.compatible_model_providers
     if record.descriptor is not None:
         hint = getattr(record.descriptor.factory, "compatible_model_providers", None)
@@ -99,10 +99,36 @@ def _plugin_options(host: PluginHost, record: PluginRecord) -> dict[str, Any]:
         agent_targets.append({"id": agent.id, "name": agent.name or agent.id, "kind": kind})
         seen_targets.add(agent.id)
 
+    webhook_options: list[dict[str, str]] = []
+    try:
+        from vauxr.web import webhooks
+
+        webhook_options = [
+            {"id": hook.id, "name": hook.name}
+            for hook in webhooks.get_all()
+        ]
+    except Exception:  # noqa: BLE001
+        webhook_options = []
+
+    client_action_options: list[dict[str, str]] = []
+    try:
+        import vauxr.devices.registry as device_registry
+
+        client_action_options = device_registry.list_declared_client_actions()
+    except Exception:  # noqa: BLE001
+        client_action_options = []
+    seen_actions = {item["name"] for item in client_action_options}
+    for action_name in host.get_capability_grants(record.id).get("client.actions", ()):
+        if action_name != "*" and action_name not in seen_actions:
+            client_action_options.append({"name": action_name, "description": ""})
+            seen_actions.add(action_name)
+
     return {
         "model_profiles": model_profiles,
         "model_profiles_supported": model_profiles_supported,
         "agent_targets": agent_targets,
+        "webhooks": webhook_options,
+        "client_actions": client_action_options,
     }
 
 
@@ -121,10 +147,17 @@ def _serialize_plugin(
             "values": settings_view["values"],
             "secrets": settings_view["secrets"],
         }
+        requested_capabilities = [asdict(req) for req in manifest.requested_capabilities]
+        capability_grants = {
+            cap_id: list(allowed)
+            for cap_id, allowed in host.get_capability_grants(record.id).items()
+        }
     else:
         settings_schema = []
         instance_settings_schema = []
         masked_settings = {"values": {}, "secrets": {}}
+        requested_capabilities = []
+        capability_grants = {}
 
     base: dict[str, Any] = dict(catalog_entry) if catalog_entry else {}
 
@@ -146,6 +179,8 @@ def _serialize_plugin(
         "settings_schema": settings_schema,
         "instance_settings_schema": instance_settings_schema,
         "settings": masked_settings,
+        "requested_capabilities": requested_capabilities,
+        "capability_grants": capability_grants,
         "options": _plugin_options(host, record),
     }
 
@@ -309,8 +344,42 @@ def attach_plugin_routes(
             headers={"Cache-Control": "no-store"},
         )
 
+    async def put_capabilities(request: web.Request) -> web.Response:
+        denied = _require_owner(request)
+        if denied is not None:
+            return denied
+        plugin_id = request.match_info["plugin_id"]
+        host = get_plugin_host(request.app)
+        record = host.plugins.get(plugin_id)
+        if record is None or record.manifest is None:
+            return web.json_response({"error": "plugin not found"}, status=404)
+        try:
+            body = await request.json()
+        except (json.JSONDecodeError, ValueError):
+            return web.json_response({"error": "invalid JSON"}, status=400)
+        if not isinstance(body, dict) or set(body) != {"grants"} or not isinstance(body["grants"], dict):
+            return web.json_response(
+                {"error": "Request body must specify a 'grants' object mapping capability IDs to allowlists."},
+                status=400,
+            )
+        try:
+            updated = host.set_capability_grants(plugin_id, body["grants"])
+        except (ValueError, TypeError, KeyError) as err:
+            return web.json_response({"error": str(err)}, status=400)
+        except OSError:
+            return web.json_response({"error": "Plugin state storage unavailable."}, status=503)
+        return web.json_response(
+            {
+                "plugin_id": plugin_id,
+                "capability_grants": updated,
+                "options": _plugin_options(host, record),
+            },
+            headers={"Cache-Control": "no-store"},
+        )
+
     app.router.add_get("/api/plugins", boundary(list_plugins))
     app.router.add_patch("/api/plugins/{plugin_id}", boundary(patch_plugin))
+    app.router.add_put("/api/plugins/{plugin_id}/capabilities", boundary(put_capabilities))
     app.router.add_get("/api/plugins/{plugin_id}/settings", boundary(plugin_settings))
     app.router.add_put("/api/plugins/{plugin_id}/settings", boundary(plugin_settings))
     app.router.add_get(

@@ -338,3 +338,106 @@ it("renders schema-driven settings for all field types, submits masked secrets, 
     },
   });
 });
+
+test("renders plain-English capability permission controls and saves grants via PUT /capabilities", async () => {
+  const user = userEvent.setup();
+  const capabilityPuts: { path: string; body: unknown }[] = [];
+  const supportPlugin: PluginEntry = {
+    id: "vauxr-support",
+    name: "Vauxr Support",
+    version: "1.0.0",
+    capabilities: ["agent"],
+    multi_instance: false,
+    enabled: true,
+    status: "enabled",
+    source: "bundled",
+    managed: true,
+    requested_capabilities: [
+      {
+        id: "client.actions",
+        reason: "Open requested views in your connected Vauxr web portal.",
+        scope_kind: "client_action_allowlist",
+      },
+      {
+        id: "webhooks.invoke",
+        reason: "Trigger owner-approved named webhooks when you explicitly ask.",
+        scope_kind: "webhook_allowlist",
+      },
+    ],
+    capability_grants: {
+      "client.actions": ["ui.navigate"],
+      "webhooks.invoke": [],
+    },
+    options: {
+      model_profiles: [],
+      agent_targets: [],
+      client_actions: [
+        { name: "ui.navigate", description: "Open a view in the Vauxr web portal." },
+      ],
+      webhooks: [
+        { id: "wh_1", name: "Living Room Lights" },
+        { id: "wh_2", name: "Garage Door" },
+      ],
+    },
+  };
+
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const path = String(input);
+      const method = init?.method ?? "GET";
+      if (path === "/api/plugins" && method === "GET") {
+        return jsonResp([supportPlugin]);
+      }
+      if (path === "/api/plugins/vauxr-support/capabilities" && method === "PUT") {
+        const body = JSON.parse(String(init?.body ?? "{}")) as {
+          grants: Record<string, string[]>;
+        };
+        capabilityPuts.push({ path, body });
+        return jsonResp({
+          plugin_id: "vauxr-support",
+          capability_grants: body.grants,
+          options: supportPlugin.options,
+        });
+      }
+      throw new Error(`Unexpected request: ${method} ${path}`);
+    }),
+  );
+
+  render(<PluginsPanel />);
+  const card = await screen.findByRole("article", {
+    name: "Vauxr Support runtime plugin",
+  });
+  const permsForm = within(card).getByRole("form", {
+    name: "Vauxr Support permissions",
+  });
+  expect(
+    within(permsForm).getByText(
+      "Open requested views in your connected Vauxr web portal.",
+    ),
+  ).toBeInTheDocument();
+  expect(
+    within(permsForm).getByRole("checkbox", { name: /ui.navigate/ }),
+  ).toBeChecked();
+  const lightsCheckbox = within(permsForm).getByRole("checkbox", {
+    name: "Living Room Lights",
+  });
+  expect(lightsCheckbox).not.toBeChecked();
+
+  await user.click(lightsCheckbox);
+  await user.click(
+    within(permsForm).getByRole("button", { name: "Save permissions" }),
+  );
+  await within(card).findByText("Permissions saved.");
+  expect(capabilityPuts).toEqual([
+    {
+      path: "/api/plugins/vauxr-support/capabilities",
+      body: {
+        grants: {
+          "client.actions": ["ui.navigate"],
+          "webhooks.invoke": ["wh_1"],
+        },
+      },
+    },
+  ]);
+});

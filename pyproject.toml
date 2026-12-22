@@ -59,6 +59,7 @@ vauxr = "vauxr.cli:main"
 wyoming = "vauxr.plugins.speech.wyoming:plugin"
 openai = "vauxr.plugins.speech.openai:plugin"
 openclaw = "vauxr.plugins.connectors.openclaw:plugin"
+vauxr-support = "vauxr.plugins.agents.vauxr_support:plugin"
 
 [project.urls]
 Homepage = "https://github.com/vauxr-ai/vauxr"

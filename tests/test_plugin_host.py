@@ -483,7 +483,7 @@ async def test_consult_agent_cycle_depth_and_uniform_routing(tmp_path: Path):
     with pytest.raises(ConsultDepthError):
         await ctx_leaf.consult_agent("chain-1", "start", device_id="dev-1")
 
-    # Uniform routing: AgentAdapter AND paired ConnectorAdapter both succeed via consult_agent.
+    # Uniform routing: Agent AND paired ConnectorAdapter both succeed via consult_agent.
     res_agent = await ctx_a.consult_agent("leaf", "hello", device_id="dev-1")
     assert res_agent.text == "leaf:hello"
 
@@ -598,7 +598,7 @@ async def test_resolve_model_profile_fail_closed_enforcement(tmp_path: Path):
     with pytest.raises(ValueError, match="unavailable"):
         host.context_for("agent-openai").resolve_model_profile("nonexistent")
 
-    # Non-AgentAdapter plugin is denied.
+    # Non-Agent plugin is denied.
     with pytest.raises(ValueError, match="not authorized"):
         host.context_for("tts-only").resolve_model_profile("openai-main")
 

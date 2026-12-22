@@ -29,6 +29,8 @@ export type PluginFieldOptions = {
   model_profiles?: ModelProfileOption[];
   model_profiles_supported?: boolean;
   agent_targets?: AgentTargetOption[];
+  webhooks?: { id: string; name: string }[];
+  client_actions?: { name: string; description?: string }[];
 };
 
 export type PluginSettingsPayload = {

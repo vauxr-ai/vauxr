@@ -1,4 +1,4 @@
-"""Owner administration for implemented local integrations, without credential minting."""
+"""Owner administration for PluginHost Agent plugins, without credential minting."""
 
 from __future__ import annotations
 
@@ -10,20 +10,53 @@ from collections.abc import Awaitable, Callable
 from dataclasses import asdict
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any
 
 from aiohttp import web
 
 from vauxr.agents import registry
-from vauxr.agents.support import runtime_view, validate
+from vauxr.agents.support import EMPTY, runtime_view, settings as support_settings, validate
 from vauxr.config import get_config
-from vauxr.config_files import unique_object, update_json
-from vauxr.plugins.agents import definition, definitions
+from vauxr.config_files import read_json, unique_object, update_json
+from vauxr.plugins.host import get_default_host
 from vauxr.web.owner import session_principal
 
 
 def _safe_name(value: object) -> bool:
-    return (isinstance(value, str) and 1 <= len(value.strip()) <= 120
-            and not re.search(r"[\x00-\x1f\x7f-\x9f\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff]", value))
+    return (
+        isinstance(value, str)
+        and 1 <= len(value.strip()) <= 120
+        and not re.search(r"[\x00-\x1f\x7f-\x9f\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff]", value)
+    )
+
+
+def _agent_definitions() -> list[dict[str, Any]]:
+    host = get_default_host()
+    rows: list[dict[str, Any]] = []
+    for plugin_id, adapter in host.agent_registry.items():
+        record = host.plugins.get(plugin_id)
+        name = record.manifest.name if record is not None and record.manifest is not None else plugin_id
+        rows.append(
+            {
+                "id": plugin_id,
+                "name": name,
+                "framework": plugin_id,
+                "supported_modes": list(adapter.capabilities.supported_modes),
+            }
+        )
+    return rows
+
+
+def _local_runtime_settings(agent_id: str) -> dict[str, str]:
+    if agent_id == "vauxr-support":
+        return support_settings()
+    path = Path(get_config().data_dir) / "local-agent-models.json"
+    if not path.exists():
+        return dict(EMPTY)
+    raw = read_json(path)
+    if not isinstance(raw, dict) or agent_id not in raw:
+        return dict(EMPTY)
+    return validate(raw[agent_id])
 
 
 def attach_local_agents(
@@ -39,7 +72,7 @@ def attach_local_agents(
         try:
             if request.query_string:
                 raise ValueError()
-            body = {}
+            body: dict[str, Any] = {}
             if request.method == "POST":
                 if request.content_type != "application/json":
                     raise ValueError()
@@ -47,22 +80,22 @@ def attach_local_agents(
                     raw = await request.content.read(4097)
                 if len(raw) > 4096:
                     raise ValueError()
-                body = json.loads(raw, object_pairs_hook=unique_object)
-                if not isinstance(body, dict):
+                parsed = json.loads(raw, object_pairs_hook=unique_object)
+                if not isinstance(parsed, dict):
                     raise ValueError()
+                body = parsed
             agent_id = request.match_info.get("agent_id")
             if agent_id is None:
                 if request.method == "GET":
                     return web.json_response(
-                        {"definitions": definitions()}, headers={"Cache-Control": "no-store"}
+                        {"definitions": _agent_definitions()},
+                        headers={"Cache-Control": "no-store"},
                     )
                 if set(body) != {"definition_id", "name"}:
                     raise ValueError()
-                try:
-                    selected = definition(body["definition_id"])
-                except StopIteration:
-                    raise ValueError() from None
-                if selected["framework"] != "langchain":
+                definitions = _agent_definitions()
+                selected = next((d for d in definitions if d["id"] == body["definition_id"]), None)
+                if selected is None:
                     raise ValueError()
                 name = body["name"]
                 if not _safe_name(name):
@@ -70,19 +103,21 @@ def attach_local_agents(
                 agent = registry.Agent(
                     secrets.token_hex(16),
                     name.strip(),
-                    "langchain",
+                    selected["id"],
                     False,
                     datetime.now(UTC).isoformat(),
-                    definition_id=selected["id"],
                 )
                 if selected["id"] == "vauxr-support":
                     from vauxr.agents import avatars
+
                     avatars.install_support(agent.id)
                 registry.register(agent)
                 return web.json_response(asdict(agent), status=201, headers={"Cache-Control": "no-store"})
             agent = registry.get_by_id(agent_id)
-            if agent is None or agent.type != "langchain":
-                return web.json_response({"error": "Registered LangChain agent not found"}, status=404)
+            host = get_default_host()
+            resolved = host.resolve_agent_plugin(agent.type) if agent is not None else None
+            if agent is None or resolved is None or resolved[0] != "agent":
+                return web.json_response({"error": "Registered agent plugin not found"}, status=404)
             path = Path(get_config().data_dir) / "local-agent-models.json"
             if request.method == "DELETE":
                 from vauxr.agents.removal import remove_agent
@@ -94,9 +129,7 @@ def attach_local_agents(
                     update_json(Path(get_config().data_dir) / "support.json", lambda _: config)
                 else:
                     update_json(path, lambda current: {**current, agent_id: config})
-            from vauxr.agents.langchain import settings
-
-            config = settings(agent_id)
+            config = _local_runtime_settings(agent_id)
             return web.json_response(
                 runtime_view(config),
                 headers={"Cache-Control": "no-store"},
@@ -104,7 +137,7 @@ def attach_local_agents(
         except (ValueError, TypeError, KeyError, TimeoutError):
             return web.json_response(
                 {
-                    "error": "Use a supported local framework, valid display name and explicit local runtime settings"
+                    "error": "Use a supported agent plugin, valid display name and explicit local runtime settings"
                 },
                 status=400,
             )

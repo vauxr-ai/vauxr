@@ -70,9 +70,18 @@ const screens: {
   },
 ];
 export default function SettingsPanel(
-  props: ComponentProps<typeof WebhooksPanel>,
+  props: ComponentProps<typeof WebhooksPanel> & {
+    requestedScreen?: { id: string; nonce: number } | null;
+  },
 ) {
+  const { requestedScreen, ...webhooksProps } = props;
   const [screen, setScreen] = useState("stt");
+  useEffect(() => {
+    if (requestedScreen && screens.some((s) => s.id === requestedScreen.id)) {
+      setDirty(false);
+      setScreen(requestedScreen.id);
+    }
+  }, [requestedScreen]);
   const [dirty, setDirty] = useState(false);
   const heading = useRef<HTMLHeadingElement>(null);
   const content = useRef<HTMLDivElement>(null);
@@ -155,7 +164,7 @@ export default function SettingsPanel(
         )}
         {screen === "security" && <AccessPanel mode="security" />}
         {screen === "webhooks" && (
-          <WebhooksPanel {...props} onDirtyChange={setDirty} />
+          <WebhooksPanel {...webhooksProps} onDirtyChange={setDirty} />
         )}
       </div>
     </div>

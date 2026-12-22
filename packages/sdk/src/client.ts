@@ -1,4 +1,10 @@
-import { createSocket, type ChatReply, type SendTextOptions, type UseWebSocketOpts } from "./createSocket.js";
+import {
+  createSocket,
+  type ChatReply,
+  type ClientActionDefinition,
+  type SendTextOptions,
+  type UseWebSocketOpts,
+} from "./createSocket.js";
 import { createRealtime, type Control } from "./createRealtime.js";
 import { createWebAudioAdapter } from "./createWebAudioAdapter.js";
 import type { AudioAdapter, WakeWordAdapter } from "./adapters.js";
@@ -31,6 +37,8 @@ export interface VauxrClientOptions {
   onError?: (error: Error) => void;
   /** Invoked when the server closes the device WebSocket with terminal close code 4003 (authorization revoked). */
   onRevoked?: (event: { code: number; reason: string }) => void;
+  /** Client-declared actions advertised on /device WS hello and handled on client.action.request. */
+  clientActions?: ClientActionDefinition[];
   /** Host-owned turn scheduling (e.g. local VAD and policy). */
   transportEvents?: Partial<UseWebSocketOpts>;
 }
@@ -78,6 +86,7 @@ export class VauxrClient {
     const events = options.transportEvents;
     this.socket = createSocket({
       reconnect: options.reconnect ?? true,
+      clientActions: options.clientActions ?? events?.clientActions,
       onRevoked: event => {
         options.onRevoked?.(event);
         events?.onRevoked?.(event);

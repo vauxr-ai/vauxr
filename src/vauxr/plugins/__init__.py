@@ -6,11 +6,7 @@ from collections.abc import Awaitable, Callable
 from aiohttp import web
 
 def catalog() -> list[dict[str, str]]:
-    return [
-        {"id": "support", "name": "Vauxr Support", "distribution": "builtin"},
-        {"id": "openclaw", "name": "OpenClaw"},
-        {"id": "langchain", "name": "LangChain", "distribution": "bundled"},
-    ]
+    return []
 
 
 def attach_plugins(

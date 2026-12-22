@@ -1,67 +1,60 @@
-"""Validated bundled agent definitions; instances belong in agents.json."""
+"""Dynamic discovery for bundled Agent plugins."""
 
 from __future__ import annotations
 
 import importlib
-import re
-from importlib.resources import files
+import pkgutil
+from dataclasses import dataclass
+from typing import Any
 
-from vauxr.config_files import unique_object
-
-
-def definitions() -> list[dict]:
-    import json
-
-    data = json.loads(
-        files(__package__).joinpath("definitions.json").read_text(), object_pairs_hook=unique_object
-    )
-    if (
-        not isinstance(data, dict)
-        or set(data) != {"version", "definitions"}
-        or type(data["version"]) is not int
-        or data["version"] != 1
-    ):
-        raise ValueError("Invalid agent definitions")
-    rows = data["definitions"]
-    if not isinstance(rows, list) or not rows:
-        raise ValueError("Agent definitions required")
-    seen = set()
-    for row in rows:
-        if (
-            not isinstance(row, dict)
-            or set(row) != {"id", "name", "framework", "implementation", "supported_modes"}
-            or not isinstance(row["id"], str)
-            or not re.fullmatch(r"[a-z][a-z0-9-]{0,63}", row["id"])
-            or row["id"] in seen
-            or row["framework"] != "langchain"
-            or not isinstance(row["name"], str)
-            or not 1 <= len(row["name"]) <= 120
-            or not isinstance(row["implementation"], str)
-            or not re.fullmatch(r"[a-z][a-z0-9_]*:build", row["implementation"])
-            or row["supported_modes"] != ["pipeline"]
-        ):
-            raise ValueError("Invalid agent definition")
-        seen.add(row["id"])
-        module, function = row["implementation"].split(":")
-        if not callable(getattr(importlib.import_module(f"{__name__}.{module}"), function, None)):
-            raise TypeError("Missing agent implementation")
-    return rows
+from vauxr.plugins.sdk import PluginDescriptor
 
 
-def definition(definition_id: str) -> dict:
-    return next(row for row in definitions() if row["id"] == definition_id)
+@dataclass(frozen=True)
+class _BundledDist:
+    """Distribution provenance for uninstalled dev-tree agent plugin entries."""
+
+    name: str = "vauxr"
 
 
-def build(definition_id: str) -> dict:
-    row = definition(definition_id)
-    module, function = row["implementation"].split(":")
-    implementation = getattr(importlib.import_module(f"{__name__}.{module}"), function)()
-    if (
-        not isinstance(implementation, dict)
-        or set(implementation) != {"system", "household"}
-        or not isinstance(implementation["system"], str)
-        or not 1 <= len(implementation["system"]) <= 8000
-        or type(implementation["household"]) is not bool
-    ):
-        raise ValueError("Invalid registered agent implementation")
-    return implementation
+@dataclass(frozen=True)
+class _BundledEntryPoint:
+    """In-process entry point used when package metadata is not yet reinstalled."""
+
+    name: str
+    loader: Any = None
+    dist: _BundledDist = _BundledDist()
+    error: Exception | None = None
+
+    def load(self) -> Any:
+        if self.error is not None:
+            raise self.error
+        return self.loader
+
+
+def bundled_agent_entry_points() -> tuple[_BundledEntryPoint, ...]:
+    """Discover bundled agent plugin subpackages dynamically without hardcoded imports.
+
+    Each subpackage exporting a plugin descriptor or callable is surfaced as a
+    bundled entry point. Import failures are isolated per subpackage and deferred to
+    PluginHost.discover() so a broken subpackage cannot block sibling plugins.
+    """
+    discovered: list[_BundledEntryPoint] = []
+    for module_info in sorted(pkgutil.iter_modules(__path__), key=lambda item: item.name):
+        if not module_info.ispkg or module_info.name.startswith("_"):
+            continue
+        module_name = f"{__name__}.{module_info.name}"
+        ep_name = module_info.name.replace("_", "-")
+        try:
+            module = importlib.import_module(module_name)
+        except Exception as exc:  # noqa: BLE001
+            discovered.append(_BundledEntryPoint(name=ep_name, error=exc))
+            continue
+
+        exported = getattr(module, "plugin", None)
+        if isinstance(exported, PluginDescriptor) or callable(exported):
+            discovered.append(_BundledEntryPoint(name=ep_name, loader=exported))
+    return tuple(discovered)
+
+
+__all__ = ["bundled_agent_entry_points"]

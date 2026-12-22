@@ -62,7 +62,7 @@ async def test_plugin_host_discovers_all_three_bundled_plugins(tmp_path: Path):
     host = PluginHost(data_dir=tmp_path)
     await host.start()
     try:
-        bundled_ids = {"wyoming", "openai", "openclaw"}
+        bundled_ids = {"wyoming", "openai", "openclaw", "vauxr-support"}
         assert bundled_ids == {
             pid for pid, rec in host.plugins.items() if rec.origin == "bundled"
         }

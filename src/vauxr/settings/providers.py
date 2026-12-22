@@ -56,16 +56,8 @@ def _extract_provider_spec(obj: object) -> ProviderSpec | None:
 
 
 def provider_specs(*, include_disabled: bool = True) -> dict[str, ProviderSpec]:
-    """Collect active ProviderSpec entries from built-in runtimes, plugins, and registrations."""
+    """Collect active ProviderSpec entries from plugins and registrations."""
     specs: dict[str, ProviderSpec] = {}
-    try:
-        from vauxr.agents.support import builtin_provider_specs
-
-        for spec in builtin_provider_specs():
-            if isinstance(spec, ProviderSpec):
-                specs[spec.id] = spec
-    except Exception:  # noqa: BLE001
-        pass
 
     try:
         from vauxr.plugins.host import get_default_host
@@ -84,10 +76,11 @@ def provider_specs(*, include_disabled: bool = True) -> dict[str, ProviderSpec]:
 
     if include_disabled:
         try:
-            from vauxr.plugins.speech import bundled_speech_entry_points
+            from vauxr.plugins.host import iter_bundled_entry_points
 
-            for ep in bundled_speech_entry_points():
-                descriptor = ep.load()()
+            for ep in iter_bundled_entry_points():
+                loaded = ep.load()
+                descriptor = loaded() if callable(loaded) else loaded
                 spec = _extract_provider_spec(getattr(descriptor, "factory", None))
                 if spec is not None:
                     specs.setdefault(spec.id, spec)

@@ -415,10 +415,6 @@ async def test_plugins_api_discovery_capabilities_options_and_auth(tmp_path):
         assert "sk-super-secret-provider-key" not in raw_text
 
         by_id = {row["id"]: row for row in body}
-        # Existing Support / LangChain distribution entries preserved; no self-hosted OpenClaw package download.
-        assert "download" not in by_id["openclaw"]
-        assert by_id["support"]["distribution"] == "builtin"
-        assert by_id["langchain"]["distribution"] == "bundled"
 
         # All 5 capability kinds represented across discovered plugins.
         assert by_id["demo-stt"]["capabilities"] == ["stt"]
@@ -444,7 +440,7 @@ async def test_plugins_api_discovery_capabilities_options_and_auth(tmp_path):
         assert "api_key" not in agent_opts["model_profiles"][0]
         assert "credential" not in agent_opts["model_profiles"][0]
 
-        # Agent targets include enabled AgentAdapters and paired connectors (excluding self).
+        # Agent targets include enabled Agents and paired connectors (excluding self).
         target_ids = {t["id"]: t["kind"] for t in agent_opts["agent_targets"]}
         assert target_ids["demo-helper"] == "agent"
         assert target_ids["paired-openclaw"] == "connector"
