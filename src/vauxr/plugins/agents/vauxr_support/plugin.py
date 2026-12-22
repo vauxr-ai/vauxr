@@ -194,12 +194,20 @@ class VauxrSupportAgent:
 
     def migrate_legacy_row(self, row: dict[str, Any]) -> bool:
         agent_type = row.get("type")
+        name = row.get("name")
+        is_support_name = isinstance(name, str) and name.strip().lower() == "vauxr support"
         if agent_type == "support" or (
             agent_type == "langchain"
-            and (row.get("definition_id") == "vauxr-support" or row.get("id") == "vauxr-support")
+            and (
+                row.get("definition_id") == "vauxr-support"
+                or row.get("id") == "vauxr-support"
+                or is_support_name
+            )
         ):
             row["type"] = "vauxr-support"
             row.pop("definition_id", None)
+            if row.get("builtin") is None:
+                row.pop("builtin", None)
             return True
         return False
 

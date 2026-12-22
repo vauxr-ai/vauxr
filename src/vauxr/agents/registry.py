@@ -167,13 +167,26 @@ def load() -> None:
             migrated = copy.deepcopy(current)
             if not isinstance(migrated, dict) or not isinstance(migrated.get("agents"), list):
                 _decode(current, path)
+            kept_rows = []
+            dropped_ids: set[str] = set()
             for row in migrated["agents"]:
                 if not isinstance(row, dict):
                     _decode(current, path)
+                if "builtin" in row and row["builtin"] is None:
+                    row.pop("builtin", None)
                 for adapter in adapters:
                     migrate_fn = getattr(adapter, "migrate_legacy_row", None)
                     if callable(migrate_fn) and migrate_fn(row):
                         break
+                if row.get("type") == "langchain":
+                    row_id = row.get("id")
+                    if isinstance(row_id, str) and row_id:
+                        dropped_ids.add(row_id)
+                    continue
+                kept_rows.append(row)
+            migrated["agents"] = kept_rows
+            if migrated.get("active_agent") in dropped_ids:
+                migrated["active_agent"] = ""
             _decode(migrated, path)
             return migrated
 
