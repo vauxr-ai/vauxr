@@ -150,49 +150,48 @@ def _startup_builtin_agents() -> list[Agent]:
     return builtins
 
 
+def _migrate_data(current: dict, path: Path) -> dict:
+    import copy
+
+    migrated = copy.deepcopy(current)
+    if not isinstance(migrated, dict) or not isinstance(migrated.get("agents"), list):
+        _decode(current, path)
+    adapters = get_default_host().agent_and_connector_adapters()
+    kept_rows = []
+    dropped_ids: set[str] = set()
+    for row in migrated["agents"]:
+        if not isinstance(row, dict):
+            _decode(current, path)
+        if "builtin" in row and row["builtin"] is None:
+            row.pop("builtin", None)
+        for adapter in adapters:
+            migrate_fn = getattr(adapter, "migrate_legacy_row", None)
+            if callable(migrate_fn) and migrate_fn(row):
+                break
+        if row.get("type") == "langchain":
+            row_id = row.get("id")
+            if isinstance(row_id, str) and row_id:
+                dropped_ids.add(row_id)
+            continue
+        kept_rows.append(row)
+    migrated["agents"] = kept_rows
+    if migrated.get("active_agent") in dropped_ids:
+        migrated["active_agent"] = ""
+    _decode(migrated, path)
+    return migrated
+
+
 def load() -> None:
     global _loaded, _agents, _active_agent
     _loaded, _agents, _active_agent = False, [], ""
     path = _path()
-    host = get_default_host()
-    adapters = host.agent_and_connector_adapters()
     startup_builtins = _startup_builtin_agents()
 
     if path.exists():
         data = read_json(path)
-
-        def migrate(current: dict) -> dict:
-            import copy
-
-            migrated = copy.deepcopy(current)
-            if not isinstance(migrated, dict) or not isinstance(migrated.get("agents"), list):
-                _decode(current, path)
-            kept_rows = []
-            dropped_ids: set[str] = set()
-            for row in migrated["agents"]:
-                if not isinstance(row, dict):
-                    _decode(current, path)
-                if "builtin" in row and row["builtin"] is None:
-                    row.pop("builtin", None)
-                for adapter in adapters:
-                    migrate_fn = getattr(adapter, "migrate_legacy_row", None)
-                    if callable(migrate_fn) and migrate_fn(row):
-                        break
-                if row.get("type") == "langchain":
-                    row_id = row.get("id")
-                    if isinstance(row_id, str) and row_id:
-                        dropped_ids.add(row_id)
-                    continue
-                kept_rows.append(row)
-            migrated["agents"] = kept_rows
-            if migrated.get("active_agent") in dropped_ids:
-                migrated["active_agent"] = ""
-            _decode(migrated, path)
-            return migrated
-
-        migrated = migrate(data)
+        migrated = _migrate_data(data, path)
         if migrated != data:
-            data = update_json(path, migrate)
+            data = update_json(path, lambda current: _migrate_data(current, path))
         agents, active = _decode(data, path)
         for builtin_agent in startup_builtins:
             if not any(a.id == builtin_agent.id for a in agents):
@@ -415,7 +414,7 @@ def retire_invalid(store: CredentialStore) -> None:
         return
 
     def change(data: dict) -> dict:
-        agents, active = _decode(data, path)
+        agents, active = _decode(_migrate_data(data, path), path)
         valid = {
             row["agent_id"]
             for row in store.integration.get("requests", {}).values()
