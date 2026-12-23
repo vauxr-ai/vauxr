@@ -37,6 +37,7 @@ for (const width of [390, 1366]) test(`saved profile drives registered runtime a
     await page.getByRole("button", { name: "+ Add provider profile", exact: true }).click();
     await page.getByLabel("Profile ID", { exact: true }).fill("selected-local");
     await page.getByLabel("Display name", { exact: true }).fill("Selected local fixture");
+    await page.getByLabel("Provider", { exact: true }).selectOption("ollama");
     await page.getByLabel("Endpoint", { exact: true }).fill(`http://127.0.0.1:${port}`);
     await page.getByLabel("Model ID", { exact: true }).fill("profile-model");
     await page.getByRole("button", { name: "Save provider profile", exact: true }).click();
