@@ -785,9 +785,9 @@ export function VoiceProviders({
                     }
                   >
                     {(adapters?.[kind] ?? (kind === "stt"
-                      ? ["wyoming", "whisper", "parakeet-v3", "openai"]
+                      ? ["wyoming", "openai"]
                       : kind === "tts"
-                        ? ["wyoming", "piper", "kokoro", "openai"]
+                        ? ["wyoming", "openai"]
                         : ["openai-live"]
                     )).map((a) => (
                       <option key={a}>{a}</option>

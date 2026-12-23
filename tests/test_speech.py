@@ -28,15 +28,15 @@ def store(tmp_path, monkeypatch):
     seed("speech-test", Role.DEVICE, "a")
     seed("integration-test", Role.INTEGRATION, "agent")
     backends = (
-        Backend("whisper", "stt", "whisper", "small", "127.0.0.1", 10300),
-        Backend("parakeet", "stt", "parakeet-v3", "v3", "127.0.0.1", 10301),
-        Backend("piper", "tts", "piper", "piper-model", "127.0.0.1", 10200, ("amy", "sam")),
-        Backend("kokoro", "tts", "kokoro", "kokoro-model", "127.0.0.1", 10201, ("af", "bf")),
+        Backend("whisper", "stt", "wyoming", "small", "127.0.0.1", 10300),
+        Backend("parakeet", "stt", "wyoming", "v3", "127.0.0.1", 10301),
+        Backend("piper", "tts", "wyoming", "piper-model", "127.0.0.1", 10200, ("amy", "sam")),
+        Backend("kokoro", "tts", "wyoming", "kokoro-model", "127.0.0.1", 10201, ("af", "bf")),
     )
     store = SpeechStore(tmp_path, backends)
-    monkeypatch.setattr(speech, "get_store", lambda: store)
     import vauxr.web.speech as speech_http
 
+    monkeypatch.setattr(speech, "get_store", lambda: store)
     monkeypatch.setattr(speech_http, "get_store", lambda: store)
     yield store
     auth._store = None
@@ -371,7 +371,7 @@ def test_legacy_environment_and_operator_registry_restart(tmp_path, monkeypatch)
     monkeypatch.setenv("PIPER_VOICE", "legacy-voice")
     config.reset_config()
     try:
-        extra = Backend("extra", "tts", "kokoro", "model", "127.0.0.1", 12003, ("af",))
+        extra = Backend("extra", "tts", "wyoming", "model", "127.0.0.1", 12003, ("af",))
         initialized = speech.get_store()
         data = json.loads(initialized.path.read_text())
         data["providers"].append(asdict(extra))

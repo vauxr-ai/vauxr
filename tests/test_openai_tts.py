@@ -52,7 +52,7 @@ async def fake_openai():
 
 
 def _selection(backend, voice="marin"):
-    return speech.Selection(Backend("whisper", "stt", "whisper", "m", "127.0.0.1", 1), backend, voice)
+    return speech.Selection(Backend("whisper", "stt", "wyoming", "m", "127.0.0.1", 1), backend, voice)
 
 
 async def test_streams_pcm_with_shared_voice_and_resamples(fake_openai, monkeypatch):

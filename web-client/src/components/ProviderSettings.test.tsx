@@ -248,8 +248,8 @@ it("allows custom host, port, and inline credential profile for openai STT", asy
         return response({
           providers: [],
           adapters: {
-            stt: ["openai", "parakeet-v3", "whisper", "wyoming"],
-            tts: ["kokoro", "openai", "piper", "wyoming"],
+            stt: ["openai", "wyoming"],
+            tts: ["openai", "wyoming"],
             realtime: ["openai", "openai-live"],
           },
         });

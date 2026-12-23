@@ -140,14 +140,14 @@ New IDs use the profile ID syntax above. Port 1–65535; host nonempty up to 253
 no whitespace/path/userinfo/query characters; model/voice strings nonempty,
 maximum 200 without controls; voice IDs unique. `voices` defaults [] but is
 required nonempty for tts/realtime. Allowed kind→adapter:
-stt→wyoming/whisper/parakeet-v3; tts→wyoming/piper/kokoro/openai;
+stt→wyoming/openai; tts→wyoming/openai;
 realtime→openai-live. OpenAI and openai-live require api.openai.com:443.
 No credential fields. Registry maximum 32 deployments. Returns registry;
 400 validation or broken selection references; 409 changing an active deployment.
 Example:
 
 ```json
-{"id":"patio-tts","kind":"tts","adapter":"piper","model":"<installed-model>","host":"piper.lan","port":10200,"voices":["<installed-voice>"]}
+{"id":"patio-tts","kind":"tts","adapter":"wyoming","model":"<installed-model>","host":"piper.lan","port":10200,"voices":["<installed-voice>"]}
 ```
 
 ### POST /api/settings/speech/{backend_id}/discover

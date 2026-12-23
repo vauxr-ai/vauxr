@@ -30,8 +30,8 @@ async def voice(tmp_path, monkeypatch):
     store = SpeechStore(
         tmp_path,
         (
-            Backend("stt", "stt", "whisper", "small", "127.0.0.1", 1),
-            Backend("tts", "tts", "piper", "piper", "127.0.0.1", 1, ("amy", "sam")),
+            Backend("stt", "stt", "wyoming", "small", "127.0.0.1", 1),
+            Backend("tts", "tts", "wyoming", "piper", "127.0.0.1", 1, ("amy", "sam")),
             Backend(
                 "live", "realtime", "openai-live", "gpt-realtime", "api.openai.com", 443, ("ash", "coral")
             ),

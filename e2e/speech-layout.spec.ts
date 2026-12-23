@@ -120,7 +120,7 @@ for (const width of [375, 390]) {
             {
               id: stt,
               kind: "stt",
-              adapter: "whisper",
+              adapter: "wyoming",
               model:
                 "multilingual_transcription_model_with_a_long_populated_name",
               host: "127.0.0.1",
@@ -129,7 +129,7 @@ for (const width of [375, 390]) {
             {
               id: tts,
               kind: "tts",
-              adapter: "piper",
+              adapter: "wyoming",
               model: "household_synthesis_model_with_a_long_populated_name",
               host: "127.0.0.1",
               port: 1,
