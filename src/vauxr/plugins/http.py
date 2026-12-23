@@ -149,6 +149,7 @@ def _serialize_plugin(
         masked_settings = {
             "values": settings_view["values"],
             "secrets": settings_view["secrets"],
+            "credential_status": settings_view["credential_status"],
         }
         requested_capabilities = [asdict(req) for req in manifest.requested_capabilities]
         capability_grants = {
@@ -158,7 +159,7 @@ def _serialize_plugin(
     else:
         settings_schema = []
         instance_settings_schema = []
-        masked_settings = {"values": {}, "secrets": {}}
+        masked_settings = {"values": {}, "secrets": {}, "credential_status": {}}
         requested_capabilities = []
         capability_grants = {}
 
@@ -380,8 +381,30 @@ def attach_plugin_routes(
             headers={"Cache-Control": "no-store"},
         )
 
+    async def test_plugin(request: web.Request) -> web.Response:
+        denied = _require_owner(request)
+        if denied is not None:
+            return denied
+        plugin_id = request.match_info["plugin_id"]
+        host = get_plugin_host(request.app)
+        record = host.plugins.get(plugin_id)
+        if record is None:
+            return web.json_response({"error": "plugin not found"}, status=404)
+        if record.state != "enabled" or record.adapter is None:
+            return web.json_response(
+                {"error": "Plugin must be enabled to test its connection."},
+                status=409,
+                headers={"Cache-Control": "no-store"},
+            )
+        status = await host.test_plugin(plugin_id)
+        return web.json_response(
+            {"state": status.state, "detail": status.detail},
+            headers={"Cache-Control": "no-store"},
+        )
+
     app.router.add_get("/api/plugins", boundary(list_plugins))
     app.router.add_patch("/api/plugins/{plugin_id}", boundary(patch_plugin))
+    app.router.add_post("/api/plugins/{plugin_id}/test", boundary(test_plugin))
     app.router.add_put("/api/plugins/{plugin_id}/capabilities", boundary(put_capabilities))
     app.router.add_get("/api/plugins/{plugin_id}/settings", boundary(plugin_settings))
     app.router.add_put("/api/plugins/{plugin_id}/settings", boundary(plugin_settings))

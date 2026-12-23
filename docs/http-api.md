@@ -175,6 +175,9 @@ contracts instead of duplicating their schemas.
 | PUT | `/api/settings/providers/profiles/{profile_id}`, `/api/settings/providers/speech-auth`, `/api/settings/speech/{backend_id}` | Same settings validators; secrets are not reflected |
 | POST | `/api/settings/providers/profiles/{profile_id}/discover`, `/api/settings/speech/{backend_id}/discover` | Explicit provider discovery; may contact configured service |
 | GET | `/api/plugins` | [Plugin catalog & runtime management](../src/vauxr/plugins/http.py) |
+| PATCH | `/api/plugins/{plugin_id}` | Enable or disable a managed runtime plugin |
+| POST | `/api/plugins/{plugin_id}/test` | Bounded readiness/health check for an enabled plugin (never returns secrets) |
+| PUT | `/api/plugins/{plugin_id}/capabilities` | Update owner-approved plugin capability grants |
 | GET, PUT | `/api/plugins/{plugin_id}/settings`, `/api/plugins/{plugin_id}/instances/{instance_id}/settings` | [Plugin settings](../src/vauxr/plugins/settings.py) |
 | GET, POST | `/api/support` | [Support installation/configuration](../src/vauxr/agents/support.py) |
 | GET, POST | `/api/local-agents`, `/api/local-agents/{agent_id}/runtime` | [Local agent configuration/runtime](../src/vauxr/agents/local.py) |

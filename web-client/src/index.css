@@ -1783,3 +1783,27 @@ button.icon-close {
   display: flex;
   justify-content: flex-start;
 }
+.plugin-test-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+.plugin-test-result {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--muted);
+}
+.plugin-credential-group {
+  display: grid;
+  gap: 8px;
+}
+.plugin-credential-status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}

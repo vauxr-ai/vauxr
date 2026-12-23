@@ -45,6 +45,7 @@ from vauxr.plugins.sdk import (
     PluginError,
     PluginInstanceConfig,
     PluginManifest,
+    ReadinessStatus,
     RealtimeAdapter,
     ResolvedModelProfile,
     STTAdapter,
@@ -336,6 +337,16 @@ def _sanitize_error(err: BaseException) -> str:
     msg = f"{type(err).__name__}: {err}" if str(err) else type(err).__name__
     msg = "".join(ch if ord(ch) >= 32 else " " for ch in msg)
     return msg[:300]
+
+
+def _sanitize_readiness_detail(raw: object, secret_values: Iterable[str] = ()) -> str:
+    """Return a bounded single-line detail string with control chars and secrets removed."""
+    text = "".join(ch if ord(ch) >= 32 else " " for ch in str(raw or ""))
+    text = " ".join(text.split())
+    for secret in secret_values:
+        if secret and len(secret) >= 4 and secret in text:
+            text = text.replace(secret, "[redacted]")
+    return text[:200]
 
 
 class _ScopedHostContext:
@@ -1448,6 +1459,100 @@ class PluginHost:
             record.manifest.instance_settings_fields,
             body,
         )
+
+    def _plugin_secret_values(self, plugin_id: str, record: PluginRecord) -> list[str]:
+        values: list[str] = []
+        try:
+            prefix = f"plugin:{plugin_id}:"
+            for key, val in self.settings_store.secrets.read().items():
+                if key.startswith(prefix) and isinstance(val, str) and val:
+                    values.append(val)
+        except Exception:  # noqa: BLE001
+            pass
+        if record.manifest is not None:
+            import os
+
+            for field in (*record.manifest.settings_fields, *record.manifest.instance_settings_fields):
+                if field.type == "secret" and field.env_var:
+                    env_val = os.environ.get(field.env_var, "").strip()
+                    if env_val:
+                        values.append(env_val)
+        return values
+
+    async def test_plugin(self, plugin_id: str, *, timeout: float = 10.0) -> ReadinessStatus:
+        """Run a bounded readiness/health check on an enabled plugin adapter."""
+        record = self._plugins.get(plugin_id)
+        if record is None:
+            raise KeyError(f"Unknown plugin: {plugin_id!r}")
+        if record.state != "enabled" or record.adapter is None:
+            raise PluginError("Plugin must be enabled to test its connection.")
+
+        secret_values = self._plugin_secret_values(plugin_id, record)
+        adapter = record.adapter
+        readiness_fn = getattr(adapter, "readiness", None)
+        health_fn = getattr(adapter, "health", None)
+
+        def _map_connector_state(raw_state: object) -> Literal["ready", "unconfigured", "unavailable"]:
+            if raw_state == "connected" or raw_state == "ready":
+                return "ready"
+            if raw_state == "unconfigured":
+                return "unconfigured"
+            return "unavailable"
+
+        try:
+            if callable(readiness_fn):
+                result = await asyncio.wait_for(readiness_fn(), timeout=timeout)
+                raw_state = getattr(result, "state", None)
+                state: Literal["ready", "unconfigured", "unavailable"] = (
+                    raw_state if raw_state in {"ready", "unconfigured", "unavailable"} else "unavailable"
+                )
+                detail = _sanitize_readiness_detail(getattr(result, "detail", ""), secret_values)
+                return ReadinessStatus(state=state, detail=detail)
+
+            if callable(health_fn):
+                sig = inspect.signature(health_fn)
+                required_params = [
+                    p
+                    for p in sig.parameters.values()
+                    if p.default is inspect.Parameter.empty
+                    and p.kind in (inspect.Parameter.POSITIONAL_ONLY, inspect.Parameter.POSITIONAL_OR_KEYWORD)
+                ]
+                if not required_params:
+                    result = await asyncio.wait_for(health_fn(), timeout=timeout)
+                    state = _map_connector_state(getattr(result, "state", None))
+                    detail = _sanitize_readiness_detail(getattr(result, "detail", ""), secret_values)
+                    return ReadinessStatus(state=state, detail=detail)
+
+                integration_ids = [
+                    b.integration_id
+                    for b in self._connector_bindings.values()
+                    if b.connector_id == plugin_id and b.paired_valid
+                ]
+                if not integration_ids and plugin_id == "openclaw":
+                    integration_ids = ["openclaw-direct"]
+                if not integration_ids:
+                    return ReadinessStatus(
+                        state="unconfigured",
+                        detail="No paired integrations configured.",
+                    )
+                best: ReadinessStatus | None = None
+                for iid in integration_ids:
+                    result = await asyncio.wait_for(health_fn(iid), timeout=timeout)
+                    mapped = ReadinessStatus(
+                        state=_map_connector_state(getattr(result, "state", None)),
+                        detail=_sanitize_readiness_detail(getattr(result, "detail", ""), secret_values),
+                    )
+                    if mapped.state == "ready":
+                        return mapped
+                    if best is None or (best.state == "unconfigured" and mapped.state == "unavailable"):
+                        best = mapped
+                return best or ReadinessStatus(state="unconfigured", detail="No paired integrations configured.")
+
+            return ReadinessStatus(state="ready", detail="Plugin is enabled.")
+        except TimeoutError:
+            return ReadinessStatus(state="unavailable", detail="Connection test timed out.")
+        except Exception:  # noqa: BLE001
+            return ReadinessStatus(state="unavailable", detail="Connection test failed.")
 
     # --- HostContext Runtime Implementations ---
 

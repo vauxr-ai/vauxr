@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { ownerFetch, jsonResponse } from "../auth/api";
 import RefreshButton from "./RefreshButton";
 import PluginSchemaForm, {
+  type CredentialStatus,
   type PluginFieldOptions,
   type PluginSettingsPayload,
   type SettingField,
@@ -38,6 +39,7 @@ export type PluginEntry = {
   settings?: {
     values: Record<string, string | number | boolean>;
     secrets: Record<string, boolean>;
+    credential_status?: Record<string, CredentialStatus>;
   };
   requested_capabilities?: CapabilityRequest[];
   capability_grants?: Record<string, string[]>;
@@ -92,9 +94,16 @@ export default function PluginsPanel({
   const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState("");
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [testingId, setTestingId] = useState<string | null>(null);
   const [dirtyIds, setDirtyIds] = useState<string[]>([]);
   const [statusById, setStatusById] = useState<Record<string, string>>({});
   const [errorById, setErrorById] = useState<Record<string, string>>({});
+  const [testResultById, setTestResultById] = useState<
+    Record<
+      string,
+      { state: "ready" | "unconfigured" | "unavailable"; detail: string }
+    >
+  >({});
   const [conflictsById, setConflictsById] = useState<
     Record<string, { message: string; conflicts: PluginConflict[] }>
   >({});
@@ -133,6 +142,11 @@ export default function PluginsPanel({
     setBusyId(plugin.id);
     setErrorById((prev) => ({ ...prev, [plugin.id]: "" }));
     setStatusById((prev) => ({ ...prev, [plugin.id]: "" }));
+    setTestResultById((prev) => {
+      const next = { ...prev };
+      delete next[plugin.id];
+      return next;
+    });
     setConflictsById((prev) => {
       const next = { ...prev };
       delete next[plugin.id];
@@ -218,6 +232,7 @@ export default function PluginsPanel({
       const view = (await response.json()) as {
         values: Record<string, string | number | boolean>;
         secrets: Record<string, boolean>;
+        credential_status?: Record<string, CredentialStatus>;
         options?: PluginFieldOptions;
       };
       setPlugins((prev) =>
@@ -225,13 +240,23 @@ export default function PluginsPanel({
           item.id === plugin.id
             ? {
                 ...item,
-                settings: { values: view.values, secrets: view.secrets },
+                settings: {
+                  values: view.values,
+                  secrets: view.secrets,
+                  credential_status:
+                    view.credential_status ?? item.settings?.credential_status,
+                },
                 options: view.options ?? item.options,
               }
             : item,
         ),
       );
       setDirtyIds((ids) => ids.filter((id) => id !== plugin.id));
+      setTestResultById((prev) => {
+        const next = { ...prev };
+        delete next[plugin.id];
+        return next;
+      });
       setStatusById((prev) => ({ ...prev, [plugin.id]: "Settings saved." }));
     } catch {
       setErrorById((prev) => ({
@@ -241,6 +266,54 @@ export default function PluginsPanel({
       }));
     } finally {
       setBusyId(null);
+    }
+  }
+
+  async function testPluginConnection(plugin: PluginEntry) {
+    setTestingId(plugin.id);
+    setErrorById((prev) => ({ ...prev, [plugin.id]: "" }));
+    try {
+      const response = await ownerFetch(
+        `/api/plugins/${encodeURIComponent(plugin.id)}/test`,
+        { method: "POST" },
+      );
+      if (!response.ok) {
+        const body = (await response.json().catch(() => ({}))) as {
+          error?: string;
+        };
+        setTestResultById((prev) => ({
+          ...prev,
+          [plugin.id]: {
+            state: "unavailable",
+            detail: body.error || "Connection test failed.",
+          },
+        }));
+        return;
+      }
+      const body = (await response.json()) as {
+        state?: string;
+        detail?: string;
+      };
+      const state =
+        body.state === "ready" ||
+        body.state === "unconfigured" ||
+        body.state === "unavailable"
+          ? body.state
+          : "unavailable";
+      setTestResultById((prev) => ({
+        ...prev,
+        [plugin.id]: { state, detail: body.detail ?? "" },
+      }));
+    } catch {
+      setTestResultById((prev) => ({
+        ...prev,
+        [plugin.id]: {
+          state: "unavailable",
+          detail: "Connection test failed.",
+        },
+      }));
+    } finally {
+      setTestingId(null);
     }
   }
 
@@ -330,9 +403,11 @@ export default function PluginsPanel({
         )}
         {managedPlugins.map((plugin) => {
           const isBusy = busyId === plugin.id;
+          const isTesting = testingId === plugin.id;
           const conflict = conflictsById[plugin.id];
           const pluginError = errorById[plugin.id];
           const pluginStatus = statusById[plugin.id];
+          const testResult = testResultById[plugin.id];
           const stateClass =
             plugin.status === "enabled"
               ? "plugin-status-enabled"
@@ -426,6 +501,39 @@ export default function PluginsPanel({
                 </div>
               )}
 
+              {plugin.enabled && plugin.status === "enabled" && (
+                <div className="plugin-test-row">
+                  <button
+                    type="button"
+                    className="secondary"
+                    disabled={isBusy || isTesting}
+                    onClick={() => void testPluginConnection(plugin)}
+                  >
+                    {isTesting ? "Testing…" : "Test connection"}
+                  </button>
+                  {testResult && (
+                    <div role="status" className="plugin-test-result">
+                      <span
+                        className={`pill ${
+                          testResult.state === "ready"
+                            ? "plugin-status-enabled"
+                            : testResult.state === "unconfigured"
+                              ? "plugin-status-disabled"
+                              : "plugin-status-failed"
+                        }`}
+                      >
+                        {testResult.state === "ready"
+                          ? "Ready"
+                          : testResult.state === "unconfigured"
+                            ? "Unconfigured"
+                            : "Unavailable"}
+                      </span>
+                      {testResult.detail && <span>{testResult.detail}</span>}
+                    </div>
+                  )}
+                </div>
+              )}
+
               {pluginError && <p role="alert">{pluginError}</p>}
               {pluginStatus && <p role="status">{pluginStatus}</p>}
 
@@ -437,6 +545,7 @@ export default function PluginsPanel({
                     fields={plugin.settings_schema}
                     values={plugin.settings?.values ?? {}}
                     secrets={plugin.settings?.secrets ?? {}}
+                    credentialStatus={plugin.settings?.credential_status}
                     options={plugin.options}
                     busy={isBusy}
                     onDirty={() =>

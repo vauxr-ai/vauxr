@@ -124,6 +124,7 @@ def test_route_inventory_complete():
                  ("GET", "/api/support"), ("POST", "/api/support"),
                  ("GET", "/api/plugins"),
                  ("PATCH", "/api/plugins/{plugin_id}"),
+                 ("POST", "/api/plugins/{plugin_id}/test"),
                  ("PUT", "/api/plugins/{plugin_id}/capabilities"),
                  ("GET", "/api/plugins/{plugin_id}/settings"), ("PUT", "/api/plugins/{plugin_id}/settings"),
                  ("GET", "/api/plugins/{plugin_id}/instances/{instance_id}/settings"),

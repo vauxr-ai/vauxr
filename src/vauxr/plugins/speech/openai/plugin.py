@@ -48,7 +48,7 @@ MANIFEST = PluginManifest(
         "Vauxr Hush API (api.vauxr.ai) and self-hosted gateways."
     ),
     settings_fields=(
-        SettingField(key="api_key", label="OpenAI API Key", type="secret", required=False),
+        SettingField(key="api_key", label="OpenAI API Key", type="secret", required=False, env_var="OPENAI_API_KEY"),
         SettingField(key="base_url", label="Default Base URL", type="string", required=False, default="https://api.openai.com"),
         SettingField(key="stt_model", label="Default STT Model", type="string", required=False, default=openai_speech.STT_MODEL),
         SettingField(key="tts_model", label="Default TTS Model", type="string", required=False, default=openai_speech.MODEL),
@@ -108,11 +108,15 @@ class OpenAIPluginAdapter:
         return openai_speech.normalize_base_url(raw) if raw else "https://api.openai.com"
 
     def _effective_api_key(self, instance_id: str | None = None) -> str | None:
-        cfg = self._current_config(instance_id)
-        secret = cfg.secrets.get("api_key")
-        if secret:
-            return secret
-        return resolve_openai_api_key(instance_id=instance_id or cfg.instance_id)
+        target_instance = instance_id if instance_id is not None else self._config.instance_id
+        try:
+            cfg = self._host.get_settings(instance_id=target_instance)
+            return cfg.secrets.get("api_key") or None
+        except Exception:  # noqa: BLE001
+            secret = self._config.secrets.get("api_key")
+            if secret:
+                return secret
+            return resolve_openai_api_key(instance_id=target_instance)
 
     def _backend_from_config(self, kind: str, *, voice_id: str | None = None) -> Backend:
         cfg = self._current_config()
@@ -211,7 +215,6 @@ class OpenAIPluginAdapter:
         timeout: float = 30.0,
         device_id: str | None = None,
     ) -> str:
-        cfg = self._current_config()
         backend = self._backend_from_config("stt")
         text = await openai_speech.transcribe(
             chunks,
@@ -219,7 +222,7 @@ class OpenAIPluginAdapter:
             timeout=timeout,
             backend=backend,
             url_override=self._effective_base_url(),
-            api_key_override=cfg.secrets.get("api_key") or None,
+            api_key_override=self._effective_api_key(),
         )
         if text.strip():
             from vauxr.devices.metrics import record
@@ -281,7 +284,6 @@ class OpenAIPluginAdapter:
     ) -> AsyncIterator[bytes]:
         from vauxr.devices.metrics import record
 
-        cfg = self._current_config()
         selection = Selection(
             stt=self._backend_from_config("stt"),
             tts=self._backend_from_config("tts", voice_id=voice_id),
@@ -295,7 +297,7 @@ class OpenAIPluginAdapter:
             abort_event=abort_event,
             on_sample_rate=on_sample_rate,
             url_override=self._effective_base_url(),
-            api_key_override=cfg.secrets.get("api_key") or None,
+            api_key_override=self._effective_api_key(),
         ):
             had_audio = had_audio or bool(chunk)
             yield chunk
@@ -378,13 +380,12 @@ class OpenAIPluginAdapter:
     async def list_voices(self) -> tuple[VoiceInfo, ...]:
         url = self._effective_base_url()
         if url != "https://api.openai.com":
-            cfg = self._current_config()
             backend = self._backend_from_config("tts")
             try:
                 discovered = await openai_speech.discover(
                     backend,
                     url_override=url,
-                    api_key_override=cfg.secrets.get("api_key") or None,
+                    api_key_override=self._effective_api_key(),
                 )
                 voices = discovered.get("voices", [])
                 if isinstance(voices, list) and voices:

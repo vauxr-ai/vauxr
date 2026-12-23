@@ -1,4 +1,4 @@
-import type { FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 
 export type SettingField = {
   key: string;
@@ -9,6 +9,15 @@ export type SettingField = {
   choices: string[];
   min?: number | null;
   max?: number | null;
+  env_var?: string | null;
+};
+
+export type CredentialStatus = {
+  env_var: string | null;
+  env_configured: boolean;
+  saved_configured: boolean;
+  source: "environment" | "saved";
+  effective: "environment" | "saved" | "none";
 };
 
 export type ModelProfileOption = {
@@ -37,6 +46,7 @@ export type PluginSettingsPayload = {
   values: Record<string, string | number | boolean>;
   secrets: Record<string, string>;
   clear_secrets: string[];
+  secret_sources?: Record<string, "environment" | "saved">;
 };
 
 type Props = {
@@ -44,22 +54,54 @@ type Props = {
   fields: SettingField[];
   values: Record<string, string | number | boolean>;
   secrets: Record<string, boolean>;
+  credentialStatus?: Record<string, CredentialStatus>;
   options?: PluginFieldOptions;
   busy?: boolean;
   onDirty?: () => void;
   onSave: (payload: PluginSettingsPayload) => Promise<void>;
 };
 
+function initialSources(
+  fields: SettingField[],
+  secrets: Record<string, boolean>,
+  credentialStatus?: Record<string, CredentialStatus>,
+): Record<string, "environment" | "saved"> {
+  const next: Record<string, "environment" | "saved"> = {};
+  for (const f of fields) {
+    if (f.type === "secret" && f.env_var) {
+      const status = credentialStatus?.[f.key];
+      if (status?.source === "environment" || status?.source === "saved") {
+        next[f.key] = status.source;
+      } else if (secrets[f.key]) {
+        next[f.key] = "saved";
+      } else {
+        next[f.key] = "saved";
+      }
+    }
+  }
+  return next;
+}
+
 export default function PluginSchemaForm({
   pluginId,
   fields,
   values,
   secrets,
+  credentialStatus,
   options,
   busy = false,
   onDirty,
   onSave,
 }: Props) {
+  const [selectedSources, setSelectedSources] = useState<
+    Record<string, "environment" | "saved">
+  >(() => initialSources(fields, secrets, credentialStatus));
+
+  const statusKey = JSON.stringify(credentialStatus ?? {});
+  useEffect(() => {
+    setSelectedSources(initialSources(fields, secrets, credentialStatus));
+  }, [pluginId, statusKey]);
+
   const visibleFields = fields.filter(
     (f) => !(f.type === "model_profile" && options?.model_profiles_supported === false),
   );
@@ -75,10 +117,15 @@ export default function PluginSchemaForm({
     const nextValues: Record<string, string | number | boolean> = {};
     const nextSecrets: Record<string, string> = {};
     const clearSecrets: string[] = [];
+    const nextSources: Record<string, "environment" | "saved"> = {};
 
     for (const f of visibleFields) {
       const raw = formData.get(f.key);
       if (f.type === "secret") {
+        if (f.env_var) {
+          const chosen = selectedSources[f.key] ?? credentialStatus?.[f.key]?.source ?? "saved";
+          nextSources[f.key] = chosen;
+        }
         if (raw) nextSecrets[f.key] = String(raw);
         if (formData.get(`clear:${f.key}`)) clearSecrets.push(f.key);
         const input = form.elements.namedItem(f.key) as HTMLInputElement | null;
@@ -92,16 +139,20 @@ export default function PluginSchemaForm({
       }
     }
 
-    await onSave({
+    const payload: PluginSettingsPayload = {
       values: nextValues,
       secrets: nextSecrets,
       clear_secrets: clearSecrets,
-    });
+    };
+    if (Object.keys(nextSources).length > 0) {
+      payload.secret_sources = nextSources;
+    }
+    await onSave(payload);
   }
 
   return (
     <form
-      key={pluginId + JSON.stringify(values) + JSON.stringify(secrets)}
+      key={pluginId + JSON.stringify(values) + JSON.stringify(secrets) + statusKey}
       className="plugin-schema-form"
       onChange={() => onDirty?.()}
       onSubmit={handleSubmit}
@@ -164,6 +215,109 @@ export default function PluginSchemaForm({
                   </small>
                 )}
               </>
+            ) : f.type === "secret" && f.env_var ? (
+              (() => {
+                const status = credentialStatus?.[f.key];
+                const envConfigured = Boolean(status?.env_configured);
+                const savedConfigured = Boolean(
+                  status ? status.saved_configured : secrets[f.key],
+                );
+                const selectedSource =
+                  selectedSources[f.key] ?? status?.source ?? "saved";
+                const effective =
+                  status?.effective ??
+                  (selectedSource === "environment"
+                    ? envConfigured
+                      ? "environment"
+                      : "none"
+                    : savedConfigured
+                      ? "saved"
+                      : "none");
+                const activeLabel =
+                  effective === "environment"
+                    ? `Active: Server env ${f.env_var}`
+                    : effective === "saved"
+                      ? "Active: Saved server credential"
+                      : "Active: Not configured";
+                const activeClass =
+                  effective === "none"
+                    ? "plugin-status-disabled"
+                    : "plugin-status-enabled";
+                return (
+                  <div className="plugin-credential-group">
+                    <div className="plugin-credential-status">
+                      <span className={`pill ${activeClass}`}>
+                        {activeLabel}
+                      </span>
+                    </div>
+                    <label>
+                      {f.label} source
+                      <select
+                        name={`source:${f.key}`}
+                        value={selectedSource}
+                        onChange={(e) => {
+                          const next =
+                            e.target.value === "environment"
+                              ? "environment"
+                              : "saved";
+                          setSelectedSources((prev) => ({
+                            ...prev,
+                            [f.key]: next,
+                          }));
+                          onDirty?.();
+                        }}
+                      >
+                        <option value="environment">
+                          Server environment variable ({f.env_var}) —{" "}
+                          {envConfigured ? "Configured" : "Not set"}
+                        </option>
+                        <option value="saved">
+                          Saved server credential —{" "}
+                          {savedConfigured ? "Configured" : "Not saved"}
+                        </option>
+                      </select>
+                    </label>
+                    {selectedSource === "saved" ? (
+                      <>
+                        <label>
+                          {f.label}
+                          <input
+                            name={f.key}
+                            type="password"
+                            autoComplete="new-password"
+                            maxLength={4096}
+                            required={f.required && !savedConfigured}
+                            defaultValue=""
+                          />
+                        </label>
+                        <small>
+                          {savedConfigured
+                            ? "Saved server credential configured. Leave blank to retain."
+                            : "No saved server credential stored yet."}
+                        </small>
+                        <label className="check-field">
+                          <input type="checkbox" name={`clear:${f.key}`} />
+                          Clear saved {f.label}
+                        </label>
+                      </>
+                    ) : (
+                      <>
+                        <small>
+                          {envConfigured
+                            ? `Using ${f.env_var} from the server environment.`
+                            : `${f.env_var} is not set in the server environment.`}
+                        </small>
+                        {savedConfigured && (
+                          <label className="check-field">
+                            <input type="checkbox" name={`clear:${f.key}`} />
+                            Clear saved {f.label}
+                          </label>
+                        )}
+                      </>
+                    )}
+                  </div>
+                );
+              })()
             ) : (
               <label>
                 {f.label}
@@ -204,7 +358,7 @@ export default function PluginSchemaForm({
                 )}
               </label>
             )}
-            {f.type === "secret" && (
+            {f.type === "secret" && !f.env_var && (
               <>
                 <small>
                   {secrets[f.key]
