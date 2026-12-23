@@ -55,7 +55,15 @@ from vauxr.plugins.sdk import (
     WebhookSummary,
 )
 from vauxr.plugins.settings import PluginStore, validate_setting_fields
-from vauxr.settings.providers import ID, ProviderStore, directory as default_data_dir, resolve_profile, text as valid_text
+from vauxr.settings.providers import (
+    ID,
+    ProviderStore,
+    directory as default_data_dir,
+    provider_matches_compatible,
+    provider_specs,
+    resolve_profile,
+    text as valid_text,
+)
 
 log = logging.getLogger("vauxr.plugins.host")
 
@@ -1639,11 +1647,13 @@ class PluginHost:
         profile = next((p for p in store.read()["profiles"] if p["id"] == profile_id), None)
         if profile is None:
             raise ValueError("Provider profile unavailable")
-        if profile["provider"] not in allowed_providers:
+        specs = provider_specs(include_disabled=True)
+        if not provider_matches_compatible(profile["provider"], allowed_providers, specs=specs):
             raise ValueError(
                 f"Provider {profile['provider']!r} is not in compatible_model_providers for {plugin_id!r}"
             )
         resolved = resolve_profile(profile_id, directory=self.data_dir)
+        spec = specs.get(resolved["provider"])
         return ResolvedModelProfile(
             id=profile["id"],
             name=profile["name"],
@@ -1651,6 +1661,7 @@ class PluginHost:
             endpoint=resolved["endpoint"],
             model=resolved["model"],
             api_key=resolved["api_key"],
+            protocol=spec.protocol if spec is not None else "",
         )
 
 

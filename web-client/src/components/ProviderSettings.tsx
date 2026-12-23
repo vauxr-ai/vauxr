@@ -3,19 +3,38 @@ import RefreshButton from "./RefreshButton";
 import { useEffect, useRef, useState } from "react";
 import { jsonResponse, ownerFetch } from "../auth/api";
 
+export type AuthMode = "none" | "environment" | "inline";
+
+export type ProviderSpecMeta = {
+  id: string;
+  label: string;
+  protocol: "openai" | "anthropic" | "google" | "ollama";
+  default_endpoint: string;
+  allowed_auth: AuthMode[];
+  env_var: string | null;
+  env_configured: boolean;
+  require_auth_on_default_endpoint: boolean;
+  restrict_env_auth_to_default_endpoint: boolean;
+  speech_capable: boolean;
+};
+
 export type Profile = {
   id: string;
   name: string;
-  provider: "ollama" | "openai";
+  provider: string;
   endpoint: string;
   model: string;
-  auth: "none" | "environment" | "inline";
+  auth: AuthMode;
   credential_configured: boolean;
 };
 type Profiles = {
   profiles: Profile[];
   speech_auth: Record<string, string>;
-  capabilities: { openai_environment_configured: boolean };
+  provider_specs?: ProviderSpecMeta[];
+  capabilities: {
+    openai_environment_configured?: boolean;
+    environment_configured?: Record<string, boolean>;
+  };
 };
 type Backend = {
   id: string;
@@ -35,15 +54,56 @@ export async function settingsRequest(
     await ownerFetch(path, body ? { method, body: JSON.stringify(body) } : {}),
   );
 }
-const blank: Profile = {
-  id: "",
-  name: "",
-  provider: "ollama",
-  endpoint: "http://localhost:11434",
-  model: "",
-  auth: "none",
-  credential_configured: false,
-};
+
+function allowedAuthModes(
+  spec: ProviderSpecMeta | undefined,
+  endpoint: string,
+): AuthMode[] {
+  if (!spec) return ["environment", "inline", "none"];
+  return spec.allowed_auth.filter((mode) => {
+    if (
+      mode === "none" &&
+      spec.default_endpoint &&
+      spec.require_auth_on_default_endpoint &&
+      endpoint === spec.default_endpoint
+    ) {
+      return false;
+    }
+    if (
+      mode === "environment" &&
+      spec.default_endpoint &&
+      spec.restrict_env_auth_to_default_endpoint &&
+      endpoint !== spec.default_endpoint
+    ) {
+      return false;
+    }
+    return true;
+  });
+}
+
+function defaultAuthForSpec(
+  spec: ProviderSpecMeta | undefined,
+  endpoint: string,
+): AuthMode {
+  const modes = allowedAuthModes(spec, endpoint);
+  if (spec?.env_var && modes.includes("environment")) return "environment";
+  if (spec?.protocol === "ollama" && modes.includes("none")) return "none";
+  return modes[0] ?? "inline";
+}
+
+function createBlankProfile(specs: ProviderSpecMeta[]): Profile {
+  const first = specs[0];
+  const endpoint = first?.default_endpoint ?? "";
+  return {
+    id: "",
+    name: "",
+    provider: first?.id ?? "",
+    endpoint,
+    model: "",
+    auth: defaultAuthForSpec(first, endpoint),
+    credential_configured: false,
+  };
+}
 
 export function ModelProviders({
   onDirtyChange,
@@ -52,6 +112,7 @@ export function ModelProviders({
 }) {
   const [data, setData] = useState<Profiles | null>(null);
   const [draft, setDraft] = useState<Profile | null>(null);
+  const [isNew, setIsNew] = useState(false);
   const [original, setOriginal] = useState("");
   const [status, setStatus] = useState("");
   const [error, setError] = useState("");
@@ -60,6 +121,19 @@ export function ModelProviders({
   const [models, setModels] = useState<string[]>([]);
   const form = useRef<HTMLFormElement>(null);
   const dirty = !!draft && (JSON.stringify(draft) !== original || secretDirty);
+  const specs = data?.provider_specs ?? [];
+  const specsById = new Map(specs.map((spec) => [spec.id, spec]));
+  const selectedSpec = draft ? specsById.get(draft.provider) : undefined;
+  const authOptions = draft
+    ? allowedAuthModes(selectedSpec, draft.endpoint)
+    : [];
+  const envConfigured = draft
+    ? (selectedSpec?.env_configured ??
+      data?.capabilities.environment_configured?.[draft.provider] ??
+      (draft.provider === "openai"
+        ? Boolean(data?.capabilities.openai_environment_configured)
+        : false))
+    : false;
   useEffect(() => {
     onDirtyChange(dirty);
     return () => onDirtyChange(false);
@@ -75,9 +149,10 @@ export function ModelProviders({
   useEffect(() => {
     void load();
   }, []);
-  function edit(p: Profile) {
+  function edit(p: Profile, creating = false) {
     if (dirty && !confirm("Discard unsaved provider edits?")) return;
     setDraft({ ...p });
+    setIsNew(creating);
     setOriginal(JSON.stringify(p));
     setSecretDirty(false);
     setModels([]);
@@ -91,13 +166,16 @@ export function ModelProviders({
         <span className="eyebrow">Connections & authentication</span>
         <h2>Model providers</h2>
         <p>
-          Save a model connection once. Agent runtimes choose their own provider
-          configuration in Agents. LangChain agents support Ollama profiles. OpenAI profiles can supply credentials
-          to Pipeline STT and TTS without sharing voice or model selections.
+          Save a model connection once and reuse it across compatible agents.
+          OpenAI profiles can also supply credentials to Pipeline STT and TTS
+          without sharing voice or model selections.
         </p>
       </div>
       <div className="settings-toolbar">
-        <button disabled={busy} onClick={() => edit(blank)}>
+        <button
+          disabled={busy || specs.length === 0}
+          onClick={() => edit(createBlankProfile(specs), true)}
+        >
           + Add provider profile
         </button>
         <RefreshButton label="Refresh profiles" busy={busy} onClick={load} />
@@ -109,9 +187,8 @@ export function ModelProviders({
         <div className="settings-empty">
           <h3>No saved profiles</h3>
           <p>
-            Add a connection to a separately installed Ollama service or an
-            OpenAI account. Existing environment-backed speech providers
-            continue to work.
+            Add a connection to a local or hosted model provider. Existing
+            environment-backed speech providers continue to work.
           </p>
         </div>
       )}
@@ -120,10 +197,12 @@ export function ModelProviders({
           <button
             className="provider-tile"
             key={p.id}
-            onClick={() => edit(p)}
+            onClick={() => edit(p, false)}
             aria-pressed={draft?.id === p.id}
           >
-            <span className="eyebrow">{p.provider}</span>
+            <span className="eyebrow">
+              {specsById.get(p.provider)?.label ?? p.provider}
+            </span>
             <strong>{p.name}</strong>
             <span>{p.model}</span>
             <span className="pill">
@@ -165,6 +244,7 @@ export function ModelProviders({
                 ),
               );
               setDraft(null);
+              setIsNew(false);
               setSecretDirty(false);
               setStatus(
                 "Provider profile saved. Agent assignments are unchanged.",
@@ -182,9 +262,7 @@ export function ModelProviders({
           <div className="section-heading">
             <div>
               <h3>
-                {original === JSON.stringify(blank)
-                  ? "New provider profile"
-                  : "Edit provider profile"}
+                {isNew ? "New provider profile" : "Edit provider profile"}
               </h3>
               <p>
                 Secrets are held on the server. Leaving the credential empty
@@ -200,7 +278,7 @@ export function ModelProviders({
                 pattern="[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}"
                 maxLength={64}
                 required
-                disabled={original !== JSON.stringify(blank)}
+                disabled={!isNew}
                 onChange={(e) => setDraft({ ...draft, id: e.target.value })}
               />
             </label>
@@ -218,21 +296,26 @@ export function ModelProviders({
               <select
                 aria-label="Provider"
                 value={draft.provider}
-                disabled={original !== JSON.stringify(blank)}
-                onChange={(e) =>
+                disabled={!isNew}
+                onChange={(e) => {
+                  const nextSpec = specsById.get(e.target.value);
+                  const nextEndpoint = nextSpec?.default_endpoint ?? "";
                   setDraft({
                     ...draft,
-                    provider: e.target.value as Profile["provider"],
-                    endpoint:
-                      e.target.value === "openai"
-                        ? "https://api.openai.com"
-                        : "http://localhost:11434",
-                    auth: e.target.value === "openai" ? "environment" : "none",
-                  })
-                }
+                    provider: e.target.value,
+                    endpoint: nextEndpoint,
+                    auth: defaultAuthForSpec(nextSpec, nextEndpoint),
+                  });
+                }}
               >
-                <option value="ollama">Ollama</option>
-                <option value="openai">OpenAI</option>
+                {specs.map((spec) => (
+                  <option key={spec.id} value={spec.id}>
+                    {spec.label}
+                  </option>
+                ))}
+                {draft.provider && !specsById.has(draft.provider) && (
+                  <option value={draft.provider}>{draft.provider}</option>
+                )}
               </select>
             </label>
             <label>
@@ -240,22 +323,24 @@ export function ModelProviders({
               <input
                 type="url"
                 value={draft.endpoint}
+                placeholder={
+                  selectedSpec?.default_endpoint || "https://example.com/v1"
+                }
                 required
                 maxLength={500}
                 onChange={(e) => {
                   const nextEndpoint = e.target.value;
+                  const nextModes = allowedAuthModes(
+                    selectedSpec,
+                    nextEndpoint,
+                  );
+                  const nextAuth = nextModes.includes(draft.auth)
+                    ? draft.auth
+                    : defaultAuthForSpec(selectedSpec, nextEndpoint);
                   setDraft({
                     ...draft,
                     endpoint: nextEndpoint,
-                    ...(draft.provider === "openai" &&
-                    nextEndpoint !== "https://api.openai.com" &&
-                    draft.auth === "environment"
-                      ? { auth: "inline" }
-                      : draft.provider === "openai" &&
-                          nextEndpoint === "https://api.openai.com" &&
-                          draft.auth === "none"
-                        ? { auth: "environment" }
-                        : {}),
+                    auth: nextAuth,
                   });
                 }}
               />
@@ -275,61 +360,61 @@ export function ModelProviders({
                 ))}
               </datalist>
             </label>
-            {draft.provider === "openai" && (
-              <>
-                <label>
-                  Authentication
-                  <select
-                    aria-label="Authentication"
-                    value={draft.auth}
-                    onChange={(e) =>
-                      setDraft({
-                        ...draft,
-                        auth: e.target.value as Profile["auth"],
-                      })
-                    }
-                  >
-                    {draft.endpoint === "https://api.openai.com" && (
-                      <option value="environment">Server OPENAI_API_KEY</option>
-                    )}
-                    <option value="inline">Saved server credential</option>
-                    {draft.endpoint !== "https://api.openai.com" && (
-                      <option value="none">No credential</option>
-                    )}
-                  </select>
-                </label>
-                <p>
-                  {draft.auth === "environment"
-                    ? data?.capabilities.openai_environment_configured
-                      ? "Environment credential configured."
-                      : "Environment credential not configured."
-                    : draft.auth === "none"
-                      ? "No credential required."
-                      : draft.credential_configured
-                        ? "Saved credential configured."
-                        : "Saved credential not configured."}
-                </p>
-                {draft.auth === "inline" && (
-                  <label>
-                    Replace credential
-                    <input
-                      type="password"
-                      name="credential"
-                      autoComplete="new-password"
-                      maxLength={8192}
-                      onChange={() => setSecretDirty(true)}
-                    />
-                  </label>
-                )}
-                <label className="check-field">
-                  <input
-                    type="checkbox"
-                    name="clear"
-                    onChange={() => setSecretDirty(true)}
-                  />{" "}
-                  Clear saved credential (environment remains unchanged)
-                </label>
-              </>
+            <label>
+              Authentication
+              <select
+                aria-label="Authentication"
+                value={draft.auth}
+                onChange={(e) =>
+                  setDraft({
+                    ...draft,
+                    auth: e.target.value as AuthMode,
+                  })
+                }
+              >
+                {authOptions.map((mode) => (
+                  <option key={mode} value={mode}>
+                    {mode === "environment"
+                      ? `Server ${selectedSpec?.env_var || "environment"}`
+                      : mode === "inline"
+                        ? "Saved server credential"
+                        : "No credential"}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <p>
+              {draft.auth === "environment"
+                ? envConfigured
+                  ? "Environment credential configured."
+                  : "Environment credential not configured."
+                : draft.auth === "none"
+                  ? "No credential required."
+                  : draft.credential_configured
+                    ? "Saved credential configured."
+                    : "Saved credential not configured."}
+            </p>
+            {draft.auth === "inline" && (
+              <label>
+                Replace credential
+                <input
+                  type="password"
+                  name="credential"
+                  autoComplete="new-password"
+                  maxLength={8192}
+                  onChange={() => setSecretDirty(true)}
+                />
+              </label>
+            )}
+            {(selectedSpec?.allowed_auth.includes("inline") ?? true) && (
+              <label className="check-field">
+                <input
+                  type="checkbox"
+                  name="clear"
+                  onChange={() => setSecretDirty(true)}
+                />{" "}
+                Clear saved credential (environment remains unchanged)
+              </label>
             )}
           </fieldset>
           {dirty && <p role="status">Unsaved provider edits</p>}
@@ -776,7 +861,15 @@ export function VoiceProviders({
                 >
                   <option value="">Server environment key</option>
                   {profiles?.profiles
-                    .filter((p) => p.provider === "openai")
+                    .filter((p) => {
+                      const speechSpecs = profiles.provider_specs?.filter(
+                        (s) => s.speech_capable,
+                      );
+                      if (speechSpecs && speechSpecs.length > 0) {
+                        return speechSpecs.some((s) => s.id === p.provider);
+                      }
+                      return p.provider === "openai";
+                    })
                     .map((p) => (
                       <option key={p.id} value={p.id}>
                         {p.name} ·{" "}

@@ -96,8 +96,8 @@ async def test_unsupported_and_missing_credentials_never_request_or_disclose(tmp
     store = ProviderStore(tmp_path)
     profile = {
         "name": "API fixture",
-        "provider": "openai",
-        "endpoint": "https://api.openai.com",
+        "provider": "anthropic",
+        "endpoint": "https://api.anthropic.com",
         "model": "fixture-model",
         "auth": "inline",
         "credential": "private-fixture-canary",

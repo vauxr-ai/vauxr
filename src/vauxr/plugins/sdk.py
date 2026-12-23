@@ -386,6 +386,7 @@ class ResolvedModelProfile:
     endpoint: str
     model: str
     api_key: str | None = None
+    protocol: str = ""
 
 
 @runtime_checkable

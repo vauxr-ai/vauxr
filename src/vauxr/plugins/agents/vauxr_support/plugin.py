@@ -37,7 +37,6 @@ from vauxr.plugins.sdk import (
     TurnContext,
 )
 from vauxr.plugins.settings import SettingField
-from vauxr.settings.providers import ProviderSpec
 
 if TYPE_CHECKING:
     from pipecat.pipeline.pipeline import Pipeline
@@ -81,12 +80,7 @@ MANIFEST = PluginManifest(
     ),
 )
 
-_COMPATIBLE_MODEL_PROVIDERS: tuple[str, ...] = ("ollama",)
-
-PROVIDER_SPEC = ProviderSpec(
-    id="ollama",
-    allowed_auth=frozenset({"none"}),
-)
+_COMPATIBLE_MODEL_PROVIDERS: tuple[str, ...] = ("ollama", "openai")
 
 
 class _State(TypedDict):
@@ -135,7 +129,6 @@ class VauxrSupportAgent:
 
     sync_start_ready = True
     supported_agent_types = frozenset({"vauxr-support"})
-    PROVIDER_SPEC = PROVIDER_SPEC
 
     def __init__(self, config: PluginInstanceConfig, host: HostContext) -> None:
         self._config = config
@@ -245,7 +238,7 @@ class VauxrSupportAgent:
                 return None
         return None
 
-    def _resolve_runtime(self, agent_id: str) -> tuple[dict[str, str] | None, str]:
+    def _resolve_runtime(self, agent_id: str) -> tuple[dict[str, Any] | None, str]:
         """Resolve model runtime via host.resolve_model_profile() or explicit local config."""
         profile_id = ""
         try:
@@ -268,11 +261,14 @@ class VauxrSupportAgent:
                 if "compatible_model_providers" in msg:
                     return None, "unsupported"
                 return None, "unavailable"
+            protocol = profile.protocol or ("ollama" if profile.provider == "ollama" else "openai")
             return (
                 {
                     "provider": profile.provider,
+                    "protocol": protocol,
                     "endpoint": profile.endpoint,
                     "model": profile.model,
+                    "api_key": profile.api_key,
                 },
                 "configured",
             )
@@ -281,7 +277,7 @@ class VauxrSupportAgent:
             if direct["provider"] != "ollama":
                 return None, "unsupported"
             if direct.get("endpoint") and direct.get("model"):
-                return direct, "configured"
+                return {**direct, "protocol": "ollama", "api_key": None}, "configured"
 
         return None, "setup_needed"
 
@@ -411,8 +407,8 @@ class VauxrSupportAgent:
         config, status = self._resolve_runtime(turn_ctx.agent_id)
         if status == "unsupported":
             return (
-                "OpenAI model profiles are unsupported by this agent runtime. "
-                "Choose an Ollama profile. No model request was made."
+                "The selected model profile provider is unsupported by this agent runtime. "
+                "Choose an Ollama or OpenAI-compatible profile. No model request was made."
             )
         if status == "unavailable":
             return (
@@ -425,57 +421,108 @@ class VauxrSupportAgent:
                 "No model request was made."
             )
 
-        tools_by_name, ollama_tools = await self._build_turn_tools(turn_ctx)
-        phase = "metadata"
+        protocol = str(config.get("protocol") or ("ollama" if config.get("provider") == "ollama" else "openai"))
+        if protocol not in ("ollama", "openai"):
+            return (
+                "The selected model profile provider is unsupported by this agent runtime. "
+                "Choose an Ollama or OpenAI-compatible profile. No model request was made."
+            )
+
+        tools_by_name, turn_tools = await self._build_turn_tools(turn_ctx)
+        api_key = config.get("api_key")
+        headers = {"Authorization": f"Bearer {api_key}"} if isinstance(api_key, str) and api_key else {}
+        base = str(config["endpoint"]).rstrip("/")
+        phase = "metadata" if protocol == "ollama" else "model"
         try:
             async with (
                 asyncio.timeout(90),
-                aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=90), trust_env=False) as session,
+                aiohttp.ClientSession(
+                    headers=headers,
+                    timeout=aiohttp.ClientTimeout(total=90),
+                    trust_env=False,
+                ) as session,
             ):
-                async with session.post(
-                    config["endpoint"].rstrip("/") + "/api/show",
-                    json={"model": config["model"]},
-                    allow_redirects=False,
-                ) as response:
-                    if response.status != 200:
-                        raise ValueError("Ollama /api/show failed")
-                    metadata = await _response_json(response)
-                    if not isinstance(metadata, dict):
-                        raise TypeError("Invalid /api/show response")
-                    if metadata.get("remote_host") or metadata.get("remote_model"):
-                        raise ValueError("Remote Ollama models are not permitted")
-
-                async def model(state: _State) -> dict[str, Any]:
-                    payload: dict[str, Any] = {
-                        "model": config["model"],
-                        "stream": False,
-                        "think": False,
-                        "options": {"num_predict": 2048},
-                        "messages": state["messages"],
-                    }
-                    if ollama_tools:
-                        payload["tools"] = ollama_tools
+                if protocol == "ollama":
                     async with session.post(
-                        config["endpoint"].rstrip("/") + "/api/chat",
-                        json=payload,
+                        base + "/api/show",
+                        json={"model": config["model"]},
                         allow_redirects=False,
                     ) as response:
                         if response.status != 200:
-                            raise ValueError("Ollama /api/chat failed")
-                        result = await _response_json(response)
-                    if not isinstance(result, dict) or not isinstance(result.get("message"), dict):
-                        raise TypeError("Invalid /api/chat response")
-                    message = result["message"]
-                    calls = message.get("tool_calls", [])
-                    reply = message.get("content", "")
-                    if (
-                        result.get("done") is not True
-                        or not isinstance(calls, list)
-                        or len(calls) > 4
-                        or not isinstance(reply, str)
-                        or len(reply) > 32000
-                    ):
-                        raise ValueError("Malformed /api/chat payload")
+                            raise ValueError("Ollama /api/show failed")
+                        metadata = await _response_json(response)
+                        if not isinstance(metadata, dict):
+                            raise TypeError("Invalid /api/show response")
+                        if metadata.get("remote_host") or metadata.get("remote_model"):
+                            raise ValueError("Remote Ollama models are not permitted")
+
+                async def model(state: _State) -> dict[str, Any]:
+                    if protocol == "ollama":
+                        payload: dict[str, Any] = {
+                            "model": config["model"],
+                            "stream": False,
+                            "think": False,
+                            "options": {"num_predict": 2048},
+                            "messages": state["messages"],
+                        }
+                        if turn_tools:
+                            payload["tools"] = turn_tools
+                        async with session.post(
+                            base + "/api/chat",
+                            json=payload,
+                            allow_redirects=False,
+                        ) as response:
+                            if response.status != 200:
+                                raise ValueError("Ollama /api/chat failed")
+                            result = await _response_json(response)
+                        if not isinstance(result, dict) or not isinstance(result.get("message"), dict):
+                            raise TypeError("Invalid /api/chat response")
+                        message = result["message"]
+                        calls = message.get("tool_calls", [])
+                        reply = message.get("content", "")
+                        if (
+                            result.get("done") is not True
+                            or not isinstance(calls, list)
+                            or len(calls) > 4
+                            or not isinstance(reply, str)
+                            or len(reply) > 32000
+                        ):
+                            raise ValueError("Malformed /api/chat payload")
+                    else:
+                        payload = {
+                            "model": config["model"],
+                            "stream": False,
+                            "max_tokens": 2048,
+                            "messages": state["messages"],
+                        }
+                        if turn_tools:
+                            payload["tools"] = turn_tools
+                        url = (base + "/chat/completions") if base.endswith("/v1") else (base + "/v1/chat/completions")
+                        async with session.post(
+                            url,
+                            json=payload,
+                            allow_redirects=False,
+                        ) as response:
+                            if response.status != 200:
+                                raise ValueError("OpenAI /chat/completions failed")
+                            result = await _response_json(response)
+                        if not isinstance(result, dict):
+                            raise TypeError("Invalid /chat/completions response")
+                        choices = result.get("choices")
+                        if not isinstance(choices, list) or not choices or not isinstance(choices[0], dict):
+                            raise TypeError("Invalid /chat/completions choices")
+                        message = choices[0].get("message")
+                        if not isinstance(message, dict):
+                            raise TypeError("Invalid /chat/completions message")
+                        calls = message.get("tool_calls") or []
+                        reply = message.get("content") or ""
+                        if (
+                            not isinstance(calls, list)
+                            or len(calls) > 4
+                            or not isinstance(reply, str)
+                            or len(reply) > 32000
+                        ):
+                            raise ValueError("Malformed /chat/completions payload")
                     return {
                         "messages": [*state["messages"], message],
                         "calls": calls,
@@ -491,19 +538,32 @@ class VauxrSupportAgent:
                             raise TypeError("Invalid tool call payload")
                         function = call["function"]
                         name = function.get("name")
-                        args = function.get("arguments")
+                        raw_args = function.get("arguments")
                         try:
                             if not isinstance(name, str) or name not in tools_by_name:
                                 raise ValueError("Unknown tool")
+                            if isinstance(raw_args, str):
+                                args = json.loads(raw_args) if raw_args.strip() else {}
+                            else:
+                                args = raw_args
                             if not isinstance(args, dict):
                                 raise ValueError("Tool arguments must be an object")
                             tool_obj = tools_by_name[name]
                             result = await tool_obj.ainvoke(args)
-                        except (ValueError, TypeError, KeyError, OSError, TimeoutError):
+                        except (ValueError, TypeError, KeyError, OSError, TimeoutError, json.JSONDecodeError):
                             result = {"error": "Action unavailable; check state before retrying"}
-                        messages.append(
-                            {"role": "tool", "tool_name": str(name), "content": json.dumps(result)}
-                        )
+                        if protocol == "openai":
+                            messages.append(
+                                {
+                                    "role": "tool",
+                                    "tool_call_id": str(call.get("id", "")),
+                                    "content": json.dumps(result),
+                                }
+                            )
+                        else:
+                            messages.append(
+                                {"role": "tool", "tool_name": str(name), "content": json.dumps(result)}
+                            )
                     return {"messages": messages, "calls": []}
 
                 state: _State = {
@@ -560,7 +620,6 @@ def create_vauxr_support_agent(
 
 create_vauxr_support_agent.compatible_model_providers = _COMPATIBLE_MODEL_PROVIDERS  # type: ignore[attr-defined]
 create_vauxr_support_agent.supported_agent_types = frozenset({"vauxr-support"})  # type: ignore[attr-defined]
-create_vauxr_support_agent.PROVIDER_SPEC = PROVIDER_SPEC  # type: ignore[attr-defined]
 
 
 def plugin() -> PluginDescriptor:

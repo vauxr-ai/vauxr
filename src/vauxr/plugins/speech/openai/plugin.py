@@ -76,6 +76,8 @@ class OpenAIPluginAdapter:
     shipped_priority: int = 20
     PROVIDER_SPEC: ProviderSpec = ProviderSpec(
         id="openai",
+        label="OpenAI",
+        protocol="openai",
         allowed_auth=frozenset({"none", "environment", "inline"}),
         env_var="OPENAI_API_KEY",
         default_endpoint="https://api.openai.com",

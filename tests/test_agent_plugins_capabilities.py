@@ -521,3 +521,175 @@ async def test_capabilities_http_api_owner_only_and_persists(tmp_path: Path):
                 json={"grants": {"webhooks.invoke": [hook.id]}},
             )
         ).status == 400
+
+
+async def test_protocol_aware_compatible_model_providers_host_and_plugin_options(tmp_path: Path):
+    from vauxr.plugins.host import get_default_host
+    from vauxr.settings.providers import ProviderStore
+
+    store = ProviderStore(tmp_path)
+    store.save(
+        "p-ollama",
+        {
+            "name": "Local Ollama",
+            "provider": "ollama",
+            "endpoint": "http://127.0.0.1:11434",
+            "model": "qwen3:8b",
+            "auth": "none",
+        },
+    )
+    store.save(
+        "p-openai",
+        {
+            "name": "OpenAI",
+            "provider": "openai",
+            "endpoint": "https://api.openai.com",
+            "model": "gpt-4o-mini",
+            "auth": "inline",
+            "credential": "oa-secret",
+        },
+    )
+    store.save(
+        "p-openrouter",
+        {
+            "name": "OpenRouter",
+            "provider": "openrouter",
+            "endpoint": "https://openrouter.ai/api/v1",
+            "model": "openai/gpt-4o-mini",
+            "auth": "inline",
+            "credential": "or-secret",
+        },
+    )
+    store.save(
+        "p-custom",
+        {
+            "name": "Custom Gateway",
+            "provider": "openai-compatible",
+            "endpoint": "http://127.0.0.1:8000",
+            "model": "local-vllm",
+            "auth": "none",
+        },
+    )
+    store.save(
+        "p-anthropic",
+        {
+            "name": "Anthropic",
+            "provider": "anthropic",
+            "endpoint": "https://api.anthropic.com",
+            "model": "claude-sonnet-4-5",
+            "auth": "inline",
+            "credential": "ant-secret",
+        },
+    )
+    store.save(
+        "p-google",
+        {
+            "name": "Gemini",
+            "provider": "google",
+            "endpoint": "https://generativelanguage.googleapis.com",
+            "model": "gemini-2.5-flash",
+            "auth": "inline",
+            "credential": "gem-secret",
+        },
+    )
+
+    async with TestClient(TestServer(make_http_app())) as client:
+        headers = owner_headers(client)
+        resp = await client.get("/api/plugins", headers=headers)
+        assert resp.status == 200
+        plugins = await resp.json()
+        support_view = next(p for p in plugins if p["id"] == "vauxr-support")
+        option_ids = {item["id"] for item in support_view["options"]["model_profiles"]}
+        assert option_ids == {"p-ollama", "p-openai", "p-openrouter", "p-custom"}
+
+        host = get_default_host()
+        ctx = host.plugins["vauxr-support"].adapter._host
+        assert ctx.resolve_model_profile("p-ollama").protocol == "ollama"
+        assert ctx.resolve_model_profile("p-openai").protocol == "openai"
+        resolved_or = ctx.resolve_model_profile("p-openrouter")
+        assert resolved_or.provider == "openrouter"
+        assert resolved_or.protocol == "openai"
+        assert resolved_or.api_key == "or-secret"
+        resolved_custom = ctx.resolve_model_profile("p-custom")
+        assert resolved_custom.provider == "openai-compatible"
+        assert resolved_custom.protocol == "openai"
+
+        for unsupported_id in ("p-anthropic", "p-google"):
+            with pytest.raises(ValueError, match="compatible_model_providers"):
+                ctx.resolve_model_profile(unsupported_id)
+
+
+async def test_vauxr_support_openai_protocol_roundtrip(tmp_path: Path):
+    calls: list[tuple[str, str | None, dict[str, Any]]] = []
+
+    async def openrouter_chat(request: web.Request) -> web.Response:
+        body = await request.json()
+        calls.append((request.path, request.headers.get("Authorization"), body))
+        return web.json_response(
+            {"choices": [{"message": {"role": "assistant", "content": "OpenRouter reply"}}]}
+        )
+
+    async def custom_chat(request: web.Request) -> web.Response:
+        body = await request.json()
+        calls.append((request.path, request.headers.get("Authorization"), body))
+        return web.json_response(
+            {"choices": [{"message": {"role": "assistant", "content": "Custom OpenAI reply"}}]}
+        )
+
+    upstream = web.Application()
+    upstream.router.add_post("/api/v1/chat/completions", openrouter_chat)
+    upstream.router.add_post("/custom/v1/chat/completions", custom_chat)
+
+    async with TestServer(upstream) as srv, TestClient(TestServer(make_http_app())) as client:
+        headers = owner_headers(client)
+        base = str(srv.make_url("")).rstrip("/")
+        assert (
+            await client.put(
+                "/api/settings/providers/profiles/or-profile",
+                headers=headers,
+                json={
+                    "name": "OpenRouter",
+                    "provider": "openrouter",
+                    "endpoint": base + "/api/v1",
+                    "model": "openai/gpt-4o-mini",
+                    "auth": "inline",
+                    "credential": "or-live-key",
+                },
+            )
+        ).status == 200
+        assert (
+            await client.put(
+                "/api/plugins/vauxr-support/settings",
+                headers=headers,
+                json={"values": {"model_profile": "or-profile"}},
+            )
+        ).status == 200
+        assert await support_api.answer("browser-or", "Hello") == "OpenRouter reply"
+        assert calls[-1][0] == "/api/v1/chat/completions"
+        assert calls[-1][1] == "Bearer or-live-key"
+        assert calls[-1][2]["model"] == "openai/gpt-4o-mini"
+
+        assert (
+            await client.put(
+                "/api/settings/providers/profiles/custom-profile",
+                headers=headers,
+                json={
+                    "name": "Custom Gateway",
+                    "provider": "openai-compatible",
+                    "endpoint": base + "/custom",
+                    "model": "local-llm",
+                    "auth": "none",
+                },
+            )
+        ).status == 200
+        assert (
+            await client.put(
+                "/api/plugins/vauxr-support/settings",
+                headers=headers,
+                json={"values": {"model_profile": "custom-profile"}},
+            )
+        ).status == 200
+        assert await support_api.answer("browser-custom", "Hello") == "Custom OpenAI reply"
+        assert calls[-1][0] == "/custom/v1/chat/completions"
+        assert calls[-1][1] is None
+        assert calls[-1][2]["model"] == "local-llm"

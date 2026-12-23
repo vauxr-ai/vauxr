@@ -26,13 +26,14 @@ def runtime_view(config: dict[str, str]) -> dict[str, str]:
     """Public runtime configuration; resolved credentials never cross this boundary."""
     if "profile_id" not in config:
         return {**config, "status": "configured" if config != EMPTY else "setup_needed"}
-    from vauxr.settings.providers import resolve_profile
+    from vauxr.settings.providers import provider_matches_compatible, resolve_profile
 
     try:
         resolved = resolve_profile(config["profile_id"])
     except ValueError:
         return {**config, "status": "setup_needed"}
-    return {**config, "status": "configured" if resolved["provider"] == "ollama" else "unsupported"}
+    supported = provider_matches_compatible(resolved["provider"], ("ollama", "openai"))
+    return {**config, "status": "configured" if supported else "unsupported"}
 
 
 def validate(body: object) -> dict[str, str]:

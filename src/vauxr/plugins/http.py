@@ -14,7 +14,7 @@ import vauxr.agents.registry as agent_registry
 from vauxr.config import get_config
 from vauxr.plugins.host import PluginHost, PluginRecord, set_active_host
 from vauxr.plugins.sdk import Agent, PluginConflictError, PluginError
-from vauxr.settings.providers import ID, ProviderStore
+from vauxr.settings.providers import ID, ProviderStore, provider_matches_compatible, provider_specs
 from vauxr.web.owner import session_principal
 
 PLUGIN_HOST: web.AppKey[PluginHost] = web.AppKey("plugin_host", PluginHost)
@@ -47,8 +47,11 @@ def _plugin_options(host: PluginHost, record: PluginRecord) -> dict[str, Any]:
             profiles = ProviderStore(host.data_dir).read().get("profiles", [])
         except (OSError, ValueError, TypeError):
             profiles = []
+        specs = provider_specs(include_disabled=True)
         for profile in profiles:
-            if isinstance(profile, dict) and profile.get("provider") in allowed_providers:
+            if isinstance(profile, dict) and provider_matches_compatible(
+                str(profile.get("provider", "")), allowed_providers, specs=specs
+            ):
                 model_profiles.append(
                     {
                         "id": str(profile["id"]),

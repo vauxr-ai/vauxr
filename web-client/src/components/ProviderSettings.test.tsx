@@ -2,7 +2,82 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import userEvent from "@testing-library/user-event";
 import { ModelProviders } from "./ProviderSettings";
 import SettingsPanel from "./SettingsPanel";
+const defaultSpecs = [
+  {
+    id: "openai",
+    label: "OpenAI",
+    protocol: "openai" as const,
+    default_endpoint: "https://api.openai.com",
+    allowed_auth: ["environment", "inline", "none"] as const,
+    env_var: "OPENAI_API_KEY",
+    env_configured: false,
+    require_auth_on_default_endpoint: true,
+    restrict_env_auth_to_default_endpoint: true,
+    speech_capable: true,
+  },
+  {
+    id: "openrouter",
+    label: "OpenRouter",
+    protocol: "openai" as const,
+    default_endpoint: "https://openrouter.ai/api/v1",
+    allowed_auth: ["environment", "inline"] as const,
+    env_var: "OPENROUTER_API_KEY",
+    env_configured: true,
+    require_auth_on_default_endpoint: false,
+    restrict_env_auth_to_default_endpoint: false,
+    speech_capable: false,
+  },
+  {
+    id: "anthropic",
+    label: "Anthropic",
+    protocol: "anthropic" as const,
+    default_endpoint: "https://api.anthropic.com",
+    allowed_auth: ["environment", "inline"] as const,
+    env_var: "ANTHROPIC_API_KEY",
+    env_configured: false,
+    require_auth_on_default_endpoint: false,
+    restrict_env_auth_to_default_endpoint: false,
+    speech_capable: false,
+  },
+  {
+    id: "google",
+    label: "Google Gemini",
+    protocol: "google" as const,
+    default_endpoint: "https://generativelanguage.googleapis.com",
+    allowed_auth: ["environment", "inline"] as const,
+    env_var: "GOOGLE_API_KEY",
+    env_configured: false,
+    require_auth_on_default_endpoint: false,
+    restrict_env_auth_to_default_endpoint: false,
+    speech_capable: false,
+  },
+  {
+    id: "ollama",
+    label: "Ollama",
+    protocol: "ollama" as const,
+    default_endpoint: "http://localhost:11434",
+    allowed_auth: ["inline", "none"] as const,
+    env_var: null,
+    env_configured: false,
+    require_auth_on_default_endpoint: false,
+    restrict_env_auth_to_default_endpoint: false,
+    speech_capable: false,
+  },
+  {
+    id: "openai-compatible",
+    label: "Custom OpenAI-Compatible",
+    protocol: "openai" as const,
+    default_endpoint: "",
+    allowed_auth: ["inline", "none"] as const,
+    env_var: null,
+    env_configured: false,
+    require_auth_on_default_endpoint: false,
+    restrict_env_auth_to_default_endpoint: false,
+    speech_capable: false,
+  },
+];
 const empty = {
+  provider_specs: defaultSpecs,
   profiles: [],
   speech_auth: {},
   capabilities: { openai_environment_configured: false },
@@ -215,4 +290,48 @@ it("allows custom host, port, and inline credential profile for openai STT", asy
     path: "/api/settings/providers/speech-auth",
     body: { backend_id: "custom-stt", profile_id: "custom-gw" },
   });
+});
+
+it("renders provider dropdown, default endpoints, and auth modes dynamically from provider_specs", async () => {
+  const user = userEvent.setup();
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async () => response(empty)),
+  );
+  render(<ModelProviders onDirtyChange={vi.fn()} />);
+  const addButton = await screen.findByRole("button", { name: "+ Add provider profile" });
+  await user.click(addButton);
+
+  const providerSelect = screen.getByLabelText("Provider") as HTMLSelectElement;
+  expect(Array.from(providerSelect.options).map((o) => [o.value, o.textContent])).toEqual([
+    ["openai", "OpenAI"],
+    ["openrouter", "OpenRouter"],
+    ["anthropic", "Anthropic"],
+    ["google", "Google Gemini"],
+    ["ollama", "Ollama"],
+    ["openai-compatible", "Custom OpenAI-Compatible"],
+  ]);
+
+  const endpointInput = screen.getByLabelText("Endpoint") as HTMLInputElement;
+  const authSelect = screen.getByLabelText("Authentication") as HTMLSelectElement;
+  expect(endpointInput.value).toBe("https://api.openai.com");
+  expect(Array.from(authSelect.options).map((o) => o.value)).toEqual(["environment", "inline"]);
+
+  await user.selectOptions(providerSelect, "openrouter");
+  expect(endpointInput.value).toBe("https://openrouter.ai/api/v1");
+  expect(Array.from(authSelect.options).map((o) => o.textContent)).toEqual([
+    "Server OPENROUTER_API_KEY",
+    "Saved server credential",
+  ]);
+  expect(screen.getByText("Environment credential configured.")).toBeInTheDocument();
+
+  await user.selectOptions(providerSelect, "ollama");
+  expect(endpointInput.value).toBe("http://localhost:11434");
+  expect(authSelect.value).toBe("none");
+  expect(Array.from(authSelect.options).map((o) => o.value)).toEqual(["inline", "none"]);
+
+  await user.selectOptions(providerSelect, "openai-compatible");
+  expect(endpointInput.value).toBe("");
+  expect(endpointInput.placeholder).toBe("https://example.com/v1");
+  expect(Array.from(authSelect.options).map((o) => o.value)).toEqual(["inline", "none"]);
 });
