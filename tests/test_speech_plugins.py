@@ -377,7 +377,7 @@ async def test_disable_guard_409_and_hiding_disabled_providers_from_dropdowns(tm
             reg = await r_reg.json()
             assert "openai" not in reg["adapters"]["stt"]
             assert "openai" not in reg["adapters"]["tts"]
-            assert "openai-live" not in reg["adapters"]["realtime"]
+            assert "openai" not in reg["adapters"]["realtime"]
             assert "wyoming" in reg["adapters"]["stt"]
 
             # Re-enabling openai restores its providers and adapters immediately

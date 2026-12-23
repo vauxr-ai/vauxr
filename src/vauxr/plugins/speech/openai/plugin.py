@@ -88,7 +88,7 @@ class OpenAIPluginAdapter:
     supported_adapters: Mapping[str, frozenset[str]] = {
         "stt": frozenset({openai_speech.ADAPTER}),
         "tts": frozenset({openai_speech.ADAPTER}),
-        "realtime": frozenset({"openai-live", openai_speech.ADAPTER}),
+        "realtime": frozenset({openai_speech.ADAPTER}),
     }
 
     def __init__(self, config: PluginInstanceConfig, host: HostContext) -> None:
@@ -139,7 +139,7 @@ class OpenAIPluginAdapter:
             return Backend(
                 cfg.instance_id or "openai-live",
                 "realtime",
-                "openai-live",
+                openai_speech.ADAPTER,
                 model,
                 "api.openai.com",
                 443,
@@ -172,7 +172,7 @@ class OpenAIPluginAdapter:
             Backend(
                 "openai-live",
                 "realtime",
-                "openai-live",
+                openai_speech.ADAPTER,
                 openai_speech.LIVE_MODEL,
                 "api.openai.com",
                 443,
@@ -181,7 +181,7 @@ class OpenAIPluginAdapter:
         )
 
     def validate_backend(self, backend: Backend) -> None:
-        if backend.adapter == "openai-live" and (backend.host != "api.openai.com" or backend.port != 443):
+        if backend.kind == "realtime" and (backend.host != "api.openai.com" or backend.port != 443):
             raise ValueError("Invalid speech backend")
 
     # --- STTAdapter ---
@@ -369,7 +369,7 @@ class OpenAIPluginAdapter:
         return await openai_speech.discover(backend)
 
     async def readiness_for_backend(self, backend: Backend) -> str:
-        if backend.adapter == "openai-live":
+        if backend.kind == "realtime":
             return (
                 "configured"
                 if get_config().realtime.enabled and self._effective_api_key()

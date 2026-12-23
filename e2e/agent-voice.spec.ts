@@ -93,7 +93,7 @@ for (const width of [375, 390])
             {
               id: live,
               kind: "realtime",
-              adapter: "openai-live",
+              adapter: "openai",
               model: "gpt-realtime",
               host: "api.openai.com",
               port: 443,

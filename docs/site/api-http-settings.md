@@ -141,7 +141,7 @@ no whitespace/path/userinfo/query characters; model/voice strings nonempty,
 maximum 200 without controls; voice IDs unique. `voices` defaults [] but is
 required nonempty for tts/realtime. Allowed kind→adapter:
 stt→wyoming/openai; tts→wyoming/openai;
-realtime→openai-live. OpenAI and openai-live require api.openai.com:443.
+realtime→openai. OpenAI realtime requires api.openai.com:443.
 No credential fields. Registry maximum 32 deployments. Returns registry;
 400 validation or broken selection references; 409 changing an active deployment.
 Example:

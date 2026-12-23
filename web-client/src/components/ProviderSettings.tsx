@@ -559,7 +559,7 @@ export function VoiceProviders({
                   ? "wyoming"
                   : kind === "tts"
                     ? "wyoming"
-                    : "openai-live"),
+                    : "openai"),
               model: "",
               host: kind === "realtime" ? "api.openai.com" : "localhost",
               port: kind === "stt" ? 10300 : kind === "tts" ? 10200 : 443,
@@ -788,7 +788,7 @@ export function VoiceProviders({
                       ? ["wyoming", "openai"]
                       : kind === "tts"
                         ? ["wyoming", "openai"]
-                        : ["openai-live"]
+                        : ["openai"]
                     )).map((a) => (
                       <option key={a}>{a}</option>
                     ))}
@@ -817,7 +817,7 @@ export function VoiceProviders({
                 value={draft.host}
                 required
                 maxLength={253}
-                readOnly={draft.adapter === "openai-live"}
+                readOnly={kind === "realtime" && draft.adapter === "openai"}
                 onChange={(e) => setDraft({ ...draft, host: e.target.value })}
               />
             </label>
@@ -829,7 +829,7 @@ export function VoiceProviders({
                 max={65535}
                 required
                 value={draft.port}
-                readOnly={draft.adapter === "openai-live"}
+                readOnly={kind === "realtime" && draft.adapter === "openai"}
                 onChange={(e) =>
                   setDraft({ ...draft, port: Number(e.target.value) })
                 }
@@ -851,7 +851,7 @@ export function VoiceProviders({
                 </small>
               </label>
             )}
-            {draft.adapter === "openai" && (
+            {draft.adapter === "openai" && kind !== "realtime" && (
               <label>
                 Credential profile
                 <select

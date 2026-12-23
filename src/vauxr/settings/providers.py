@@ -444,7 +444,7 @@ class ProviderStore:
         speech_adapters = {
             adapter for spec in active_specs.values() for adapter in spec.speech_profile_adapters
         }
-        if backend is None or backend.adapter not in speech_adapters:
+        if backend is None or backend.kind == "realtime" or backend.adapter not in speech_adapters:
             raise ValueError("Shared authentication is not supported for this speech backend")
         if profile_id is not None and not isinstance(profile_id, str):
             raise ValueError("Choose a profile or null for environment authentication")

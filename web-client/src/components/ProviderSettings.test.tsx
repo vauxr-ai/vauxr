@@ -250,7 +250,7 @@ it("allows custom host, port, and inline credential profile for openai STT", asy
           adapters: {
             stt: ["openai", "wyoming"],
             tts: ["openai", "wyoming"],
-            realtime: ["openai", "openai-live"],
+            realtime: ["openai"],
           },
         });
       }

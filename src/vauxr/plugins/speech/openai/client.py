@@ -109,7 +109,7 @@ async def discover(
     api_key_override: str | None = None,
 ) -> dict[str, object]:
     """Discover models and optional voice metadata from an OpenAI-compatible /v1/models endpoint."""
-    if backend.adapter == "openai-live":
+    if backend.kind == "realtime":
         return {
             "models": [],
             "voices": list(backend.voices),
