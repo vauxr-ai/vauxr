@@ -17,7 +17,5 @@ def attach_plugins(
     ],
 ) -> None:
     from vauxr.plugins.http import attach_plugin_routes
-    from vauxr.plugins.settings import attach_plugin_settings
 
-    attach_plugin_settings(app, boundary)
     attach_plugin_routes(app, boundary, catalog_fn=catalog)

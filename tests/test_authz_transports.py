@@ -144,8 +144,6 @@ def test_route_inventory_complete():
         ("GET", "/api/settings/speech"),
         ("PUT", "/api/settings/speech/{backend_id}"),
         ("POST", "/api/settings/speech/{backend_id}/discover"),
-        ("GET", "/api/settings/plugins"),
-        ("PUT", "/api/settings/plugins/{plugin_id}"),
     }
     expected.add(("GET", "/api/devices/{device_id}/metrics/{window}"))
     expected.add(("GET", "/firmware-delivery/{token}/{filename}"))

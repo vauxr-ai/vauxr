@@ -980,7 +980,7 @@ class HostContext(Protocol):
 
 ## 6. Two-Tier Declarative Settings
 
-Plugins declare configuration schemas using `SettingField` and `PluginSettings` in `src/vauxr/plugins/settings.py`, persisted by `PluginStore` in `data/plugin-settings.json` with secrets isolated in mode-`0600` `SecretStore` (`data/settings-secrets.json`, `src/vauxr/settings/providers.py`). Settings are organized into two tiers:
+Plugins declare configuration schemas using `SettingField` in `src/vauxr/plugins/settings.py`, persisted by `PluginStore` in `data/plugin-settings.json` with secrets isolated in mode-`0600` `SecretStore` (`data/settings-secrets.json`, `src/vauxr/settings/providers.py`). Settings are organized into two tiers:
 
 ### 6.1 Tier 1 vs. Tier 2
 
@@ -999,7 +999,7 @@ Plugins declare configuration schemas using `SettingField` and `PluginSettings` 
 - **Secret safety invariants:**
   - `type == "secret"` fields **cannot** declare a `default`.
   - Secrets are written exclusively through `SecretStore.change()` (`mkstemp` + atomic replace + `os.chmod(..., 0o600)`).
-  - HTTP `GET` views (`/api/settings/plugins`, `/api/settings/plugins/{plugin_id}/instances/{instance_id}`) **never** return secret values; they return `secrets: {key: bool}` with `Cache-Control: no-store`.
+  - HTTP `GET` views (`/api/plugins/{plugin_id}/settings`, `/api/plugins/{plugin_id}/instances/{instance_id}/settings`) **never** return secret values; they return `secrets: {key: bool}` with `Cache-Control: no-store`.
   - Secret updates require either a non-empty replacement in `secrets` or explicit removal in `clear_secrets`, never both.
 - **Effective merge order:** For a given instance, Tier 2 non-secret values override Tier 1 defaults/values on matching keys; secrets resolve independently by tier key with optional fallback from Tier 2 to Tier 1 when a capability inherits a shared plugin credential (e.g. `openai-tts` and `openai-live` sharing one OpenAI API key).
 - **Persistence schema:** `data/plugin-settings.json` stores Tier 1 values under `plugins.<plugin_id>` and optional Tier 2 values under `instances.<plugin_id>.<instance_id>`.

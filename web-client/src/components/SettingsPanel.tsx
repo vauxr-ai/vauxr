@@ -2,7 +2,6 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { ComponentProps } from "react";
 import TelemetrySettings from "./TelemetrySettings";
 import PluginsPanel from "./PluginsPanel";
-import PluginSettings from "./PluginSettings";
 import AccessPanel from "./AccessPanel";
 import IntegrationEnrollment from "./IntegrationEnrollment";
 import WebhooksPanel from "./WebhooksPanel";
@@ -139,12 +138,7 @@ export default function SettingsPanel(
         )}
         {screen === "privacy" && <TelemetrySettings />}
         {screen === "models" && <ModelProviders onDirtyChange={setDirty} />}
-        {screen === "plugins" && (
-          <>
-            <PluginsPanel onDirtyChange={setDirty} />
-            <PluginSettings onDirtyChange={setDirty} />
-          </>
-        )}
+        {screen === "plugins" && <PluginsPanel onDirtyChange={setDirty} />}
         {screen === "apps" && (
           <section className="card settings-form">
             <span className="eyebrow">Apps & Integrations</span>

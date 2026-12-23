@@ -166,8 +166,8 @@ a plugin has registered a settings schema.
 | Method/path | Request | Success |
 | --- | --- | --- |
 | GET /api/plugins | None | Catalog array of discovered plugins and built-in/bundled entries |
-| GET /api/settings/plugins | None | `{plugins:[{id,name,fields,values,secrets}]}` |
-| PUT /api/settings/plugins/{plugin_id} | Object below | Complete plugin settings view |
+| GET /api/plugins/{plugin_id}/settings | None | `{id,name,fields,values,secrets,options}` |
+| PUT /api/plugins/{plugin_id}/settings | Object below | Updated plugin settings view |
 
 Catalog entries include builtin Support, bundled LangChain, and discovered runtime plugins.
 External client packages are installed via standard package managers with `min_vauxr_version`

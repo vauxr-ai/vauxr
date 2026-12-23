@@ -112,7 +112,7 @@ async def settings_client(monkeypatch, tmp_path):
 
 async def test_owner_csrf_masking_and_real_tts_resolution(settings_client, caplog):
     client = settings_client
-    for path in ("/api/settings/providers", "/api/settings/speech", "/api/settings/plugins"):
+    for path in ("/api/settings/providers", "/api/settings/speech"):
         assert (await client.get(path)).status == 401
     headers = owner_headers(client)
     path = "/api/settings/providers/profiles/shared"
@@ -199,37 +199,6 @@ def test_secret_store_atomic_replacement_failure_preserves_old(tmp_path, monkeyp
     assert store.read() == {"provider:test": "old"}
     assert not list(tmp_path.glob(".settings-secrets-*"))
 
-
-async def test_plugin_http_declared_only_owner_and_csrf(settings_client, monkeypatch):
-    import vauxr.plugins.settings as plugins
-
-    monkeypatch.setattr(plugins, "_registered", {})
-    plugins.register(
-        plugins.PluginSettings(
-            "real-test-registration",
-            "Registered test plugin",
-            (
-                plugins.SettingField("enabled", "Enabled", "boolean", default=False),
-                plugins.SettingField("token", "Token", "secret"),
-            ),
-        )
-    )
-    client = settings_client
-    headers = owner_headers(client)
-    path = "/api/settings/plugins/real-test-registration"
-    assert (await client.put(path, json={"secrets": {"token": "test-plugin-key"}})).status == 401
-    no_csrf = {k: v for k, v in headers.items() if k != "X-CSRF-Token"}
-    assert (await client.put(path, json={"values": {"enabled": True}}, headers=no_csrf)).status == 403
-    result = await client.put(
-        path, json={"values": {"enabled": True}, "secrets": {"token": "test-plugin-key"}}, headers=headers
-    )
-    assert result.status == 200
-    assert "test-plugin-key" not in await result.text()
-    assert (await client.put(path, json={"values": {"invented": True}}, headers=headers)).status == 400
-    assert (await client.put("/api/settings/plugins/unregistered", json={}, headers=headers)).status == 400
-    assert (await client.put(path, json={"clear_secrets": ["token"]}, headers=headers)).status == 200
-    data = await (await client.get("/api/settings/plugins", headers=headers)).json()
-    assert data["plugins"][0]["secrets"] == {"token": False}
 
 
 async def test_add_deployment_and_active_edit_conflict(settings_client, monkeypatch):

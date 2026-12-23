@@ -1,7 +1,6 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { ModelProviders } from "./ProviderSettings";
-import PluginSettings from "./PluginSettings";
 import SettingsPanel from "./SettingsPanel";
 const empty = {
   profiles: [],
@@ -56,62 +55,6 @@ it("retains server credentials unless explicitly submitted, clears input after f
   expect(screen.getByRole("alert")).not.toHaveTextContent("private-test-key");
   expect(sessionStorage.getItem("private-test-key")).toBeNull();
 });
-it("shows empty plugin catalog with no fabricated controls", async () => {
-  vi.stubGlobal(
-    "fetch",
-    vi.fn(async () => response({ plugins: [] })),
-  );
-  render(<PluginSettings onDirtyChange={vi.fn()} />);
-  await screen.findByText("No plugin settings registered");
-  expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
-  expect(
-    screen.queryByRole("button", { name: "Save plugin settings" }),
-  ).not.toBeInTheDocument();
-});
-it("renders declared settings and submits secrets separately", async () => {
-  const user = userEvent.setup();
-  const plugin = {
-    id: "registered",
-    name: "Registered plugin",
-    fields: [
-      {
-        key: "enabled",
-        label: "Enabled",
-        type: "boolean",
-        choices: [],
-        required: false,
-      },
-      {
-        key: "key",
-        label: "Private key",
-        type: "secret",
-        choices: [],
-        required: false,
-      },
-    ],
-    values: { enabled: false },
-    secrets: { key: true },
-  };
-  const fetcher = vi.fn(async () => response({ plugins: [plugin] }));
-  vi.stubGlobal("fetch", fetcher);
-  render(<PluginSettings onDirtyChange={vi.fn()} />);
-  await screen.findByText("Registered plugin");
-  await user.click(screen.getByLabelText("Enabled"));
-  await user.type(screen.getByLabelText("Private key"), "replacement");
-  await user.click(
-    screen.getByRole("button", { name: "Save plugin settings" }),
-  );
-  await screen.findByText("Plugin settings saved.");
-  const put = fetcher.mock.calls.find(
-    (c) => (c as unknown as [string, RequestInit])[1]?.method === "PUT",
-  ) as unknown as [string, RequestInit];
-  expect(JSON.parse(String(put[1].body))).toEqual({
-    values: { enabled: true },
-    secrets: { key: "replacement" },
-    clear_secrets: [],
-  });
-  expect(screen.getByLabelText("Private key")).toHaveValue("");
-});
 it("opens dedicated settings screens while voice is disconnected", async () => {
   const fetcher = vi.fn(async (path: string) =>
     response(
@@ -133,52 +76,6 @@ it("opens dedicated settings screens while voice is disconnected", async () => {
   await screen.findByRole("heading", { name: "Connect an agent", exact: true });
   expect(screen.queryByText("Spoken four-digit code")).not.toBeInTheDocument();
   expect(screen.queryByText("Global STT default")).not.toBeInTheDocument();
-});
-
-it("keeps another plugin’s unsaved form when one plugin saves", async () => {
-  const user = userEvent.setup();
-  const plugins = ["first", "second"].map((id) => ({
-    id,
-    name: id,
-    fields: [
-      {
-        key: "label",
-        label: `${id} label`,
-        type: "string",
-        choices: [],
-        required: false,
-      },
-    ],
-    values: { label: "saved" },
-    secrets: {},
-  }));
-  vi.stubGlobal(
-    "fetch",
-    vi.fn(async (_path: string, init?: RequestInit) =>
-      response({
-        plugins:
-          init?.method === "PUT"
-            ? plugins.map((p) =>
-                p.id === "first"
-                  ? { ...p, values: { label: "first draft" } }
-                  : p,
-              )
-            : plugins,
-      }),
-    ),
-  );
-  render(<PluginSettings onDirtyChange={vi.fn()} />);
-  await screen.findByText("first", { selector: "h3" });
-  await user.clear(screen.getByLabelText("first label"));
-  await user.type(screen.getByLabelText("first label"), "first draft");
-  await user.clear(screen.getByLabelText("second label"));
-  await user.type(screen.getByLabelText("second label"), "second draft");
-  await user.click(
-    screen.getAllByRole("button", { name: "Save plugin settings" })[0],
-  );
-  await screen.findByText("Plugin settings saved.");
-  expect(screen.getByLabelText("second label")).toHaveValue("second draft");
-  expect(screen.getByText("Unsaved plugin edits")).toBeInTheDocument();
 });
 
 it("focuses the committed Settings screen without stealing the next keyboard action", async () => {

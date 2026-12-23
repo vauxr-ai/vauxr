@@ -174,9 +174,8 @@ contracts instead of duplicating their schemas.
 | GET | `/api/settings/providers`, `/api/settings/speech` | [Settings handlers](../src/vauxr/settings/http.py) |
 | PUT | `/api/settings/providers/profiles/{profile_id}`, `/api/settings/providers/speech-auth`, `/api/settings/speech/{backend_id}` | Same settings validators; secrets are not reflected |
 | POST | `/api/settings/providers/profiles/{profile_id}/discover`, `/api/settings/speech/{backend_id}/discover` | Explicit provider discovery; may contact configured service |
-| GET | `/api/settings/plugins` | [Plugin settings](../src/vauxr/plugins/settings.py) |
-| PUT | `/api/settings/plugins/{plugin_id}` | [Plugin settings validators](../src/vauxr/plugins/settings.py) |
-| GET | `/api/plugins` | [Plugin catalog](../src/vauxr/plugins/__init__.py) |
+| GET | `/api/plugins` | [Plugin catalog & runtime management](../src/vauxr/plugins/http.py) |
+| GET, PUT | `/api/plugins/{plugin_id}/settings`, `/api/plugins/{plugin_id}/instances/{instance_id}/settings` | [Plugin settings](../src/vauxr/plugins/settings.py) |
 | GET, POST | `/api/support` | [Support installation/configuration](../src/vauxr/agents/support.py) |
 | GET, POST | `/api/local-agents`, `/api/local-agents/{agent_id}/runtime` | [Local agent configuration/runtime](../src/vauxr/agents/local.py) |
 | DELETE | `/api/local-agents/{agent_id}` | Same local-agent handler |
