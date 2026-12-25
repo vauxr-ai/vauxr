@@ -544,12 +544,14 @@ class VauxrSupportAgent:
                         }
                         if turn_tools:
                             base_payload["tools"] = turn_tools
+                            if str(config["model"]).strip().lower().startswith(("gpt-5", "gpt-6")):
+                                base_payload["reasoning_effort"] = "none"
                         url = (base + "/chat/completions") if base.endswith("/v1") else (base + "/v1/chat/completions")
 
-                        async def _post_openai(limit_key: str, limit_val: int) -> tuple[int, object | None]:
+                        async def _post_openai(req_payload: dict[str, Any]) -> tuple[int, object | None]:
                             async with session.post(
                                 url,
-                                json={**base_payload, limit_key: limit_val},
+                                json=req_payload,
                                 allow_redirects=False,
                             ) as resp:
                                 if resp.status == 200:
@@ -562,12 +564,21 @@ class VauxrSupportAgent:
                                     return 400, err_obj
                                 return resp.status, None
 
-                        http_status, result = await _post_openai(token_key, token_limit)
+                        req_payload = {**base_payload, token_key: token_limit}
+                        http_status, result = await _post_openai(req_payload)
                         if http_status == 400 and isinstance(result, dict):
                             err_text = json.dumps(result).lower()
+                            retry_payload: dict[str, Any] | None = None
                             if "max_tokens" in err_text or "max_completion_tokens" in err_text:
                                 alt_key = "max_tokens" if token_key == "max_completion_tokens" else "max_completion_tokens"
-                                http_status, result = await _post_openai(alt_key, 2048)
+                                retry_payload = {**base_payload, alt_key: 2048}
+                            elif "reasoning_effort" in err_text:
+                                if "reasoning_effort" in req_payload:
+                                    retry_payload = {k: v for k, v in req_payload.items() if k != "reasoning_effort"}
+                                else:
+                                    retry_payload = {**req_payload, "reasoning_effort": "none"}
+                            if retry_payload is not None:
+                                http_status, result = await _post_openai(retry_payload)
                         if http_status != 200:
                             log.warning("Vauxr Support OpenAI request failed with HTTP %d", http_status)
                             raise ValueError("OpenAI /chat/completions failed")

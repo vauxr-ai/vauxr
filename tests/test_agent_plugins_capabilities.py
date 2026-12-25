@@ -844,6 +844,7 @@ async def test_vauxr_support_openai_gpt6_luna_tools_and_settings_sync(tmp_path: 
         assert len(calls) == 2
         assert calls[0]["model"] == "gpt-6-luna"
         assert calls[0]["max_completion_tokens"] == 4096
+        assert calls[0]["reasoning_effort"] == "none"
         assert "max_tokens" not in calls[0]
         # Round 2 strips response-only annotations/refusal fields from echoed assistant message
         assistant_echo = calls[1]["messages"][-2]
