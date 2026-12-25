@@ -1431,9 +1431,24 @@ class PluginHost:
         record = self._plugins.get(plugin_id)
         if record is None or record.manifest is None:
             raise KeyError(f"Unknown or unvalidated plugin: {plugin_id!r}")
-        return self.settings_store.save_plugin_fields(
+        view = self.settings_store.save_plugin_fields(
             plugin_id, record.manifest.name, record.manifest.settings_fields, body
         )
+        if plugin_id == "vauxr-support":
+            support_path = self.data_dir / "support.json"
+            profile_val = str(view.get("values", {}).get("model_profile", "")).strip()
+            if profile_val:
+                update_json(support_path, lambda _: {"profile_id": profile_val})
+            elif support_path.exists():
+                try:
+                    existing = read_json(support_path)
+                    if isinstance(existing, dict) and "profile_id" in existing:
+                        from vauxr.agents.support import EMPTY
+
+                        update_json(support_path, lambda _: dict(EMPTY))
+                except (OSError, ValueError):
+                    pass
+        return view
 
     def instance_settings_view(self, plugin_id: str, instance_id: str) -> dict[str, Any]:
         """Return masked public Tier 2 instance settings view (secrets as booleans only)."""

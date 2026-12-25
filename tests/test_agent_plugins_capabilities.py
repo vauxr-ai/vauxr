@@ -693,3 +693,132 @@ async def test_vauxr_support_openai_protocol_roundtrip(tmp_path: Path):
         assert calls[-1][0] == "/custom/v1/chat/completions"
         assert calls[-1][1] is None
         assert calls[-1][2]["model"] == "local-llm"
+
+
+async def test_vauxr_support_openai_gpt6_luna_tools_and_settings_sync(tmp_path: Path):
+    calls: list[dict[str, Any]] = []
+
+    async def openai_chat(request: web.Request) -> web.Response:
+        assert request.headers.get("Authorization") == "Bearer sk-luna-secret"
+        body = await request.json()
+        # Official OpenAI models like gpt-6-luna require max_completion_tokens rather than max_tokens
+        if "max_tokens" in body:
+            return web.json_response(
+                {
+                    "error": {
+                        "message": "Unsupported parameter: 'max_tokens' is not supported with this model. Use 'max_completion_tokens' instead."
+                    }
+                },
+                status=400,
+            )
+        calls.append(body)
+        if len(calls) == 1:
+            return web.json_response(
+                {
+                    "choices": [
+                        {
+                            "message": {
+                                "role": "assistant",
+                                "content": None,
+                                "refusal": None,
+                                "annotations": [],
+                                "tool_calls": [
+                                    {
+                                        "id": "call_luna_1",
+                                        "type": "function",
+                                        "function": {
+                                            "name": "ui_navigate",
+                                            "arguments": '{"view": "settings"}',
+                                        },
+                                    }
+                                ],
+                            }
+                        }
+                    ]
+                }
+            )
+        return web.json_response(
+            {
+                "choices": [
+                    {
+                        "message": {
+                            "role": "assistant",
+                            "content": [{"type": "text", "text": "Opened Settings with GPT-6 Luna."}],
+                            "refusal": None,
+                            "annotations": [],
+                        }
+                    }
+                ]
+            }
+        )
+
+    upstream = web.Application()
+    upstream.router.add_post("/v1/chat/completions", openai_chat)
+
+    def handle_ws(msg: dict[str, Any]) -> None:
+        if msg.get("type") == "client.action.request":
+            device_registry.resolve_client_action_result(
+                "browser-luna",
+                ws,
+                {
+                    "type": "client.action.result",
+                    "request_id": msg["request_id"],
+                    "status": "ok",
+                    "data": {"view": msg["params"]["view"]},
+                },
+            )
+
+    ws = _MockDeviceWs(handler=handle_ws)
+    device_registry.register("browser-luna", ws=ws)
+    device_registry.set_client_actions(
+        "browser-luna",
+        [
+            {
+                "name": "ui.navigate",
+                "description": "Open a view in the Vauxr web portal.",
+                "params_schema": {
+                    "type": "object",
+                    "properties": {"view": {"type": "string", "enum": ["home", "settings"]}},
+                    "required": ["view"],
+                    "additionalProperties": False,
+                },
+            }
+        ],
+    )
+
+    async with TestServer(upstream) as srv, TestClient(TestServer(make_http_app())) as client:
+        headers = owner_headers(client)
+        base = str(srv.make_url("")).rstrip("/")
+        assert (
+            await client.put(
+                "/api/settings/providers/profiles/gpt-6-luna",
+                headers=headers,
+                json={
+                    "name": "OpenAI GPT-6 Luna",
+                    "provider": "openai",
+                    "endpoint": base,
+                    "model": "gpt-6-luna",
+                    "auth": "inline",
+                    "credential": "sk-luna-secret",
+                },
+            )
+        ).status == 200
+
+        # Selecting the profile through Agents -> Runtime settings (/api/support) also syncs plugin settings
+        r_sup = await client.post("/api/support", headers=headers, json={"profile_id": "gpt-6-luna"})
+        assert r_sup.status == 200
+        assert await r_sup.json() == {"profile_id": "gpt-6-luna", "status": "configured"}
+        plug_settings = await (await client.get("/api/plugins/vauxr-support/settings", headers=headers)).json()
+        assert plug_settings["values"]["model_profile"] == "gpt-6-luna"
+
+        reply = await support_api.answer("browser-luna", "Open settings")
+        assert reply == "Opened Settings with GPT-6 Luna."
+        assert len(calls) == 2
+        assert calls[0]["model"] == "gpt-6-luna"
+        assert calls[0]["max_completion_tokens"] == 4096
+        assert "max_tokens" not in calls[0]
+        # Round 2 strips response-only annotations/refusal fields from echoed assistant message
+        assistant_echo = calls[1]["messages"][-2]
+        assert set(assistant_echo.keys()) == {"role", "content", "tool_calls"}
+        assert calls[1]["messages"][-1]["role"] == "tool"
+        assert calls[1]["messages"][-1]["tool_call_id"] == "call_luna_1"

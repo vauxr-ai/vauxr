@@ -525,7 +525,8 @@ it("stages an agent model profile with voice settings, reports partial save and 
   const fetcher = vi.fn().mockImplementation(async (path, init) => {
     if (path === "/api/settings/providers") return {ok: true, json: async () => ({profiles: [
       {id: "local", name: "Household local", provider: "ollama", model: "local-model"},
-      {id: "remote", name: "Remote", provider: "openai", model: "remote-model"},
+      {id: "openai-luna", name: "OpenAI Luna", provider: "openai", model: "gpt-6-luna"},
+      {id: "unsupported", name: "Anthropic", provider: "anthropic", model: "claude"},
     ]})};
     if (path === "/api/support") return {ok: true, json: async () => ({provider: "ollama", model: "direct-model"})};
     if (init?.method === "PATCH" && rejectSpeech) return {ok: false, status: 409, json: async () => ({error: "Device override conflict"})};
@@ -534,9 +535,11 @@ it("stages an agent model profile with voice settings, reports partial save and 
   vi.stubGlobal("fetch", fetcher);
   render(<SpeechSettings agentId="agent" agentType="support" agentName="Support"/>);
   fireEvent.click(await screen.findByRole("button", {name: "Edit Support"}));
-  const local = await screen.findByRole("radio", {name: /Household local/});
-  expect(screen.getByRole("radio", {name: /Remote/})).toBeDisabled();
-  fireEvent.click(local);
+  const luna = await screen.findByRole("radio", {name: /OpenAI Luna/});
+  expect(luna).not.toBeDisabled();
+  expect(screen.getByRole("radio", {name: /Household local/})).not.toBeDisabled();
+  expect(screen.getByRole("radio", {name: /Anthropic/})).toBeDisabled();
+  fireEvent.click(luna);
   fireEvent.keyDown(screen.getByRole("dialog"), {key: "Escape"});
   expect(screen.getByRole("button", {name: "Edit Support"})).toHaveFocus();
   fireEvent.click(screen.getByRole("button", {name: "Edit Text To Speech"}));
@@ -547,7 +550,7 @@ it("stages an agent model profile with voice settings, reports partial save and 
   await screen.findByText(/agent model profile was saved, but voice settings were not/);
   const writes = fetcher.mock.calls.filter(([, init]) => ["PATCH", "POST"].includes(init?.method));
   expect(writes.map(([path]) => path)).toEqual(["/api/support", "/api/agents/agent/speech"]);
-  expect(JSON.parse(writes[0][1].body)).toEqual({profile_id: "local"});
+  expect(JSON.parse(writes[0][1].body)).toEqual({profile_id: "openai-luna"});
   expect(JSON.parse(writes[1][1].body)).toEqual({voices: {piper: "sam"}, enabled_modes: ["standard"], default_mode: "standard"});
   rejectSpeech = false;
   fireEvent.click(screen.getByRole("button", {name: "Save pipeline configuration"}));

@@ -15,7 +15,7 @@ from typing import Any
 from aiohttp import web
 
 from vauxr.agents import registry
-from vauxr.agents.support import EMPTY, runtime_view, settings as support_settings, validate
+from vauxr.agents.support import EMPTY, runtime_view, save_settings as save_support_settings, settings as support_settings, validate
 from vauxr.config import get_config
 from vauxr.config_files import read_json, unique_object, update_json
 from vauxr.plugins.host import get_default_host
@@ -126,7 +126,7 @@ def attach_local_agents(
             if request.method == "POST":
                 config = validate(body)
                 if agent_id == "vauxr-support":
-                    update_json(Path(get_config().data_dir) / "support.json", lambda _: config)
+                    save_support_settings(config)
                 else:
                     update_json(path, lambda current: {**current, agent_id: config})
             config = _local_runtime_settings(agent_id)

@@ -112,8 +112,14 @@ async def _response_json(response: aiohttp.ClientResponse) -> object:
     return json.loads(raw)
 
 
-def _langchain_tool_to_ollama_schema(tool: StructuredTool, params_schema: Mapping[str, Any] | None = None) -> dict[str, Any]:
-    parameters = dict(params_schema) if params_schema is not None else tool.args_schema.model_json_schema()  # type: ignore[union-attr]
+def _langchain_tool_to_function_schema(
+    tool: StructuredTool, params_schema: Mapping[str, Any] | None = None
+) -> dict[str, Any]:
+    parameters = (
+        dict(params_schema)
+        if params_schema
+        else tool.args_schema.model_json_schema()  # type: ignore[union-attr]
+    )
     return {
         "type": "function",
         "function": {
@@ -122,6 +128,31 @@ def _langchain_tool_to_ollama_schema(tool: StructuredTool, params_schema: Mappin
             "parameters": parameters,
         },
     }
+
+
+def _uses_max_completion_tokens(provider: str, model_id: str) -> bool:
+    if provider == "openai":
+        return True
+    lower = model_id.strip().lower()
+    return lower.startswith(("gpt-5", "gpt-6", "o1", "o3", "o4"))
+
+
+def _extract_openai_text(raw_content: object) -> str:
+    if raw_content is None:
+        return ""
+    if isinstance(raw_content, str):
+        return raw_content
+    if isinstance(raw_content, list):
+        parts: list[str] = []
+        for block in raw_content:
+            if (
+                isinstance(block, dict)
+                and block.get("type") in ("text", "output_text")
+                and isinstance(block.get("text"), str)
+            ):
+                parts.append(block["text"])
+        return "".join(parts)
+    raise ValueError("Malformed /chat/completions content")
 
 
 class VauxrSupportAgent:
@@ -240,18 +271,33 @@ class VauxrSupportAgent:
 
     def _resolve_runtime(self, agent_id: str) -> tuple[dict[str, Any] | None, str]:
         """Resolve model runtime via host.resolve_model_profile() or explicit local config."""
-        profile_id = ""
+        plugin_profile_id = ""
         try:
             current_cfg = self._host.get_settings()
             raw_profile = current_cfg.settings.get("model_profile", "")
             if isinstance(raw_profile, str):
-                profile_id = raw_profile.strip()
+                plugin_profile_id = raw_profile.strip()
         except Exception:  # noqa: BLE001
             pass
 
         direct = self._load_direct_runtime_config(agent_id)
-        if not profile_id and direct and direct.get("profile_id"):
-            profile_id = direct["profile_id"]
+        direct_profile_id = (direct.get("profile_id", "").strip() if direct else "")
+        direct_provider = (direct.get("provider", "").strip() if direct else "")
+
+        if agent_id != "vauxr-support":
+            if direct_profile_id:
+                profile_id = direct_profile_id
+            elif direct_provider:
+                profile_id = ""
+            else:
+                profile_id = plugin_profile_id
+        else:
+            if direct_profile_id:
+                profile_id = direct_profile_id
+            elif direct_provider:
+                profile_id = ""
+            else:
+                profile_id = plugin_profile_id
 
         if profile_id:
             try:
@@ -332,7 +378,7 @@ class VauxrSupportAgent:
                 args_schema=_NavigateInput,
             )
             tools_by_name[nav_tool.name] = nav_tool
-            ollama_tools.append(_langchain_tool_to_ollama_schema(nav_tool, nav_action.params_schema))
+            ollama_tools.append(_langchain_tool_to_function_schema(nav_tool, nav_action.params_schema))
 
         # 2. Allowlisted webhooks tools — exposed ONLY when at least one webhook is granted.
         allowed_webhooks = await caps.webhooks.list()
@@ -380,12 +426,12 @@ class VauxrSupportAgent:
             tools_by_name[list_tool.name] = list_tool
             tools_by_name[invoke_tool.name] = invoke_tool
             ollama_tools.append(
-                _langchain_tool_to_ollama_schema(
+                _langchain_tool_to_function_schema(
                     list_tool, {"type": "object", "properties": {}, "additionalProperties": False}
                 )
             )
             ollama_tools.append(
-                _langchain_tool_to_ollama_schema(
+                _langchain_tool_to_function_schema(
                     invoke_tool,
                     {
                         "type": "object",
@@ -489,33 +535,56 @@ class VauxrSupportAgent:
                         ):
                             raise ValueError("Malformed /api/chat payload")
                     else:
-                        payload = {
+                        use_completion_tokens = _uses_max_completion_tokens(
+                            str(config.get("provider", "")),
+                            str(config["model"]),
+                        )
+                        token_key = "max_completion_tokens" if use_completion_tokens else "max_tokens"
+                        token_limit = 4096 if use_completion_tokens else 2048
+                        base_payload: dict[str, Any] = {
                             "model": config["model"],
                             "stream": False,
-                            "max_tokens": 2048,
                             "messages": state["messages"],
                         }
                         if turn_tools:
-                            payload["tools"] = turn_tools
+                            base_payload["tools"] = turn_tools
                         url = (base + "/chat/completions") if base.endswith("/v1") else (base + "/v1/chat/completions")
-                        async with session.post(
-                            url,
-                            json=payload,
-                            allow_redirects=False,
-                        ) as response:
-                            if response.status != 200:
-                                raise ValueError("OpenAI /chat/completions failed")
-                            result = await _response_json(response)
+
+                        async def _post_openai(limit_key: str, limit_val: int) -> tuple[int, object | None]:
+                            async with session.post(
+                                url,
+                                json={**base_payload, limit_key: limit_val},
+                                allow_redirects=False,
+                            ) as resp:
+                                if resp.status == 200:
+                                    return 200, await _response_json(resp)
+                                if resp.status == 400:
+                                    try:
+                                        err_obj = await _response_json(resp)
+                                    except (ValueError, json.JSONDecodeError):
+                                        err_obj = None
+                                    return 400, err_obj
+                                return resp.status, None
+
+                        http_status, result = await _post_openai(token_key, token_limit)
+                        if http_status == 400 and isinstance(result, dict):
+                            err_text = json.dumps(result).lower()
+                            if "max_tokens" in err_text or "max_completion_tokens" in err_text:
+                                alt_key = "max_tokens" if token_key == "max_completion_tokens" else "max_completion_tokens"
+                                http_status, result = await _post_openai(alt_key, 2048)
+                        if http_status != 200:
+                            log.warning("Vauxr Support OpenAI request failed with HTTP %d", http_status)
+                            raise ValueError("OpenAI /chat/completions failed")
                         if not isinstance(result, dict):
                             raise TypeError("Invalid /chat/completions response")
                         choices = result.get("choices")
                         if not isinstance(choices, list) or not choices or not isinstance(choices[0], dict):
                             raise TypeError("Invalid /chat/completions choices")
-                        message = choices[0].get("message")
-                        if not isinstance(message, dict):
+                        raw_message = choices[0].get("message")
+                        if not isinstance(raw_message, dict):
                             raise TypeError("Invalid /chat/completions message")
-                        calls = message.get("tool_calls") or []
-                        reply = message.get("content") or ""
+                        calls = raw_message.get("tool_calls") or []
+                        reply = _extract_openai_text(raw_message.get("content"))
                         if (
                             not isinstance(calls, list)
                             or len(calls) > 4
@@ -523,6 +592,12 @@ class VauxrSupportAgent:
                             or len(reply) > 32000
                         ):
                             raise ValueError("Malformed /chat/completions payload")
+                        message = {
+                            "role": "assistant",
+                            "content": reply if (reply or not calls) else None,
+                        }
+                        if calls:
+                            message["tool_calls"] = calls
                     return {
                         "messages": [*state["messages"], message],
                         "calls": calls,
@@ -605,6 +680,11 @@ class VauxrSupportAgent:
                 return "The agent reached its tool limit. Check action status before requesting more work."
         except (aiohttp.ClientError, ValueError, TypeError, KeyError, TimeoutError) as error:
             log.warning("Vauxr Support runtime failed during %s (%s)", phase, type(error).__name__)
+            if protocol == "openai":
+                return (
+                    "Vauxr Support's configured model runtime is unavailable. "
+                    "Check its provider profile, endpoint, model and credentials."
+                )
             return (
                 "Vauxr Support's configured local runtime is unavailable. "
                 "Check its endpoint and installed local model."

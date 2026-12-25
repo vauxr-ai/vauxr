@@ -18,8 +18,41 @@ EMPTY = {"provider": "", "endpoint": "", "model": ""}
 
 
 def settings() -> dict[str, str]:
-    path = Path(get_config().data_dir) / "support.json"
-    return validate(read_json(path)) if path.exists() else dict(EMPTY)
+    data_dir = Path(get_config().data_dir)
+    path = data_dir / "support.json"
+    current = validate(read_json(path)) if path.exists() else dict(EMPTY)
+    if current != EMPTY:
+        return current
+    try:
+        from vauxr.plugins.settings import PluginStore
+        from vauxr.settings.providers import ID
+
+        stored = PluginStore(data_dir).read().get("plugins", {}).get("vauxr-support", {})
+        values = stored.get("values", {}) if isinstance(stored, dict) else {}
+        profile_id = values.get("model_profile", "") if isinstance(values, dict) else ""
+        if isinstance(profile_id, str) and ID.fullmatch(profile_id.strip()):
+            return {"profile_id": profile_id.strip()}
+    except (OSError, ValueError, TypeError):
+        pass
+    return current
+
+
+def save_settings(config: dict[str, str]) -> None:
+    """Persist built-in Support runtime settings and keep plugin model_profile aligned."""
+    data_dir = Path(get_config().data_dir)
+    update_json(data_dir / "support.json", lambda _: config)
+    try:
+        from vauxr.plugins.agents.vauxr_support.plugin import MANIFEST
+        from vauxr.plugins.settings import PluginStore
+
+        PluginStore(data_dir).save_plugin_fields(
+            "vauxr-support",
+            MANIFEST.name,
+            MANIFEST.settings_fields,
+            {"values": {"model_profile": config.get("profile_id", "")}},
+        )
+    except (OSError, ValueError, TypeError):
+        pass
 
 
 def runtime_view(config: dict[str, str]) -> dict[str, str]:
@@ -135,7 +168,7 @@ def attach_support(
                 from vauxr.config_files import unique_object
 
                 config = validate(json.loads(raw, object_pairs_hook=unique_object))
-                update_json(Path(get_config().data_dir) / "support.json", lambda _: config)
+                save_settings(config)
             config = settings()
             return web.json_response(
                 runtime_view(config),
