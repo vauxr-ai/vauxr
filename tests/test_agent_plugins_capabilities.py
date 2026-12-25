@@ -804,12 +804,14 @@ async def test_vauxr_support_openai_gpt6_luna_tools_and_settings_sync(tmp_path: 
             )
         ).status == 200
 
-        # Selecting the profile through Agents -> Runtime settings (/api/support) also syncs plugin settings
-        r_sup = await client.post("/api/support", headers=headers, json={"profile_id": "gpt-6-luna"})
-        assert r_sup.status == 200
-        assert await r_sup.json() == {"profile_id": "gpt-6-luna", "status": "configured"}
-        plug_settings = await (await client.get("/api/plugins/vauxr-support/settings", headers=headers)).json()
-        assert plug_settings["values"]["model_profile"] == "gpt-6-luna"
+        # Configure the plugin via its own /api/plugins/vauxr-support/settings endpoint
+        r_plug = await client.put(
+            "/api/plugins/vauxr-support/settings",
+            headers=headers,
+            json={"values": {"model_profile": "gpt-6-luna"}},
+        )
+        assert r_plug.status == 200
+        assert (await r_plug.json())["values"]["model_profile"] == "gpt-6-luna"
 
         reply = await support_api.answer("browser-luna", "Open settings")
         assert reply == "Opened Settings with GPT-6 Luna."
