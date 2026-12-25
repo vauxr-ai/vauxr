@@ -245,19 +245,15 @@ class VauxrSupportAgent:
         del agent
         return True
 
+    def on_agent_registered(self, agent_id: str) -> None:
+        from vauxr.agents import avatars
+
+        avatars.install_support(agent_id)
+
     # --- Runtime resolution ---
 
     def _load_direct_runtime_config(self, agent_id: str) -> dict[str, str] | None:
         data_dir = Path(get_config().data_dir)
-        if agent_id == "vauxr-support":
-            support_path = data_dir / "support.json"
-            if support_path.exists():
-                try:
-                    raw = read_json(support_path)
-                    if isinstance(raw, dict):
-                        return {str(k): str(v) for k, v in raw.items() if isinstance(v, str)}
-                except (OSError, ValueError):
-                    return None
         local_path = data_dir / "local-agent-models.json"
         if local_path.exists():
             try:

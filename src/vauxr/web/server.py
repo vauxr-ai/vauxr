@@ -416,12 +416,6 @@ async def agent_avatar(request: web.Request) -> web.Response:
 
 
 @_require_auth
-async def create_agent(request: web.Request) -> web.Response:
-    # Replaced by the independently scoped enrollment/lifecycle packages.
-    return web.json_response({"error": "operation not implemented"}, status=501)
-
-
-@_require_auth
 async def delete_agent(request: web.Request) -> web.Response:
     from vauxr.agents.removal import remove_agent
 
@@ -683,8 +677,6 @@ def attach_http_routes(app: web.Application) -> None:
     from vauxr.telemetry.http import attach_telemetry
     attach_telemetry(app, transport_boundary)
     attach_owner(app)
-    from vauxr.agents.support import attach_support
-    attach_support(app, transport_boundary)
     from vauxr.plugins import attach_plugins
     attach_plugins(app, transport_boundary)
     from vauxr.agents.local import attach_local_agents
@@ -707,7 +699,6 @@ def attach_http_routes(app: web.Application) -> None:
     app.router.add_get("/api/agents", list_agents)
     app.router.add_get("/api/agents/{agent_id}/avatar", agent_avatar)
     app.router.add_post("/api/agents/{agent_id}/avatar", agent_avatar)
-    app.router.add_post("/api/agents", create_agent)
     app.router.add_delete("/api/agents/{agent_id}", delete_agent)
     app.router.add_post("/api/agents/{agent_id}/activate", activate_agent)
     app.router.add_patch("/api/agents/{agent_id}", rename_agent)

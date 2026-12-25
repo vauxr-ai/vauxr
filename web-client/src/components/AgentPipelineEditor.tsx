@@ -90,7 +90,7 @@ export default function AgentPipelineEditor({agentId, agentType, agentName, poli
   const [saving, setSaving] = useState(false);
   const dirty = hasProviderDraft || profileDraft !== null || JSON.stringify(enabled) !== JSON.stringify(policy.enabled_modes) || defaultMode !== policy.default_mode;
   const local = Boolean(agentType) && !["openclaw", "openclaw-direct"].includes(agentType || "");
-  const runtimePath = agentType === "support" ? "/api/support" : `/api/local-agents/${encodeURIComponent(agentId)}/runtime`;
+  const runtimePath = `/api/agents/${encodeURIComponent(agentId)}/runtime`;
   useEffect(() => { setEnabled(policy.enabled_modes); setDefaultMode(policy.default_mode); }, [policy]);
   useEffect(() => {
     if (open?.kind !== "agent" || !local) return;

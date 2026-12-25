@@ -34,7 +34,7 @@ it("loads a persisted profile reference, allows OpenAI profiles, and flags unsup
   await user.click(screen.getByRole("button", { name: "Save agent runtime" }));
   await screen.findByText(/Saved\. Configured\./);
   const posts = fetcher.mock.calls.filter(c => c[1]?.method === "POST");
-  expect(posts[0][0]).toBe("/api/local-agents/household/runtime");
+  expect(posts[0][0]).toBe("/api/agents/household/runtime");
   expect(JSON.parse(String(posts[0][1]?.body))).toEqual({ profile_id: "luna" });
 
   await user.selectOptions(screen.getByLabelText("Model profile"), "claude");

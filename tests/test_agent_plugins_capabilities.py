@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+from contextlib import aclosing
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -14,10 +15,9 @@ from aiohttp.test_utils import TestClient, TestServer
 
 from tests.auth_helpers import owner_headers
 from vauxr.agents import registry as agent_registry
-from vauxr.agents import support as support_api
 from vauxr.config import reset_config
 from vauxr.devices import registry as device_registry
-from vauxr.plugins.host import PluginHost, _ManifestValidationError, validate_manifest
+from vauxr.plugins.host import PluginHost, _ManifestValidationError, get_default_host, validate_manifest
 from vauxr.plugins.sdk import (
     Agent,
     AgentCapabilities,
@@ -32,6 +32,32 @@ from vauxr.plugins.sdk import (
 )
 from vauxr.web import webhooks
 from vauxr.web.server import make_http_app
+
+
+async def _answer_support(device_id: str, text: str) -> str:
+    agent_registry.ensure_support()
+    host = get_default_host()
+    resolved = host.resolve_agent_plugin("vauxr-support")
+    assert resolved is not None
+    _cap_kind, plugin_id, adapter = resolved
+    turn_ctx = TurnContext(
+        agent_id="vauxr-support",
+        device_id=device_id,
+        session_key=f"vauxr:{device_id}",
+        text=text,
+        origin="chat",
+        capabilities=host.create_turn_capabilities(
+            plugin_id,
+            agent_id="vauxr-support",
+            device_id=device_id,
+        ),
+    )
+    parts: list[str] = []
+    async with aclosing(adapter.answer(turn_ctx)) as deltas:  # type: ignore[union-attr]
+        async for delta in deltas:
+            if delta.text:
+                parts.append(delta.text)
+    return "".join(parts)
 
 
 @dataclass(frozen=True)
@@ -480,14 +506,14 @@ async def test_vauxr_support_exposes_ui_navigate_tool_only_when_advertised(tmp_p
         ).status == 200
 
         # Browser with ui.navigate declared -> tool exposed and executed over WS
-        reply = await support_api.answer("browser-1", "Open webhooks")
+        reply = await _answer_support("browser-1", "Open webhooks")
         assert reply == "Opened Webhooks."
         assert "ui_navigate" in {t["function"]["name"] for t in calls[0]["tools"]}
         assert ws.sent and ws.sent[0]["params"] == {"view": "webhooks"}
 
         # Headless speaker -> ui_navigate tool NOT exposed at all
         calls.clear()
-        reply_headless = await support_api.answer("headless-1", "Open webhooks")
+        reply_headless = await _answer_support("headless-1", "Open webhooks")
         assert reply_headless == "Opened Webhooks."
         assert "tools" not in calls[0]
 
@@ -664,7 +690,7 @@ async def test_vauxr_support_openai_protocol_roundtrip(tmp_path: Path):
                 json={"values": {"model_profile": "or-profile"}},
             )
         ).status == 200
-        assert await support_api.answer("browser-or", "Hello") == "OpenRouter reply"
+        assert await _answer_support("browser-or", "Hello") == "OpenRouter reply"
         assert calls[-1][0] == "/api/v1/chat/completions"
         assert calls[-1][1] == "Bearer or-live-key"
         assert calls[-1][2]["model"] == "openai/gpt-4o-mini"
@@ -689,7 +715,7 @@ async def test_vauxr_support_openai_protocol_roundtrip(tmp_path: Path):
                 json={"values": {"model_profile": "custom-profile"}},
             )
         ).status == 200
-        assert await support_api.answer("browser-custom", "Hello") == "Custom OpenAI reply"
+        assert await _answer_support("browser-custom", "Hello") == "Custom OpenAI reply"
         assert calls[-1][0] == "/custom/v1/chat/completions"
         assert calls[-1][1] is None
         assert calls[-1][2]["model"] == "local-llm"
@@ -813,7 +839,7 @@ async def test_vauxr_support_openai_gpt6_luna_tools_and_settings_sync(tmp_path: 
         assert r_plug.status == 200
         assert (await r_plug.json())["values"]["model_profile"] == "gpt-6-luna"
 
-        reply = await support_api.answer("browser-luna", "Open settings")
+        reply = await _answer_support("browser-luna", "Open settings")
         assert reply == "Opened Settings with GPT-6 Luna."
         assert len(calls) == 2
         assert calls[0]["model"] == "gpt-6-luna"

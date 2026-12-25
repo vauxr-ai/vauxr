@@ -179,9 +179,9 @@ contracts instead of duplicating their schemas.
 | POST | `/api/plugins/{plugin_id}/test` | Bounded readiness/health check for an enabled plugin (never returns secrets) |
 | PUT | `/api/plugins/{plugin_id}/capabilities` | Update owner-approved plugin capability grants |
 | GET, PUT | `/api/plugins/{plugin_id}/settings`, `/api/plugins/{plugin_id}/instances/{instance_id}/settings` | [Plugin settings](../src/vauxr/plugins/settings.py) |
-| GET, POST | `/api/support` | [Support installation/configuration](../src/vauxr/agents/support.py) |
-| GET, POST | `/api/local-agents`, `/api/local-agents/{agent_id}/runtime` | [Local agent configuration/runtime](../src/vauxr/agents/local.py) |
-| DELETE | `/api/local-agents/{agent_id}` | Same local-agent handler |
+| GET | `/api/agents/definitions` | [Agent plugin definitions](../src/vauxr/agents/local.py) |
+| POST | `/api/agents` | [Create agent from plugin definition](../src/vauxr/agents/local.py) |
+| GET, POST | `/api/agents/{agent_id}/runtime` | [Agent runtime configuration](../src/vauxr/agents/local.py) |
 
 The optional realtime application registers POST at the configured offer path
 (default `/device/webrtc/offer`); [realtime/app.py](../src/vauxr/realtime/app.py) authenticates

@@ -363,7 +363,7 @@ export default function AgentsPanel({
             }}>{tab === "configuration" ? "Configuration" : "Diagnostics"}</button>)}
         </div>
         <section className="runtime-panel" role="tabpanel" id={`${runtimeTabsId}-configuration-panel`} aria-labelledby={`${runtimeTabsId}-configuration`} hidden={runtimeTab !== "configuration"}>
-        {diagnostics.type === "support" ? <SupportSettings /> : !["openclaw", "openclaw-direct"].includes(diagnostics.type) ? <SupportSettings agentId={diagnostics.id} /> : null}
+        {!["openclaw", "openclaw-direct"].includes(diagnostics.type) ? <SupportSettings agentId={diagnostics.id} /> : null}
           {["openclaw", "openclaw-direct"].includes(diagnostics.type) && <p>Runtime configuration is managed by this agent’s integration. See Diagnostics for its configuration source and connection guidance.</p>}
         </section>
         <section className="runtime-panel" role="tabpanel" id={`${runtimeTabsId}-diagnostics-panel`} aria-labelledby={`${runtimeTabsId}-diagnostics`} hidden={runtimeTab !== "diagnostics"}>

@@ -15,8 +15,8 @@ const statusText = (status: string) => status === "unsupported"
   : status === "setup_needed" ? "Setup needed. Configure an available model runtime."
   : "Configured. Inference readiness has not been tested.";
 
-export default function SupportSettings({agentId}:{agentId?:string}) {
-  const endpointPath = agentId ? `/api/local-agents/${encodeURIComponent(agentId)}/runtime` : "/api/support";
+export default function SupportSettings({agentId}:{agentId:string}) {
+  const endpointPath = `/api/agents/${encodeURIComponent(agentId)}/runtime`;
   const [provider, setProvider] = useState("");
   const [profileId, setProfileId] = useState("");
   const [profiles, setProfiles] = useState<Profile[]>([]);

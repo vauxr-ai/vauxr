@@ -520,30 +520,6 @@
     },
     {
       "method": "GET",
-      "path": "/api/support",
-      "classification": "http",
-      "reference": "api-http-settings.md",
-      "source": "src/vauxr/agents/support.py",
-      "line": 128,
-      "handler": "boundary(handle)",
-      "source_url": "https://github.com/vauxr-ai/vauxr/blob/6d57a87c2ae8e0d442822482c58a041e1dbd1634/src/vauxr/agents/support.py#L128",
-      "implicit_head": true,
-      "conditional": null
-    },
-    {
-      "method": "POST",
-      "path": "/api/support",
-      "classification": "http",
-      "reference": "api-http-settings.md",
-      "source": "src/vauxr/agents/support.py",
-      "line": 129,
-      "handler": "boundary(handle)",
-      "source_url": "https://github.com/vauxr-ai/vauxr/blob/6d57a87c2ae8e0d442822482c58a041e1dbd1634/src/vauxr/agents/support.py#L129",
-      "implicit_head": false,
-      "conditional": null
-    },
-    {
-      "method": "GET",
       "path": "/api/webhooks",
       "classification": "http",
       "reference": "api-http-control.md",

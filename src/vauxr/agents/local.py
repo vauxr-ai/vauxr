@@ -3,23 +3,27 @@
 from __future__ import annotations
 
 import asyncio
+import ipaddress
 import json
 import re
 import secrets
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Collection
 from dataclasses import asdict
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 from aiohttp import web
 
 from vauxr.agents import registry
-from vauxr.agents.support import EMPTY, runtime_view, settings as support_settings, validate
+from vauxr.auth.service import authenticate
 from vauxr.config import get_config
 from vauxr.config_files import read_json, unique_object, update_json
-from vauxr.plugins.host import get_default_host
+from vauxr.plugins.host import PluginHost, get_default_host
 from vauxr.web.owner import session_principal
+
+EMPTY: dict[str, str] = {"provider": "", "endpoint": "", "model": ""}
 
 
 def _safe_name(value: object) -> bool:
@@ -28,6 +32,67 @@ def _safe_name(value: object) -> bool:
         and 1 <= len(value.strip()) <= 120
         and not re.search(r"[\x00-\x1f\x7f-\x9f\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff]", value)
     )
+
+
+def validate_runtime(body: object) -> dict[str, str]:
+    """Validate a saved model profile reference or direct local Ollama runtime config."""
+    if isinstance(body, dict) and set(body) == {"profile_id"}:
+        from vauxr.settings.providers import ID, ProviderStore
+
+        identity = body["profile_id"]
+        if not isinstance(identity, str) or not ID.fullmatch(identity):
+            raise ValueError("Invalid profile reference")
+        if not any(p["id"] == identity for p in ProviderStore().read()["profiles"]):
+            raise ValueError("Provider profile unavailable")
+        return {"profile_id": identity}
+    if (
+        not isinstance(body, dict)
+        or set(body) != set(EMPTY)
+        or any(not isinstance(v, str) for v in body.values())
+    ):
+        raise ValueError("invalid local runtime settings")
+    if body == EMPTY:
+        return dict(EMPTY)
+    if body["provider"] != "ollama" or not 1 <= len(body["model"].strip()) <= 120:
+        raise ValueError("Choose a local runtime and model")
+    endpoint = urlsplit(body["endpoint"])
+    try:
+        address = ipaddress.ip_address(endpoint.hostname or "")
+        loopback = address.is_loopback or address.is_private
+    except ValueError:
+        loopback = bool(endpoint.hostname and endpoint.hostname.endswith((".local", ".lan")))
+    if (
+        endpoint.scheme != "http"
+        or not loopback
+        or endpoint.username
+        or endpoint.password
+        or endpoint.path not in ("", "/")
+        or endpoint.query
+        or endpoint.fragment
+        or not endpoint.port
+        or "cloud" in body["model"].lower()
+        or any(ord(c) < 32 for c in body["model"])
+    ):
+        raise ValueError("Use an explicit local HTTP host and port and a local model")
+    return {"provider": "ollama", "endpoint": body["endpoint"].rstrip("/"), "model": body["model"].strip()}
+
+
+def runtime_view(
+    config: dict[str, str],
+    *,
+    compatible_providers: Collection[str] = ("ollama", "openai"),
+) -> dict[str, str]:
+    """Public runtime configuration; resolved credentials never cross this boundary."""
+    if "profile_id" not in config:
+        return {**config, "status": "configured" if config != EMPTY else "setup_needed"}
+    from vauxr.settings.providers import provider_matches_compatible, resolve_profile
+
+    try:
+        resolved = resolve_profile(config["profile_id"])
+    except ValueError:
+        return {**config, "status": "setup_needed"}
+    supported = provider_matches_compatible(resolved["provider"], compatible_providers)
+    return {**config, "status": "configured" if supported else "unsupported"}
 
 
 def _agent_definitions() -> list[dict[str, Any]]:
@@ -47,16 +112,49 @@ def _agent_definitions() -> list[dict[str, Any]]:
     return rows
 
 
-def _local_runtime_settings(agent_id: str) -> dict[str, str]:
-    if agent_id == "vauxr-support":
-        return support_settings()
+def _plugin_has_model_profile_setting(host: PluginHost, plugin_id: str) -> bool:
+    record = host.plugins.get(plugin_id)
+    if record is None or record.manifest is None:
+        return False
+    return any(f.key == "model_profile" and f.type == "model_profile" for f in record.manifest.settings_fields)
+
+
+def _read_local_runtime_settings(host: PluginHost, plugin_id: str, agent_id: str) -> dict[str, str]:
     path = Path(get_config().data_dir) / "local-agent-models.json"
-    if not path.exists():
-        return dict(EMPTY)
-    raw = read_json(path)
-    if not isinstance(raw, dict) or agent_id not in raw:
-        return dict(EMPTY)
-    return validate(raw[agent_id])
+    if path.exists():
+        raw = read_json(path)
+        if isinstance(raw, dict) and agent_id in raw:
+            return validate_runtime(raw[agent_id])
+    if agent_id == plugin_id and _plugin_has_model_profile_setting(host, plugin_id):
+        try:
+            view = host.plugin_settings_view(plugin_id)
+            profile_id = str(view.get("values", {}).get("model_profile", "")).strip()
+            if profile_id:
+                return {"profile_id": profile_id}
+        except (KeyError, ValueError, OSError):
+            pass
+    return dict(EMPTY)
+
+
+def _save_local_runtime_settings(
+    host: PluginHost,
+    plugin_id: str,
+    agent_id: str,
+    config: dict[str, str],
+) -> None:
+    path = Path(get_config().data_dir) / "local-agent-models.json"
+    if agent_id == plugin_id and _plugin_has_model_profile_setting(host, plugin_id):
+        if "profile_id" in config:
+            host.save_plugin_settings(plugin_id, {"values": {"model_profile": config["profile_id"]}})
+            if path.exists():
+                update_json(path, lambda current: {k: v for k, v in current.items() if k != agent_id})
+            return
+        host.save_plugin_settings(plugin_id, {"values": {"model_profile": ""}})
+        if config == EMPTY:
+            if path.exists():
+                update_json(path, lambda current: {k: v for k, v in current.items() if k != agent_id})
+            return
+    update_json(path, lambda current: {**current, agent_id: config})
 
 
 def attach_local_agents(
@@ -68,6 +166,9 @@ def attach_local_agents(
 ) -> None:
     async def handle(request: web.Request) -> web.Response:
         if session_principal(request) is None:
+            header = request.headers.get("Authorization", "")
+            if authenticate(header[7:] if header.startswith("Bearer ") else None) is not None:
+                return web.json_response({"error": "forbidden"}, status=403)
             return web.json_response({"error": "unauthorized"}, status=401)
         try:
             if request.query_string:
@@ -107,10 +208,10 @@ def attach_local_agents(
                     False,
                     datetime.now(UTC).isoformat(),
                 )
-                if selected["id"] == "vauxr-support":
-                    from vauxr.agents import avatars
-
-                    avatars.install_support(agent.id)
+                adapter = get_default_host().agent_registry.get(selected["id"])
+                on_registered = getattr(adapter, "on_agent_registered", None)
+                if callable(on_registered):
+                    on_registered(agent.id)
                 registry.register(agent)
                 return web.json_response(asdict(agent), status=201, headers={"Cache-Control": "no-store"})
             agent = registry.get_by_id(agent_id)
@@ -118,20 +219,18 @@ def attach_local_agents(
             resolved = host.resolve_agent_plugin(agent.type) if agent is not None else None
             if agent is None or resolved is None or resolved[0] != "agent":
                 return web.json_response({"error": "Registered agent plugin not found"}, status=404)
-            path = Path(get_config().data_dir) / "local-agent-models.json"
+            _cap_kind, plugin_id, adapter = resolved
             if request.method == "DELETE":
                 from vauxr.agents.removal import remove_agent
 
                 return await remove_agent(request, agent_id)
             if request.method == "POST":
-                config = validate(body)
-                if agent_id == "vauxr-support":
-                    update_json(Path(get_config().data_dir) / "support.json", lambda _: config)
-                else:
-                    update_json(path, lambda current: {**current, agent_id: config})
-            config = _local_runtime_settings(agent_id)
+                config = validate_runtime(body)
+                _save_local_runtime_settings(host, plugin_id, agent_id, config)
+            config = _read_local_runtime_settings(host, plugin_id, agent_id)
+            compatible = getattr(getattr(adapter, "capabilities", None), "compatible_model_providers", ())
             return web.json_response(
-                runtime_view(config),
+                runtime_view(config, compatible_providers=compatible),
                 headers={"Cache-Control": "no-store"},
             )
         except (ValueError, TypeError, KeyError, TimeoutError):
@@ -144,8 +243,7 @@ def attach_local_agents(
         except OSError:
             return web.json_response({"error": "Save unavailable; reload before retrying"}, status=503)
 
-    app.router.add_get("/api/local-agents", boundary(handle))
-    app.router.add_post("/api/local-agents", boundary(handle))
-    app.router.add_get("/api/local-agents/{agent_id}/runtime", boundary(handle))
-    app.router.add_post("/api/local-agents/{agent_id}/runtime", boundary(handle))
-    app.router.add_delete("/api/local-agents/{agent_id}", boundary(handle))
+    app.router.add_get("/api/agents/definitions", boundary(handle))
+    app.router.add_post("/api/agents", boundary(handle))
+    app.router.add_get("/api/agents/{agent_id}/runtime", boundary(handle))
+    app.router.add_post("/api/agents/{agent_id}/runtime", boundary(handle))

@@ -189,12 +189,10 @@ Owner, no queries. POST JSON max 4096 bytes/10 seconds, exact fields.
 
 | Method/path | Request | Success |
 | --- | --- | --- |
-| GET /api/local-agents | None | `{definitions:[...]}` registered definition catalog |
-| POST /api/local-agents | `{definition_id:string,name:string}` | 201 registered Agent object |
-| GET /api/local-agents/{agent_id}/runtime | None | RuntimeView |
-| POST /api/local-agents/{agent_id}/runtime | Runtime body below | RuntimeView |
-| GET /api/support | None | RuntimeView for built-in Support |
-| POST /api/support | Runtime body below | RuntimeView for built-in Support |
+| GET /api/agents/definitions | None | `{definitions:[...]}` registered definition catalog |
+| POST /api/agents | `{definition_id:string,name:string}` | 201 registered Agent object |
+| GET /api/agents/{agent_id}/runtime | None | RuntimeView |
+| POST /api/agents/{agent_id}/runtime | Runtime body below | RuntimeView |
 
 Definition objects contain `id,name,framework,implementation,supported_modes`;
 strings except `supported_modes:string[]` (currently `["pipeline"]`).

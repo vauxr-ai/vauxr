@@ -528,7 +528,7 @@ it("stages an agent model profile with voice settings, reports partial save and 
       {id: "openai-luna", name: "OpenAI Luna", provider: "openai", model: "gpt-6-luna"},
       {id: "unsupported", name: "Anthropic", provider: "anthropic", model: "claude"},
     ]})};
-    if (path === "/api/support") return {ok: true, json: async () => ({provider: "ollama", model: "direct-model"})};
+    if (path === "/api/agents/agent/runtime") return {ok: true, json: async () => ({provider: "ollama", model: "direct-model"})};
     if (init?.method === "PATCH" && rejectSpeech) return {ok: false, status: 409, json: async () => ({error: "Device override conflict"})};
     return {ok: true, json: async () => ({...view, policy: previewPolicy})};
   });
@@ -549,7 +549,7 @@ it("stages an agent model profile with voice settings, reports partial save and 
   fireEvent.click(screen.getByRole("button", {name: "Save pipeline configuration"}));
   await screen.findByText(/agent model profile was saved, but voice settings were not/);
   const writes = fetcher.mock.calls.filter(([, init]) => ["PATCH", "POST"].includes(init?.method));
-  expect(writes.map(([path]) => path)).toEqual(["/api/support", "/api/agents/agent/speech"]);
+  expect(writes.map(([path]) => path)).toEqual(["/api/agents/agent/runtime", "/api/agents/agent/speech"]);
   expect(JSON.parse(writes[0][1].body)).toEqual({profile_id: "openai-luna"});
   expect(JSON.parse(writes[1][1].body)).toEqual({voices: {piper: "sam"}, enabled_modes: ["standard"], default_mode: "standard"});
   rejectSpeech = false;
