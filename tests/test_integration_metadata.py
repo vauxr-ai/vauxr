@@ -22,7 +22,9 @@ def test_registry_projection_contains_only_provenance(kind, integration, source,
     agent.peer_metadata = {"unexpected": "private-value"}
     metadata = public_metadata(agent)
     assert metadata == {
-        "framework": "openclaw", "configuration": source,
+        "framework": "openclaw",
+        "framework_label": "OpenClaw",
+        "configuration": source,
     }
     assert "private" not in json.dumps(metadata)
 
@@ -33,5 +35,9 @@ async def test_owner_inventory_exposes_only_descriptive_metadata(client):
     assert response.status == 200
     row = (await response.json())[0]
     assert row["name"] == "Original" and row["active"] is True
-    assert row["integration_metadata"] == {"framework": "openclaw", "configuration": "registered"}
+    assert row["integration_metadata"] == {
+        "framework": "openclaw",
+        "framework_label": "OpenClaw",
+        "configuration": "registered",
+    }
     assert "secret" not in json.dumps(row)
