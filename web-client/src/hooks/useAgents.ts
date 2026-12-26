@@ -11,6 +11,8 @@ export interface ApiAgent {
   id: string;
   name: string;
   type: string;
+  type_label?: string;
+  removable?: boolean;
   active: boolean;
   createdAt: string;
   builtin?: boolean;

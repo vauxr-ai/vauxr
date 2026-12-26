@@ -362,7 +362,7 @@ async def device_command(request: web.Request) -> web.Response:
 @_require_auth
 async def list_agents(_request: web.Request) -> web.Response:
     from vauxr.agents.avatars import metadata
-    from vauxr.agents.integration_metadata import public_metadata
+    from vauxr.agents.integration_metadata import public_metadata, type_label
     from vauxr.speech.store import get_store as voice_store
 
     agents = [
@@ -373,6 +373,8 @@ async def list_agents(_request: web.Request) -> web.Response:
             "chat_only": voice_store().chat_only_agent(c.id),
             "integration_metadata": public_metadata(c),
             "type": c.type,
+            "type_label": type_label(c),
+            "removable": agent_registry.is_agent_removable(c),
             "active": c.active,
             "createdAt": c.createdAt,
             **metadata(c.id),

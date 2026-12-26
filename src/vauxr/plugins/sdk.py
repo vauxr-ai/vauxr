@@ -100,6 +100,7 @@ class CapabilityRequest:
     id: CapabilityId
     reason: str
     scope_kind: CapabilityScopeKind
+    bundled_default_grant: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)

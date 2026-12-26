@@ -9,6 +9,7 @@ from vauxr.agents import registry
 from vauxr.agents.avatars import remove as remove_avatar
 from vauxr.config import get_config
 from vauxr.config_files import update_json
+from vauxr.plugins.host import get_default_host
 from vauxr.provisioning.enrollment import EnrollmentError
 from vauxr.provisioning.lifecycle_http import LIFECYCLE, disconnect_stale
 from vauxr.speech.store import VoiceConflict, get_store
@@ -27,11 +28,13 @@ async def remove_agent(request: web.Request, agent_id: str) -> web.Response:
         return web.json_response({"error": "Agent not found"}, status=404)
     if agent.active:
         return web.json_response({"error": "Set another agent as default before deleting this agent"}, status=409)
-    if agent.builtin and agent.id != "vauxr-support":
+    if not registry.is_agent_removable(agent):
         return web.json_response({"error": "Bundled agent cannot be deleted"}, status=409)
     try:
-        if agent.id == "vauxr-support":
-            update_json(Path(get_config().data_dir) / "support-installation.json", lambda _: {"removed": True})
+        owner = get_default_host().agent_type_owner(agent.type)
+        on_removed = getattr(owner, "on_agent_removed", None)
+        if callable(on_removed):
+            on_removed(agent.id)
         get_store().detach_agent(agent_id)
         if agent.integration:
             request.app[LIFECYCLE].execute("revoke", {

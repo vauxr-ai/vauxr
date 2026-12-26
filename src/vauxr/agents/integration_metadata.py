@@ -29,3 +29,18 @@ def public_metadata(agent: Agent) -> IntegrationMetadata:
             else "registered"
         ),
     }
+
+
+def type_label(agent: Agent) -> str:
+    """Return a human-readable display label for the agent's plugin or type."""
+    host = get_default_host()
+    owner = host.agent_type_owner(agent.type)
+    label_fn = getattr(owner, "type_label", None)
+    if callable(label_fn):
+        label = label_fn(agent)
+        if isinstance(label, str) and label.strip():
+            return label.strip()
+    record = host.plugins.get(agent.type)
+    if record is not None and record.manifest is not None and record.manifest.name:
+        return f"Built-in · {record.manifest.name}" if agent.builtin else record.manifest.name
+    return "Built-in · agent plugin" if agent.builtin else "Agent plugin"

@@ -215,44 +215,33 @@ def load() -> None:
 
 
 def ensure_support() -> None:
-    """Install the built-in route at service startup without changing existing selection."""
+    """Install plugin-provided default built-in routes at startup without changing existing selection."""
     _ensure_loaded()
     host = get_default_host()
-    support_spec: dict[str, Any] | None = None
     for adapter in host.agent_and_connector_adapters():
-        support_fn = getattr(adapter, "default_support_agent", None)
-        if callable(support_fn):
-            candidate = support_fn()
-            if isinstance(candidate, dict):
-                support_spec = candidate
-                break
-    if support_spec is None:
-        support_spec = {
-            "id": "vauxr-support",
-            "name": "Vauxr Support",
-            "type": "vauxr-support",
-            "createdAt": datetime.fromtimestamp(0, tz=UTC).isoformat(),
-            "builtin": True,
-        }
-    support_id = str(support_spec["id"])
-    if get_by_id(support_id) is not None:
-        from vauxr.agents.avatars import install_support
+        provider_fn = getattr(adapter, "default_builtin_agents", None)
+        if not callable(provider_fn):
+            continue
+        specs = provider_fn()
+        if not isinstance(specs, (list, tuple)):
+            continue
+        on_registered = getattr(adapter, "on_agent_registered", None)
+        for spec in specs:
+            if not isinstance(spec, dict):
+                continue
+            builtin_agent = _agent_from_descriptor(spec, active=False)
+            if get_by_id(builtin_agent.id) is not None:
+                if callable(on_registered):
+                    on_registered(builtin_agent.id)
+                continue
 
-        install_support(support_id)
-        return
-    installation = Path(get_config().data_dir) / "support-installation.json"
-    if installation.exists() and read_json(installation).get("removed"):
-        return
-    support = _agent_from_descriptor(support_spec, active=False)
+            def change(data: dict, added: Agent = builtin_agent) -> dict:
+                agents, active = _decode(data, _path())
+                return _encode([*agents, added], active or (added.id if not agents else ""))
 
-    def change(data: dict) -> dict:
-        agents, active = _decode(data, _path())
-        return _encode([*agents, support], active or (support.id if not agents else ""))
-
-    from vauxr.agents.avatars import install_support
-
-    install_support(support.id)
-    _commit(change)
+            if callable(on_registered):
+                on_registered(builtin_agent.id)
+            _commit(change)
 
 
 def validate_authority() -> None:
@@ -390,10 +379,19 @@ def rename(agent_id: str, name: str) -> bool:
     return renamed
 
 
+def is_agent_removable(agent: Agent) -> bool:
+    """Return whether an agent may be removed, delegating to its owning plugin when available."""
+    owner = get_default_host().agent_type_owner(agent.type)
+    can_remove_fn = getattr(owner, "can_remove_agent", None)
+    if callable(can_remove_fn):
+        return bool(can_remove_fn(agent))
+    return not bool(agent.builtin)
+
+
 def remove(agent_id: str) -> bool:
-    """Remove routing metadata, preserving protected builtins other than Support."""
+    """Remove routing metadata when the agent is removable."""
     agent = get_by_id(agent_id)
-    if agent is None or (agent.builtin and agent.id != "vauxr-support"):
+    if agent is None or not is_agent_removable(agent):
         return False
 
     def change(data: dict) -> dict:

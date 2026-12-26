@@ -23,7 +23,7 @@ from langsmith import tracing_context
 from pydantic import BaseModel, Field
 
 from vauxr.config import get_config
-from vauxr.config_files import read_json
+from vauxr.config_files import read_json, update_json
 from vauxr.plugins.sdk import (
     AgentCapabilities,
     AgentDelta,
@@ -71,6 +71,7 @@ MANIFEST = PluginManifest(
             id="client.actions",
             reason="Open requested views in your connected Vauxr web portal.",
             scope_kind="client_action_allowlist",
+            bundled_default_grant=("ui.navigate",),
         ),
         CapabilityRequest(
             id="webhooks.invoke",
@@ -200,14 +201,33 @@ class VauxrSupportAgent:
 
     # --- Registry & metadata hooks ---
 
-    def default_support_agent(self) -> dict[str, Any]:
-        return {
-            "id": "vauxr-support",
-            "name": "Vauxr Support",
-            "type": "vauxr-support",
-            "createdAt": datetime.fromtimestamp(0, tz=UTC).isoformat(),
-            "builtin": True,
-        }
+    def default_builtin_agents(self) -> list[dict[str, Any]]:
+        installation = Path(get_config().data_dir) / "support-installation.json"
+        if installation.exists() and read_json(installation).get("removed"):
+            return []
+        return [
+            {
+                "id": "vauxr-support",
+                "name": "Vauxr Support",
+                "type": "vauxr-support",
+                "createdAt": datetime.fromtimestamp(0, tz=UTC).isoformat(),
+                "builtin": True,
+            }
+        ]
+
+    def can_remove_agent(self, agent: Any) -> bool:
+        del agent
+        return True
+
+    def on_agent_removed(self, agent_id: str) -> None:
+        if agent_id == "vauxr-support":
+            update_json(
+                Path(get_config().data_dir) / "support-installation.json",
+                lambda _: {"removed": True},
+            )
+
+    def type_label(self, agent: Any) -> str:
+        return "Built-in · agent plugin" if getattr(agent, "builtin", False) else "Agent plugin"
 
     def validate_agent_row(self, row: Mapping[str, Any]) -> str | None:
         if row.get("integration"):

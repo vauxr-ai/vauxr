@@ -49,3 +49,43 @@ it("keeps the name draft after a failed save and only claims success after persi
     screen.getByRole("heading", { name: "New name" }),
   ).toBeInTheDocument();
 });
+
+it("renders server-provided type_label and removable flags generically", async () => {
+  mocks.listAgents.mockResolvedValue([
+    {
+      id: "active-primary",
+      name: "Primary",
+      active: true,
+      type: "custom-plugin",
+      type_label: "Custom Plugin Label",
+      removable: true,
+    },
+    {
+      id: "removable-builtin",
+      name: "Removable Builtin",
+      active: false,
+      builtin: true,
+      type: "custom-plugin",
+      type_label: "Built-in · Custom Plugin",
+      removable: true,
+    },
+    {
+      id: "locked-builtin",
+      name: "Locked Builtin",
+      active: false,
+      builtin: true,
+      type: "custom-plugin",
+      type_label: "Built-in · Locked",
+      removable: false,
+    },
+  ]);
+  render(<AgentsPanel />);
+  expect(await screen.findByText("Custom Plugin Label")).toBeInTheDocument();
+  expect(screen.getByText("Built-in · Custom Plugin")).toBeInTheDocument();
+  expect(screen.getByText("Built-in · Locked")).toBeInTheDocument();
+
+  const deleteButtons = screen.getAllByRole("button", { name: "Delete agent" });
+  expect(deleteButtons[0]).toBeDisabled(); // active
+  expect(deleteButtons[1]).toBeEnabled(); // builtin, removable=true
+  expect(deleteButtons[2]).toBeDisabled(); // builtin, removable=false
+});

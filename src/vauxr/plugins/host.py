@@ -86,13 +86,6 @@ _CAPABILITY_PROTOCOLS: dict[CapabilityKind, type[object]] = {
     "connector": ConnectorAdapter,
 }
 
-_BUNDLED_DEFAULT_CAPABILITY_GRANTS: dict[str, dict[CapabilityId, tuple[str, ...]]] = {
-    "vauxr-support": {
-        "client.actions": ("ui.navigate",),
-        "webhooks.invoke": (),
-    },
-}
-
 _consult_chain: contextvars.ContextVar[tuple[str, ...]] = contextvars.ContextVar(
     "vauxr_consult_chain", default=()
 )
@@ -293,6 +286,21 @@ def validate_manifest(
             raise _ManifestValidationError(
                 "invalid_manifest",
                 f"CapabilityRequest.scope_kind for {req.id!r} must be {expected_scope!r}",
+            )
+        if not isinstance(req.bundled_default_grant, tuple) or len(req.bundled_default_grant) > 32:
+            raise _ManifestValidationError(
+                "invalid_manifest",
+                f"CapabilityRequest.bundled_default_grant for {req.id!r} must be a tuple of at most 32 strings",
+            )
+        if any(
+            not isinstance(item, str)
+            or not 1 <= len(item) <= 128
+            or any(ord(c) < 32 or ord(c) == 127 for c in item)
+            for item in req.bundled_default_grant
+        ):
+            raise _ManifestValidationError(
+                "invalid_manifest",
+                f"CapabilityRequest.bundled_default_grant for {req.id!r} contains an invalid entry",
             )
         seen_cap_ids.add(req.id)
 
@@ -719,16 +727,14 @@ class PluginHost:
     def _default_capability_grants(self, record: PluginRecord) -> dict[CapabilityId, tuple[str, ...]]:
         if record.manifest is None:
             return {}
-        requested = {req.id for req in record.manifest.requested_capabilities}
-        defaults: dict[CapabilityId, tuple[str, ...]] = {}
-        bundled_defaults = (
-            _BUNDLED_DEFAULT_CAPABILITY_GRANTS.get(record.id, {})
-            if record.origin == "bundled"
-            else {}
-        )
-        for cap_id in requested:
-            defaults[cap_id] = bundled_defaults.get(cap_id, ())
-        return defaults
+        return {
+            req.id: (
+                tuple(req.bundled_default_grant)
+                if record.origin == "bundled" and req.bundled_default_grant
+                else ()
+            )
+            for req in record.manifest.requested_capabilities
+        }
 
     def get_capability_grants(self, plugin_id: str) -> dict[CapabilityId, tuple[str, ...]]:
         """Return live per-capability allowlists for a plugin (re-read from plugins.json)."""
@@ -1528,8 +1534,14 @@ class PluginHost:
                     for b in self._connector_bindings.values()
                     if b.connector_id == plugin_id and b.paired_valid
                 ]
-                if not integration_ids and plugin_id == "openclaw":
-                    integration_ids = ["openclaw-direct"]
+                if not integration_ids:
+                    default_ids_fn = getattr(adapter, "default_integration_ids", None)
+                    if callable(default_ids_fn):
+                        raw_ids = default_ids_fn()
+                        if isinstance(raw_ids, (list, tuple)):
+                            integration_ids = [
+                                iid for iid in raw_ids if isinstance(iid, str) and iid
+                            ]
                 if not integration_ids:
                     return ReadinessStatus(
                         state="unconfigured",

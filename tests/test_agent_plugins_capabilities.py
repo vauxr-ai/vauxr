@@ -851,3 +851,151 @@ async def test_vauxr_support_openai_gpt6_luna_tools_and_settings_sync(tmp_path: 
         assert set(assistant_echo.keys()) == {"role", "content", "tool_calls"}
         assert calls[1]["messages"][-1]["role"] == "tool"
         assert calls[1]["messages"][-1]["tool_call_id"] == "call_luna_1"
+
+
+def test_bundled_default_grant_validation_and_third_party_deny_by_default(tmp_path: Path):
+    from vauxr.plugins.host import PluginHost, validate_manifest
+    from vauxr.plugins.sdk import CapabilityRequest, PluginDescriptor, PluginManifest
+
+    bad_manifest = PluginManifest(
+        id="bad-grant",
+        name="Bad Grant",
+        version="1.0.0",
+        capabilities=frozenset({"agent"}),
+        min_vauxr_version="0.1.0",
+        requested_capabilities=(
+            CapabilityRequest(
+                id="client.actions",
+                reason="Test invalid default grant",
+                scope_kind="client_action_allowlist",
+                bundled_default_grant=("bad\x00entry",),
+            ),
+        ),
+    )
+    with pytest.raises(Exception, match="bundled_default_grant"):
+        validate_manifest(bad_manifest)
+
+    third_party_manifest = PluginManifest(
+        id="ext-agent",
+        name="External Agent",
+        version="1.0.0",
+        capabilities=frozenset({"agent"}),
+        min_vauxr_version="0.1.0",
+        requested_capabilities=(
+            CapabilityRequest(
+                id="client.actions",
+                reason="Request navigation",
+                scope_kind="client_action_allowlist",
+                bundled_default_grant=("ui.navigate",),
+            ),
+        ),
+    )
+
+    class _DummyEp:
+        name = "ext-agent"
+        value = "ext_agent.plugin:plugin"
+
+        def load(self):
+            return lambda: PluginDescriptor(manifest=third_party_manifest, factory=lambda cfg, host: object())
+
+    host = PluginHost(data_dir=tmp_path, entry_points_loader=lambda: (_DummyEp(),))
+    records = host.discover()
+    assert records["ext-agent"].origin == "third_party"
+    assert host.get_capability_grants("ext-agent") == {"client.actions": ()}
+
+
+async def test_connector_default_integration_ids_hook_used_generically(tmp_path: Path):
+    from vauxr.plugins.host import PluginHost
+    from vauxr.plugins.sdk import ConnectorSetupInfo, ConnectorStatus, PluginDescriptor, PluginManifest
+
+    seen_ids: list[str] = []
+
+    class _CustomConnector:
+        sync_start_ready = True
+        connector_id = "custom-conn"
+        display_name = "Custom Connector"
+        auth_mode = "paired_ws"
+        supports_live_consult = False
+
+        async def start(self, host):
+            pass
+
+        async def stop(self):
+            pass
+
+        def connect_metadata(self, origin: str) -> ConnectorSetupInfo:
+            return ConnectorSetupInfo(connector_id="custom-conn", display_name="Custom Connector", origin=origin)
+
+        async def on_paired(self, integration, host):
+            pass
+
+        async def on_connected(self, integration_id: str, peer):
+            pass
+
+        async def on_disconnected(self, integration_id: str):
+            pass
+
+        async def on_revoked(self, integration_id: str):
+            pass
+
+        async def answer(self, integration_id: str, turn):
+            if False:
+                yield
+
+        async def push_announcement(self, integration_id: str, announcement):
+            return None
+
+        async def open_live(self, integration_id: str, **kwargs):
+            return None
+
+        async def record_live_transcript(self, integration_id: str, **kwargs):
+            return None
+
+        async def release_live(self, integration_id: str, **kwargs):
+            return None
+
+        async def health(self, integration_id: str) -> ConnectorStatus:
+            seen_ids.append(integration_id)
+            return ConnectorStatus(state="connected", detail=f"ok:{integration_id}")
+
+        def default_integration_ids(self) -> tuple[str, ...]:
+            return ("custom-direct",)
+
+    manifest = PluginManifest(
+        id="custom-conn",
+        name="Custom Connector",
+        version="1.0.0",
+        capabilities=frozenset({"connector"}),
+        min_vauxr_version="0.1.0",
+    )
+
+    class _Ep:
+        name = "custom-conn"
+        value = "vauxr.plugins.connectors.custom:plugin"
+
+        def load(self):
+            return lambda: PluginDescriptor(manifest=manifest, factory=lambda cfg, host: _CustomConnector())
+
+    host = PluginHost(data_dir=tmp_path, entry_points_loader=lambda: (_Ep(),))
+    host.discover()
+    await host.start()
+    await host.enable_plugin("custom-conn")
+    status = await host.test_plugin("custom-conn")
+    assert status.state == "ready"
+    assert seen_ids == ["custom-direct"]
+
+
+async def test_list_agents_exposes_generic_type_label_and_removable():
+    agent_registry.ensure_support()
+    agent_registry.register(
+        agent_registry.Agent("protected-oc", "Protected OC", "openclaw", False, "2026-11-08", True)
+    )
+    async with TestClient(TestServer(make_http_app())) as client:
+        headers = owner_headers(client)
+        resp = await client.get("/api/agents", headers=headers)
+        assert resp.status == 200
+        rows = {row["id"]: row for row in await resp.json()}
+        assert rows["vauxr-support"]["type_label"] == "Built-in · agent plugin"
+        assert rows["vauxr-support"]["removable"] is True
+        assert rows["protected-oc"]["type_label"] == "OpenClaw connection"
+        assert rows["protected-oc"]["removable"] is False
