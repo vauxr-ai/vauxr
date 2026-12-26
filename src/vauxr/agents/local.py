@@ -80,7 +80,7 @@ def validate_runtime(body: object) -> dict[str, str]:
 def runtime_view(
     config: dict[str, str],
     *,
-    compatible_providers: Collection[str] = ("ollama", "openai"),
+    compatible_providers: Collection[str] = (),
 ) -> dict[str, str]:
     """Public runtime configuration; resolved credentials never cross this boundary."""
     if "profile_id" not in config:
