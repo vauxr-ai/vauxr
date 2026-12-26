@@ -201,4 +201,5 @@ WS_OPERATIONS = {
     "device.button": Operation.DEVICE_BUTTON,
     "device.status": Operation.DEVICE_CONTROL,
     "text.input": Operation.DEVICE_CONTROL,
+    "client.action.result": Operation.DEVICE_CONTROL,
 }

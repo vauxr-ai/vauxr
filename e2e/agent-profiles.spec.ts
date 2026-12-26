@@ -37,6 +37,7 @@ for (const width of [390, 1366]) test(`saved profile drives registered runtime a
     await page.getByRole("button", { name: "+ Add provider profile", exact: true }).click();
     await page.getByLabel("Profile ID", { exact: true }).fill("selected-local");
     await page.getByLabel("Display name", { exact: true }).fill("Selected local fixture");
+    await page.getByLabel("Provider", { exact: true }).selectOption("ollama");
     await page.getByLabel("Endpoint", { exact: true }).fill(`http://127.0.0.1:${port}`);
     await page.getByLabel("Model ID", { exact: true }).fill("profile-model");
     await page.getByRole("button", { name: "Save provider profile", exact: true }).click();
@@ -47,8 +48,8 @@ for (const width of [390, 1366]) test(`saved profile drives registered runtime a
     await expect(page.locator(".agent-list .pill").getByText("Default", { exact: true })).toHaveCount(1);
     await expect(page.getByRole("button", { name: "Default", exact: true })).toHaveCount(0);
     await page.getByRole("button", { name: "+ Add Agent", exact: true }).click();
-    await expect(page.getByRole("group",{name:"Agent type"}).getByRole("button")).toHaveCount(3);
-    await page.getByRole("button",{name:"Choose Household assistant",exact:true}).click();
+    await expect(page.getByRole("group",{name:"Agent type"}).getByRole("button")).toHaveCount(2);
+    await page.getByRole("button",{name:"Choose Vauxr Support",exact:true}).click();
     await page.getByLabel("Agent name", { exact: true }).fill("Profile household");
     await page.getByRole("button", { name: "Create agent", exact: true }).click();
     console.log(`Profile ${width}: created agent`);
@@ -86,7 +87,7 @@ for (const width of [390, 1366]) test(`saved profile drives registered runtime a
     await expect(assistant.getByLabel("Agent text response", { exact: true })).toContainText("Deterministic transport reply from profile-model");
     expect(calls.map(c => c.path)).toEqual(["/api/show", "/api/chat"]);
     expect(calls[1].body.model).toBe("profile-model");
-    expect(calls[1].body.tools.map((t: any) => t.function.name)).toContain("vauxr_household_action");
+    expect(calls[1].body.tools.map((t: any) => t.function.name)).toContain("ui_navigate");
     expect(await page.evaluate(() => [(window as any).micCalls, (window as any).playCalls])).toEqual([0, 0]);
     await page.screenshot({ path: `/tmp/vauxr-b2-integrated-response-${width}.png`, fullPage: true });
     await closeAgentDetail(page);

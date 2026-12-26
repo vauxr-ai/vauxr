@@ -51,8 +51,8 @@ class WyomingPluginAdapter:
 
     shipped_priority: int = 10
     supported_adapters: Mapping[str, frozenset[str]] = {
-        "stt": frozenset({"wyoming", "whisper", "parakeet-v3"}),
-        "tts": frozenset({"wyoming", "piper", "kokoro"}),
+        "stt": frozenset({"wyoming"}),
+        "tts": frozenset({"wyoming"}),
     }
 
     def __init__(self, config: PluginInstanceConfig, host: HostContext) -> None:
@@ -61,10 +61,10 @@ class WyomingPluginAdapter:
 
     def shipped_backends(self, cfg: Config) -> tuple[Backend, ...]:
         return (
-            Backend("whisper", "stt", "whisper", "legacy-whisper", cfg.stt.host, cfg.stt.port),
-            Backend("piper", "tts", "piper", cfg.tts.voice, cfg.tts.host, cfg.tts.port, (cfg.tts.voice,)),
-            Backend("parakeet-v3", "stt", "parakeet-v3", "parakeet-v3", "parakeet", 10300),
-            Backend("kokoro", "tts", "kokoro", "kokoro", "kokoro", 10200, ("af_heart",)),
+            Backend("whisper", "stt", "wyoming", "legacy-whisper", cfg.stt.host, cfg.stt.port),
+            Backend("piper", "tts", "wyoming", cfg.tts.voice, cfg.tts.host, cfg.tts.port, (cfg.tts.voice,)),
+            Backend("parakeet-v3", "stt", "wyoming", "parakeet-v3", "parakeet", 10300),
+            Backend("kokoro", "tts", "wyoming", "kokoro", "kokoro", 10200, ("af_heart",)),
         )
 
     def _default_stt_backend(self) -> Backend:
@@ -72,7 +72,7 @@ class WyomingPluginAdapter:
         host = str(self._config.settings.get("stt_host") or cfg.stt.host)
         port_raw = self._config.settings.get("stt_port")
         port = int(port_raw) if isinstance(port_raw, int) and 1 <= port_raw <= 65535 else cfg.stt.port
-        return Backend("whisper", "stt", "whisper", "legacy-whisper", host, port)
+        return Backend("whisper", "stt", "wyoming", "legacy-whisper", host, port)
 
     def _default_tts_backend(self, voice_id: str | None = None) -> Backend:
         cfg = get_config()
@@ -80,7 +80,7 @@ class WyomingPluginAdapter:
         port_raw = self._config.settings.get("tts_port")
         port = int(port_raw) if isinstance(port_raw, int) and 1 <= port_raw <= 65535 else cfg.tts.port
         voice = voice_id or cfg.tts.voice
-        return Backend("piper", "tts", "piper", voice, host, port, (voice,))
+        return Backend("piper", "tts", "wyoming", voice, host, port, (voice,))
 
     async def transcribe_backend(
         self,

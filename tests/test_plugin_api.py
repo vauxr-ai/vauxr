@@ -14,7 +14,7 @@ import vauxr.sdk as vauxr_sdk
 from vauxr.plugin_api import (
     CAPABILITY_KINDS,
     MAX_CONSULT_DEPTH,
-    AgentAdapter,
+    Agent,
     AgentCapabilities,
     AgentDelta,
     AnnounceResult,
@@ -28,7 +28,7 @@ from vauxr.plugin_api import (
     HostContext,
     HumanContext,
     LiveBootstrapContext,
-    LiveConsultAgentAdapter,
+    LiveConsultAgent,
     LiveConsultConnectorAdapter,
     PairedIntegrationInfo,
     PipecatSessionContext,
@@ -248,8 +248,8 @@ def test_all_capability_protocols_runtime_checkable():
     assert isinstance(DummySTT(), STTAdapter)
     assert isinstance(DummyTTS(), TTSAdapter)
     assert isinstance(DummyRealtime(), RealtimeAdapter)
-    assert isinstance(DummyAgent(), AgentAdapter)
-    assert isinstance(DummyAgent(), LiveConsultAgentAdapter)
+    assert isinstance(DummyAgent(), Agent)
+    assert isinstance(DummyAgent(), LiveConsultAgent)
     assert isinstance(DummyConnector(), ConnectorAdapter)
     assert isinstance(DummyConnector(), LiveConsultConnectorAdapter)
     assert not isinstance(object(), STTAdapter)

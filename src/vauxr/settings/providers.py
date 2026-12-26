@@ -1,17 +1,19 @@
 """Validated connection profiles; secrets never form part of a public view.
 
 Runtime consumers call resolve_profile(id). Speech deployments retain their own
-model/voice selections; sharing a profile shares authentication only. Provider
-rules and capabilities are discovered dynamically from registered ProviderSpec
-metadata (built-in runtimes and PluginHost plugins) rather than hardcoded here.
+model/voice selections; sharing a profile shares authentication only. Built-in
+declarative ProviderSpec presets are merged with plugin-contributed specs and
+explicit registrations for validation, model discovery, and UI rendering.
 """
 
 from __future__ import annotations
 
 import os
 import re
+from collections.abc import Collection, Mapping
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Literal
 from urllib.parse import urlsplit
 
 from vauxr.config import get_config
@@ -19,12 +21,17 @@ from vauxr.config_files import locked, read_json, update_json, write_json
 
 ID = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}\Z")
 
+ProviderProtocol = Literal["openai", "anthropic", "google", "ollama"]
+_AUTH_ORDER: tuple[str, ...] = ("environment", "inline", "none")
+
 
 @dataclass(frozen=True)
 class ProviderSpec:
     """Declarative validation and capability contract for one provider type."""
 
     id: str
+    label: str = ""
+    protocol: ProviderProtocol = "openai"
     allowed_auth: frozenset[str] = frozenset({"none", "inline", "environment"})
     env_var: str | None = None
     default_endpoint: str | None = None
@@ -33,12 +40,87 @@ class ProviderSpec:
     speech_profile_adapters: frozenset[str] = frozenset()
 
 
+BUILTIN_PROVIDER_SPECS: tuple[ProviderSpec, ...] = (
+    ProviderSpec(
+        id="openai",
+        label="OpenAI",
+        protocol="openai",
+        default_endpoint="https://api.openai.com",
+        env_var="OPENAI_API_KEY",
+        allowed_auth=frozenset({"none", "environment", "inline"}),
+        require_auth_on_default_endpoint=True,
+        restrict_env_auth_to_default_endpoint=True,
+    ),
+    ProviderSpec(
+        id="openrouter",
+        label="OpenRouter",
+        protocol="openai",
+        default_endpoint="https://openrouter.ai/api/v1",
+        env_var="OPENROUTER_API_KEY",
+        allowed_auth=frozenset({"environment", "inline"}),
+    ),
+    ProviderSpec(
+        id="anthropic",
+        label="Anthropic",
+        protocol="anthropic",
+        default_endpoint="https://api.anthropic.com",
+        env_var="ANTHROPIC_API_KEY",
+        allowed_auth=frozenset({"environment", "inline"}),
+    ),
+    ProviderSpec(
+        id="google",
+        label="Google Gemini",
+        protocol="google",
+        default_endpoint="https://generativelanguage.googleapis.com",
+        env_var="GOOGLE_API_KEY",
+        allowed_auth=frozenset({"environment", "inline"}),
+    ),
+    ProviderSpec(
+        id="ollama",
+        label="Ollama",
+        protocol="ollama",
+        default_endpoint="http://localhost:11434",
+        allowed_auth=frozenset({"none", "inline"}),
+    ),
+    ProviderSpec(
+        id="openai-compatible",
+        label="Custom OpenAI-Compatible",
+        protocol="openai",
+        default_endpoint="",
+        allowed_auth=frozenset({"none", "inline"}),
+    ),
+)
+
+_BUILTIN_ORDER: dict[str, int] = {spec.id: idx for idx, spec in enumerate(BUILTIN_PROVIDER_SPECS)}
+
 _registered_specs: dict[str, ProviderSpec] = {}
 
 
 def register_provider_spec(spec: ProviderSpec) -> None:
     """Register a ProviderSpec for profile validation and capability discovery."""
     _registered_specs[spec.id] = spec
+
+
+def _merge_provider_spec(base: ProviderSpec | None, incoming: ProviderSpec) -> ProviderSpec:
+    if base is None:
+        return incoming
+    return ProviderSpec(
+        id=base.id,
+        label=incoming.label or base.label,
+        protocol=incoming.protocol or base.protocol,
+        allowed_auth=incoming.allowed_auth,
+        env_var=incoming.env_var if incoming.env_var is not None else base.env_var,
+        default_endpoint=(
+            incoming.default_endpoint if incoming.default_endpoint is not None else base.default_endpoint
+        ),
+        require_auth_on_default_endpoint=(
+            base.require_auth_on_default_endpoint or incoming.require_auth_on_default_endpoint
+        ),
+        restrict_env_auth_to_default_endpoint=(
+            base.restrict_env_auth_to_default_endpoint or incoming.restrict_env_auth_to_default_endpoint
+        ),
+        speech_profile_adapters=base.speech_profile_adapters | incoming.speech_profile_adapters,
+    )
 
 
 def _extract_provider_spec(obj: object) -> ProviderSpec | None:
@@ -56,16 +138,8 @@ def _extract_provider_spec(obj: object) -> ProviderSpec | None:
 
 
 def provider_specs(*, include_disabled: bool = True) -> dict[str, ProviderSpec]:
-    """Collect active ProviderSpec entries from built-in runtimes, plugins, and registrations."""
-    specs: dict[str, ProviderSpec] = {}
-    try:
-        from vauxr.agents.support import builtin_provider_specs
-
-        for spec in builtin_provider_specs():
-            if isinstance(spec, ProviderSpec):
-                specs[spec.id] = spec
-    except Exception:  # noqa: BLE001
-        pass
+    """Collect active ProviderSpec entries from built-ins, plugins, and registrations."""
+    specs: dict[str, ProviderSpec] = {spec.id: spec for spec in BUILTIN_PROVIDER_SPECS}
 
     try:
         from vauxr.plugins.host import get_default_host
@@ -78,24 +152,42 @@ def provider_specs(*, include_disabled: bool = True) -> dict[str, ProviderSpec]:
             if spec is None and record.descriptor is not None:
                 spec = _extract_provider_spec(record.descriptor.factory)
             if spec is not None:
-                specs[spec.id] = spec
+                specs[spec.id] = _merge_provider_spec(specs.get(spec.id), spec)
     except Exception:  # noqa: BLE001
         pass
 
     if include_disabled:
         try:
-            from vauxr.plugins.speech import bundled_speech_entry_points
+            from vauxr.plugins.host import iter_bundled_entry_points
 
-            for ep in bundled_speech_entry_points():
-                descriptor = ep.load()()
+            for ep in iter_bundled_entry_points():
+                loaded = ep.load()
+                descriptor = loaded() if callable(loaded) else loaded
                 spec = _extract_provider_spec(getattr(descriptor, "factory", None))
                 if spec is not None:
-                    specs.setdefault(spec.id, spec)
+                    specs[spec.id] = _merge_provider_spec(specs.get(spec.id), spec)
         except Exception:  # noqa: BLE001
             pass
 
-    specs.update(_registered_specs)
+    for spec_id, spec in _registered_specs.items():
+        specs[spec_id] = _merge_provider_spec(specs.get(spec_id), spec)
     return specs
+
+
+def provider_matches_compatible(
+    provider_id: str,
+    allowed: Collection[str],
+    *,
+    specs: Mapping[str, ProviderSpec] | None = None,
+) -> bool:
+    """Return True if provider_id or its declared protocol is in allowed."""
+    if not allowed or not provider_id:
+        return False
+    if provider_id in allowed:
+        return True
+    resolved_specs = specs if specs is not None else provider_specs(include_disabled=True)
+    spec = resolved_specs.get(provider_id)
+    return spec is not None and spec.protocol in allowed
 
 
 def _env_credential(spec: ProviderSpec | None) -> str | None:
@@ -147,14 +239,14 @@ def validate_profile(profile: object) -> dict:
         if profile["auth"] not in spec.allowed_auth:
             raise ValueError
         if (
-            spec.default_endpoint is not None
+            spec.default_endpoint
             and spec.require_auth_on_default_endpoint
             and endpoint == spec.default_endpoint
             and profile["auth"] == "none"
         ):
             raise ValueError
         if (
-            spec.default_endpoint is not None
+            spec.default_endpoint
             and spec.restrict_env_auth_to_default_endpoint
             and endpoint != spec.default_endpoint
             and profile["auth"] == "environment"
@@ -250,8 +342,27 @@ class ProviderStore:
             for spec_id, spec in active_specs.items()
             if spec.env_var
         }
+        ordered_specs = sorted(
+            active_specs.values(),
+            key=lambda s: (_BUILTIN_ORDER.get(s.id, len(_BUILTIN_ORDER)), s.id),
+        )
         return {
             **data,
+            "provider_specs": [
+                {
+                    "id": spec.id,
+                    "label": spec.label or spec.id,
+                    "protocol": spec.protocol,
+                    "default_endpoint": spec.default_endpoint or "",
+                    "allowed_auth": [m for m in _AUTH_ORDER if m in spec.allowed_auth],
+                    "env_var": spec.env_var,
+                    "env_configured": bool(_env_credential(spec)),
+                    "require_auth_on_default_endpoint": spec.require_auth_on_default_endpoint,
+                    "restrict_env_auth_to_default_endpoint": spec.restrict_env_auth_to_default_endpoint,
+                    "speech_capable": bool(spec.speech_profile_adapters),
+                }
+                for spec in ordered_specs
+            ],
             "profiles": [
                 {
                     **p,
@@ -333,7 +444,7 @@ class ProviderStore:
         speech_adapters = {
             adapter for spec in active_specs.values() for adapter in spec.speech_profile_adapters
         }
-        if backend is None or backend.adapter not in speech_adapters:
+        if backend is None or backend.kind == "realtime" or backend.adapter not in speech_adapters:
             raise ValueError("Shared authentication is not supported for this speech backend")
         if profile_id is not None and not isinstance(profile_id, str):
             raise ValueError("Choose a profile or null for environment authentication")

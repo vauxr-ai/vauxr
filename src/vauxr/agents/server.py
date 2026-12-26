@@ -148,8 +148,6 @@ class AgentServer:
         active = agent_registry.get_active()
         if active is None:
             return False
-        if active.type == "langchain":
-            return True
         from vauxr.plugins.host import get_default_host
 
         resolved = get_default_host().resolve_agent_plugin(active.type)
@@ -176,56 +174,12 @@ class AgentServer:
         if active is None:
             log.warning("No active agent — dropping transcript")
             return False
-        if active.type == "langchain":
-            from vauxr.agents.langchain import answer
-
-            target = listener or self._response_listeners.get(device_id)
-            if target is None:
-                return False
-
-            previous = self._local_tasks.get(device_id)
-            if previous is not None and not previous.done() and not previous.cancelling():
-                return False
-
-            async def respond_local() -> None:
-                if previous is not None and not previous.done():
-                    await asyncio.gather(previous, return_exceptions=True)
-                try:
-                    def is_current() -> bool:
-                        selected = agent_registry.get_for_device(device_id)
-                        return (
-                            selected is not None
-                            and selected.id == active.id
-                            and self._response_listeners.get(device_id) is target
-                        )
-
-                    reply = await answer(active.id, device_id, text, is_current=is_current)
-                    selected = agent_registry.get_for_device(device_id)
-                    if (
-                        selected is not None
-                        and selected.id == active.id
-                        and self._response_listeners.get(device_id) is target
-                    ):
-                        target["on_delta"]("langchain", reply)
-                        target["on_end"]("langchain")
-                except Exception:  # noqa: BLE001
-                    if self._response_listeners.get(device_id) is target:
-                        target["on_error"]("langchain", "Agent runtime unavailable; check setup")
-
-            task = asyncio.create_task(respond_local())
-            self._local_tasks[device_id] = task
-
-            def finished_local(completed: asyncio.Task) -> None:
-                if self._local_tasks.get(device_id) is completed:
-                    self._local_tasks.pop(device_id, None)
-
-            task.add_done_callback(finished_local)
-            return True
         from contextlib import aclosing
         from vauxr.plugins.host import get_default_host
         from vauxr.plugins.sdk import TurnContext
 
-        resolved = get_default_host().resolve_agent_plugin(active.type)
+        host = get_default_host()
+        resolved = host.resolve_agent_plugin(active.type)
         if resolved is not None:
             cap_kind, plugin_id, adapter = resolved
             if cap_kind == "agent":
@@ -256,6 +210,11 @@ class AgentServer:
                             text=text,
                             origin="voice",
                             is_current=is_current,
+                            capabilities=host.create_turn_capabilities(
+                                plugin_id,
+                                agent_id=active.id,
+                                device_id=device_id,
+                            ),
                         )
                         parts: list[str] = []
                         run_id = plugin_id

@@ -140,14 +140,14 @@ New IDs use the profile ID syntax above. Port 1–65535; host nonempty up to 253
 no whitespace/path/userinfo/query characters; model/voice strings nonempty,
 maximum 200 without controls; voice IDs unique. `voices` defaults [] but is
 required nonempty for tts/realtime. Allowed kind→adapter:
-stt→wyoming/whisper/parakeet-v3; tts→wyoming/piper/kokoro/openai;
-realtime→openai-live. OpenAI and openai-live require api.openai.com:443.
+stt→wyoming/openai; tts→wyoming/openai;
+realtime→openai. OpenAI realtime requires api.openai.com:443.
 No credential fields. Registry maximum 32 deployments. Returns registry;
 400 validation or broken selection references; 409 changing an active deployment.
 Example:
 
 ```json
-{"id":"patio-tts","kind":"tts","adapter":"piper","model":"<installed-model>","host":"piper.lan","port":10200,"voices":["<installed-voice>"]}
+{"id":"patio-tts","kind":"tts","adapter":"wyoming","model":"<installed-model>","host":"piper.lan","port":10200,"voices":["<installed-voice>"]}
 ```
 
 ### POST /api/settings/speech/{backend_id}/discover
@@ -166,8 +166,8 @@ a plugin has registered a settings schema.
 | Method/path | Request | Success |
 | --- | --- | --- |
 | GET /api/plugins | None | Catalog array of discovered plugins and built-in/bundled entries |
-| GET /api/settings/plugins | None | `{plugins:[{id,name,fields,values,secrets}]}` |
-| PUT /api/settings/plugins/{plugin_id} | Object below | Complete plugin settings view |
+| GET /api/plugins/{plugin_id}/settings | None | `{id,name,fields,values,secrets,options}` |
+| PUT /api/plugins/{plugin_id}/settings | Object below | Updated plugin settings view |
 
 Catalog entries include builtin Support, bundled LangChain, and discovered runtime plugins.
 External client packages are installed via standard package managers with `min_vauxr_version`
@@ -189,12 +189,10 @@ Owner, no queries. POST JSON max 4096 bytes/10 seconds, exact fields.
 
 | Method/path | Request | Success |
 | --- | --- | --- |
-| GET /api/local-agents | None | `{definitions:[...]}` registered definition catalog |
-| POST /api/local-agents | `{definition_id:string,name:string}` | 201 registered Agent object |
-| GET /api/local-agents/{agent_id}/runtime | None | RuntimeView |
-| POST /api/local-agents/{agent_id}/runtime | Runtime body below | RuntimeView |
-| GET /api/support | None | RuntimeView for built-in Support |
-| POST /api/support | Runtime body below | RuntimeView for built-in Support |
+| GET /api/agents/definitions | None | `{definitions:[...]}` registered definition catalog |
+| POST /api/agents | `{definition_id:string,name:string}` | 201 registered Agent object |
+| GET /api/agents/{agent_id}/runtime | None | RuntimeView |
+| POST /api/agents/{agent_id}/runtime | Runtime body below | RuntimeView |
 
 Definition objects contain `id,name,framework,implementation,supported_modes`;
 strings except `supported_modes:string[]` (currently `["pipeline"]`).

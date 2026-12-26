@@ -21,7 +21,7 @@ for(const width of [390,1366]) for(const theme of ['light','dark']) {
     await modal.getByLabel('Agent name').fill('Retry Support');
     const artifacts='/tmp/vauxr-third-round-screenshots';mkdirSync(artifacts,{recursive:true});
     await page.screenshot({path:resolve(artifacts,`add-agent-${width}-${theme}.png`)});
-    await page.route('**/api/local-agents',async route=>{
+    await page.route('**/api/agents',async route=>{
       if(route.request().method()==='POST') await route.fulfill({status:503,contentType:'application/json',body:'{}'});
       else await route.continue();
     });
@@ -29,8 +29,8 @@ for(const width of [390,1366]) for(const theme of ['light','dark']) {
     await expect(modal.getByRole('alert')).toContainText('Request failed (503)');
     await expect(modal).toBeVisible();
     await expect(modal.getByLabel('Agent name')).toHaveValue('Retry Support');
-    await page.unroute('**/api/local-agents');
-    const created=page.waitForResponse(r=>r.url().endsWith('/api/local-agents')&&r.request().method()==='POST');
+    await page.unroute('**/api/agents');
+    const created=page.waitForResponse(r=>r.url().endsWith('/api/agents')&&r.request().method()==='POST');
     await modal.getByRole('button',{name:'Create agent',exact:true}).click();
     expect((await created).status()).toBe(201);
     await expect(modal).toHaveCount(0);

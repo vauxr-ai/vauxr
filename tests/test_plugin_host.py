@@ -334,10 +334,23 @@ async def test_dev_version_gate_allows_override_or_rejects(tmp_path: Path):
     host_allow.discover()
     assert host_allow.plugins["future-plugin"].state == "disabled"
 
+    host_allow_vcs = PluginHost(
+        tmp_path, vauxr_version="0.0.0.dev1+g44d0ebc75", allow_dev_version=True, entry_points_loader=lambda: [ep]
+    )
+    host_allow_vcs.discover()
+    assert host_allow_vcs.plugins["future-plugin"].state == "disabled"
+
     host_strict = PluginHost(tmp_path, vauxr_version="0.0.0.dev0", allow_dev_version=False, entry_points_loader=lambda: [ep])
     host_strict.discover()
     assert host_strict.plugins["future-plugin"].state == "failed"
     assert host_strict.plugins["future-plugin"].error_code == "incompatible_version"
+
+    host_strict_vcs = PluginHost(
+        tmp_path, vauxr_version="0.0.0.dev1+g44d0ebc75", allow_dev_version=False, entry_points_loader=lambda: [ep]
+    )
+    host_strict_vcs.discover()
+    assert host_strict_vcs.plugins["future-plugin"].state == "failed"
+    assert host_strict_vcs.plugins["future-plugin"].error_code == "incompatible_version"
 
 
 async def test_plugins_json_persistence_and_reload(tmp_path: Path):
@@ -483,7 +496,7 @@ async def test_consult_agent_cycle_depth_and_uniform_routing(tmp_path: Path):
     with pytest.raises(ConsultDepthError):
         await ctx_leaf.consult_agent("chain-1", "start", device_id="dev-1")
 
-    # Uniform routing: AgentAdapter AND paired ConnectorAdapter both succeed via consult_agent.
+    # Uniform routing: Agent AND paired ConnectorAdapter both succeed via consult_agent.
     res_agent = await ctx_a.consult_agent("leaf", "hello", device_id="dev-1")
     assert res_agent.text == "leaf:hello"
 
@@ -598,7 +611,7 @@ async def test_resolve_model_profile_fail_closed_enforcement(tmp_path: Path):
     with pytest.raises(ValueError, match="unavailable"):
         host.context_for("agent-openai").resolve_model_profile("nonexistent")
 
-    # Non-AgentAdapter plugin is denied.
+    # Non-Agent plugin is denied.
     with pytest.raises(ValueError, match="not authorized"):
         host.context_for("tts-only").resolve_model_profile("openai-main")
 

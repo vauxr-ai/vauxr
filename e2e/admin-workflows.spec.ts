@@ -15,8 +15,8 @@ for (const width of [375, 390, 1366]) for (const theme of ["light", "dark"]) {
     const voice = "english_household_voice_with_a_long_populated_name";
     writeFileSync(resolve(server.data, "speech.json"), JSON.stringify({ version: 1,
       providers: [
-        { id: provider, kind: "stt", adapter: "whisper", model: "multilingual_household_model", host: "127.0.0.1", port: 1 },
-        { id: synthesis, kind: "tts", adapter: "piper", model: "household_synthesis_model", host: "127.0.0.1", port: 1, voices: [voice] },
+        { id: provider, kind: "stt", adapter: "wyoming", model: "multilingual_household_model", host: "127.0.0.1", port: 1 },
+        { id: synthesis, kind: "tts", adapter: "wyoming", model: "household_synthesis_model", host: "127.0.0.1", port: 1, voices: [voice] },
       ], defaults: { mode: "standard", stt_backend: provider, tts_backend: synthesis, voices: { [synthesis]: voice } }, devices: {} }));
     await server.restart();
     await page.addInitScript(() => {

@@ -284,7 +284,7 @@ class SpeechStore:
         local_fn = getattr(owner, "is_local_pipeline", None)
         if callable(local_fn):
             return bool(local_fn(agent))
-        return agent.type == "langchain"
+        return False
 
     def agent_defaults(self, agent_id: str) -> dict:
         policy = self.agents.get(agent_id)

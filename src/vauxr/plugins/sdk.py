@@ -29,6 +29,21 @@ CAPABILITY_KINDS: frozenset[CapabilityKind] = frozenset(
     {"stt", "tts", "realtime", "agent", "connector"}
 )
 
+CapabilityId = Literal["webhooks.invoke", "client.actions"]
+CapabilityScopeKind = Literal["webhook_allowlist", "client_action_allowlist"]
+CAPABILITY_IDS: frozenset[CapabilityId] = frozenset(
+    {"webhooks.invoke", "client.actions"}
+)
+CAPABILITY_SCOPE_KINDS: dict[CapabilityId, CapabilityScopeKind] = {
+    "webhooks.invoke": "webhook_allowlist",
+    "client.actions": "client_action_allowlist",
+}
+
+WebhookStatus = Literal["delivered", "denied", "not_found", "failed"]
+ClientActionStatus = Literal[
+    "ok", "denied", "unavailable", "invalid_params", "timeout", "failed"
+]
+
 ReadinessState = Literal["ready", "unavailable", "unconfigured"]
 ConnectorAuthMode = Literal["paired_ws", "outbound_token"]
 ConnectorHealthState = Literal[
@@ -79,6 +94,16 @@ def _always_current() -> bool:
 
 
 @dataclass(frozen=True)
+class CapabilityRequest:
+    """Static host-capability request declared in PluginManifest."""
+
+    id: CapabilityId
+    reason: str
+    scope_kind: CapabilityScopeKind
+    bundled_default_grant: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
 class PluginManifest:
     """Static, fail-closed metadata declared by every Vauxr plugin."""
 
@@ -92,6 +117,7 @@ class PluginManifest:
     homepage: str = ""
     settings_fields: tuple[SettingField, ...] = ()
     instance_settings_fields: tuple[SettingField, ...] = ()
+    requested_capabilities: tuple[CapabilityRequest, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -162,6 +188,83 @@ class AgentCapabilities:
 
 
 @dataclass(frozen=True)
+class WebhookSummary:
+    """Least-privilege webhook metadata exposed to an agent plugin.
+
+    Never contains url, authorization header, or JSON payload secrets from
+    src/vauxr/web/webhooks.py.
+    """
+
+    id: str
+    name: str
+    description: str = ""
+
+
+@dataclass(frozen=True)
+class WebhookResult:
+    """Bounded execution outcome of turn.capabilities.webhooks.invoke().
+
+    Mirrors the delivery contract of src/vauxr/web/webhooks.py:execute_named().
+    """
+
+    status: WebhookStatus
+    action_id: str
+    http_status: int | None = None
+    external_state_verified: bool = False
+    detail: str = ""
+
+
+@dataclass(frozen=True)
+class ClientActionSummary:
+    """Typed action advertised by the connected client on turn.device_id."""
+
+    name: str
+    description: str
+    params_schema: Mapping[str, Any]
+
+
+@dataclass(frozen=True)
+class ClientActionResult:
+    """Bounded execution outcome of turn.capabilities.client.invoke()."""
+
+    status: ClientActionStatus
+    name: str
+    data: Mapping[str, Any] | None = None
+    detail: str = ""
+
+
+@runtime_checkable
+class WebhooksCapability(Protocol):
+    """Allowlist-gated named webhook discovery and execution capability."""
+
+    async def list(self) -> tuple[WebhookSummary, ...]: ...
+
+    async def invoke(self, action_id: str) -> WebhookResult: ...
+
+
+@runtime_checkable
+class ClientActionsCapability(Protocol):
+    """Dynamic, device-scoped client-declared action capability."""
+
+    async def list_actions(self) -> tuple[ClientActionSummary, ...]: ...
+
+    async def invoke(
+        self, name: str, params: Mapping[str, Any]
+    ) -> ClientActionResult: ...
+
+
+@runtime_checkable
+class TurnCapabilities(Protocol):
+    """Per-turn permission-scoped host capabilities exposed on TurnContext."""
+
+    @property
+    def webhooks(self) -> WebhooksCapability: ...
+
+    @property
+    def client(self) -> ClientActionsCapability: ...
+
+
+@dataclass(frozen=True)
 class TurnContext:
     """Immutable context for one conversational or consultation turn."""
 
@@ -174,11 +277,12 @@ class TurnContext:
     origin: Literal["voice", "chat", "consult"] = "voice"
     abort_event: asyncio.Event | None = None
     is_current: Callable[[], bool] = _always_current
+    capabilities: TurnCapabilities | None = None
 
 
 @dataclass(frozen=True)
 class AgentDelta:
-    """One streamed increment from AgentAdapter.answer() or ConnectorAdapter.answer()."""
+    """One streamed increment from Agent.answer() or ConnectorAdapter.answer()."""
 
     text: str
     is_final: bool = False
@@ -197,7 +301,7 @@ class LiveBootstrapContext:
 
 @dataclass(frozen=True)
 class PipecatSessionContext:
-    """Core-wired Pipecat WebRTC session context passed to AgentAdapter.create_pipecat_pipeline()."""
+    """Core-wired Pipecat WebRTC session context passed to Agent.create_pipecat_pipeline()."""
 
     transport: SmallWebRTCTransport
     stt: STTService | None
@@ -283,6 +387,7 @@ class ResolvedModelProfile:
     endpoint: str
     model: str
     api_key: str | None = None
+    protocol: str = ""
 
 
 @runtime_checkable
@@ -441,8 +546,8 @@ class RealtimeAdapter(Protocol):
 
 
 @runtime_checkable
-class AgentAdapter(Protocol):
-    """Conversational agent adapter used by Pipeline WS, Pipeline WebRTC, Chat, and Live consult."""
+class Agent(Protocol):
+    """Conversational agent plugin used by Pipeline WS, Pipeline WebRTC, Chat, and Live consult."""
 
     @property
     def capabilities(self) -> AgentCapabilities: ...
@@ -462,8 +567,8 @@ class AgentAdapter(Protocol):
 
 
 @runtime_checkable
-class LiveConsultAgentAdapter(AgentAdapter, Protocol):
-    """Optional Live-consult extension for AgentAdapter implementations."""
+class LiveConsultAgent(Agent, Protocol):
+    """Optional Live-consult extension for Agent implementations."""
 
     async def bootstrap_live(
         self,
@@ -557,17 +662,26 @@ class LiveConsultConnectorAdapter(ConnectorAdapter, Protocol):
     ) -> None: ...
 
 
-PluginAdapter = STTAdapter | TTSAdapter | RealtimeAdapter | AgentAdapter | ConnectorAdapter
+PluginAdapter = STTAdapter | TTSAdapter | RealtimeAdapter | Agent | ConnectorAdapter
 
 __all__ = [
+    "CAPABILITY_IDS",
     "CAPABILITY_KINDS",
+    "CAPABILITY_SCOPE_KINDS",
     "MAX_CONSULT_DEPTH",
-    "AgentAdapter",
+    "Agent",
     "AgentCapabilities",
     "AgentDelta",
     "AnnounceResult",
     "AnnounceStatus",
+    "CapabilityId",
     "CapabilityKind",
+    "CapabilityRequest",
+    "CapabilityScopeKind",
+    "ClientActionResult",
+    "ClientActionStatus",
+    "ClientActionSummary",
+    "ClientActionsCapability",
     "ConnectorAdapter",
     "ConnectorAuthMode",
     "ConnectorHealthState",
@@ -580,7 +694,7 @@ __all__ = [
     "HostContext",
     "HumanContext",
     "LiveBootstrapContext",
-    "LiveConsultAgentAdapter",
+    "LiveConsultAgent",
     "LiveConsultConnectorAdapter",
     "PairedIntegrationInfo",
     "PipecatSessionContext",
@@ -599,6 +713,11 @@ __all__ = [
     "SettingField",
     "TTSAdapter",
     "TranscriptFragment",
+    "TurnCapabilities",
     "TurnContext",
     "VoiceInfo",
+    "WebhookResult",
+    "WebhookStatus",
+    "WebhookSummary",
+    "WebhooksCapability",
 ]

@@ -11,7 +11,7 @@ import aiohttp
 from aiohttp import web
 
 from vauxr.config_files import update_json
-from vauxr.settings.providers import ID, ProviderStore, resolve_profile
+from vauxr.settings.providers import ID, ProviderStore, provider_specs, resolve_profile
 from vauxr.speech.catalog import parse_backends, resolve_adapter, supported_adapters, visible_backends
 from vauxr.speech.store import SpeechStore, VoiceConflict, get_store
 
@@ -72,21 +72,58 @@ def save_backend(identity: str, body: object) -> dict:
     return speech_registry()
 
 
+def _extract_model_ids(rows: object, key: str, *, strip_prefix: str = "") -> list[str]:
+    if not isinstance(rows, list):
+        return []
+    discovered: set[str] = set()
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        raw_value = row.get(key)
+        if not isinstance(raw_value, str):
+            continue
+        value = raw_value.removeprefix(strip_prefix) if strip_prefix else raw_value
+        if 0 < len(value) <= 200 and not any(ord(c) < 32 for c in value):
+            discovered.add(value)
+    return sorted(discovered)[:256]
+
+
 async def discover_profile(identity: str) -> dict:
     resolved = resolve_profile(identity)
+    spec = provider_specs(include_disabled=True).get(resolved["provider"])
+    protocol = spec.protocol if spec is not None else ("ollama" if resolved["provider"] == "ollama" else "openai")
     base = resolved["endpoint"].rstrip("/")
-    if resolved["provider"] == "ollama":
-        suffix = "/api/tags"
-        url = base + suffix
+    api_key = resolved["api_key"]
+    headers: dict[str, str] = {}
+    params: dict[str, str] = {}
+
+    if protocol == "ollama":
+        url = base + "/api/tags"
+        if api_key:
+            headers["Authorization"] = "Bearer " + api_key
+        rows_key, item_key, strip_prefix, source = "models", "name", "", "ollama-tags"
+    elif protocol == "anthropic":
+        url = (base + "/models") if base.endswith("/v1") else (base + "/v1/models")
+        headers["anthropic-version"] = "2023-06-01"
+        if api_key:
+            headers["x-api-key"] = api_key
+        rows_key, item_key, strip_prefix, source = "data", "id", "", "anthropic-models"
+    elif protocol == "google":
+        url = (base + "/models") if base.endswith("/v1beta") else (base + "/v1beta/models")
+        if api_key:
+            params["key"] = api_key
+        rows_key, item_key, strip_prefix, source = "models", "name", "models/", "google-models"
     else:
-        suffix = "/v1/models"
-        url = (base + "/models") if base.endswith("/v1") else (base + suffix)
-    headers = {"Authorization": "Bearer " + resolved["api_key"]} if resolved["api_key"] else {}
+        url = (base + "/models") if base.endswith("/v1") else (base + "/v1/models")
+        if api_key:
+            headers["Authorization"] = "Bearer " + api_key
+        rows_key, item_key, strip_prefix, source = "data", "id", "", "openai-models"
+
     try:
         async with (
             asyncio.timeout(5),
             aiohttp.ClientSession(headers=headers) as client,
-            client.get(url, allow_redirects=False) as response,
+            client.get(url, params=params or None, allow_redirects=False) as response,
         ):
             if response.status != 200:
                 raise ValueError("Model discovery unavailable; enter the model ID manually")
@@ -94,19 +131,12 @@ async def discover_profile(identity: str) -> dict:
             if len(raw) > 262144:
                 raise ValueError("Model discovery response too large")
             data = json.loads(raw)
-            rows = data.get("models" if resolved["provider"] == "ollama" else "data", [])
-            key = "name" if resolved["provider"] == "ollama" else "id"
-            models = sorted(
-                {
-                    r[key]
-                    for r in rows
-                    if isinstance(r, dict)
-                    and isinstance(r.get(key), str)
-                    and 0 < len(r[key]) <= 200
-                    and not any(ord(c) < 32 for c in r[key])
-                }
-            )[:256]
-            return {"models": models, "source": "ollama-tags" if suffix == "/api/tags" else "openai-models"}
+            models = _extract_model_ids(
+                data.get(rows_key, []),
+                item_key,
+                strip_prefix=strip_prefix,
+            )
+            return {"models": models, "source": source}
     except (aiohttp.ClientError, OSError, TimeoutError, TypeError, AttributeError, json.JSONDecodeError):
         raise ValueError("Model discovery unavailable; enter the model ID manually") from None
 

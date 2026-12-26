@@ -36,8 +36,8 @@ for (const width of [390, 1366]) test(`Default Support wire identity and header 
  writeFileSync(path,JSON.stringify(inventory));
  await server.restart(); await page.reload();
  const agents = await (await page.request.get(server.origin+'/api/agents')).json();
- const support = agents.find((a: any) => a.definition_id === 'vauxr-support' && a.builtin);
- const protectedAgent = agents.find((a: any) => a.builtin && a.definition_id !== 'vauxr-support');
+ const support = agents.find((a: any) => a.type === 'vauxr-support' && a.builtin);
+ const protectedAgent = agents.find((a: any) => a.builtin && a.type !== 'vauxr-support');
  expect(support).toBeTruthy(); expect(protectedAgent).toBeTruthy(); expect(support.active).toBe(false);
  const header = page.locator('.page-heading');
  await expect(header.getByRole('button',{name:'+ Add Agent',exact:true})).toBeVisible();

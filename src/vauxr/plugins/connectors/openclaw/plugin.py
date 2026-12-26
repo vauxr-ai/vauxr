@@ -391,6 +391,14 @@ class OpenClawPluginAdapter:
     def uses_inbound_ws(self, agent: Any) -> bool:
         return getattr(agent, "type", None) == "openclaw"
 
+    def default_integration_ids(self) -> tuple[str, ...]:
+        return ("openclaw-direct",)
+
+    def type_label(self, agent: Any) -> str:
+        if getattr(agent, "type", None) == "openclaw-direct":
+            return "OpenClaw direct"
+        return "OpenClaw connection"
+
 
 def _factory(config: PluginInstanceConfig, host: HostContext) -> OpenClawPluginAdapter:
     return OpenClawPluginAdapter(config, host)

@@ -11,6 +11,7 @@ import os
 from pathlib import Path
 
 from vauxr.config import EnvVars
+from vauxr.plugins.settings import PluginStore
 from vauxr.settings.providers import ProviderStore, SecretStore, directory, resolve_profile
 
 
@@ -25,8 +26,29 @@ def plugin_openai_secret(instance_id: str | None = None, root: Path | None = Non
 
 
 def resolve_openai_api_key(instance_id: str | None = None, root: Path | None = None) -> str | None:
-    """Resolve OpenAI API key from SecretStore (plugin/instance) with OPENAI_API_KEY env fallback."""
-    return plugin_openai_secret(instance_id=instance_id, root=root) or EnvVars.OPENAI_API_KEY.read()
+    """Resolve OpenAI API key honoring explicit plugin credential source selection.
+
+    Tier 2 instance secrets override Tier 1 when set. For Tier 1, an explicit
+    secret_sources["api_key"] setting on the openai plugin selects either
+    "environment" (OPENAI_API_KEY) or "saved" (SecretStore). When no explicit
+    source is stored, defaults to saved SecretStore credential with
+    OPENAI_API_KEY environment fallback.
+    """
+    base = root or directory()
+    secrets = SecretStore(base).read()
+    if instance_id:
+        inst_key = secrets.get(f"plugin:openai:instance:{instance_id}:api_key")
+        if inst_key:
+            return inst_key
+    try:
+        source = PluginStore(base).get_secret_source("openai", "api_key")
+    except (OSError, ValueError, TypeError):
+        source = None
+    if source == "environment":
+        return EnvVars.OPENAI_API_KEY.read()
+    if source == "saved":
+        return secrets.get("plugin:openai:api_key") or None
+    return secrets.get("plugin:openai:api_key") or EnvVars.OPENAI_API_KEY.read()
 
 
 def speech_credential(backend_id: str) -> str | None:
@@ -64,12 +86,10 @@ def speech_auth_headers(
     )
     secrets = SecretStore(directory()).read()
     instance_secret = secrets.get(f"plugin:openai:instance:{backend_id}:api_key") or None
-    tier1_secret = secrets.get("plugin:openai:api_key") or None
     key = (
         instance_secret
         or (os.environ.get("HUSH_API_KEY") if custom_host else None)
-        or tier1_secret
-        or EnvVars.OPENAI_API_KEY.read()
+        or resolve_openai_api_key()
     )
     if not key:
         raise ValueError("OPENAI_API_KEY is not configured")

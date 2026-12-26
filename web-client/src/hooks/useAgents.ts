@@ -2,7 +2,8 @@ import { ownerFetch } from "../auth/api";
 import { useCallback } from "react";
 
 export interface IntegrationMetadata {
-  framework: "openclaw" | "support" | "langgraph" | "langchain";
+  framework: string;
+  framework_label?: string;
   configuration: "enrolled" | "operator-managed" | "registered" | "builtin" | "local";
 }
 
@@ -10,7 +11,9 @@ export interface ApiAgent {
   definition_id?: string;
   id: string;
   name: string;
-  type: "openclaw" | "openclaw-direct" | "support" | "langgraph" | "langchain";
+  type: string;
+  type_label?: string;
+  removable?: boolean;
   active: boolean;
   createdAt: string;
   builtin?: boolean;

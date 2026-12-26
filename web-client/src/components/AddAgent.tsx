@@ -26,7 +26,7 @@ export default function AddAgent({
   async function load() {
     setError("");
     try {
-      const result = await jsonResponse(await ownerFetch("/api/local-agents"));
+      const result = await jsonResponse(await ownerFetch("/api/agents/definitions"));
       if (!Array.isArray(result.definitions)) throw new Error();
       setDefinitions(result.definitions.map((row: Definition) => ({
         ...row, supported_modes: row.supported_modes.flatMap(mode => fromSpeechMode(mode) ?? []),
@@ -95,7 +95,7 @@ export default function AddAgent({
                 setError("");
                 try {
                   const created = await jsonResponse(
-                    await ownerFetch("/api/local-agents", {
+                    await ownerFetch("/api/agents", {
                       method: "POST",
                       body: JSON.stringify({
                         definition_id: selected,

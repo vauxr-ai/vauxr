@@ -338,3 +338,239 @@ it("renders schema-driven settings for all field types, submits masked secrets, 
     },
   });
 });
+
+test("renders plain-English capability permission controls and saves grants via PUT /capabilities", async () => {
+  const user = userEvent.setup();
+  const capabilityPuts: { path: string; body: unknown }[] = [];
+  const supportPlugin: PluginEntry = {
+    id: "vauxr-support",
+    name: "Vauxr Support",
+    version: "1.0.0",
+    capabilities: ["agent"],
+    multi_instance: false,
+    enabled: true,
+    status: "enabled",
+    source: "bundled",
+    managed: true,
+    requested_capabilities: [
+      {
+        id: "client.actions",
+        reason: "Open requested views in your connected Vauxr web portal.",
+        scope_kind: "client_action_allowlist",
+      },
+      {
+        id: "webhooks.invoke",
+        reason: "Trigger owner-approved named webhooks when you explicitly ask.",
+        scope_kind: "webhook_allowlist",
+      },
+    ],
+    capability_grants: {
+      "client.actions": ["ui.navigate"],
+      "webhooks.invoke": [],
+    },
+    options: {
+      model_profiles: [],
+      agent_targets: [],
+      client_actions: [
+        { name: "ui.navigate", description: "Open a view in the Vauxr web portal." },
+      ],
+      webhooks: [
+        { id: "wh_1", name: "Living Room Lights" },
+        { id: "wh_2", name: "Garage Door" },
+      ],
+    },
+  };
+
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const path = String(input);
+      const method = init?.method ?? "GET";
+      if (path === "/api/plugins" && method === "GET") {
+        return jsonResp([supportPlugin]);
+      }
+      if (path === "/api/plugins/vauxr-support/capabilities" && method === "PUT") {
+        const body = JSON.parse(String(init?.body ?? "{}")) as {
+          grants: Record<string, string[]>;
+        };
+        capabilityPuts.push({ path, body });
+        return jsonResp({
+          plugin_id: "vauxr-support",
+          capability_grants: body.grants,
+          options: supportPlugin.options,
+        });
+      }
+      throw new Error(`Unexpected request: ${method} ${path}`);
+    }),
+  );
+
+  render(<PluginsPanel />);
+  const card = await screen.findByRole("article", {
+    name: "Vauxr Support runtime plugin",
+  });
+  const permsForm = within(card).getByRole("form", {
+    name: "Vauxr Support permissions",
+  });
+  expect(
+    within(permsForm).getByText(
+      "Open requested views in your connected Vauxr web portal.",
+    ),
+  ).toBeInTheDocument();
+  expect(
+    within(permsForm).getByRole("checkbox", { name: /ui.navigate/ }),
+  ).toBeChecked();
+  const lightsCheckbox = within(permsForm).getByRole("checkbox", {
+    name: "Living Room Lights",
+  });
+  expect(lightsCheckbox).not.toBeChecked();
+
+  await user.click(lightsCheckbox);
+  await user.click(
+    within(permsForm).getByRole("button", { name: "Save permissions" }),
+  );
+  await within(card).findByText("Permissions saved.");
+  expect(capabilityPuts).toEqual([
+    {
+      path: "/api/plugins/vauxr-support/capabilities",
+      body: {
+        grants: {
+          "client.actions": ["ui.navigate"],
+          "webhooks.invoke": ["wh_1"],
+        },
+      },
+    },
+  ]);
+});
+
+test("renders credential source selector, effective status pill, and Test connection inline result", async () => {
+  const user = userEvent.setup();
+  const putBodies: unknown[] = [];
+  const openaiPlugin: PluginEntry = {
+    id: "openai",
+    name: "OpenAI Speech & Realtime",
+    version: "1.0.0",
+    capabilities: ["stt", "tts", "realtime"],
+    multi_instance: true,
+    enabled: true,
+    status: "enabled",
+    source: "bundled",
+    managed: true,
+    settings_schema: [
+      {
+        key: "api_key",
+        label: "OpenAI API Key",
+        type: "secret",
+        required: false,
+        choices: [],
+        env_var: "OPENAI_API_KEY",
+      },
+    ],
+    settings: {
+      values: {},
+      secrets: { api_key: false },
+      credential_status: {
+        api_key: {
+          env_var: "OPENAI_API_KEY",
+          env_configured: true,
+          saved_configured: false,
+          source: "environment",
+          effective: "environment",
+        },
+      },
+    },
+    options: {
+      model_profiles: [],
+      model_profiles_supported: false,
+      agent_targets: [],
+    },
+  };
+
+  let testCalls = 0;
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const path = String(input);
+      const method = init?.method ?? "GET";
+      if (path === "/api/plugins" && method === "GET") {
+        return jsonResp([openaiPlugin, samplePlugins[3]]);
+      }
+      if (path === "/api/plugins/openai/test" && method === "POST") {
+        testCalls += 1;
+        return jsonResp({
+          state: "ready",
+          detail: "endpoint=https://api.openai.com",
+        });
+      }
+      if (path === "/api/plugins/openai/settings" && method === "PUT") {
+        const parsed = JSON.parse(String(init?.body ?? "{}"));
+        putBodies.push(parsed);
+        return jsonResp({
+          id: "openai",
+          name: "OpenAI Speech & Realtime",
+          values: {},
+          secrets: { api_key: true },
+          credential_status: {
+            api_key: {
+              env_var: "OPENAI_API_KEY",
+              env_configured: true,
+              saved_configured: true,
+              source: "saved",
+              effective: "saved",
+            },
+          },
+        });
+      }
+      throw new Error(`Unexpected request: ${method} ${path}`);
+    }),
+  );
+
+  render(<PluginsPanel />);
+  const card = await screen.findByRole("article", {
+    name: "OpenAI Speech & Realtime runtime plugin",
+  });
+
+  // Disabled plugin does not render a Test connection button.
+  const disabledCard = screen.getByRole("article", {
+    name: "Demo Router runtime plugin",
+  });
+  expect(
+    within(disabledCard).queryByRole("button", { name: "Test connection" }),
+  ).not.toBeInTheDocument();
+
+  // Effective status pill shows active server env source, and password input is hidden.
+  expect(
+    within(card).getByText("Active: Server env OPENAI_API_KEY"),
+  ).toBeInTheDocument();
+  expect(
+    within(card).queryByLabelText("OpenAI API Key"),
+  ).not.toBeInTheDocument();
+
+  // Test connection button calls POST /api/plugins/openai/test and shows inline result.
+  await user.click(
+    within(card).getByRole("button", { name: "Test connection" }),
+  );
+  const statusEl = await within(card).findByRole("status");
+  expect(statusEl).toHaveTextContent("Ready");
+  expect(statusEl).toHaveTextContent("endpoint=https://api.openai.com");
+  expect(testCalls).toBe(1);
+
+  // Switch source to Saved server credential -> reveals password input and submits secret_sources.
+  const sourceSelect = within(card).getByLabelText("OpenAI API Key source");
+  await user.selectOptions(sourceSelect, "saved");
+  const keyInput = within(card).getByLabelText("OpenAI API Key");
+  await user.type(keyInput, "sk-test-saved-key");
+  await user.click(within(card).getByRole("button", { name: "Save settings" }));
+
+  await within(card).findByText("Settings saved.");
+  expect(
+    within(card).getByText("Active: Saved server credential"),
+  ).toBeInTheDocument();
+  expect(putBodies).toEqual([
+    {
+      values: {},
+      secrets: { api_key: "sk-test-saved-key" },
+      clear_secrets: [],
+      secret_sources: { api_key: "saved" },
+    },
+  ]);
+});

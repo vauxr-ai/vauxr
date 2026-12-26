@@ -8,7 +8,14 @@ import type { Backend, Defaults, Policy } from "./SpeechSettings";
 
 type EntityKind = "stt" | "tts" | "realtime" | "agent";
 type Profile = {id: string; name: string; provider: string; model?: string};
+type Spec = {id: string; protocol: string};
 type Runtime = {profile_id?: string; provider?: string; model?: string};
+const COMPATIBLE_PROTOCOLS = new Set(["ollama", "openai"]);
+const COMPATIBLE_PROVIDERS = new Set(["ollama", "openai", "openrouter", "openai-compatible"]);
+const isCompatibleProvider = (provider: string, specs: Spec[]) => {
+  const spec = specs.find(item => item.id === provider);
+  return spec ? COMPATIBLE_PROTOCOLS.has(spec.protocol) : COMPATIBLE_PROVIDERS.has(provider);
+};
 
 function Choices({label, value, options, onChange}: {label: string; value: string; options: {value: string; label: string; detail?: string; disabled?: boolean}[]; onChange: (value: string) => void}) {
   const name = useId();
@@ -75,21 +82,22 @@ export default function AgentPipelineEditor({agentId, agentType, agentName, poli
   const [defaultMode, setDefaultMode] = useState(policy.default_mode);
   const [open, setOpen] = useState<{kind: EntityKind; anchor: HTMLButtonElement} | null>(null);
   const [profiles, setProfiles] = useState<Profile[]>([]);
+  const [providerSpecs, setProviderSpecs] = useState<Spec[]>([]);
   const [runtime, setRuntime] = useState<Runtime | null>(null);
   const [profileDraft, setProfileDraft] = useState<string | null>(null);
   const [runtimeError, setRuntimeError] = useState("");
   const [runtimeLoading, setRuntimeLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const dirty = hasProviderDraft || profileDraft !== null || JSON.stringify(enabled) !== JSON.stringify(policy.enabled_modes) || defaultMode !== policy.default_mode;
-  const local = ["support", "langgraph", "langchain"].includes(agentType || "");
-  const runtimePath = agentType === "support" ? "/api/support" : `/api/local-agents/${encodeURIComponent(agentId)}/runtime`;
+  const local = Boolean(agentType) && !["openclaw", "openclaw-direct"].includes(agentType || "");
+  const runtimePath = `/api/agents/${encodeURIComponent(agentId)}/runtime`;
   useEffect(() => { setEnabled(policy.enabled_modes); setDefaultMode(policy.default_mode); }, [policy]);
   useEffect(() => {
     if (open?.kind !== "agent" || !local) return;
     const control = new AbortController();
     setRuntimeLoading(true); setRuntimeError("");
     Promise.all([ownerFetch("/api/settings/providers", {signal: control.signal}).then(jsonResponse), ownerFetch(runtimePath, {signal: control.signal}).then(jsonResponse)])
-      .then(([settings, current]) => { if (!control.signal.aborted) { setProfiles(settings.profiles || []); setRuntime(current); } })
+      .then(([settings, current]) => { if (!control.signal.aborted) { setProfiles(settings.profiles || []); setProviderSpecs(settings.provider_specs || []); setRuntime(current); } })
       .catch(err => { if (!control.signal.aborted) setRuntimeError(err instanceof Error ? err.message : "Model choices unavailable."); })
       .finally(() => { if (!control.signal.aborted) setRuntimeLoading(false); });
     return () => control.abort();
@@ -144,7 +152,10 @@ export default function AgentPipelineEditor({agentId, agentType, agentName, poli
         {runtimeError && <p role="alert">{runtimeError}</p>}
         {!runtimeLoading && runtime && <Choices label="Agent model profile" value={profileDraft ?? runtime.profile_id ?? ""} options={[
           ...(!runtime.profile_id ? [{value: "", label: runtime.model || "Current runtime", detail: "Keep current runtime configuration"}] : []),
-          ...profiles.map(profile => ({value: profile.id, label: profile.name, detail: `${profile.provider} · ${profile.model || "Model configured in Settings"}${profile.provider === "openai" ? " · Unsupported for this agent" : ""}`, disabled: profile.provider !== "ollama"})),
+          ...profiles.map(profile => {
+            const compatible = isCompatibleProvider(profile.provider, providerSpecs);
+            return {value: profile.id, label: profile.name, detail: `${profile.provider} · ${profile.model || "Model configured in Settings"}${compatible ? "" : " · Unsupported for this agent"}`, disabled: !compatible};
+          }),
         ]} onChange={value => setProfileDraft(value || null)}/>}
       </> : <>
         <Choices label={open.kind === "realtime" ? "Realtime provider / model" : `${open.kind.toUpperCase()} backend`} value={selected?.id || ""} options={backends.filter(item => item.kind === open.kind).map(item => ({value: item.id, label: item.id, detail: `${item.model} · ${item.readiness}`}))} onChange={value => chooseBackend(open.kind as Backend["kind"], value)}/>
