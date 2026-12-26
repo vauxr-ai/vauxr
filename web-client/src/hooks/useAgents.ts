@@ -3,6 +3,7 @@ import { useCallback } from "react";
 
 export interface IntegrationMetadata {
   framework: string;
+  framework_label?: string;
   configuration: "enrolled" | "operator-managed" | "registered" | "builtin" | "local";
 }
 

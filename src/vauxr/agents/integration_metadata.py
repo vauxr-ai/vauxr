@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Literal, TypedDict
+from typing import Literal, NotRequired, TypedDict
 
 from vauxr.agents.registry import Agent
 from vauxr.plugins.host import get_default_host
@@ -10,25 +10,37 @@ from vauxr.plugins.host import get_default_host
 
 class IntegrationMetadata(TypedDict):
     framework: str
+    framework_label: NotRequired[str]
     configuration: Literal["enrolled", "operator-managed", "registered", "builtin", "local"]
 
 
 def public_metadata(agent: Agent) -> IntegrationMetadata:
     """Describe configuration provenance without inferring connection health."""
-    owner = get_default_host().agent_type_owner(agent.type)
+    host = get_default_host()
+    owner = host.agent_type_owner(agent.type)
     metadata_fn = getattr(owner, "public_metadata", None)
-    if callable(metadata_fn):
-        return metadata_fn(agent)
-    return {
-        "framework": agent.type,
-        "configuration": (
-            "builtin"
-            if agent.builtin
-            else "enrolled"
-            if agent.integration
-            else "registered"
-        ),
-    }
+    result: dict = (
+        dict(metadata_fn(agent))
+        if callable(metadata_fn)
+        else {
+            "framework": agent.type,
+            "configuration": (
+                "builtin"
+                if agent.builtin
+                else "enrolled"
+                if agent.integration
+                else "registered"
+            ),
+        }
+    )
+    if not result.get("framework_label"):
+        framework_id = str(result.get("framework") or agent.type)
+        record = host.plugins.get(framework_id) or host.plugins.get(agent.type)
+        if record is not None and record.manifest is not None and record.manifest.name:
+            result["framework_label"] = record.manifest.name
+        else:
+            result["framework_label"] = framework_id
+    return result  # type: ignore[return-value]
 
 
 def type_label(agent: Agent) -> str:
