@@ -41,6 +41,10 @@ Both modes report `LISTENING`; read `client.mode` for the selected mode.
 or **Hands-Free** (the browser detects utterance boundaries). **Pipeline +
 WebRTC** is hands-free: the gateway uses Silero to segment microphone RTP,
 sends the result through STT → Agent → TTS, and plays the reply on WebRTC.
+It ends an utterance after about 700 ms of detected silence, including when
+you interrupt a reply (barge-in). This timing does not apply to physical
+speakers or Live mode.
+
 Use an agent supported by the WebRTC pipeline (OpenClaw integration or
 LangChain), with STT and TTS configured. Pipeline keeps up to 10 seconds of
 startup microphone input and sends it in order over RTP once the gateway's
