@@ -1611,24 +1611,43 @@ class PluginHost:
         if not self._device_allows_agent(device_id, target_agent_id):
             raise ValueError(f"Agent {target_agent_id!r} is not permitted for device {device_id!r}")
 
-        # Resolve target uniformly across AgentAdapter and ConnectorAdapter.
+        from vauxr.agents import registry as agent_registry
+
+        # Enrolled IDs are registry identities, not plugin IDs. Resolve the
+        # owning connector against current enrollment rather than caching it.
+        registered = agent_registry.get_by_id(target_agent_id)
         agent_adapter = self._agent.get(target_agent_id)
         target_plugin_id = target_agent_id
-        if agent_adapter is None and target_agent_id not in self._connector_bindings:
-            from vauxr.agents import registry as agent_registry
-
-            registered = agent_registry.get_by_id(target_agent_id)
-            if registered is not None and not registered.integration:
-                resolved = self.resolve_agent_plugin(registered.type)
-            else:
-                resolved = None
-            if resolved is not None and resolved[0] == "agent":
-                _, target_plugin_id, resolved_adapter = resolved
-                agent_adapter = cast(Agent, resolved_adapter)
-
         connector_adapter: ConnectorAdapter | None = None
         integration_id: str | None = None
-        if agent_adapter is None:
+        consult_current: Callable[[], bool] | None = None
+        if registered is not None and registered.integration:
+            resolved = self.resolve_agent_plugin(registered.type)
+            if resolved is None or resolved[0] != "connector":
+                raise ValueError("Enrolled agent connector is unavailable")
+            connector_adapter = cast(ConnectorAdapter, resolved[2])
+            integration_id = registered.id
+            agent_adapter = None
+            source = agent_registry.get_for_device(device_id)
+
+            def is_paired_route_current() -> bool:
+                selected = agent_registry.get_for_device(device_id)
+                target = agent_registry.get_by_id(target_agent_id)
+                return (
+                    source is not None
+                    and selected is not None
+                    and selected.id == source.id
+                    and self._device_allows_agent(device_id, source.id)
+                    and self._device_allows_agent(device_id, target_agent_id)
+                    and target is not None
+                    and target.integration
+                    and target.type == registered.type
+                )
+
+            consult_current = is_paired_route_current
+            if not consult_current():
+                raise ValueError("Device has no authorized consultation route")
+        elif agent_adapter is None:
             binding = self._connector_bindings.get(target_agent_id)
             if binding is not None:
                 connector_adapter = self._connector.get(binding.connector_id)
@@ -1637,13 +1656,18 @@ class PluginHost:
                 if connector_adapter.auth_mode == "paired_ws" and not binding.paired_valid:
                     raise ValueError(f"Connector integration {binding.integration_id!r} is not paired or revoked")
                 integration_id = binding.integration_id
-            elif target_agent_id in self._connector:
-                connector_adapter = self._connector[target_agent_id]
-                if connector_adapter.auth_mode == "paired_ws":
-                    raise ValueError(f"Paired connector {target_agent_id!r} requires a valid integration binding")
-                integration_id = target_agent_id
             else:
-                raise ValueError(f"Target agent {target_agent_id!r} is unavailable")
+                resolved = self.resolve_agent_plugin(registered.type) if registered is not None else None
+                if resolved is not None and resolved[0] == "agent":
+                    _, target_plugin_id, resolved_adapter = resolved
+                    agent_adapter = cast(Agent, resolved_adapter)
+                elif target_agent_id in self._connector:
+                    connector_adapter = self._connector[target_agent_id]
+                    if connector_adapter.auth_mode == "paired_ws":
+                        raise ValueError(f"Paired connector {target_agent_id!r} requires a valid integration binding")
+                    integration_id = target_agent_id
+                else:
+                    raise ValueError(f"Target agent {target_agent_id!r} is unavailable")
 
         if connector_adapter is not None:
             target_plugin_id = connector_adapter.connector_id
@@ -1654,6 +1678,7 @@ class PluginHost:
             text=prompt,
             human=human,
             origin="consult",
+            is_current=consult_current or (lambda: True),
             capabilities=self.create_turn_capabilities(
                 target_plugin_id,
                 agent_id=target_agent_id,
@@ -1694,10 +1719,13 @@ class PluginHost:
                     outcome = await run_turn()
                 except asyncio.CancelledError:
                     raise
-                except Exception as err:  # noqa: BLE001
-                    log.warning("Background consultation to %s failed: %s", target_agent_id, _sanitize_error(err))
+                except Exception:  # noqa: BLE001
+                    log.warning("Background consultation outcome: failed")
                     outcome = ConsultResult(text="I couldn't complete that request with the backing agent.")
                 try:
+                    if consult_current is not None and not consult_current():
+                        log.info("Background consultation outcome: route_changed")
+                        return
                     if outcome.text.strip():
                         announcement = await self._announce(
                             plugin_id=caller_plugin_id,
@@ -1705,13 +1733,15 @@ class PluginHost:
                             text_message=outcome.text,
                             follow_up=outcome.follow_up,
                             idempotency_key=None,
+                            is_current=consult_current,
                         )
+                        log.info("Background consultation delivery: %s", announcement.status)
                         if on_delivered is not None and announcement.status in ("played", "queued"):
                             on_delivered(outcome)
                 except asyncio.CancelledError:
                     raise
-                except Exception as err:  # noqa: BLE001
-                    log.warning("Background consultation delivery failed: %s", _sanitize_error(err))
+                except Exception:  # noqa: BLE001
+                    log.warning("Background consultation delivery: failed")
 
             task = asyncio.create_task(_bg())
             self._background_tasks.add(task)
@@ -1728,7 +1758,10 @@ class PluginHost:
         text_message: str,
         follow_up: bool,
         idempotency_key: str | None,
+        is_current: Callable[[], bool] | None = None,
     ) -> AnnounceResult:
+        if is_current is not None and not is_current():
+            return AnnounceResult(status="rejected", reason="route_changed")
         if not isinstance(text_message, str):
             return AnnounceResult(status="rejected", reason="invalid_text")
         had_tag = bool(_FOLLOW_UP_TAG.search(text_message))
@@ -1750,13 +1783,13 @@ class PluginHost:
                 device_id, cleaned, resolved_follow_up, idempotency_key
             )
 
-        import vauxr.announcements as announcements
+        from vauxr import announcements
         import vauxr.devices.registry as device_registry
 
         device = device_registry.get(device_id)
         if device is None:
             return AnnounceResult(status="offline", reason="device_not_connected")
-        outcome = await announcements.submit_announcement(device, cleaned)
+        outcome = await announcements.submit_announcement(device, cleaned, is_current=is_current)
         status_map = {
             announcements.AnnouncementResult.SENT: "played",
             announcements.AnnouncementResult.QUEUED: "queued",

@@ -60,6 +60,9 @@ class _ResponseOrigin:
     run_id: str | None = None
     finished: bool = False
     admission: object | None = None
+    consultation: bool = False
+    consult_listener: DeviceResponseListener | None = None
+    consult_current: Callable[[], bool] | None = None
 
 
 @dataclass
@@ -255,6 +258,79 @@ class AgentServer:
             log.warning("Active agent %s not connected — dropping transcript", active.name)
             return False
 
+        # The wire has no server-generated request ID. Do not overlap voice
+        # and consultation transcripts on the same peer/device response stream.
+        if any(o.consultation and not o.finished for o in self._origins_for(conn, device_id)):
+            return False
+        admission = None
+        if listener is not None:
+            if self._response_listeners.get(device_id) is not listener:
+                return False
+            admission = object()  # Keep correlation identity, never a reply closure/history.
+            self._bound_response_admissions[device_id] = admission
+        self._response_origins.append(_ResponseOrigin(
+            conn, device_id, admission=admission))
+        self._send_transcript_frame(conn, device_id, text, human=human, active_humans=active_humans)
+        return True
+
+    def _origins_for(self, conn: _Connection, device_id: str) -> list[_ResponseOrigin]:
+        return [
+            origin for origin in self._response_origins
+            if origin.connection is conn and origin.device_id == device_id
+        ]
+
+    def send_consultation(
+        self,
+        agent_id: str,
+        device_id: str,
+        text: str,
+        *,
+        listener: DeviceResponseListener,
+        is_current: Callable[[], bool],
+    ) -> Callable[[], None]:
+        """Send to an enrolled peer without replacing the selected turn's listener."""
+        target = agent_registry.get_by_id(agent_id)
+        conn = self._connections.get(agent_id)
+        if (
+            target is None or not target.integration or conn is None or conn.ws.closed
+            or conn.principal is None or conn.principal.subject != agent_id
+            or not current(conn.principal) or not allowed(conn.principal, Operation.VOICE_RESPONSE)
+            or not is_current()
+        ):
+            raise ConnectionError("Consultation peer unavailable")
+        if any(not o.finished for o in self._origins_for(conn, device_id)):
+            raise ConnectionError("Consultation peer already has a pending response for this device")
+        origin = _ResponseOrigin(
+            conn, device_id, consultation=True, consult_listener=listener, consult_current=is_current,
+        )
+        self._response_origins.append(origin)
+        def can_send() -> bool:
+            if self._connections.get(agent_id) is conn and current(conn.principal) and is_current():
+                return True
+            origin.finished = True
+            if origin.consult_listener is not None:
+                origin.consult_listener["on_error"]("", "consultation_route_changed")
+            return False
+
+        self._send_transcript_frame(conn, device_id, text, can_send=can_send)
+
+        def detach() -> None:
+            # Keep correlation for late frames, but release all turn closures.
+            origin.consult_listener = None
+            origin.consult_current = None
+
+        return detach
+
+    def _send_transcript_frame(
+        self,
+        conn: _Connection,
+        device_id: str,
+        text: str,
+        *,
+        human: dict[str, object] | str | None = None,
+        active_humans: list[dict[str, object]] | None = None,
+        can_send: Callable[[], bool] | None = None,
+    ) -> None:
         # device_id comes from the authenticated device turn. Display metadata
         # must never replace it in sessions, response listeners or routing.
         frame: dict[str, Any] = {
@@ -282,24 +358,12 @@ class AgentServer:
         if name is not None:
             frame["deviceDisplayName"] = name
 
-        admission = None
-        if listener is not None:
-            if self._response_listeners.get(device_id) is not listener:
-                return False
-            admission = object()  # Keep correlation identity, never a reply closure/history.
-            self._bound_response_admissions[device_id] = admission
-        self._response_origins.append(_ResponseOrigin(
-            conn, device_id, admission=admission))
-        # Schedule the WS send on the event loop; the pipeline calls this
-        # synchronously, so we return True optimistically once we've queued.
-        asyncio.create_task(
-            _send_json(
-                conn.ws,
-                frame,
-            )
-        )
-        log.info("Sent transcript")
-        return True
+        async def send() -> None:
+            if can_send is None or can_send():
+                await _send_json(conn.ws, frame)
+                log.info("Sent transcript")
+
+        asyncio.create_task(send())
 
     def retain_media_turn(
         self, agent_id: str, abort: asyncio.Event,
@@ -519,6 +583,10 @@ class AgentServer:
 
                 await self._handle_authenticated_message(conn, payload)
         finally:
+            for origin in self._response_origins:
+                if origin.connection is conn and origin.consult_listener is not None and not origin.finished:
+                    origin.finished = True
+                    origin.consult_listener["on_error"](origin.run_id or "", "consultation_peer_disconnected")
             self._clear_connection_fallbacks(conn)
             self._announce_handler.disconnect(conn)
             auth_connections.release(conn.authority)
@@ -721,12 +789,33 @@ class AgentServer:
                             item
                             for item in self._response_origins
                             if item.connection is conn and item.device_id == device_id and item.run_id is None
+                            and not item.finished
                         ),
                         None,
                     )
                     if origin is not None:
                         origin.run_id = run_id
             correlated = origin is not None
+        if origin is not None and origin.consultation:
+            # Correlation grants only the private result stream, never device
+            # output, control, or access to the selected voice listener.
+            if origin.finished:
+                return
+            if msg_type in {"agent.response.end", "agent.response.error"}:
+                origin.finished = True
+            listener = origin.consult_listener
+            if listener is None:
+                return
+            if origin.consult_current is None or not origin.consult_current():
+                listener["on_error"](run_id, "consultation_route_changed")
+                return
+            if msg_type == "agent.response.delta" and isinstance(msg.get("text"), str):
+                listener["on_delta"](run_id, msg["text"])
+            elif msg_type == "agent.response.end":
+                listener["on_end"](run_id)
+            elif msg_type == "agent.response.error":
+                listener["on_error"](run_id, "consultation_peer_error")
+            return
         if not is_selected and not correlated:
             audit_denial(True)
             await _send_json(conn.ws, {"type": "error", "code": "FORBIDDEN", "message": "Access denied"})

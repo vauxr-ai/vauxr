@@ -125,11 +125,14 @@ def enqueue_speech(
 
 async def submit_announcement(
     device: registry.DeviceEntry, text: str, agent_server: AgentServer | None = None,
+    *, is_current: Callable[[], bool] | None = None,
 ) -> AnnouncementResult:
     """Stream on an idle device or enqueue without waiting for the current turn."""
     from vauxr.speech.store import get_store
 
     _ = agent_server
+    if is_current is not None and not is_current():
+        return AnnouncementResult.UNAVAILABLE
     if registry.get(device.id) is not device or device.ws.closed or device.state == "offline":
         return AnnouncementResult.OFFLINE
     if get_store().chat_only(device.id):
@@ -141,9 +144,13 @@ async def submit_announcement(
         return await _play_announcement(device, text)
 
     async def play_item(live: registry.DeviceEntry) -> str:
+        if is_current is not None and not is_current():
+            return AnnouncementResult.UNAVAILABLE.value
         return (await _play_announcement(live, text)).value
 
     def check_item(live: registry.DeviceEntry, _now: float) -> tuple[str, str] | None:
+        if is_current is not None and not is_current():
+            return ("unavailable", "route_changed")
         if get_store().chat_only(live.id):
             return ("unavailable", "chat_only")
         return None

@@ -8,7 +8,7 @@ reporting, and turn/live-consult streaming.
 from __future__ import annotations
 
 import asyncio
-from collections.abc import AsyncIterator, Sequence
+from collections.abc import AsyncIterator, Callable, Sequence
 from datetime import UTC, datetime
 from typing import Any
 
@@ -256,10 +256,18 @@ class OpenClawPluginAdapter:
             queue.put_nowait(("error", run_id, message))
 
         listener = {"on_delta": on_delta, "on_end": on_end, "on_error": on_error}
-        server.add_response_listener(turn_ctx.device_id, listener)
-        server.retain_media_turn(turn_ctx.agent_id or integration_id, abort, on_revoked)
+        detach: Callable[[], None] | None = None
+        consultation = turn_ctx.origin == "consult"
+        if not consultation:
+            server.add_response_listener(turn_ctx.device_id, listener)
+            server.retain_media_turn(turn_ctx.agent_id or integration_id, abort, on_revoked)
         try:
-            if not server.send_transcript(turn_ctx.device_id, turn_ctx.text, listener=listener):
+            if consultation:
+                detach = server.send_consultation(
+                    turn_ctx.agent_id, turn_ctx.device_id, turn_ctx.text,
+                    listener=listener, is_current=turn_ctx.is_current,
+                )
+            elif not server.send_transcript(turn_ctx.device_id, turn_ctx.text, listener=listener):
                 raise ConnectionError("Selected agent is not connected")
             while True:
                 kind, run_id, payload = await queue.get()
@@ -273,8 +281,12 @@ class OpenClawPluginAdapter:
                 elif kind == "error":
                     raise RuntimeError(payload or "Agent request failed")
         finally:
-            server.remove_response_listener(turn_ctx.device_id, listener)
-            server.release_media_turn(abort)
+            if consultation:
+                if detach is not None:
+                    detach()
+            else:
+                server.remove_response_listener(turn_ctx.device_id, listener)
+                server.release_media_turn(abort)
 
     # --- LiveConsultConnectorAdapter ---
 

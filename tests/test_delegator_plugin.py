@@ -855,3 +855,155 @@ async def test_delegator_end_to_end_with_real_plugin_host(
         devices.unregister(entry.id, ws)
         await server.close()
         reset_config()
+
+
+@pytest.mark.parametrize("scenario", ["allowed", "not_allowed", "removed_while_queued", "revoked_while_queued"])
+async def test_selected_delegator_consults_enrolled_peer(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, scenario: str,
+) -> None:
+    from aiohttp.test_utils import TestClient
+
+    from tests.auth_helpers import TRANSPORT_HEADERS, owner_headers
+    from tests.test_announce import FakeWs
+    from tests.test_integration import ack_body, deliver
+    from vauxr.auth.service import get_store as get_auth_store
+    from vauxr.plugins.http import PLUGIN_HOST
+    from vauxr.provisioning.integration import Integration
+    from vauxr.provisioning.lifecycle import Lifecycle
+    from vauxr.server import APP_STATE, _cleanup, _startup, make_app
+    from vauxr.speech.store import get_store as get_speech_store
+    from vauxr.web.owner import OWNER
+
+    origin = "https://owner.example"
+    monkeypatch.setenv("VAUXR_DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("OWNER_HTTPS_ORIGIN", origin)
+    monkeypatch.setenv("OWNER_TRUSTED_PROXIES", "127.0.0.1/32")
+    monkeypatch.setenv("REALTIME_ENABLED", "0")
+    monkeypatch.setenv("OPENCLAW_URL", "")
+    reset_config()
+    agent_registry._reset_for_tests()
+
+    def model(_body: dict[str, Any], index: int) -> dict[str, Any]:
+        message: dict[str, Any] = {"role": "assistant", "content": "Checking now."}
+        if index == 1:
+            message = {
+                "role": "assistant", "content": "",
+                "tool_calls": [{
+                    "function": {
+                        "name": "delegate_to_agent", "arguments": {"request": "Summarize project status"},
+                    },
+                }],
+            }
+        return {"done": True, "message": message}
+
+    llm, endpoint, recorded = await _start_mock_ollama_server(model)
+    ProviderStore(tmp_path).save(
+        "local-fast",
+        {"name": "Local Fast", "provider": "ollama", "endpoint": endpoint, "model": "qwen2.5:3b", "auth": "none"},
+    )
+    played: list[str] = []
+
+    async def synthesize(text: str, *, on_sample_rate: Callable[[int], None], **_kwargs: object
+                         ) -> AsyncIterator[bytes]:
+        played.append(text)
+        on_sample_rate(48000)
+        yield b"\0\0"
+
+    monkeypatch.setattr(announcements, "synthesize", synthesize)
+    app = make_app()
+    app.on_startup.append(_startup)
+    app.on_cleanup.append(_cleanup)
+    device_id = "delegator-test-device"
+    device_ws = FakeWs()
+    device = devices.register(device_id, device_ws)
+    try:
+        async with TestClient(TestServer(app)) as client:
+            owner_headers(client)
+            owner = app[OWNER]
+            owner_session, _ = owner.login(client._owner_test_token)
+            principal, _ = owner.session(owner_session)
+            enrollment = Integration(get_auth_store(), origin)
+
+            def enroll(index: int) -> dict[str, Any]:
+                body, _, result = deliver((enrollment, lambda: principal), index)
+                enrollment.execute("ack", ack_body(body, result))
+                return result
+
+            backing = enroll(1)
+            other = enroll(2)
+            selected_id = "fast-instance"
+            agent_registry.register(agent_registry.Agent(selected_id, "Fast", "delegator", False, "now"))
+            target_id = backing["agent_id"]
+            speech = get_speech_store()
+            ids = [selected_id] if scenario == "not_allowed" else [selected_id, target_id]
+            speech.update({"available_agent_ids": ids, "agent_id": selected_id}, device_id)
+            app[PLUGIN_HOST].save_plugin_settings(
+                "delegator", {"values": {"model_profile": "local-fast", "target_agent": target_id}},
+            )
+            devices.set_state(device_id, "processing")
+            voice_abort = device.abort_event = asyncio.Event()
+            agent_server = app[APP_STATE].agent_server
+            assert agent_registry.get_for_device(device_id).id == selected_id
+            async with (
+                client.ws_connect("/agent", headers=TRANSPORT_HEADERS) as peer,
+                client.ws_connect("/agent", headers=TRANSPORT_HEADERS) as wrong_peer,
+            ):
+                for socket, integration in ((peer, backing), (wrong_peer, other)):
+                    await socket.send_json({"type": "agent.auth", "token": integration["credential"]})
+                    ready = await socket.receive_json(timeout=2)
+                    assert ready["type"] == "agent.ready" and ready["agentId"] == integration["agent_id"]
+
+                acknowledged = asyncio.Event()
+                immediate: list[str] = []
+                listener = {
+                    "on_delta": lambda _rid, text: immediate.append(text),
+                    "on_end": lambda _rid: acknowledged.set(),
+                    "on_error": lambda _rid, _message: acknowledged.set(),
+                }
+                agent_server.add_response_listener(device_id, listener)
+                assert agent_server.send_transcript(device_id, "Summarize project status")
+                await asyncio.wait_for(acknowledged.wait(), 5)
+                assert immediate == ["Checking now."]
+                if scenario == "not_allowed":
+                    assert "target_unavailable" in json.dumps(recorded[-1]["messages"])
+                    with pytest.raises(TimeoutError):
+                        await peer.receive_json(timeout=0.05)
+                    assert device_id not in announcements._announcement_queues
+                    return
+
+                transcript = await peer.receive_json(timeout=2)
+                assert transcript["type"] == "agent.transcript"
+                assert transcript["deviceId"] == device_id and transcript["text"] == "Summarize project status"
+                delta = {"type": "agent.response.delta", "runId": "consult-run", "deviceId": device_id}
+                await wrong_peer.send_json({**delta, "text": "Wrong peer"})
+                assert (await wrong_peer.receive_json(timeout=2))["code"] == "FORBIDDEN"
+                await peer.send_json({**delta, "deviceId": "wrong-device", "text": "Wrong device"})
+                assert (await peer.receive_json(timeout=2))["code"] == "FORBIDDEN"
+                await peer.send_json({**delta, "text": "The project is on track."})
+                await peer.send_json({**delta, "type": "agent.response.end"})
+                async with asyncio.timeout(2):
+                    while device_id not in announcements._announcement_queues:
+                        await asyncio.sleep(0.005)
+                assert agent_server.get_response_listener(device_id) is listener
+                assert agent_registry.get_for_device(device_id).id == selected_id
+                assert immediate == ["Checking now."] and not played and not device_ws.binary
+                assert device.abort_event is voice_abort and not voice_abort.is_set()
+
+                device.abort_event = None
+                devices.set_state(device_id, "idle")
+                if scenario == "removed_while_queued":
+                    speech.update({"available_agent_ids": [selected_id]}, device_id)
+                elif scenario == "revoked_while_queued":
+                    Lifecycle(get_auth_store(), origin).execute("revoke", {
+                        "operation_id": "d" * 32, "role": "integration", "subject": target_id,
+                    }, lambda: principal)
+                async with asyncio.timeout(2):
+                    while device_id in announcements._announcement_queues:
+                        await asyncio.sleep(0.005)
+                assert played == (["The project is on track."] if scenario == "allowed" else [])
+    finally:
+        await announcements.shutdown()
+        devices.unregister(device_id, device_ws)
+        await llm.close()
+        agent_registry._reset_for_tests()
+        reset_config()
