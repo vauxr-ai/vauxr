@@ -44,6 +44,26 @@ dialog. **Cancel** leaves the request pending; **Deny request** submits the deni
 If this confirmation is opened inside Add Agent, Escape closes only the
 confirmation and returns focus to its trigger, leaving Add Agent open.
 
+### Fast Delegator
+
+Choose **Fast Delegator** in **Agents → + Add Agent** for a Pipeline voice
+agent that answers simple questions itself and hands longer tasks to another
+agent. In **Settings → Plugins → Fast Delegator**, choose a fast Ollama or
+OpenAI-compatible **Model profile** and a **Target agent** available to the
+device. Select the Fast Delegator instance as the device's conversation agent.
+
+For a longer task, the fast model gives a short acknowledgment. The host runs
+the target separately and queues its spoken result until the device is idle.
+The prompt and recent quick-turn history go to the selected fast model; only
+the delegated request goes to the target. The rolling history includes results
+accepted for playback and lives in memory, separate for each agent instance and
+device. Client actions and webhooks are optional and require owner grants.
+
+Plugin settings are shared defaults. To override the target or system prompt
+for one instance, use the owner-only
+[instance settings API](api-http-settings.md#plugin-distribution-and-declared-settings).
+Choose a different target from the Fast Delegator instance itself.
+
 ## Authority is not routing
 
 The owner session manages server settings. An enrolled integration has scoped

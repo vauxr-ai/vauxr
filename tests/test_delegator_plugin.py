@@ -1,0 +1,857 @@
+"""Unit and integration tests for the bundled Fast Delegator Agent plugin."""
+
+from __future__ import annotations
+
+import asyncio
+import json
+from collections.abc import AsyncIterator, Callable, Mapping
+from dataclasses import dataclass
+from pathlib import Path
+from types import SimpleNamespace
+from typing import Any
+
+import pytest
+from aiohttp import web
+from aiohttp.test_utils import TestServer
+
+from vauxr import announcements
+from vauxr.agents import registry as agent_registry
+from vauxr.config import reset_config
+from vauxr.devices import registry as devices
+from vauxr.plugins.agents import bundled_agent_entry_points
+from vauxr.plugins.agents.delegator import MANIFEST, DelegatorAgent, plugin
+from vauxr.plugins.host import PluginHost
+from vauxr.plugins.sdk import (
+    Agent,
+    AgentCapabilities,
+    AgentDelta,
+    AnnounceResult,
+    ClientActionResult,
+    ClientActionSummary,
+    ConsultCycleError,
+    ConsultDepthError,
+    ConsultResult,
+    HumanContext,
+    PipecatSessionContext,
+    PluginDescriptor,
+    PluginInstanceConfig,
+    PluginManifest,
+    ReadinessStatus,
+    ResolvedModelProfile,
+    TurnContext,
+    WebhookResult,
+    WebhookSummary,
+)
+from vauxr.realtime.session import get_manager
+from vauxr.settings.providers import ProviderStore
+
+
+async def _collect_answer(adapter: Agent, turn: TurnContext) -> str:
+    parts: list[str] = []
+    async for delta in adapter.answer(turn):
+        if delta.text:
+            parts.append(delta.text)
+    return "".join(parts)
+
+
+class _FakeWebhooksCap:
+    def __init__(self, hooks: tuple[WebhookSummary, ...] = ()) -> None:
+        self._hooks = hooks
+        self.invoked: list[str] = []
+
+    async def list(self) -> tuple[WebhookSummary, ...]:
+        return self._hooks
+
+    async def invoke(self, action_id: str) -> WebhookResult:
+        self.invoked.append(action_id)
+        if any(h.id == action_id for h in self._hooks):
+            return WebhookResult(status="delivered", action_id=action_id, http_status=200)
+        return WebhookResult(status="denied", action_id=action_id, detail="Not permitted")
+
+
+class _FakeClientCap:
+    def __init__(self, actions: tuple[ClientActionSummary, ...] = ()) -> None:
+        self._actions = actions
+        self.invoked: list[tuple[str, dict[str, Any]]] = []
+
+    async def list_actions(self) -> tuple[ClientActionSummary, ...]:
+        return self._actions
+
+    async def invoke(self, name: str, params: Mapping[str, Any]) -> ClientActionResult:
+        self.invoked.append((name, dict(params)))
+        if any(a.name == name for a in self._actions):
+            return ClientActionResult(status="ok", name=name, data=dict(params))
+        return ClientActionResult(status="denied", name=name, detail="Not permitted")
+
+
+class _FakeTurnCaps:
+    def __init__(
+        self,
+        *,
+        hooks: tuple[WebhookSummary, ...] = (),
+        actions: tuple[ClientActionSummary, ...] = (),
+    ) -> None:
+        self.webhooks = _FakeWebhooksCap(hooks)
+        self.client = _FakeClientCap(actions)
+
+
+class _MockHost:
+    def __init__(
+        self,
+        *,
+        settings: dict[str, str] | None = None,
+        instance_settings: dict[str, dict[str, str]] | None = None,
+        profiles: dict[str, ResolvedModelProfile] | None = None,
+        consult_handler: Any = None,
+    ) -> None:
+        self._settings = settings or {}
+        self._instance_settings = instance_settings or {}
+        self._profiles = profiles or {}
+        self._consult_handler = consult_handler
+        self.consult_calls: list[dict[str, Any]] = []
+        self.announcements: list[dict[str, Any]] = []
+
+    def get_settings(self, *, instance_id: str | None = None) -> PluginInstanceConfig:
+        merged = dict(self._settings)
+        if instance_id and instance_id in self._instance_settings:
+            merged.update(self._instance_settings[instance_id])
+        return PluginInstanceConfig(
+            plugin_id="delegator",
+            instance_id=instance_id,
+            settings=merged,
+            secrets={},
+        )
+
+    def resolve_model_profile(self, profile_id: str) -> ResolvedModelProfile:
+        if profile_id not in self._profiles:
+            raise ValueError(f"Profile {profile_id!r} unavailable")
+        return self._profiles[profile_id]
+
+    async def consult_agent(
+        self,
+        target_agent_id: str,
+        prompt: str,
+        *,
+        device_id: str,
+        human: HumanContext | None = None,
+        background: bool = False,
+        timeout: float = 300.0,
+        on_delivered: Callable[[ConsultResult], None] | None = None,
+    ) -> ConsultResult:
+        self.consult_calls.append(
+            {
+                "target_agent_id": target_agent_id,
+                "prompt": prompt,
+                "device_id": device_id,
+                "human": human,
+                "background": background,
+                "timeout": timeout,
+            }
+        )
+        if self._consult_handler is None:
+            return ConsultResult(text="Backend done.")
+        return await self._consult_handler(target_agent_id, prompt, device_id=device_id, background=background)
+
+    async def announce(
+        self,
+        device_id: str,
+        text: str,
+        *,
+        follow_up: bool = False,
+        idempotency_key: str | None = None,
+    ) -> AnnounceResult:
+        self.announcements.append(
+            {
+                "device_id": device_id,
+                "text": text,
+                "follow_up": follow_up,
+                "idempotency_key": idempotency_key,
+            }
+        )
+        return AnnounceResult(status="played")
+
+
+async def _start_mock_openai_server(handler: Any) -> tuple[TestServer, str, list[dict[str, Any]]]:
+    recorded: list[dict[str, Any]] = []
+
+    async def _completions(request: web.Request) -> web.Response:
+        body = await request.json()
+        recorded.append(body)
+        payload = handler(body, len(recorded))
+        return web.json_response(payload)
+
+    app = web.Application()
+    app.router.add_post("/v1/chat/completions", _completions)
+    server = TestServer(app)
+    await server.start_server()
+    base_url = f"http://{server.host}:{server.port}"
+    return server, base_url, recorded
+
+
+async def _start_mock_ollama_server(handler: Any) -> tuple[TestServer, str, list[dict[str, Any]]]:
+    recorded: list[dict[str, Any]] = []
+
+    async def _show(_request: web.Request) -> web.Response:
+        return web.json_response({"details": {"family": "llama"}})
+
+    async def _chat(request: web.Request) -> web.Response:
+        body = await request.json()
+        recorded.append(body)
+        payload = handler(body, len(recorded))
+        return web.json_response(payload)
+
+    app = web.Application()
+    app.router.add_post("/api/show", _show)
+    app.router.add_post("/api/chat", _chat)
+    server = TestServer(app)
+    await server.start_server()
+    base_url = f"http://{server.host}:{server.port}"
+    return server, base_url, recorded
+
+
+async def test_delegator_discovery_manifest_and_settings(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setenv("VAUXR_DATA_DIR", str(tmp_path))
+    reset_config()
+    try:
+        discovered = {ep.name: ep for ep in bundled_agent_entry_points()}
+        assert "delegator" in discovered
+        assert discovered["delegator"].dist.name == "vauxr"
+
+        desc = plugin()
+        assert desc.manifest == MANIFEST
+        assert MANIFEST.id == "delegator"
+        assert MANIFEST.multi_instance is True
+        assert MANIFEST.capabilities == frozenset({"agent"})
+        assert [f.key for f in MANIFEST.settings_fields] == [
+            "model_profile",
+            "target_agent",
+            "system_prompt",
+        ]
+        assert [f.type for f in MANIFEST.settings_fields] == [
+            "model_profile",
+            "agent_target",
+            "string",
+        ]
+        assert MANIFEST.instance_settings_fields == MANIFEST.settings_fields
+        assert {req.id: req.bundled_default_grant for req in MANIFEST.requested_capabilities} == {
+            "webhooks.invoke": (),
+            "client.actions": (),
+        }
+
+        host = PluginHost(data_dir=tmp_path)
+        await host.start()
+        try:
+            assert "delegator" in host.agent_registry
+            adapter = host.agent_registry["delegator"]
+            assert isinstance(adapter, DelegatorAgent)
+            assert adapter.capabilities.supports_streaming is True
+            assert adapter.capabilities.compatible_model_providers == ("ollama", "openai")
+            assert host.get_capability_grants("delegator") == {
+                "webhooks.invoke": (),
+                "client.actions": (),
+            }
+            # Plugin-level and instance-level settings resolve cleanly.
+            host.save_plugin_settings(
+                "delegator",
+                {"values": {"target_agent": "vauxr-support", "system_prompt": "Default persona."}},
+            )
+            host.save_instance_settings(
+                "delegator",
+                "kitchen-fast",
+                {"values": {"system_prompt": "Kitchen persona."}},
+            )
+            tier1 = host.get_plugin_config("delegator")
+            tier2 = host.get_plugin_config("delegator", instance_id="kitchen-fast")
+            assert tier1.settings["target_agent"] == "vauxr-support"
+            assert tier1.settings["system_prompt"] == "Default persona."
+            assert tier2.settings["target_agent"] == "vauxr-support"
+            assert tier2.settings["system_prompt"] == "Kitchen persona."
+        finally:
+            await host.stop()
+    finally:
+        reset_config()
+
+
+async def test_delegator_fast_direct_reply_and_openai_reasoning_effort(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    monkeypatch.setenv("VAUXR_DATA_DIR", str(tmp_path))
+    reset_config()
+
+    def _openai_handler(body: dict[str, Any], _call_idx: int) -> dict[str, Any]:
+        return {
+            "choices": [
+                {
+                    "message": {
+                        "role": "assistant",
+                        "content": "Hey there! How can I help?",
+                    }
+                }
+            ]
+        }
+
+    server, base_url, recorded = await _start_mock_openai_server(_openai_handler)
+    try:
+        host = _MockHost(
+            settings={
+                "model_profile": "fast-openai",
+                "target_agent": "deep-agent",
+                "system_prompt": "Be crisp and friendly.",
+            },
+            profiles={
+                "fast-openai": ResolvedModelProfile(
+                    id="fast-openai",
+                    name="Fast OpenAI",
+                    provider="openai",
+                    endpoint=base_url,
+                    model="gpt-5-mini",
+                    api_key="test-key",
+                    protocol="openai",
+                )
+            },
+        )
+        adapter = DelegatorAgent(host.get_settings(), host)
+        status = await adapter.readiness()
+        assert status.state == "ready"
+        assert "gpt-5-mini" in status.detail
+
+        reply = await _collect_answer(
+            adapter,
+            TurnContext(agent_id="delegator", device_id="dev-1", session_key="s1", text="Hi!"),
+        )
+        assert reply == "Hey there! How can I help?"
+        assert host.consult_calls == []
+        assert len(recorded) == 1
+        assert recorded[0]["messages"][0]["content"] == "Be crisp and friendly."
+        assert recorded[0]["reasoning_effort"] == "none"
+        assert "max_completion_tokens" in recorded[0]
+        assert any(t["function"]["name"] == "delegate_to_agent" for t in recorded[0]["tools"])
+    finally:
+        await server.close()
+        reset_config()
+
+
+async def test_delegator_bounded_rolling_history_and_device_isolation(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    monkeypatch.setenv("VAUXR_DATA_DIR", str(tmp_path))
+    reset_config()
+
+    def _ollama_handler(body: dict[str, Any], call_idx: int) -> dict[str, Any]:
+        return {"done": True, "message": {"role": "assistant", "content": f"reply-{call_idx}"}}
+
+    server, base_url, recorded = await _start_mock_ollama_server(_ollama_handler)
+    try:
+        host = _MockHost(
+            settings={"model_profile": "fast-local", "target_agent": "deep-agent"},
+            profiles={
+                "fast-local": ResolvedModelProfile(
+                    id="fast-local",
+                    name="Fast Local",
+                    provider="ollama",
+                    endpoint=base_url,
+                    model="qwen2.5:3b",
+                    protocol="ollama",
+                )
+            },
+        )
+        adapter = DelegatorAgent(host.get_settings(), host)
+
+        # Send 14 turns on dev-1; history is bounded to 20 messages (10 turns).
+        for idx in range(14):
+            await _collect_answer(
+                adapter,
+                TurnContext(agent_id="delegator", device_id="dev-1", session_key="s1", text=f"msg-{idx}"),
+            )
+
+        last_messages = recorded[-1]["messages"]
+        # system + 20 history messages + current user = 22
+        assert len(last_messages) == 22
+        assert last_messages[1]["content"] == "msg-3"
+        assert last_messages[-1]["content"] == "msg-13"
+
+        # Different device has completely isolated history.
+        await _collect_answer(
+            adapter,
+            TurnContext(agent_id="delegator", device_id="dev-2", session_key="s2", text="hello dev-2"),
+        )
+        dev2_messages = recorded[-1]["messages"]
+        assert len(dev2_messages) == 2  # system + user only
+        assert dev2_messages[1]["content"] == "hello dev-2"
+    finally:
+        await server.close()
+        reset_config()
+
+
+@pytest.mark.parametrize(
+    ("exc_factory", "expected_code"),
+    [
+        (lambda: ConsultCycleError("cycle detected"), "consult_cycle"),
+        (lambda: ConsultDepthError("max depth reached"), "consult_depth"),
+        (lambda: ValueError("target unavailable"), "target_unavailable"),
+    ],
+)
+async def test_delegator_handles_consult_errors_gracefully(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    exc_factory: Any,
+    expected_code: str,
+):
+    monkeypatch.setenv("VAUXR_DATA_DIR", str(tmp_path))
+    reset_config()
+
+    observed_tool_results: list[dict[str, Any]] = []
+
+    async def _failing_backend(*_args: Any, **_kwargs: Any) -> ConsultResult:
+        raise exc_factory()
+
+    def _openai_handler(body: dict[str, Any], call_idx: int) -> dict[str, Any]:
+        if call_idx == 1:
+            return {
+                "choices": [
+                    {
+                        "message": {
+                            "role": "assistant",
+                            "content": None,
+                            "tool_calls": [
+                                {
+                                    "id": "call_err",
+                                    "type": "function",
+                                    "function": {
+                                        "name": "delegate_to_agent",
+                                        "arguments": json.dumps({"request": "Do something deep"}),
+                                    },
+                                }
+                            ],
+                        }
+                    }
+                ]
+            }
+        tool_result = json.loads(body["messages"][-1]["content"])
+        observed_tool_results.append(tool_result)
+        return {
+            "choices": [
+                {
+                    "message": {
+                        "role": "assistant",
+                        "content": f"Handled error cleanly: {tool_result['code']}",
+                    }
+                }
+            ]
+        }
+
+    server, base_url, _ = await _start_mock_openai_server(_openai_handler)
+    try:
+        host = _MockHost(
+            settings={"model_profile": "fast-openai", "target_agent": "bad-target"},
+            profiles={
+                "fast-openai": ResolvedModelProfile(
+                    id="fast-openai",
+                    name="Fast OpenAI",
+                    provider="openai",
+                    endpoint=base_url,
+                    model="gpt-5-mini",
+                    api_key="test-key",
+                    protocol="openai",
+                )
+            },
+            consult_handler=_failing_backend,
+        )
+        adapter = DelegatorAgent(host.get_settings(), host)
+        reply = await _collect_answer(
+            adapter,
+            TurnContext(agent_id="delegator", device_id="dev-1", session_key="s1", text="Run deep task"),
+        )
+        assert observed_tool_results[0]["status"] == "error"
+        assert observed_tool_results[0]["code"] == expected_code
+        assert reply == f"Handled error cleanly: {expected_code}"
+        assert host.announcements == []
+    finally:
+        await adapter.stop()
+        await server.close()
+        reset_config()
+
+
+async def test_delegator_unconfigured_model_profile_and_target_agent(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    monkeypatch.setenv("VAUXR_DATA_DIR", str(tmp_path))
+    reset_config()
+
+    # 1. Missing model_profile -> clear setup reply and unconfigured readiness.
+    host_no_model = _MockHost(settings={})
+    adapter = DelegatorAgent(host_no_model.get_settings(), host_no_model)
+    assert (await adapter.readiness()).state == "unconfigured"
+    reply = await _collect_answer(
+        adapter,
+        TurnContext(agent_id="delegator", device_id="dev-1", session_key="s1", text="Hello"),
+    )
+    assert "Configure its model profile in Settings" in reply
+
+    # 2. Configured model_profile but missing target_agent -> readiness unconfigured,
+    #    delegation tool returns missing_target_agent without crashing.
+    observed_tool_results: list[dict[str, Any]] = []
+
+    def _openai_handler(body: dict[str, Any], call_idx: int) -> dict[str, Any]:
+        if call_idx == 1:
+            return {
+                "choices": [
+                    {
+                        "message": {
+                            "role": "assistant",
+                            "content": None,
+                            "tool_calls": [
+                                {
+                                    "id": "call_no_target",
+                                    "type": "function",
+                                    "function": {
+                                        "name": "delegate_to_agent",
+                                        "arguments": json.dumps({"request": "Analyze logs"}),
+                                    },
+                                }
+                            ],
+                        }
+                    }
+                ]
+            }
+        tool_result = json.loads(body["messages"][-1]["content"])
+        observed_tool_results.append(tool_result)
+        return {
+            "choices": [
+                {
+                    "message": {
+                        "role": "assistant",
+                        "content": "Please configure a target agent in Settings first.",
+                    }
+                }
+            ]
+        }
+
+    server, base_url, _ = await _start_mock_openai_server(_openai_handler)
+    try:
+        host_no_target = _MockHost(
+            settings={"model_profile": "fast-openai", "target_agent": ""},
+            profiles={
+                "fast-openai": ResolvedModelProfile(
+                    id="fast-openai",
+                    name="Fast OpenAI",
+                    provider="openai",
+                    endpoint=base_url,
+                    model="gpt-5-mini",
+                    api_key="test-key",
+                    protocol="openai",
+                )
+            },
+        )
+        adapter2 = DelegatorAgent(host_no_target.get_settings(), host_no_target)
+        r = await adapter2.readiness()
+        assert r.state == "unconfigured"
+        assert "target agent" in r.detail.lower()
+
+        reply2 = await _collect_answer(
+            adapter2,
+            TurnContext(agent_id="delegator", device_id="dev-1", session_key="s1", text="Analyze logs"),
+        )
+        assert observed_tool_results[0]["status"] == "unconfigured"
+        assert observed_tool_results[0]["code"] == "missing_target_agent"
+        assert "target agent" in reply2.lower()
+    finally:
+        await server.close()
+        reset_config()
+
+
+async def test_delegator_binds_owner_granted_webhooks_and_client_actions(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    monkeypatch.setenv("VAUXR_DATA_DIR", str(tmp_path))
+    reset_config()
+
+    def _openai_handler(body: dict[str, Any], call_idx: int) -> dict[str, Any]:
+        if call_idx == 1:
+            return {
+                "choices": [
+                    {
+                        "message": {
+                            "role": "assistant",
+                            "content": None,
+                            "tool_calls": [
+                                {
+                                    "id": "c_nav",
+                                    "type": "function",
+                                    "function": {
+                                        "name": "ui_navigate",
+                                        "arguments": json.dumps({"view": "settings"}),
+                                    },
+                                },
+                                {
+                                    "id": "c_hook",
+                                    "type": "function",
+                                    "function": {
+                                        "name": "vauxr_webhook_invoke",
+                                        "arguments": json.dumps({"action_id": "lights-on"}),
+                                    },
+                                },
+                            ],
+                        }
+                    }
+                ]
+            }
+        return {
+            "choices": [
+                {
+                    "message": {
+                        "role": "assistant",
+                        "content": "Opened settings and triggered the lights webhook.",
+                    }
+                }
+            ]
+        }
+
+    server, base_url, recorded = await _start_mock_openai_server(_openai_handler)
+    try:
+        host = _MockHost(
+            settings={"model_profile": "fast-openai", "target_agent": "deep-agent"},
+            profiles={
+                "fast-openai": ResolvedModelProfile(
+                    id="fast-openai",
+                    name="Fast OpenAI",
+                    provider="openai",
+                    endpoint=base_url,
+                    model="gpt-5-mini",
+                    api_key="test-key",
+                    protocol="openai",
+                )
+            },
+        )
+        adapter = DelegatorAgent(host.get_settings(), host)
+        caps = _FakeTurnCaps(
+            hooks=(WebhookSummary(id="lights-on", name="Lights On"),),
+            actions=(
+                ClientActionSummary(
+                    name="ui.navigate",
+                    description="Navigate to a view.",
+                    params_schema={
+                        "type": "object",
+                        "properties": {"view": {"type": "string"}},
+                        "required": ["view"],
+                    },
+                ),
+            ),
+        )
+        reply = await _collect_answer(
+            adapter,
+            TurnContext(
+                agent_id="delegator",
+                device_id="dev-1",
+                session_key="s1",
+                text="Open settings and turn on the lights.",
+                capabilities=caps,
+            ),
+        )
+        assert reply == "Opened settings and triggered the lights webhook."
+        tool_names = {t["function"]["name"] for t in recorded[0]["tools"]}
+        assert {"delegate_to_agent", "ui_navigate", "vauxr_webhooks_list", "vauxr_webhook_invoke"} <= tool_names
+        assert caps.client.invoked == [("ui.navigate", {"view": "settings"})]
+        assert caps.webhooks.invoked == ["lights-on"]
+    finally:
+        await server.close()
+        reset_config()
+
+
+@dataclass(frozen=True)
+class _FakeDist:
+    name: str = "vauxr"
+
+
+@dataclass(frozen=True)
+class _FakeEP:
+    name: str
+    payload: Any
+    dist: _FakeDist = _FakeDist("vauxr")
+
+    def load(self) -> Any:
+        return self.payload
+
+
+class _StubBackendAgent:
+    sync_start_ready = True
+
+    def __init__(self, release: asyncio.Event) -> None:
+        self._release = release
+        self.received_prompts: list[str] = []
+        self._caps = AgentCapabilities(supports_streaming=True)
+
+    @property
+    def capabilities(self) -> AgentCapabilities:
+        return self._caps
+
+    async def start(self, host: Any) -> None:
+        del host
+
+    async def stop(self) -> None:
+        pass
+
+    async def readiness(self) -> ReadinessStatus:
+        return ReadinessStatus(state="ready")
+
+    async def create_pipecat_pipeline(self, ctx: PipecatSessionContext) -> Any:
+        del ctx
+        return None
+
+    async def answer(self, turn_ctx: TurnContext) -> AsyncIterator[AgentDelta]:
+        self.received_prompts.append(turn_ctx.text)
+        await self._release.wait()
+        yield AgentDelta(text=f"Deep answer: {turn_ctx.text}", is_final=True, run_id="deep-backend")
+
+
+async def test_delegator_end_to_end_with_real_plugin_host(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """Route to a registered target and deliver once, after the voice turn releases the device."""
+    monkeypatch.setenv("VAUXR_DATA_DIR", str(tmp_path))
+    reset_config()
+
+    release = asyncio.Event()
+    backend = _StubBackendAgent(release)
+    backend_manifest = PluginManifest(
+        id="deep-backend",
+        name="Deep Backend",
+        version="1.0.0",
+        capabilities=frozenset({"agent"}),
+        min_vauxr_version="0.1.0",
+    )
+
+    def _ollama_handler(body: dict[str, Any], call_idx: int) -> dict[str, Any]:
+        if call_idx == 1:
+            return {
+                "done": True,
+                "message": {
+                    "role": "assistant",
+                    "content": "",
+                    "tool_calls": [
+                        {
+                            "function": {
+                                "name": "delegate_to_agent",
+                                "arguments": {"request": "Summarize project status"},
+                            }
+                        }
+                    ],
+                },
+            }
+        return {
+            "done": True,
+            "message": {"role": "assistant", "content": "Checking on that now."},
+        }
+
+    server, base_url, recorded = await _start_mock_ollama_server(_ollama_handler)
+    played: list[str] = []
+    playback_started = asyncio.Event()
+
+    async def _synthesize(text: str, *, on_sample_rate, **kwargs: object) -> AsyncIterator[bytes]:
+        played.append(text)
+        playback_started.set()
+        on_sample_rate(48000)
+        yield b"\0\0"
+
+    from tests.test_announce import FakeWs
+
+    ws = FakeWs()
+    entry = devices.register("dev-1", ws)
+    devices.set_state(entry.id, "processing")
+    active_voice = entry.abort_event = asyncio.Event()
+    # A retained live peer can remain busy even when the device state is idle.
+    activity = SimpleNamespace(state="output")
+    session = SimpleNamespace(
+        is_peer_live=lambda: True, _live_service=SimpleNamespace(device_activity=activity),
+        _reply_active=lambda: False, _awaiting_reply=False, _turn_active=False,
+    )
+    monkeypatch.setitem(get_manager()._sessions, entry.id, session)
+    monkeypatch.setattr(announcements, "synthesize", _synthesize)
+
+    registered = agent_registry.Agent("backend-instance", "Project Agent", "deep-backend", False, "now")
+    monkeypatch.setattr(
+        agent_registry, "get_by_id", lambda agent_id: registered if agent_id == registered.id else None,
+    )
+
+    try:
+        ProviderStore(tmp_path).save(
+            "local-fast",
+            {
+                "name": "Local Fast",
+                "provider": "ollama",
+                "endpoint": base_url,
+                "model": "qwen2.5:3b",
+                "auth": "none",
+            },
+        )
+        host = PluginHost(
+            data_dir=tmp_path,
+            entry_points_loader=lambda: [
+                _FakeEP("delegator", plugin),
+                _FakeEP(
+                    "deep-backend",
+                    lambda: PluginDescriptor(manifest=backend_manifest, factory=lambda _c, _h: backend),
+                ),
+            ],
+        )
+        await host.start()
+        try:
+            host.save_plugin_settings(
+                "delegator",
+                {"values": {"model_profile": "local-fast", "target_agent": "unavailable-default"}},
+            )
+            host.save_instance_settings(
+                "delegator", "fast-instance", {"values": {"target_agent": registered.id}},
+            )
+            adapter = host.agent_registry["delegator"]
+            reply = await _collect_answer(
+                adapter,
+                TurnContext(
+                    agent_id="fast-instance",
+                    device_id="dev-1",
+                    session_key="s1",
+                    text="Summarize project status",
+                ),
+            )
+            assert reply == "Checking on that now."
+            assert played == []
+
+            release.set()
+            async with asyncio.timeout(1):
+                while entry.id not in announcements._announcement_queues:
+                    await asyncio.sleep(0.005)
+            assert backend.received_prompts == ["Summarize project status"]
+            assert ws.binary == []
+            assert entry.abort_event is active_voice and not active_voice.is_set()
+
+            # Releasing the device turn alone is not sufficient while a warm
+            # conversation still owns output.
+            entry.abort_event = None
+            devices.set_state(entry.id, "idle")
+            with pytest.raises(TimeoutError):
+                await asyncio.wait_for(playback_started.wait(), timeout=0.05)
+            assert ws.binary == []
+
+            activity.state = "idle"
+            await asyncio.wait_for(playback_started.wait(), 1)
+            async with asyncio.timeout(1):
+                while entry.id in announcements._announcement_queues:
+                    await asyncio.sleep(0.005)
+            assert ws.binary
+            assert played == ["Deep answer: Summarize project status"]
+            await _collect_answer(
+                adapter,
+                TurnContext(agent_id="fast-instance", device_id="dev-1", session_key="s1", text="Thanks"),
+            )
+            assert recorded[-1]["messages"][-3:] == [
+                {"role": "assistant", "content": "Checking on that now."},
+                {"role": "assistant", "content": "Deep answer: Summarize project status"},
+                {"role": "user", "content": "Thanks"},
+            ]
+        finally:
+            await host.stop()
+    finally:
+        await announcements.shutdown()
+        devices.unregister(entry.id, ws)
+        await server.close()
+        reset_config()

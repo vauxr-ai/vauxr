@@ -403,7 +403,10 @@ class HostContext(Protocol):
         human: HumanContext | None = None,
         background: bool = False,
         timeout: float = 300.0,
-    ) -> ConsultResult: ...
+        on_delivered: Callable[[ConsultResult], None] | None = None,
+    ) -> ConsultResult:
+        """Consult a target. In background mode, notify after speech is played or queued."""
+        ...
 
     async def announce(
         self,

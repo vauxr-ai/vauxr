@@ -15,7 +15,7 @@ from datetime import UTC, datetime
 from importlib.metadata import PackageNotFoundError, entry_points, version as pkg_version
 from pathlib import Path
 from types import MappingProxyType
-from typing import Any, Literal
+from typing import Any, Literal, cast
 
 from packaging.version import InvalidVersion, Version
 
@@ -384,6 +384,7 @@ class _ScopedHostContext:
         human: HumanContext | None = None,
         background: bool = False,
         timeout: float = 300.0,
+        on_delivered: Callable[[ConsultResult], None] | None = None,
     ) -> ConsultResult:
         return await self._host._consult_agent(
             caller_id=self._caller_id,
@@ -394,6 +395,7 @@ class _ScopedHostContext:
             human=human,
             background=background,
             timeout=timeout,
+            on_delivered=on_delivered,
         )
 
     async def announce(
@@ -1596,6 +1598,7 @@ class PluginHost:
         human: HumanContext | None,
         background: bool,
         timeout: float,
+        on_delivered: Callable[[ConsultResult], None] | None = None,
     ) -> ConsultResult:
         chain = _consult_chain.get()
         root = _consult_root.get()
@@ -1610,6 +1613,19 @@ class PluginHost:
 
         # Resolve target uniformly across AgentAdapter and ConnectorAdapter.
         agent_adapter = self._agent.get(target_agent_id)
+        target_plugin_id = target_agent_id
+        if agent_adapter is None and target_agent_id not in self._connector_bindings:
+            from vauxr.agents import registry as agent_registry
+
+            registered = agent_registry.get_by_id(target_agent_id)
+            if registered is not None and not registered.integration:
+                resolved = self.resolve_agent_plugin(registered.type)
+            else:
+                resolved = None
+            if resolved is not None and resolved[0] == "agent":
+                _, target_plugin_id, resolved_adapter = resolved
+                agent_adapter = cast(Agent, resolved_adapter)
+
         connector_adapter: ConnectorAdapter | None = None
         integration_id: str | None = None
         if agent_adapter is None:
@@ -1629,9 +1645,8 @@ class PluginHost:
             else:
                 raise ValueError(f"Target agent {target_agent_id!r} is unavailable")
 
-        target_plugin_id = target_agent_id if agent_adapter is not None else (
-            connector_adapter.connector_id if connector_adapter is not None else target_agent_id
-        )
+        if connector_adapter is not None:
+            target_plugin_id = connector_adapter.connector_id
         turn_ctx = TurnContext(
             agent_id=target_agent_id,
             device_id=device_id,
@@ -1677,18 +1692,26 @@ class PluginHost:
             async def _bg() -> None:
                 try:
                     outcome = await run_turn()
+                except asyncio.CancelledError:
+                    raise
+                except Exception as err:  # noqa: BLE001
+                    log.warning("Background consultation to %s failed: %s", target_agent_id, _sanitize_error(err))
+                    outcome = ConsultResult(text="I couldn't complete that request with the backing agent.")
+                try:
                     if outcome.text.strip():
-                        await self._announce(
+                        announcement = await self._announce(
                             plugin_id=caller_plugin_id,
                             device_id=device_id,
                             text_message=outcome.text,
                             follow_up=outcome.follow_up,
                             idempotency_key=None,
                         )
+                        if on_delivered is not None and announcement.status in ("played", "queued"):
+                            on_delivered(outcome)
                 except asyncio.CancelledError:
                     raise
                 except Exception as err:  # noqa: BLE001
-                    log.warning("Background consultation to %s failed: %s", target_agent_id, _sanitize_error(err))
+                    log.warning("Background consultation delivery failed: %s", _sanitize_error(err))
 
             task = asyncio.create_task(_bg())
             self._background_tasks.add(task)
