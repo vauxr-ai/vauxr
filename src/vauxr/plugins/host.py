@@ -20,7 +20,7 @@ from typing import Any, Literal, cast
 
 from packaging.version import InvalidVersion, Version
 
-from vauxr.agents.conversation import DelegatorTurn
+from vauxr.agents.conversation import BackendConversationTurn
 from vauxr.agents.reply_origin import get_reply_origin
 from vauxr.config_files import read_json, update_json
 from vauxr.plugins.schema import validate_json_schema
@@ -31,6 +31,7 @@ from vauxr.plugins.sdk import (
     MAX_CONSULT_DEPTH,
     Agent,
     AnnounceResult,
+    BackendConversationScope,
     CapabilityId,
     CapabilityKind,
     CapabilityRequest,
@@ -378,21 +379,21 @@ class _ScopedHostContext:
     def _caller_id(self) -> str:
         return self._instance_id or self._plugin_id
 
-    def prepare_delegator_conversation(self, turn: TurnContext, target: str) -> DelegatorTurn | None:
-        if self._plugin_id != "delegator":
-            return None
-        return self._host._prepare_delegator_conversation(turn, target)
+    def open_backend_conversation(
+        self, turn_ctx: TurnContext, target_agent_id: str,
+    ) -> BackendConversationScope | None:
+        return self._host._open_backend_conversation(self._plugin_id, turn_ctx, target_agent_id)
 
-    def finish_delegator_conversation(self, turn: DelegatorTurn, reply: str) -> None:
-        if self._plugin_id != "delegator" or turn.reply.done():
+    def finish_backend_conversation(self, scope: BackendConversationScope, reply: str) -> None:
+        if not isinstance(scope, BackendConversationTurn) or scope.reply.done():
             return
-        turn.reply.set_result(reply)
-        if not turn.delegated:
+        scope.reply.set_result(reply)
+        if not scope.delegated:
             async def persist() -> None:
                 try:
-                    await turn.run()
+                    await scope.run()
                 except (RuntimeError, TimeoutError, OSError, ValueError, TypeError):
-                    log.warning("Fast Delegator backend conversation could not be saved")
+                    log.warning("Backend conversation turn could not be saved")
 
             self._host._track_background(persist())
 
@@ -406,7 +407,7 @@ class _ScopedHostContext:
         background: bool = False,
         timeout: float = 300.0,
         on_delivered: Callable[[ConsultResult], None] | None = None,
-        conversation_turn: DelegatorTurn | None = None,
+        conversation: BackendConversationScope | None = None,
     ) -> ConsultResult:
         return await self._host._consult_agent(
             caller_id=self._caller_id,
@@ -418,7 +419,7 @@ class _ScopedHostContext:
             background=background,
             timeout=timeout,
             on_delivered=on_delivered,
-            conversation_turn=conversation_turn if self._plugin_id == "delegator" else None,
+            conversation=conversation,
         )
 
     async def announce(
@@ -1617,7 +1618,9 @@ class PluginHost:
         self._background_tasks.add(task)
         task.add_done_callback(self._background_tasks.discard)
 
-    def _prepare_delegator_conversation(self, turn: TurnContext, target_id: str) -> DelegatorTurn | None:
+    def _open_backend_conversation(
+        self, caller_plugin_id: str, turn: TurnContext, target_id: str,
+    ) -> BackendConversationTurn | None:
         from vauxr.agents import registry
 
         target = registry.get_by_id(target_id)
@@ -1634,17 +1637,25 @@ class PluginHost:
         def is_current() -> bool:
             source = registry.get_for_device(device_id)
             current_target = registry.get_by_id(target_id)
+            if source is None or source.id != source_id:
+                return False
+            source_resolved = self.resolve_agent_plugin(source.type)
+            if source_resolved is None or source_resolved[1] != caller_plugin_id:
+                return False
             try:
-                settings = self.get_plugin_config("delegator", instance_id=source_id).settings
-                selected_target = settings.get("target_agent")
+                settings = self.get_plugin_config(caller_plugin_id, instance_id=source_id).settings
             except (KeyError, ValueError, OSError):
                 return False
+            if "target_agent" in settings:
+                selected_target = settings.get("target_agent")
+                if not isinstance(selected_target, str) or selected_target.strip() != target_id:
+                    return False
             return (
-                source is not None and source.id == source_id and source.type == "delegator"
-                and current_target is not None and current_target.integration and current_target.type == target_type
+                current_target is not None
+                and current_target.integration
+                and current_target.type == target_type
                 and self._device_allows_agent(device_id, source.id)
                 and self._device_allows_agent(device_id, target_id)
-                and isinstance(selected_target, str) and selected_target.strip() == target_id
             )
 
         if not is_current() or not turn.is_current():
@@ -1664,7 +1675,7 @@ class PluginHost:
                 self._conversation_tails.pop(key, None)
 
         settled.add_done_callback(clear)
-        return DelegatorTurn(backend, turn.text, is_current, previous, settled)
+        return BackendConversationTurn(backend, turn.text, is_current, previous, settled)
 
     async def _consult_agent(
         self,
@@ -1678,7 +1689,7 @@ class PluginHost:
         background: bool,
         timeout: float,
         on_delivered: Callable[[ConsultResult], None] | None = None,
-        conversation_turn: DelegatorTurn | None = None,
+        conversation: BackendConversationScope | None = None,
     ) -> ConsultResult:
         chain = _consult_chain.get()
         root = _consult_root.get()
@@ -1749,10 +1760,9 @@ class PluginHost:
                 else:
                     raise ValueError(f"Target agent {target_agent_id!r} is unavailable")
 
-        if (caller_plugin_id == "delegator" and connector_adapter is not None and registered is not None
-                and registered.integration and callable(getattr(connector_adapter, "open_backend_conversation", None))
-                and conversation_turn is None):
-            raise ValueError("Delegator conversation requires its selected route")
+        conversation_turn = conversation if isinstance(conversation, BackendConversationTurn) else None
+        if conversation is not None and conversation_turn is None:
+            raise ValueError("Invalid backend conversation handle")
         if conversation_turn is not None:
             if (not background or conversation_turn.delegated
                     or conversation_turn.backend.agent_id != target_agent_id
@@ -1808,8 +1818,7 @@ class PluginHost:
                 _consult_root.reset(root_token)
 
         if background:
-            delegator = caller_plugin_id == "delegator"
-            origin = get_reply_origin() if delegator and not chain else None
+            origin = get_reply_origin() if not chain else None
             source = agent_registry.get_for_device(device_id) if origin is not None else None
             source_id = source.id if source is not None else None
 
@@ -1869,13 +1878,11 @@ class PluginHost:
                         follow_up=outcome.follow_up,
                         idempotency_key=None,
                         is_current=fallback_valid,
-                        on_done=announced if delegator else None,
+                        on_done=announced if on_delivered is not None else None,
                     )
                     log.info("Background consultation delivery: %s", announcement.status)
                     # A queue receipt is not evidence that speech was played.
-                    if on_delivered is not None and (
-                        announcement.status == "played" or (not delegator and announcement.status == "queued")
-                    ):
+                    if on_delivered is not None and announcement.status == "played":
                         on_delivered(outcome)
                 except asyncio.CancelledError:
                     raise

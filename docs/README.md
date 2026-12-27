@@ -9,9 +9,9 @@ Choose the path that matches what you need now.
 | Look up a contract | [HTTP API](http-api.md), [interface reference](reference.md) and [configuration](configuration.md) |
 | Understand design decisions | [System explanation](site/architecture.md), [Plugin SDK contract](plugin-sdk.md), and [Agent Plugins & Host Capabilities](agent-plugins-capabilities.md) |
 
-## Plugin guides
+## Bundled plugin guides
 
-- [Fast Delegator](site/fast-delegator.md): configure a fast voice front end and its target agent.
+- [Fast Delegator](plugins/fast-delegator.md): fast voice front end with background delegation to a target agent.
 
 For browser integrations, see [Build a browser voice client](site/browser-client.md).
 

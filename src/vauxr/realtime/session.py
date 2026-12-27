@@ -825,7 +825,11 @@ class RealtimeSession:
                     if self._turn_generation == generation:
                         self._awaiting_reply = False
                     if drained:
-                        await self._send_audio_end(keep_listening)
+                        self._sending_turn_ends += 1
+                        try:
+                            await self._send_audio_end(keep_listening)
+                        finally:
+                            self._sending_turn_ends -= 1
                     if not receipt.done():
                         emitted = consumption is not None and consumption.audio_writes > audio_writes
                         receipt.set_result("output_drained" if drained and emitted else "not_sent")

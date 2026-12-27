@@ -128,6 +128,21 @@ class _MockHost:
             raise ValueError(f"Profile {profile_id!r} unavailable")
         return self._profiles[profile_id]
 
+    def open_backend_conversation(
+        self,
+        turn_ctx: TurnContext,
+        target_agent_id: str,
+    ) -> object | None:
+        del turn_ctx, target_agent_id
+        return None
+
+    def finish_backend_conversation(
+        self,
+        scope: object,
+        reply: str,
+    ) -> None:
+        del scope, reply
+
     async def consult_agent(
         self,
         target_agent_id: str,
@@ -138,7 +153,9 @@ class _MockHost:
         background: bool = False,
         timeout: float = 300.0,
         on_delivered: Callable[[ConsultResult], None] | None = None,
+        conversation: object | None = None,
     ) -> ConsultResult:
+        del on_delivered, conversation
         self.consult_calls.append(
             {
                 "target_agent_id": target_agent_id,

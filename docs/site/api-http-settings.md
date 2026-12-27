@@ -177,7 +177,10 @@ compatibility checks. Query error: 400 `{error:"invalid request"}`.
 
 Declared fields expose `key,label,type,required,default,choices,min,max`. Types:
 `string`, `integer`, `boolean`, `secret`, `model_profile`, and `agent_target`.
-Instance settings override plugin defaults for declared fields.
+An **instance** (`instance_id`) is one configured agent that uses a multi-instance
+plugin (for example, two agents backed by the same plugin with different model
+profiles or prompts); instance settings override that plugin's shared defaults
+for declared fields.
 `values` excludes secrets; `secrets` maps secret
 keys to configured booleans. PUT allows only optional `values:{}`, `secrets:{}`,
 `clear_secrets:[]`, defaulting to those empty values. Omitted fields persist.

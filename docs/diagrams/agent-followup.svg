@@ -1,16 +1,17 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 840 550" role="img" aria-labelledby="title desc">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 840 640" role="img" aria-labelledby="title desc">
   <title id="title">How a voice follow-up reaches one device</title>
   <desc id="desc">The agent sends text over its WebSocket. Vauxr checks the active route and device
     connection, then waits if the device is busy. Capable Realtime devices receive WebRTC audio;
     compatibility devices receive paced WebSocket audio with an estimated drain before completing playback. Listening is opt-in.
-    A native failure is not retried over WebSocket.</desc>
+    A native failure is not retried over WebSocket.
+    A separate yielded consult with no final text updates private context without speaking.</desc>
   <defs>
     <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
       <path d="M0 0L10 5L0 10Z" fill="#3656a3"/>
     </marker>
   </defs>
 
-  <rect width="840" height="550" rx="16" fill="#f3f5fc"/>
+  <rect width="840" height="640" rx="16" fill="#f3f5fc"/>
   <g fill="none" stroke="#3656a3" stroke-width="2" marker-end="url(#arrow)">
     <path d="M420 150V172"/>
     <path d="M420 276V291H219V309"/>
@@ -50,5 +51,9 @@
     <text x="621" y="474" font-family="monospace" font-size="15">session.thinking.append</text>
 
     <text x="420" y="523" font-weight="700">Both paths stay on the addressed device. No WebSocket retry after native failure.</text>
+
+    <rect x="24" y="546" width="792" height="74" rx="10" fill="white" stroke="#7787ac" stroke-dasharray="5 4"/>
+    <text x="420" y="574">Separate consult flow: if the backend yields with no final text, update context quietly.</text>
+    <text x="420" y="599" font-family="monospace" font-size="15">BackendWorker.consult · prefers_spoken=False → session.thinking.append</text>
   </g>
 </svg>

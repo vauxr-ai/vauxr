@@ -356,14 +356,18 @@ async def _route_via_agent(
             if not kept_open or turn_current is None:
                 return "closed"
             # The WS handler releases its ack stream just after audio.end.
-            while valid_origin() and is_current():
-                live = registry.get(device_id)
-                if live is not None and live.abort_event is not abort:
-                    return await _speak_passive_ws_result(
-                        device_id, socket, text, selection, target_rate,
-                        lambda: valid_origin() and is_current(),
-                    )
-                await asyncio.sleep(0.05)
+            try:
+                async with asyncio.timeout(_AGENT_RESPONSE_TIMEOUT_S):
+                    while valid_origin() and is_current():
+                        live = registry.get(device_id)
+                        if live is not None and live.abort_event is not abort:
+                            return await _speak_passive_ws_result(
+                                device_id, socket, text, selection, target_rate,
+                                lambda: valid_origin() and is_current(),
+                            )
+                        await asyncio.sleep(0.05)
+            except TimeoutError:
+                return "not_sent"
             return "retired"
         if continuation is not None:
             return "not_sent"

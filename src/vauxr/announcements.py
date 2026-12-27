@@ -142,12 +142,12 @@ async def submit_announcement(
         return AnnouncementResult.UNAVAILABLE
 
     if can_play_immediately(device):
-        return await _play_announcement(device, text, **({"is_current": is_current} if on_done else {}))
+        return await _play_announcement(device, text, is_current=is_current)
 
     async def play_item(live: registry.DeviceEntry) -> str:
         if is_current is not None and not is_current():
             return AnnouncementResult.UNAVAILABLE.value
-        return (await _play_announcement(live, text, **({"is_current": is_current} if on_done else {}))).value
+        return (await _play_announcement(live, text, is_current=is_current)).value
 
     def check_item(live: registry.DeviceEntry, _now: float) -> tuple[str, str] | None:
         if is_current is not None and not is_current():

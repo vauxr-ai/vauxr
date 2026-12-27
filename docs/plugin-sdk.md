@@ -627,10 +627,13 @@ Local and framework-backed agents (such as Vauxr Support or a custom local deleg
 
 Most `Agent` plugins only implement `answer()` and leave `capabilities.supports_custom_pipeline = False` (with `create_pipecat_pipeline()` returning `None`), letting Vauxr core assemble the standard `STT -> answer() -> TTS` Pipecat pipeline automatically.
 
-The bundled [Fast Delegator plugin](site/fast-delegator.md) uses the standard Pipeline and implements
-`answer()`; it does not opt into the custom pipeline hook. It uses
-`host.consult_agent` for background work. Core binds its result to the originating
-Pipeline speech transport; see the [Fast Delegator delivery path](site/fast-delegator.md#how-voice-results-are-delivered).
+Agents that delegate background work via `host.consult_agent(..., background=True)`
+can use the standard Pipeline (`answer()`) without opting into a custom pipeline.
+Core binds background consultation results back to the originating Pipeline
+speech transport when the conversation is still open, and falls back to the
+announcement queue if it has closed. Agents that share a durable backend
+conversation with a supporting connector can coordinate turn ordering through
+`host.open_backend_conversation()` and `host.finish_backend_conversation()`.
 
 Agents that need direct Pipecat frame-level control can set
 `capabilities.supports_custom_pipeline = True` and return a `Pipeline` from

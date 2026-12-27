@@ -44,9 +44,6 @@ dialog. **Cancel** leaves the request pending; **Deny request** submits the deni
 If this confirmation is opened inside Add Agent, Escape closes only the
 confirmation and returns focus to its trigger, leaving Add Agent open.
 
-Individual plugins have their own setup guides. See the
-[Fast Delegator plugin](fast-delegator.md) for one example.
-
 ## Authority is not routing
 
 The owner session manages server settings. An enrolled integration has scoped

@@ -1,0 +1,52 @@
+# Fast Delegator
+
+Fast Delegator is a bundled Pipeline agent plugin that answers quick voice
+requests directly with a fast model and hands requests it cannot fulfill
+reliably to a configured target agent in the background.
+
+## Setup
+
+1. In **Agents → + Add Agent**, choose **Fast Delegator** and create an
+   instance.
+2. In **Settings → Plugins → Fast Delegator**, configure:
+   - **Model profile**: an Ollama or OpenAI-compatible profile for fast replies.
+   - **Target agent**: a backing agent available to the device (must be a
+     different agent from the Fast Delegator instance itself).
+   - **System prompt** *(optional)*: overrides the default front-end prompt.
+3. Select the Fast Delegator instance as the device's conversation agent.
+
+Plugin settings act as shared defaults across all Fast Delegator instances. To
+override the model profile, target agent, or system prompt for a single
+instance, use the owner-only
+[instance settings API](../site/api-http-settings.md#plugin-distribution-and-declared-settings).
+
+### Optional capabilities
+
+Fast Delegator can optionally invoke allowlisted **webhooks** and **client
+actions** when explicitly requested by the user. Both are off by default and
+require owner grants before the plugin can see or call them.
+
+## Behavior
+
+- **Direct replies:** Greetings, small talk, and questions the fast model can
+  answer reliably are handled directly in one or two short sentences.
+- **Background delegation:** Permitted requests that need current information,
+  external access, personal context, or tools the fast model lacks are
+  dispatched to the configured target agent in the background.
+- **Acknowledgment vs. completion:** A brief spoken acknowledgment means the
+  request was dispatched to the target agent—not that the target agent
+  succeeded.
+
+## Conversation history and result delivery
+
+- **Shared OpenClaw history:** When the target agent is an enrolled OpenClaw
+  integration, direct turns and delegated requests share the device's
+  per-device OpenClaw conversation. Earlier direct turns are recorded before a
+  delegated request runs.
+- **Voice result playback:** Fast Delegator runs in Pipeline mode (not an
+  OpenAI Live session). When a delegated result arrives while the original
+  conversation is still open, Vauxr waits for a quiet gap after the
+  acknowledgment and speaks the result in that conversation. If the
+  conversation has already closed, Vauxr can announce the result on the same
+  device connection while the route is still valid. Interrupted playback is not
+  replayed, and old results are not sent to a replacement conversation.

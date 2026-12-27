@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import secrets
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from typing import Literal, Protocol
 
 log = logging.getLogger(__name__)
@@ -13,29 +13,31 @@ log = logging.getLogger(__name__)
 
 class Request(Protocol):
     async def __call__(
-        self, operation: str, payload: dict | None = None, *, timeout: float = 30,
-    ) -> dict: ...
+        self, operation: str, payload: Mapping[str, object] | None = None, *, timeout: float = 30,
+    ) -> dict[str, object]: ...
 
 
 class RealtimeTransport(Protocol):
     async def __call__(
         self, agent_id: str, device_id: str, session: str, operation: str,
-        payload: dict | None = None, *, timeout: float = 30,
-    ) -> dict: ...
+        payload: Mapping[str, object] | None = None, *, timeout: float = 30,
+    ) -> dict[str, object]: ...
 
 
-async def bootstrap_conversation(request: Request) -> dict:
+async def bootstrap_conversation(request: Request) -> dict[str, object]:
     return await request("bootstrap")
 
 
-async def consult_conversation(request: Request, utterance: str, *, timeout: float = 300) -> dict:
+async def consult_conversation(
+    request: Request, utterance: str, *, timeout: float = 300,
+) -> dict[str, object]:
     return await request("consult", {"request": utterance}, timeout=timeout)
 
 
 async def release_conversation(request: Request) -> None:
     try:
         await asyncio.wait_for(request("release"), timeout=1.5)
-    except (Exception, asyncio.CancelledError) as error:  # noqa: BLE001 - Teardown is best effort.
+    except Exception as error:  # noqa: BLE001 - Teardown is best effort.
         log.debug("Backend conversation release unavailable (%s)", type(error).__name__)
 
 
@@ -120,8 +122,8 @@ class BackendConversation(ConversationBuffer):
         self.init_buffer()
 
     async def request(
-        self, operation: str, payload: dict | None = None, *, timeout: float = 30,
-    ) -> dict:
+        self, operation: str, payload: Mapping[str, object] | None = None, *, timeout: float = 30,
+    ) -> dict[str, object]:
         return await self.transport(
             self.agent_id, self.device_id, self.session_id, operation, payload, timeout=timeout,
         )
@@ -135,8 +137,8 @@ class BackendConversation(ConversationBuffer):
         return turn_id
 
 
-class DelegatorTurn:
-    """Order Pipeline records and consults without blocking its spoken reply."""
+class BackendConversationTurn:
+    """Order Pipeline records and consults without blocking the spoken reply."""
 
     def __init__(
         self, backend: BackendConversation, text: str, is_current: Callable[[], bool],
@@ -150,7 +152,7 @@ class DelegatorTurn:
         self.reply: asyncio.Future[str] = asyncio.get_running_loop().create_future()
         self.delegated = False
 
-    async def run(self, timeout: float = 300) -> dict:
+    async def run(self, timeout: float = 300) -> dict[str, object]:
         saved = False
         opened = False
         try:
@@ -165,7 +167,7 @@ class DelegatorTurn:
             opened = True
             await bootstrap_conversation(self.backend.request)
             utterance = self.backend.append("user", self.text, consultable=self.delegated)
-            result = {}
+            result: dict[str, object] = {}
             if self.delegated:
                 prompt = await claim_utterance(self.backend, utterance, self.is_current)
                 if prompt is None:

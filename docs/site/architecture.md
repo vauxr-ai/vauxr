@@ -154,6 +154,10 @@ its warm idle timeout, it can report `warm_taper_expired` as a
 [stop diagnostic](api-transports.md#realtime-stop-diagnostics).
 That reason does not affect cleanup.
 
+If a Live consultation yields without a result, the orchestration gets a private,
+non-spoken status update. It is not a completion or failure report. Later voice
+delivery, if requested, is a separate follow-up addressed to the device.
+
 ### Segmentation and speech selection
 
 Pipeline turns resolve a speech selection at turn start. Deployments/endpoints

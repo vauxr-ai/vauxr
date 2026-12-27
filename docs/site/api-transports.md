@@ -12,7 +12,8 @@ this socket. Devices also receive remote commands such as `set_volume`,
 
 External AI backends and plugins authenticate with `agent.auth`, receive
 user transcripts, stream replies, and send asynchronous voice follow-ups.
-For Live and Fast Delegator with an enrolled OpenClaw target, `bootstrap` opens a conversation scope,
+For Live sessions and Pipeline agents sharing an enrolled OpenClaw backend
+conversation, `bootstrap` opens a conversation scope,
 `record` saves conversation fragments, `consult` asks the agent to handle
 a user turn, and `release` closes the scope without deleting the conversation.
 
@@ -329,9 +330,9 @@ send backend cancellation. Check backend status before retrying an action.
 | `release` | `{}` | `released:true`; drops ephemeral scope, not durable transcript |
 
 A consult that returns `yielded: true` with no text is not a completion report.
-Live can speak a brief background-work acknowledgment. Fast Delegator already
-acknowledges dispatch through Pipeline and does not speak a second reply for an
-empty result. Later `agent.followup` delivery, if requested, is a separate operation.
+Live can speak a brief background-work acknowledgment. A Pipeline caller that
+already acknowledged dispatch does not speak a second reply for an empty result.
+Later `agent.followup` delivery, if requested, is a separate operation.
 
 Each record fragment has `id` matching `[a-zA-Z0-9_-]{1,100}`, `role` user or
 assistant, `text: string` up to 16000 characters and optional `delivered: boolean`.
@@ -342,15 +343,13 @@ owns its user history entry even if its acknowledgement is lost. If no new
 complete turn is available, there is no consult request. Casual user turns
 and spoken assistant fragments continue through `record`.
 
-Fast Delegator uses the selected device's configured, enrolled OpenClaw target
-without selecting that target as the device's voice agent. The connector uses
-the same durable, per-device conversation as Live. Direct exchanges use
-`record` without dispatching a backend run. Before a delegated run, earlier
-records must have committed; `consult` receives the original utterance once,
-not a second copy or the fast model's summary. The Delegator's acknowledgment
-is a separate assistant record. Its spoken timing is independent of its
-position relative to the backend reply in OpenClaw chat. `release` removes the
-temporary scope, not the conversation.
+Pipeline agents that open a shared backend conversation scope against an
+enrolled OpenClaw target use the same durable, per-device conversation as Live
+without making that target the device's selected voice agent. Direct exchanges
+use `record` without dispatching a backend run. Earlier records commit before a
+delegated `consult` runs; `consult` receives the original user utterance once,
+and the front-end acknowledgment is stored as a separate assistant record.
+`release` removes the temporary scope, not the conversation.
 
 Plugin deduplicates realtime request work by request identity and serializes
 non-consult work per device; this is not an HTTP idempotency guarantee.

@@ -8,7 +8,7 @@ reporting, and turn/live-consult streaming.
 from __future__ import annotations
 
 import asyncio
-from collections.abc import AsyncIterator, Callable, Sequence
+from collections.abc import AsyncIterator, Callable, Mapping, Sequence
 from datetime import UTC, datetime
 from typing import Any
 
@@ -296,13 +296,15 @@ class OpenClawPluginAdapter:
     ) -> BackendConversation:
         async def request(
             target: str, device: str, session: str, operation: str,
-            payload: dict | None = None, *, timeout: float = 30,
-        ) -> dict:
+            payload: Mapping[str, object] | None = None, *, timeout: float = 30,
+        ) -> dict[str, object]:
             server = self._resolve_agent_server()
             if server is None:
                 raise RuntimeError("Backend conversation connector unavailable")
+            raw_payload = dict(payload) if payload is not None else None
             return await server.realtime_request(
-                target, device, session, operation, payload, timeout=timeout, route_current=is_current, human=human,
+                target, device, session, operation, raw_payload,
+                timeout=timeout, route_current=is_current, human=human,
             )
 
         return BackendConversation(request, agent_id, device_id)
