@@ -630,7 +630,7 @@ Most `Agent` plugins only implement `answer()` and leave `capabilities.supports_
 The bundled [Fast Delegator plugin](site/fast-delegator.md) uses the standard Pipeline and implements
 `answer()`; it does not opt into the custom pipeline hook. It uses
 `host.consult_agent` for background work. Core binds its result to the originating
-Pipeline speech transport; see the [Fast Delegator delivery path](site/architecture.md#asynchronous-voice-follow-up).
+Pipeline speech transport; see the [Fast Delegator delivery path](site/fast-delegator.md#how-voice-results-are-delivered).
 
 Agents that need direct Pipecat frame-level control can set
 `capabilities.supports_custom_pipeline = True` and return a `Pipeline` from

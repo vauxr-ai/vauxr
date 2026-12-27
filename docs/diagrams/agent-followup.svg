@@ -1,24 +1,20 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 840 816" role="img" aria-labelledby="title desc">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 840 550" role="img" aria-labelledby="title desc">
   <title id="title">How a voice follow-up reaches one device</title>
   <desc id="desc">The agent sends text over its WebSocket. Vauxr checks the active route and device
     connection, then waits if the device is busy. Capable Realtime devices receive WebRTC audio;
     compatibility devices receive paced WebSocket audio with an estimated drain before completing playback. Listening is opt-in.
-    A native failure is not retried over WebSocket.
-    A separate Fast Delegator result uses the active Pipeline at a gap in speech.
-    A closed conversation may fall back on the same connection, never after native interruption.</desc>
+    A native failure is not retried over WebSocket.</desc>
   <defs>
     <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
       <path d="M0 0L10 5L0 10Z" fill="#3656a3"/>
     </marker>
   </defs>
 
-  <rect width="840" height="816" rx="16" fill="#f3f5fc"/>
+  <rect width="840" height="550" rx="16" fill="#f3f5fc"/>
   <g fill="none" stroke="#3656a3" stroke-width="2" marker-end="url(#arrow)">
     <path d="M420 150V172"/>
     <path d="M420 276V291H219V309"/>
     <path d="M420 276V291H621V309"/>
-    <path d="M420 620V635H219V651"/>
-    <path d="M420 620V635H621V651"/>
   </g>
 
   <g font-family="sans-serif" text-anchor="middle" fill="#172342" font-size="17">
@@ -54,23 +50,5 @@
     <text x="621" y="474" font-family="monospace" font-size="15">session.thinking.append</text>
 
     <text x="420" y="523" font-weight="700">Both paths stay on the addressed device. No WebSocket retry after native failure.</text>
-
-    <rect x="24" y="546" width="792" height="74" rx="10" fill="white" stroke="#7787ac"/>
-    <text x="420" y="575" font-weight="700">Separate path · Fast Delegator gets a background result</text>
-    <text x="420" y="601" font-family="monospace" font-size="15">PluginHost._consult_agent → ReplyOrigin</text>
-
-    <rect x="24" y="651" width="390" height="114" rx="10" fill="#e7efff" stroke="#7787ac"/>
-    <text x="219" y="678" font-weight="700">Open conversation</text>
-    <text x="219" y="702" font-size="15">Wait for the acknowledgment and a safe gap.</text>
-    <text x="219" y="725" font-family="monospace" font-size="14">PipelineResultFrame / 0x02 PCM</text>
-    <text x="219" y="748" font-size="15">Passive listening does not block results.</text>
-
-    <rect x="426" y="651" width="390" height="114" rx="10" fill="white" stroke="#7787ac"/>
-    <text x="621" y="678" font-weight="700">Closed conversation</text>
-    <text x="621" y="702" font-size="15">May announce on the same connection.</text>
-    <text x="621" y="725" font-family="monospace" font-size="14">submit_announcement / 0x03 PCM</text>
-    <text x="621" y="748" font-size="15">Queued does not mean delivered.</text>
-
-    <text x="420" y="792" font-size="15">No replay after native interruption, route loss or replacement.</text>
   </g>
 </svg>

@@ -33,11 +33,24 @@ Earlier turns are saved before the backend handles the next delegated request;
 the acknowledgment need not wait for those writes. Other targets receive the
 delegated request through their normal consultation path.
 
-The result plays in the originating Pipeline conversation when there is a quiet
-gap, including while the mic is passively listening. If the conversation has
-closed, Vauxr can announce on the same device connection instead. It does not
-replay interrupted audio into a replacement conversation. Fast Delegator still
-uses Pipeline speech, not an OpenAI Live session.
+Fast Delegator still uses Pipeline speech, not an OpenAI Live session.
 
-For internals, see [voice delivery paths](architecture.md#asynchronous-voice-follow-up)
-and [types, instances and routing](concepts.md).
+## How voice results are delivered
+
+A delegated result is a continuation of the original conversation, not an
+[unsolicited follow-up](architecture.md#asynchronous-voice-follow-up).
+`ReplyOrigin` keeps delivery on the transport that accepted the turn.
+On WebRTC, the acknowledgment drains before the result enters the existing TTS
+pipeline as a `PipelineResultFrame`. On WebSocket, Vauxr sends normal
+`0x02` reply audio before `audio.end` or during the same follow-up conversation.
+Both wait for a safe gap; passive listening does not block playback.
+
+![Fast Delegator result delivery: open Pipeline versus closed conversation](https://raw.githubusercontent.com/vauxr-ai/vauxr/develop/docs/diagrams/fast-delegator-delivery.svg)
+
+If the conversation closes before native delivery, Vauxr can announce on the
+same device connection while the route is still valid. It does not replay
+interrupted native audio or send old results to a replacement conversation.
+A queue receipt is not proof of delivery. WebRTC output drain and WebSocket
+audio sent are transport outcomes, not proof that the listener heard the result.
+
+See [types, instances and routing](concepts.md) for how a device selects an agent.
