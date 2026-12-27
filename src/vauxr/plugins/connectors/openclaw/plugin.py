@@ -12,6 +12,7 @@ from collections.abc import AsyncIterator, Callable, Sequence
 from datetime import UTC, datetime
 from typing import Any
 
+from vauxr.agents.conversation import BackendConversation
 from vauxr.config import get_config
 from vauxr.plugins.sdk import (
     AgentDelta,
@@ -290,6 +291,22 @@ class OpenClawPluginAdapter:
 
     # --- LiveConsultConnectorAdapter ---
 
+    def open_backend_conversation(
+        self, agent_id: str, device_id: str, is_current: Callable[[], bool], human: HumanContext | None,
+    ) -> BackendConversation:
+        async def request(
+            target: str, device: str, session: str, operation: str,
+            payload: dict | None = None, *, timeout: float = 30,
+        ) -> dict:
+            server = self._resolve_agent_server()
+            if server is None:
+                raise RuntimeError("Backend conversation connector unavailable")
+            return await server.realtime_request(
+                target, device, session, operation, payload, timeout=timeout, route_current=is_current, human=human,
+            )
+
+        return BackendConversation(request, agent_id, device_id)
+
     async def bootstrap_live(
         self,
         integration_id: str,
@@ -332,7 +349,7 @@ class OpenClawPluginAdapter:
                 for f in fragments
             ]
         }
-        await server.realtime_request(agent_id, device_id, session_id, "record_transcript", payload)
+        await server.realtime_request(agent_id, device_id, session_id, "record", payload)
 
     async def release_live(
         self,

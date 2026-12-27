@@ -27,6 +27,7 @@ from vauxr.auth.policy import Operation, Principal, allowed, audit_denial
 from vauxr.auth.service import authenticate, current, diagnose_token
 from vauxr.config import get_config
 from vauxr.devices.config import load_device_display_name
+from vauxr.plugins.sdk import HumanContext
 
 log = logging.getLogger("vauxr.agent_server")
 
@@ -87,7 +88,8 @@ async def _send_json(ws: web.WebSocketResponse, obj: dict[str, Any]) -> None:
 class AgentServer:
     def __init__(self) -> None:
         self._announce_handler = AnnounceHandler()
-        self._realtime_requests: dict[str, tuple[_Connection, str, asyncio.Future]] = {}
+        self._realtime_requests: dict[str, tuple[_Connection, str, asyncio.Future, Callable[[], bool]]] = {}
+        self._delegated_followups: dict[tuple[str, str], tuple[_Connection, Callable[[], bool]]] = {}
         self._connections: dict[str, _Connection] = {}
         # Bounded admission history survives listener removal / local cancellation.
         # Pipeline run IDs are assigned by the peer; bind the first response to
@@ -106,15 +108,28 @@ class AgentServer:
     async def realtime_request(
         self, agent_id: str, device_id: str, session: str, operation: str,
         payload: dict[str, Any] | None = None, *, timeout: float = 30,
+        route_current: Callable[[], bool] | None = None,
+        human: HumanContext | None = None,
     ) -> dict[str, Any]:
-        active = agent_registry.get_for_device(device_id)
         conn = self._connections.get(agent_id)
-        if (active is None or active.id != agent_id or conn is None or conn.ws.closed
-                or not current(conn.principal)):
+
+        def route_valid() -> bool:
+            if route_current is not None:
+                return route_current()
+            selected = agent_registry.get_for_device(device_id)
+            return selected is not None and selected.id == agent_id
+
+        if conn is None or conn.ws.closed or not current(conn.principal) or not route_valid():
             raise RuntimeError("Selected Agent is not connected; connect and activate the OpenClaw integration")
+        if route_current is not None and operation == "consult":
+            key = (agent_id, device_id)
+            self._delegated_followups.pop(key, None)
+            self._delegated_followups[key] = (conn, route_valid)
+            if len(self._delegated_followups) > 256:
+                del self._delegated_followups[next(iter(self._delegated_followups))]
         request_id = secrets.token_hex(16)
         future = asyncio.get_running_loop().create_future()
-        self._realtime_requests[request_id] = (conn, device_id, future)
+        self._realtime_requests[request_id] = (conn, device_id, future, route_valid)
         self._realtime_origins.append((request_id, conn, device_id))
         try:
             from vauxr.humans import store as human_store
@@ -124,7 +139,10 @@ class AgentServer:
                      "deviceId": device_id, "session": session, "operation": operation,
                      "payload": payload or {}}
             human_ctx = get_human_identifier().get_state(device_id).agent_payload()
-            if (
+            if human is not None:
+                frame["human"] = human.human
+                frame["active_humans"] = list(human.active_humans)
+            elif (
                 human_store.has_enrolled_humans()
                 or human_ctx["human"] != "unknown"
                 or bool(human_ctx["active_humans"])
@@ -178,6 +196,7 @@ class AgentServer:
             log.warning("No active agent — dropping transcript")
             return False
         from contextlib import aclosing
+
         from vauxr.plugins.host import get_default_host
         from vauxr.plugins.sdk import TurnContext
 
@@ -583,6 +602,12 @@ class AgentServer:
 
                 await self._handle_authenticated_message(conn, payload)
         finally:
+            for _, (peer, _, future, _) in self._realtime_requests.items():
+                if peer is conn and not future.done():
+                    future.set_exception(RuntimeError("Backend conversation peer disconnected"))
+            for key, (peer, _) in tuple(self._delegated_followups.items()):
+                if peer is conn:
+                    self._delegated_followups.pop(key, None)
             for origin in self._response_origins:
                 if origin.connection is conn and origin.consult_listener is not None and not origin.finished:
                     origin.finished = True
@@ -703,10 +728,15 @@ class AgentServer:
         if msg_type == "agent.followup":
             agent_id = conn.agent.id
 
+            delegated = self._delegated_followups.get((agent_id, device_id)) if isinstance(device_id, str) else None
+
             def selected() -> bool:
                 route = agent_registry.get_for_device(device_id) if isinstance(device_id, str) else None
-                return (route is not None and route.id == agent_id and not conn.ws.closed
-                        and self._connections.get(route.id) is conn and current(conn.principal))
+                return (
+                    not conn.ws.closed and self._connections.get(agent_id) is conn and current(conn.principal)
+                    and ((route is not None and route.id == agent_id)
+                         or (delegated is not None and delegated[0] is conn and delegated[1]()))
+                )
 
             await self._announce_handler.submit(conn, msg, selected, lambda result: _send_json(conn.ws, result))
             return
@@ -768,8 +798,9 @@ class AgentServer:
                     conn.ws, {"type": "error", "code": "INVALID_MESSAGE", "message": "Missing requestId"}
                 )
                 return
-            correlated = any(
-                request_id == msg.get("requestId") and peer is conn and identity == device_id
+            pending = self._realtime_requests.get(msg["requestId"])
+            correlated = (pending is not None and pending[0] is conn and pending[1] == device_id) or any(
+                request_id == msg["requestId"] and peer is conn and identity == device_id
                 for request_id, peer, identity in self._realtime_origins
             )
         else:
@@ -822,32 +853,26 @@ class AgentServer:
             # Device-output authority is scoped. Even an unrecognized / expired
             # run cannot revoke a current shared integration credential or D2.
             return
-        if not is_selected or (origin is not None and origin.finished):
-            # Output authority ended, not the integration's credential or external
-            # operation. D2 and unrelated pending requests on this socket survive.
-            if msg_type == "agent.realtime.result":
-                pending = self._realtime_requests.get(msg.get("requestId", ""))
-                if pending and pending[0] is conn and pending[1] == device_id and not pending[2].done():
-                    pending[2].set_exception(
-                        RuntimeError("Device route changed; stale realtime result discarded")
-                    )
-            elif origin is not None and msg_type in {"agent.response.end", "agent.response.error"}:
-                origin.finished = True
-            return
-        if origin is not None and msg_type in {"agent.response.end", "agent.response.error"}:
-            origin.finished = True
         if msg_type == "agent.realtime.result":
             pending = self._realtime_requests.get(msg.get("requestId", ""))
-            if pending and pending[0] is conn and pending[1] == msg.get("deviceId"):
-                future = pending[2]
+            if pending and pending[0] is conn and pending[1] == device_id:
+                _, _, future, route_valid = pending
                 if not future.done():
-                    if msg.get("error"):
+                    if not route_valid():
+                        future.set_exception(RuntimeError("Device route changed; stale realtime result discarded"))
+                    elif msg.get("error"):
                         future.set_exception(
                             RuntimeError("Backend realtime operation failed; check backend action status")
                         )
                     elif isinstance(msg.get("result"), dict):
                         future.set_result(msg["result"])
             return
+        if not is_selected or (origin is not None and origin.finished):
+            if origin is not None and msg_type in {"agent.response.end", "agent.response.error"}:
+                origin.finished = True
+            return
+        if origin is not None and msg_type in {"agent.response.end", "agent.response.error"}:
+            origin.finished = True
         device_id = msg.get("deviceId")
         run_id = msg.get("runId")
         msg_type = msg.get("type")

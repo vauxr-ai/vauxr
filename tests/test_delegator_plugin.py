@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
 from collections.abc import AsyncIterator, Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
@@ -857,7 +858,12 @@ async def test_delegator_end_to_end_with_real_plugin_host(
         reset_config()
 
 
-@pytest.mark.parametrize("scenario", ["allowed", "not_allowed", "removed_while_queued", "revoked_while_queued"])
+@pytest.mark.parametrize("scenario", [
+    "allowed", "not_allowed", "removed_while_queued", "revoked_while_queued",
+    pytest.param("real_connector", marks=pytest.mark.skipif(
+        not os.environ.get("VAUXR_CONNECTOR_DIR"), reason="requires built OpenClaw connector",
+    )),
+])
 async def test_selected_delegator_consults_enrolled_peer(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, scenario: str,
 ) -> None:
@@ -883,17 +889,26 @@ async def test_selected_delegator_consults_enrolled_peer(
     reset_config()
     agent_registry._reset_for_tests()
 
-    def model(_body: dict[str, Any], index: int) -> dict[str, Any]:
+    def model(body: dict[str, Any], _index: int) -> dict[str, Any]:
         message: dict[str, Any] = {"role": "assistant", "content": "Checking now."}
-        if index == 1:
-            message = {
-                "role": "assistant", "content": "",
-                "tool_calls": [{
-                    "function": {
-                        "name": "delegate_to_agent", "arguments": {"request": "Summarize project status"},
-                    },
-                }],
-            }
+        last = body["messages"][-1]
+        if last["role"] == "user":
+            text = last["content"]
+            if text in {"Summarize project status", "check the weather there"}:
+                message = {
+                    "role": "assistant", "content": "",
+                    "tool_calls": [{
+                        "function": {
+                            "name": "delegate_to_agent", "arguments": {"request": "Rewritten request"},
+                        },
+                    }],
+                }
+            elif text == "We’re visiting Japan.":
+                message["content"] = "Kyoto is your destination."
+            elif text == "I’m visiting Canada.":
+                message["content"] = "Toronto is your destination."
+            elif text == "Let’s stay near the station.":
+                message["content"] = "Kyoto Station will be your base."
         return {"done": True, "message": message}
 
     llm, endpoint, recorded = await _start_mock_ollama_server(model)
@@ -913,7 +928,7 @@ async def test_selected_delegator_consults_enrolled_peer(
     app = make_app()
     app.on_startup.append(_startup)
     app.on_cleanup.append(_cleanup)
-    device_id = "delegator-test-device"
+    device_id = "dev-1" if scenario == "real_connector" else "delegator-test-device"
     device_ws = FakeWs()
     device = devices.register(device_id, device_ws)
     try:
@@ -953,6 +968,11 @@ async def test_selected_delegator_consults_enrolled_peer(
                     ready = await socket.receive_json(timeout=2)
                     assert ready["type"] == "agent.ready" and ready["agentId"] == integration["agent_id"]
 
+                if scenario == "real_connector":
+                    speech.update({"available_agent_ids": ids, "agent_id": selected_id}, "dev-2")
+                    await _exercise_connector(peer, agent_server, tmp_path, played)
+                    return
+
                 acknowledged = asyncio.Event()
                 immediate: list[str] = []
                 listener = {
@@ -971,16 +991,34 @@ async def test_selected_delegator_consults_enrolled_peer(
                     assert device_id not in announcements._announcement_queues
                     return
 
-                transcript = await peer.receive_json(timeout=2)
-                assert transcript["type"] == "agent.transcript"
-                assert transcript["deviceId"] == device_id and transcript["text"] == "Summarize project status"
-                delta = {"type": "agent.response.delta", "runId": "consult-run", "deviceId": device_id}
-                await wrong_peer.send_json({**delta, "text": "Wrong peer"})
+                bootstrap = await peer.receive_json(timeout=2)
+                assert bootstrap["type"] == "agent.realtime.request" and bootstrap["operation"] == "bootstrap"
+
+                async def respond(frame, result):
+                    await peer.send_json({
+                        "type": "agent.realtime.result", "requestId": frame["requestId"],
+                        "deviceId": device_id, "result": result,
+                    })
+
+                await respond(bootstrap, {"messages": []})
+                consult = await peer.receive_json(timeout=2)
+                assert consult["operation"] == "consult" and consult["session"] == bootstrap["session"]
+                assert consult["payload"] == {"request": "Summarize project status"}
+                result = {"type": "agent.realtime.result", "requestId": consult["requestId"], "deviceId": device_id}
+                await wrong_peer.send_json({**result, "result": {"text": "Wrong peer"}})
                 assert (await wrong_peer.receive_json(timeout=2))["code"] == "FORBIDDEN"
-                await peer.send_json({**delta, "deviceId": "wrong-device", "text": "Wrong device"})
+                await peer.send_json({**result, "deviceId": "wrong-device", "result": {"text": "Wrong device"}})
                 assert (await peer.receive_json(timeout=2))["code"] == "FORBIDDEN"
-                await peer.send_json({**delta, "text": "The project is on track."})
-                await peer.send_json({**delta, "type": "agent.response.end"})
+                await respond(consult, {"text": "The project is on track."})
+                record = await peer.receive_json(timeout=2)
+                assert record["operation"] == "record"
+                assert [(f["role"], f["text"]) for f in record["payload"]["fragments"]] == [
+                    ("assistant", "Checking now."),
+                ]
+                await respond(record, {"recorded": 1})
+                release = await peer.receive_json(timeout=2)
+                assert release["operation"] == "release"
+                await respond(release, {"released": True})
                 async with asyncio.timeout(2):
                     while device_id not in announcements._announcement_queues:
                         await asyncio.sleep(0.005)
@@ -988,6 +1026,15 @@ async def test_selected_delegator_consults_enrolled_peer(
                 assert agent_registry.get_for_device(device_id).id == selected_id
                 assert immediate == ["Checking now."] and not played and not device_ws.binary
                 assert device.abort_event is voice_abort and not voice_abort.is_set()
+
+                # A connector's later yielded result can use the normal
+                # announcement path but only for its admitted device and route.
+                push = {"type": "agent.followup", "deviceId": device_id,
+                        "idempotencyKey": "later", "text": "Background update"}
+                await wrong_peer.send_json(push)
+                assert (await wrong_peer.receive_json(timeout=2))["reason"] == "inactive_route"
+                await peer.send_json(push)
+                assert (await peer.receive_json(timeout=2))["reason"] == "unauthenticated_device"
 
                 device.abort_event = None
                 devices.set_state(device_id, "idle")
@@ -1007,3 +1054,79 @@ async def test_selected_delegator_consults_enrolled_peer(
         await llm.close()
         agent_registry._reset_for_tests()
         reset_config()
+
+
+
+async def _exercise_connector(peer, agent_server, tmp_path: Path, played: list[str]) -> None:
+    store = tmp_path / "connector"
+    store.mkdir()
+    connector = await asyncio.create_subprocess_exec(
+        "node", str(Path(__file__).with_name("fixtures") / "delegator-connector.mjs"),
+        os.environ["VAUXR_CONNECTOR_DIR"], str(store),
+        env={**os.environ, "OPENCLAW_STATE_DIR": str(store)},
+        stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,
+    )
+    events = asyncio.Queue()
+
+    async def send(frame):
+        connector.stdin.write((json.dumps(frame) + "\n").encode())
+        await connector.stdin.drain()
+
+    async def from_vauxr():
+        async for message in peer:
+            await send(message.json())
+
+    async def from_connector():
+        while raw := await connector.stdout.readline():
+            frame = json.loads(raw)
+            if "event" in frame:
+                await events.put(frame)
+            else:
+                await peer.send_json(frame)
+
+    async def speak(device, text):
+        reply = []
+        done = asyncio.Event()
+        agent_server.add_response_listener(device, {
+            "on_delta": lambda _, delta: reply.append(delta),
+            "on_end": lambda _: done.set(),
+            "on_error": lambda *_: done.set(),
+        })
+        assert agent_server.send_transcript(device, text)
+        await done.wait()
+        return "".join(reply)
+
+    relay = [asyncio.create_task(from_vauxr()), asyncio.create_task(from_connector())]
+    try:
+        async with asyncio.timeout(12):
+            assert await speak("dev-1", "We’re visiting Japan.") == "Kyoto is your destination."
+            assert await events.get() == {"event": "record-waiting"}
+            assert await speak("dev-2", "I’m visiting Canada.") == "Toronto is your destination."
+            assert await speak("dev-1", "Let’s stay near the station.") == "Kyoto Station will be your base."
+            assert await speak("dev-1", "check the weather there") == "Checking now."
+            agent_server.remove_response_listener("dev-1")
+            assert events.empty(), "The acknowledgment must not wait for the record; dispatch must"
+            await send({"unblock": True})
+            assert await events.get() == {"event": "inference", "input": [
+                ["user", "We’re visiting Japan."],
+                ["assistant", "Kyoto is your destination."],
+                ["user", "Let’s stay near the station."],
+                ["assistant", "Kyoto Station will be your base."],
+                ["user", "check the weather there"],
+            ]}
+            assert await events.get() == {"event": "finished", "messages": [
+                ["user", "We’re visiting Japan."],
+                ["assistant", "Kyoto is your destination."],
+                ["user", "Let’s stay near the station."],
+                ["assistant", "Kyoto Station will be your base."],
+                ["user", "check the weather there"],
+                ["assistant", "Checking now."],
+            ]}
+            assert not played, "A yield-only backend must not produce a second spoken reply"
+    finally:
+        for task in relay:
+            task.cancel()
+        await asyncio.gather(*relay, return_exceptions=True)
+        if connector.returncode is None:
+            connector.terminate()
+        await connector.wait()

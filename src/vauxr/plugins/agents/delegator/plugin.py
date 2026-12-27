@@ -44,6 +44,7 @@ from vauxr.plugins.settings import SettingField
 if TYPE_CHECKING:
     from pipecat.pipeline.pipeline import Pipeline
 
+    from vauxr.agents.conversation import DelegatorTurn
     from vauxr.agents.registry import Agent as RegisteredAgent
 
 log = logging.getLogger("vauxr.plugins.agents.delegator")
@@ -397,10 +398,19 @@ class DelegatorAgent:
             else:
                 self._append_messages(key, [{"role": "assistant", "content": outcome.text}])
 
+        conversation = None
+        reply = ""
         try:
+            target = self._resolve_target_agent(turn_ctx.agent_id)
+            prepare = getattr(self._host, "prepare_delegator_conversation", None)
+            if callable(prepare):
+                conversation = prepare(turn_ctx, target)
             with tracing_context(enabled=False):
-                reply = await self._run_turn(turn_ctx, key, remember_delivery)
+                reply = await self._run_turn(turn_ctx, key, remember_delivery, target, conversation)
         finally:
+            if conversation is not None:
+                self._host.finish_delegator_conversation(conversation, reply)
+
             # A fast backing agent can finish before the acknowledgment. Store
             # the delivered result after the acknowledgment in conversation order.
             answering = False
@@ -416,6 +426,7 @@ class DelegatorAgent:
         request: str,
         turn_ctx: TurnContext,
         on_delivered: Callable[[ConsultResult], None],
+        conversation: DelegatorTurn | None = None,
     ) -> dict[str, str]:
         prompt = request.strip()
         if not prompt:
@@ -439,6 +450,7 @@ class DelegatorAgent:
                 human=turn_ctx.human,
                 background=True,
                 on_delivered=on_delivered,
+                **({"conversation_turn": conversation} if conversation is not None else {}),
             )
         except ConsultCycleError:
             return {
@@ -466,6 +478,7 @@ class DelegatorAgent:
         turn_ctx: TurnContext,
         target_agent_id: str,
         on_delivered: Callable[[ConsultResult], None],
+        conversation: DelegatorTurn | None = None,
     ) -> tuple[dict[str, StructuredTool], list[dict[str, Any]]]:
         """Build LangChain StructuredTools dynamically from delegation + TurnContext.capabilities."""
         tools_by_name: dict[str, StructuredTool] = {}
@@ -483,6 +496,7 @@ class DelegatorAgent:
                 request=request,
                 turn_ctx=turn_ctx,
                 on_delivered=on_delivered,
+                conversation=conversation,
             )
             if result["status"] == "dispatched":
                 dispatched = result
@@ -625,6 +639,8 @@ class DelegatorAgent:
         turn_ctx: TurnContext,
         key: tuple[str, str, str],
         on_delivered: Callable[[ConsultResult], None],
+        target_agent_id: str,
+        conversation: DelegatorTurn | None,
     ) -> str:
         def check_owner() -> None:
             if not turn_ctx.is_current():
@@ -655,9 +671,8 @@ class DelegatorAgent:
                 "Choose an Ollama or OpenAI-compatible profile. No model request was made."
             )
 
-        target_agent_id = self._resolve_target_agent(turn_ctx.agent_id)
         system_prompt = self._resolve_system_prompt(turn_ctx.agent_id)
-        tools_by_name, turn_tools = await self._build_turn_tools(turn_ctx, target_agent_id, on_delivered)
+        tools_by_name, turn_tools = await self._build_turn_tools(turn_ctx, target_agent_id, on_delivered, conversation)
         api_key = config.get("api_key")
         headers = {"Authorization": f"Bearer {api_key}"} if isinstance(api_key, str) and api_key else {}
         base = str(config["endpoint"]).rstrip("/")

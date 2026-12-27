@@ -8,17 +8,19 @@ import inspect
 import logging
 import re
 from collections import OrderedDict
-from collections.abc import Awaitable, Callable, Iterable, Iterator, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Coroutine, Iterable, Iterator, Mapping, Sequence
 from contextlib import aclosing, contextmanager
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
-from importlib.metadata import PackageNotFoundError, entry_points, version as pkg_version
+from importlib.metadata import PackageNotFoundError, entry_points
+from importlib.metadata import version as pkg_version
 from pathlib import Path
 from types import MappingProxyType
 from typing import Any, Literal, cast
 
 from packaging.version import InvalidVersion, Version
 
+from vauxr.agents.conversation import DelegatorTurn
 from vauxr.config_files import read_json, update_json
 from vauxr.plugins.schema import validate_json_schema
 from vauxr.plugins.sdk import (
@@ -59,12 +61,12 @@ from vauxr.plugins.settings import PluginStore, validate_setting_fields
 from vauxr.settings.providers import (
     ID,
     ProviderStore,
-    directory as default_data_dir,
     provider_matches_compatible,
     provider_specs,
     resolve_profile,
-    text as valid_text,
 )
+from vauxr.settings.providers import directory as default_data_dir
+from vauxr.settings.providers import text as valid_text
 
 log = logging.getLogger("vauxr.plugins.host")
 
@@ -375,6 +377,24 @@ class _ScopedHostContext:
     def _caller_id(self) -> str:
         return self._instance_id or self._plugin_id
 
+    def prepare_delegator_conversation(self, turn: TurnContext, target: str) -> DelegatorTurn | None:
+        if self._plugin_id != "delegator":
+            return None
+        return self._host._prepare_delegator_conversation(turn, target)
+
+    def finish_delegator_conversation(self, turn: DelegatorTurn, reply: str) -> None:
+        if self._plugin_id != "delegator" or turn.reply.done():
+            return
+        turn.reply.set_result(reply)
+        if not turn.delegated:
+            async def persist() -> None:
+                try:
+                    await turn.run()
+                except (RuntimeError, TimeoutError, OSError, ValueError, TypeError):
+                    log.warning("Fast Delegator backend conversation could not be saved")
+
+            self._host._track_background(persist())
+
     async def consult_agent(
         self,
         target_agent_id: str,
@@ -385,6 +405,7 @@ class _ScopedHostContext:
         background: bool = False,
         timeout: float = 300.0,
         on_delivered: Callable[[ConsultResult], None] | None = None,
+        conversation_turn: DelegatorTurn | None = None,
     ) -> ConsultResult:
         return await self._host._consult_agent(
             caller_id=self._caller_id,
@@ -396,6 +417,7 @@ class _ScopedHostContext:
             background=background,
             timeout=timeout,
             on_delivered=on_delivered,
+            conversation_turn=conversation_turn if self._plugin_id == "delegator" else None,
         )
 
     async def announce(
@@ -619,6 +641,8 @@ class PluginHost:
 
         self._connector_bindings: dict[str, ConnectorBinding] = {}
         self._background_tasks: set[asyncio.Task[None]] = set()
+        self._conversation_slots: set[asyncio.Future[bool]] = set()
+        self._conversation_tails: dict[tuple[str, str], asyncio.Future[bool]] = {}
         self._idempotency_keys: OrderedDict[tuple[str, str, str], None] = OrderedDict()
 
     # --- Dynamic capability registries (read-only views) ---
@@ -1587,6 +1611,60 @@ class PluginHost:
                 return target_agent_id in allowed
         return True
 
+    def _track_background(self, work: Coroutine[object, object, None]) -> None:
+        task = asyncio.create_task(work)
+        self._background_tasks.add(task)
+        task.add_done_callback(self._background_tasks.discard)
+
+    def _prepare_delegator_conversation(self, turn: TurnContext, target_id: str) -> DelegatorTurn | None:
+        from vauxr.agents import registry
+
+        target = registry.get_by_id(target_id)
+        if target is None or not target.integration:
+            return None
+        resolved = self.resolve_agent_plugin(target.type)
+        factory = getattr(resolved[2], "open_backend_conversation", None) if resolved is not None else None
+        if not callable(factory):
+            return None
+
+        device_id, source_id = turn.device_id, turn.agent_id
+        target_type = target.type
+
+        def is_current() -> bool:
+            source = registry.get_for_device(device_id)
+            current_target = registry.get_by_id(target_id)
+            try:
+                settings = self.get_plugin_config("delegator", instance_id=source_id).settings
+                selected_target = settings.get("target_agent")
+            except (KeyError, ValueError, OSError):
+                return False
+            return (
+                source is not None and source.id == source_id and source.type == "delegator"
+                and current_target is not None and current_target.integration and current_target.type == target_type
+                and self._device_allows_agent(device_id, source.id)
+                and self._device_allows_agent(device_id, target_id)
+                and isinstance(selected_target, str) and selected_target.strip() == target_id
+            )
+
+        if not is_current() or not turn.is_current():
+            return None
+        backend = factory(target_id, turn.device_id, is_current, turn.human)
+        key = (target_id, turn.device_id)
+        if len(self._conversation_slots) >= 128:
+            raise ValueError("Backend conversation capacity reached")
+        settled = asyncio.get_running_loop().create_future()
+        previous = self._conversation_tails.get(key)
+        self._conversation_tails[key] = settled
+        self._conversation_slots.add(settled)
+
+        def clear(done: asyncio.Future[bool]) -> None:
+            self._conversation_slots.discard(done)
+            if self._conversation_tails.get(key) is done:
+                self._conversation_tails.pop(key, None)
+
+        settled.add_done_callback(clear)
+        return DelegatorTurn(backend, turn.text, is_current, previous, settled)
+
     async def _consult_agent(
         self,
         *,
@@ -1599,6 +1677,7 @@ class PluginHost:
         background: bool,
         timeout: float,
         on_delivered: Callable[[ConsultResult], None] | None = None,
+        conversation_turn: DelegatorTurn | None = None,
     ) -> ConsultResult:
         chain = _consult_chain.get()
         root = _consult_root.get()
@@ -1669,6 +1748,17 @@ class PluginHost:
                 else:
                     raise ValueError(f"Target agent {target_agent_id!r} is unavailable")
 
+        if (caller_plugin_id == "delegator" and connector_adapter is not None and registered is not None
+                and registered.integration and callable(getattr(connector_adapter, "open_backend_conversation", None))
+                and conversation_turn is None):
+            raise ValueError("Delegator conversation requires its selected route")
+        if conversation_turn is not None:
+            if (not background or conversation_turn.delegated
+                    or conversation_turn.backend.agent_id != target_agent_id
+                    or conversation_turn.backend.device_id != device_id or not conversation_turn.is_current()):
+                raise ValueError("Backend conversation route is unavailable")
+            consult_current = conversation_turn.is_current
+
         if connector_adapter is not None:
             target_plugin_id = connector_adapter.connector_id
         turn_ctx = TurnContext(
@@ -1691,6 +1781,9 @@ class PluginHost:
             chain_token = _consult_chain.set(next_chain)
             root_token = _consult_root.set(effective_root)
             try:
+                if conversation_turn is not None:
+                    result = await conversation_turn.run(timeout)
+                    return ConsultResult(text=str(result.get("text", "")), yielded=result.get("yielded") is True)
                 stream = (
                     agent_adapter.answer(turn_ctx)
                     if agent_adapter is not None
@@ -1743,9 +1836,9 @@ class PluginHost:
                 except Exception:  # noqa: BLE001
                     log.warning("Background consultation delivery: failed")
 
-            task = asyncio.create_task(_bg())
-            self._background_tasks.add(task)
-            task.add_done_callback(self._background_tasks.discard)
+            if conversation_turn is not None:
+                conversation_turn.delegated = True
+            self._track_background(_bg())
             return ConsultResult(text="", yielded=True)
 
         return await run_turn()
@@ -1783,8 +1876,8 @@ class PluginHost:
                 device_id, cleaned, resolved_follow_up, idempotency_key
             )
 
-        from vauxr import announcements
         import vauxr.devices.registry as device_registry
+        from vauxr import announcements
 
         device = device_registry.get(device_id)
         if device is None:
