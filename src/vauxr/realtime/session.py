@@ -132,6 +132,10 @@ class _MediaCompletion:
                 await self.session._drain_ends()
 
 
+# Match browser WebSocket SpeechSegmenter: 11,200 quiet samples at 16 kHz.
+_BROWSER_PIPELINE_STOP_SECS = 0.7
+
+
 class RealtimeSession:
     """One device's live WebRTC pipeline + WS control relay."""
 
@@ -212,6 +216,7 @@ class RealtimeSession:
         # device's residual echo doesn't self-interrupt the reply. Populated when
         # the pipeline is built; _vad_active_params tracks which is live to avoid
         # redundant set_params() churn across inter-sentence gaps.
+        self._browser_vad_in_speech = False
         self._vad_analyzer: Any = None
         self._vad_normal_params: Any = None
         self._vad_barge_in_params: Any = None
@@ -247,6 +252,8 @@ class RealtimeSession:
             InterruptionFrame,
             TranscriptionFrame,
             UserStoppedSpeakingFrame,
+            VADUserStartedSpeakingFrame,
+            VADUserStoppedSpeakingFrame,
         )
         from pipecat.pipeline.pipeline import Pipeline
         from pipecat.pipeline.runner import PipelineRunner
@@ -335,6 +342,9 @@ class RealtimeSession:
 
         vad = get_realtime_vad(self.device_id)
         vad_bi = get_realtime_vad_barge_in(self.device_id)
+        browser_pipeline = self._browser_wake is not None
+        idle_stop = _BROWSER_PIPELINE_STOP_SECS if browser_pipeline else vad.stop_secs
+        barge_in_stop = _BROWSER_PIPELINE_STOP_SECS if browser_pipeline else vad_bi.stop_secs
         log.info(
             "realtime[%s]: VAD idle confidence=%.2f start_secs=%.2f "
             "stop_secs=%.2f min_volume=%.2f | barge-in enabled=%s confidence=%.2f "
@@ -342,12 +352,12 @@ class RealtimeSession:
             self.device_id,
             vad.confidence,
             vad.start_secs,
-            vad.stop_secs,
+            idle_stop,
             vad.min_volume,
             self._barge_in_enabled(),
             vad_bi.confidence,
             vad_bi.start_secs,
-            vad_bi.stop_secs,
+            barge_in_stop,
             vad_bi.min_volume,
         )
         # Keep handles to both profiles + the analyzer so _apply_vad_profile()
@@ -355,13 +365,13 @@ class RealtimeSession:
         self._vad_normal_params = VADParams(
             confidence=vad.confidence,
             start_secs=vad.start_secs,
-            stop_secs=vad.stop_secs,
+            stop_secs=idle_stop,
             min_volume=vad.min_volume,
         )
         self._vad_barge_in_params = VADParams(
             confidence=vad_bi.confidence,
             start_secs=vad_bi.start_secs,
-            stop_secs=vad_bi.stop_secs,
+            stop_secs=barge_in_stop,
             min_volume=vad_bi.min_volume,
         )
         self._vad_active_params = self._vad_normal_params
@@ -383,6 +393,15 @@ class RealtimeSession:
         )
 
         session = self
+
+        class _BrowserVADProcessor(VADProcessor):
+            async def broadcast_frame(self, frame_cls: type[Frame], **kwargs: object) -> None:
+                if frame_cls is VADUserStartedSpeakingFrame:
+                    session._browser_vad_in_speech = True
+                await super().broadcast_frame(frame_cls, **kwargs)
+                if frame_cls is VADUserStoppedSpeakingFrame:
+                    session._browser_vad_in_speech = False
+                    session._apply_vad_profile()
 
         class _AudioMeter(FrameProcessor):
             """Log inbound WebRTC audio level ~1×/s so VAD min_volume can be tuned.
@@ -542,6 +561,7 @@ class RealtimeSession:
                     session._on_bot_stopped_speaking()
                 await self.push_frame(frame, direction)
 
+        vad_processor = _BrowserVADProcessor if browser_pipeline else VADProcessor
         pipeline = Pipeline(
             [
                 transport.input(),
@@ -549,7 +569,7 @@ class RealtimeSession:
                 _MicGate(),
                 _AudioMeter(),
                 # Keep raw VAD boundaries in the same ordered stream as replayed PCM.
-                VADProcessor(vad_analyzer=self._vad_analyzer),
+                vad_processor(vad_analyzer=self._vad_analyzer),
                 make_pipeline_human_identifier_tap(self.device_id, self._send_control),
                 stt,
                 _ControlTap(),
@@ -1016,7 +1036,10 @@ class RealtimeSession:
         barge_in is disabled for this device, stay on the idle profile and
         suppress turn starts for the whole reply window instead.
         """
-        if self._vad_analyzer is None:
+        # Pipecat set_params() resets the analyzer to QUIET. If playback
+        # drains during a browser barge-in, defer the swap until the real
+        # VAD stop so the reset cannot cut the user's utterance short.
+        if self._vad_analyzer is None or self._browser_vad_in_speech:
             return
         use_barge_in = self._barge_in_enabled() and self._reply_active()
         desired = self._vad_barge_in_params if use_barge_in else self._vad_normal_params
