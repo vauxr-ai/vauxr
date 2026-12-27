@@ -627,7 +627,15 @@ Local and framework-backed agents (such as Vauxr Support or a custom local deleg
 
 Most `Agent` plugins only implement `answer()` and leave `capabilities.supports_custom_pipeline = False` (with `create_pipecat_pipeline()` returning `None`), letting Vauxr core assemble the standard `STT -> answer() -> TTS` Pipecat pipeline automatically.
 
-Power agents that need direct Pipecat frame-level control — such as a **Fast Delegator** (low-latency local responder delegating heavy work to another agent via `ctx.host.consult_agent`) or custom multi-stage voice pipelines — set `capabilities.supports_custom_pipeline = True` and return a `Pipeline` from `create_pipecat_pipeline(ctx)`. Core still constructs and owns `ctx.transport` (including speaker ID, recording, output gain, and session teardown) and passes the device's resolved `ctx.stt` / `ctx.tts` services (using core's default wrappers when an `STTAdapter` or `TTSAdapter` returned `None`) alongside `ctx.host`, `ctx.device_id`, `ctx.human`, and resolved `ctx.settings`.
+The bundled **Fast Delegator** uses the standard Pipeline and implements
+`answer()`; it does not opt into the custom pipeline hook. It uses
+`host.consult_agent` for background work. Core binds its result to the originating
+Pipeline speech transport; see the [Fast Delegator delivery path](site/architecture.md#asynchronous-voice-follow-up).
+
+Agents that need direct Pipecat frame-level control can set
+`capabilities.supports_custom_pipeline = True` and return a `Pipeline` from
+`create_pipecat_pipeline(ctx)`. Core owns transport and session teardown and
+provides the device's resolved STT/TTS services through `ctx.stt` and `ctx.tts`.
 
 #### Optional Live-Consult Extension Protocol
 

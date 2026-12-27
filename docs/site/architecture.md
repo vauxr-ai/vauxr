@@ -139,7 +139,7 @@ delivery and deduplication to that enrolled connection. A busy device can hold
 a reply briefly; a lost route, replacement connection or new prompt during a
 listening hold does not move the reply to another speaker.
 
-![Server follow-up flow: one addressed device, two playback paths](https://raw.githubusercontent.com/vauxr-ai/vauxr/develop/docs/diagrams/agent-followup.svg)
+![Voice follow-up and Fast Delegator result delivery paths](https://raw.githubusercontent.com/vauxr-ai/vauxr/develop/docs/diagrams/agent-followup.svg)
 
 Pipeline and older Realtime devices receive WebSocket PCM. The server paces
 against a rolling estimate of buffered audio and waits for its estimated drain
@@ -154,9 +154,19 @@ its warm idle timeout, it can report `warm_taper_expired` as a
 [stop diagnostic](api-transports.md#realtime-stop-diagnostics).
 That reason does not affect cleanup.
 
-If a Live consultation yields without a result, the orchestration gets a private,
-non-spoken status update. It is not a completion or failure report. Later voice
-delivery, if requested, is a separate follow-up addressed to the device.
+**Fast Delegator results are not unsolicited follow-ups.** While the originating
+Pipeline conversation is open, `ReplyOrigin` keeps speech on that transport.
+WebRTC waits for the acknowledgment's output to drain and a gap in active speech,
+then sends the result through existing TTS with `PipelineResultFrame`. Passive
+listening does not block it. WebSocket Pipeline uses its normal `0x02` reply audio
+before `audio.end` or during the same passive follow-up conversation.
+
+After the originating conversation closes, the host can use the announcement
+queue on the same device connection if the route is still valid. A replaced
+connection or conversation does not inherit the result. Once the native
+transport takes a result, interruption does not requeue it for announcement.
+Queue acceptance is not delivery; native WebRTC output drain and WebSocket
+audio sent are transport outcomes, not proof the listener heard the result.
 
 ### Segmentation and speech selection
 
@@ -175,9 +185,9 @@ Two transports are distinct:
 - **Direct:** `plugins/connectors/openclaw/client.py` connects outbound to the native OpenClaw gateway
   (`chat.send` / chat events), with gateway credentials and device session mapping.
 - **Plugin:** `vauxr-openclaw` connects inbound to **`/agent`**, sends `agent.auth`,
-  and waits for `agent.ready`. Pipeline traffic uses `agent.transcript` and
-  `agent.response.delta/end/error` with device/run correlation. Realtime operations
-  use `agent.realtime.request/result` with `requestId`. The server binds admission
+  and waits for `agent.ready`. Standard connector turns use `agent.transcript` and
+  `agent.response.delta/end/error` with device/run correlation. Live and Fast Delegator
+  with an enrolled OpenClaw target share `agent.realtime.request/result`. The server binds admission
   to the authenticated peer and routing identity, not just a client-provided ID.
 
 Local cancellation of a waiting realtime operation removes its waiter; it does

@@ -52,12 +52,25 @@ agent. In **Settings → Plugins → Fast Delegator**, choose a fast Ollama or
 OpenAI-compatible **Model profile** and a **Target agent** available to the
 device. Select the Fast Delegator instance as the device's conversation agent.
 
-For a longer task, the fast model gives a short acknowledgment. The host runs
-the target separately and queues its spoken result until the device is idle.
-The prompt and recent quick-turn history go to the selected fast model; only
-the delegated request goes to the target. The rolling history includes results
-accepted for playback and lives in memory, separate for each agent instance and
-device. Client actions and webhooks are optional and require owner grants.
+Fast Delegator answers greetings and questions it can handle reliably. If a
+permitted request needs current information, external access, personal context
+it lacks, or tools it doesn't have, it tries the configured target before
+declining for lack of access. A short acknowledgment means the request was
+dispatched, not that it succeeded.
+
+With an enrolled OpenClaw target, direct questions and replies are saved in the
+same per-device OpenClaw conversation that handles delegated requests, using the
+[backend exchange shared with Live](api-transports.md#realtime-backend-exchange-internal-integration-contract).
+Earlier turns are saved before the backend handles the next delegated request;
+the acknowledgment need not wait for those writes. Other targets still receive
+the delegated request through their normal consultation path.
+
+The result plays in the originating Pipeline conversation when there is a quiet
+gap, including while the mic is passively listening. If the conversation has
+closed, Vauxr can announce on the same device connection instead. It does not
+replay interrupted audio into a replacement conversation. Fast Delegator still
+uses Pipeline speech, not an OpenAI Live session. Client actions and webhooks
+are optional and require owner grants.
 
 Plugin settings are shared defaults. To override the target or system prompt
 for one instance, use the owner-only
