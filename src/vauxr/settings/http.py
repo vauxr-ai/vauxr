@@ -91,7 +91,9 @@ def _extract_model_ids(rows: object, key: str, *, strip_prefix: str = "") -> lis
 async def discover_profile(identity: str) -> dict:
     resolved = resolve_profile(identity)
     spec = provider_specs(include_disabled=True).get(resolved["provider"])
-    protocol = spec.protocol if spec is not None else ("ollama" if resolved["provider"] == "ollama" else "openai")
+    if spec is None:
+        raise ValueError("Model discovery unavailable for this provider; enter the model ID manually")
+    protocol = spec.protocol
     base = resolved["endpoint"].rstrip("/")
     api_key = resolved["api_key"]
     headers: dict[str, str] = {}
@@ -113,11 +115,13 @@ async def discover_profile(identity: str) -> dict:
         if api_key:
             params["key"] = api_key
         rows_key, item_key, strip_prefix, source = "models", "name", "models/", "google-models"
-    else:
+    elif protocol == "openai":
         url = (base + "/models") if base.endswith("/v1") else (base + "/v1/models")
         if api_key:
             headers["Authorization"] = "Bearer " + api_key
         rows_key, item_key, strip_prefix, source = "data", "id", "", "openai-models"
+    else:
+        raise ValueError("Model discovery unavailable for this provider; enter the model ID manually")
 
     try:
         async with (
