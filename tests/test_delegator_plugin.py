@@ -332,6 +332,63 @@ async def test_delegator_fast_direct_reply_and_openai_reasoning_effort(
         reset_config()
 
 
+async def test_default_policy_sends_capability_based_delegation_to_model(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("VAUXR_DATA_DIR", str(tmp_path))
+    reset_config()
+    request_text = "Is the library open right now?"
+
+    def model(body: dict[str, Any], _index: int) -> dict[str, Any]:
+        last = body["messages"][-1]
+        if last["role"] == "tool":
+            result = json.loads(last["content"])
+            assert result["status"] == "dispatched"
+            return {"done": True, "message": {"role": "assistant", "content": "I’ll check."}}
+        if last["content"] == "Hi!":
+            return {"done": True, "message": {"role": "assistant", "content": "Hello!"}}
+        assert last["content"] == request_text
+        return {"done": True, "message": {"role": "assistant", "content": "", "tool_calls": [{
+            "function": {"name": "delegate_to_agent", "arguments": {"request": request_text}},
+        }]}}
+
+    server, endpoint, recorded = await _start_mock_ollama_server(model)
+    try:
+        host = _MockHost(
+            settings={"model_profile": "fast-local", "target_agent": "only-configured-target"},
+            profiles={"fast-local": ResolvedModelProfile(
+                id="fast-local", name="Fast Local", provider="ollama", endpoint=endpoint,
+                model="qwen2.5:3b", protocol="ollama",
+            )},
+        )
+        adapter = DelegatorAgent(host.get_settings(), host)
+
+        def turn(text: str) -> TurnContext:
+            return TurnContext(agent_id="delegator", device_id="dev-1", session_key="s1", text=text)
+
+        assert await _collect_answer(adapter, turn("Hi!")) == "Hello!"
+        assert not host.consult_calls
+        assert await _collect_answer(adapter, turn(request_text)) == "I’ll check."
+        assert len(host.consult_calls) == 1
+        call = host.consult_calls[0]
+        assert call["target_agent_id"] == "only-configured-target"
+        assert call["prompt"] == request_text and call["background"] is True
+        system = recorded[1]["messages"][0]["content"]
+        tool = next(t["function"]["description"] for t in recorded[1]["tools"]
+                    if t["function"]["name"] == "delegate_to_agent")
+        for instruction in (system, tool):
+            assert "current information" in instruction
+            assert "missing personal context" in instruction
+            assert "before declining for lack of access" in instruction
+            assert "status=dispatched" in instruction
+            assert "permissions or safety rules" in instruction
+        assert "even if it sounds simple" in system
+        assert "regardless of complexity" in tool
+    finally:
+        await server.close()
+        reset_config()
+
+
 async def test_delegator_bounded_rolling_history_and_device_isolation(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ):
