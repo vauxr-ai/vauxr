@@ -10,6 +10,7 @@ import asyncio
 import logging
 import re
 import signal
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from enum import Enum
 from typing import Any
@@ -19,7 +20,6 @@ from aiohttp import WSMsgType, web
 import vauxr.agents.registry as agent_registry
 import vauxr.auth.connections as auth_connections
 import vauxr.devices.registry as registry
-from vauxr.plugins.connectors.openclaw.client import OpenClawClient
 from vauxr.agents.server import AgentServer
 from vauxr.auth.policy import WS_OPERATIONS, Operation, Principal, Role, allowed, audit_denial
 from vauxr.auth.service import authenticate, current, diagnose_token, get_store
@@ -27,6 +27,7 @@ from vauxr.config import EnvVars, get_config
 from vauxr.devices.config import pipeline_mode, transport_mode
 from vauxr.devices.settings import realtime_policy_extras
 from vauxr.pipeline import is_awaiting_agent_response, run_voice_turn
+from vauxr.plugins.connectors.openclaw.client import OpenClawClient
 from vauxr.protocol import encode_text_message, parse_text_message
 from vauxr.speech.modes import canonical_mode, legacy_mode
 from vauxr.speech.store import Selection, resolve
@@ -481,6 +482,7 @@ class _VoiceTurnOutput:
     completed: bool = False
     failed: bool = False
     follow_up: bool = False
+    turn_current: Callable[[], bool] | None = None
 
     async def turn_completed(self, reply: str) -> None:
         self.completed = True
@@ -553,9 +555,14 @@ async def _voice_end(state: AppState, ws: web.WebSocketResponse, ctx: Connection
         registry.note_user_prompt(device_id)
         registry.set_state(device_id, "processing")
 
+    turn_id = ctx.turn_id
+
     async def _run() -> None:
         browser_chat = get_store().lifecycle.get("bindings", {}).get(device_id, {}).get("kind") == "browser"
-        output = _VoiceTurnOutput(ws, abort, device_id, browser_chat=browser_chat)
+        output = _VoiceTurnOutput(
+            ws, abort, device_id, browser_chat=browser_chat,
+            turn_current=lambda: ctx.turn_id == turn_id,
+        )
         from vauxr.telemetry import begin, finish
 
         marker = begin()
@@ -785,8 +792,8 @@ def _realtime_pause(ctx: ConnectionCtx) -> None:
     """Device entered warm-quiet — ignore inbound mic until the next wake."""
     if not ctx.device_id:
         return
-    from vauxr.realtime.session import get_manager
     from vauxr.humans.identifier import cleared_control_event, get_human_identifier
+    from vauxr.realtime.session import get_manager
 
     had_human = get_human_identifier().reset_device(ctx.device_id)
 

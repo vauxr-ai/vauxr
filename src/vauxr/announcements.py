@@ -126,6 +126,7 @@ def enqueue_speech(
 async def submit_announcement(
     device: registry.DeviceEntry, text: str, agent_server: AgentServer | None = None,
     *, is_current: Callable[[], bool] | None = None,
+    on_done: Callable[[str, str], Awaitable[None]] | None = None,
 ) -> AnnouncementResult:
     """Stream on an idle device or enqueue without waiting for the current turn."""
     from vauxr.speech.store import get_store
@@ -141,12 +142,12 @@ async def submit_announcement(
         return AnnouncementResult.UNAVAILABLE
 
     if can_play_immediately(device):
-        return await _play_announcement(device, text)
+        return await _play_announcement(device, text, **({"is_current": is_current} if on_done else {}))
 
     async def play_item(live: registry.DeviceEntry) -> str:
         if is_current is not None and not is_current():
             return AnnouncementResult.UNAVAILABLE.value
-        return (await _play_announcement(live, text)).value
+        return (await _play_announcement(live, text, **({"is_current": is_current} if on_done else {}))).value
 
     def check_item(live: registry.DeviceEntry, _now: float) -> tuple[str, str] | None:
         if is_current is not None and not is_current():
@@ -157,7 +158,7 @@ async def submit_announcement(
 
     return enqueue_speech(
         device,
-        SpeechItem(play=play_item, check=check_item),
+        SpeechItem(play=play_item, check=check_item, on_done=on_done),
         limit=ANNOUNCEMENT_LIMIT,
     )
 
@@ -322,7 +323,9 @@ async def _drain_announcements(queue: _AnnouncementQueue) -> None:
             registry.notify_state_change(device_id)
 
 
-async def _play_announcement(device: registry.DeviceEntry, text: str) -> AnnouncementResult:
+async def _play_announcement(
+    device: registry.DeviceEntry, text: str, *, is_current: Callable[[], bool] | None = None,
+) -> AnnouncementResult:
     # Reserve before yielding; follow-ups already use the same playback state
     # and user wake/disconnect paths abort it without waiting for the provider.
     abort = asyncio.Event()
@@ -331,7 +334,8 @@ async def _play_announcement(device: registry.DeviceEntry, text: str) -> Announc
 
     def owns() -> bool:
         return (registry.get(device.id) is device and device.abort_event is abort
-                and device.state == "speaking" and not device.ws.closed and not abort.is_set())
+                and device.state == "speaking" and not device.ws.closed and not abort.is_set()
+                and (is_current is None or is_current()))
 
     async def wait_for_loss() -> None:
         while owns():

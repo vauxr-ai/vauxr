@@ -21,6 +21,7 @@ from typing import Any, Literal, cast
 from packaging.version import InvalidVersion, Version
 
 from vauxr.agents.conversation import DelegatorTurn
+from vauxr.agents.reply_origin import get_reply_origin
 from vauxr.config_files import read_json, update_json
 from vauxr.plugins.schema import validate_json_schema
 from vauxr.plugins.sdk import (
@@ -1807,6 +1808,11 @@ class PluginHost:
                 _consult_root.reset(root_token)
 
         if background:
+            delegator = caller_plugin_id == "delegator"
+            origin = get_reply_origin() if delegator and not chain else None
+            source = agent_registry.get_for_device(device_id) if origin is not None else None
+            source_id = source.id if source is not None else None
+
             async def _bg() -> None:
                 try:
                     outcome = await run_turn()
@@ -1819,18 +1825,58 @@ class PluginHost:
                     if consult_current is not None and not consult_current():
                         log.info("Background consultation outcome: route_changed")
                         return
-                    if outcome.text.strip():
-                        announcement = await self._announce(
-                            plugin_id=caller_plugin_id,
-                            device_id=device_id,
-                            text_message=outcome.text,
-                            follow_up=outcome.follow_up,
-                            idempotency_key=None,
-                            is_current=consult_current,
+                    text = _FOLLOW_UP_TAG.sub("", outcome.text).strip()
+                    if not text:
+                        return
+                    if len(text) > ANNOUNCEMENT_TEXT_LIMIT:
+                        log.info("Background consultation delivery: text_out_of_bounds")
+                        return
+
+                    def route_valid() -> bool:
+                        if consult_current is not None and not consult_current():
+                            return False
+                        if origin is None:
+                            return True
+                        selected = agent_registry.get_for_device(device_id)
+                        return (
+                            selected is not None and selected.id == source_id
+                            and self._device_allows_agent(device_id, selected.id)
+                            and self._device_allows_agent(device_id, target_agent_id)
                         )
-                        log.info("Background consultation delivery: %s", announcement.status)
-                        if on_delivered is not None and announcement.status in ("played", "queued"):
+
+                    def fallback_valid() -> bool:
+                        return route_valid() and (origin is None or origin.can_fallback())
+
+                    if origin is not None:
+                        delivery = await origin.speak(
+                            text, outcome.follow_up or bool(_FOLLOW_UP_TAG.search(outcome.text)), route_valid,
+                        )
+                        log.info("Background consultation native speech: %s", delivery)
+                        if delivery != "closed":
+                            if delivery in ("sent", "output_drained") and on_delivered is not None:
+                                on_delivered(outcome)
+                            return
+
+                    async def announced(status: str, reason: str) -> None:
+                        log.info("Background consultation announcement outcome: %s (%s)", status, reason)
+                        if status == "sent" and on_delivered is not None:
                             on_delivered(outcome)
+
+                    announcement = await self._announce(
+                        plugin_id=caller_plugin_id,
+                        device_id=device_id,
+                        text_message=outcome.text,
+                        follow_up=outcome.follow_up,
+                        idempotency_key=None,
+                        is_current=fallback_valid,
+                        on_done=announced if delegator else None,
+                    )
+                    log.info("Background consultation delivery: %s", announcement.status)
+                    # A queue receipt is not evidence that speech was played.
+                    if on_delivered is not None and (
+                        announcement.status == "played" or (not delegator and announcement.status == "queued")
+                    ):
+                        on_delivered(outcome)
                 except asyncio.CancelledError:
                     raise
                 except Exception:  # noqa: BLE001
@@ -1852,6 +1898,7 @@ class PluginHost:
         follow_up: bool,
         idempotency_key: str | None,
         is_current: Callable[[], bool] | None = None,
+        on_done: Callable[[str, str], Awaitable[None]] | None = None,
     ) -> AnnounceResult:
         if is_current is not None and not is_current():
             return AnnounceResult(status="rejected", reason="route_changed")
@@ -1882,7 +1929,9 @@ class PluginHost:
         device = device_registry.get(device_id)
         if device is None:
             return AnnounceResult(status="offline", reason="device_not_connected")
-        outcome = await announcements.submit_announcement(device, cleaned, is_current=is_current)
+        outcome = await announcements.submit_announcement(
+            device, cleaned, is_current=is_current, **({"on_done": on_done} if on_done is not None else {}),
+        )
         status_map = {
             announcements.AnnouncementResult.SENT: "played",
             announcements.AnnouncementResult.QUEUED: "queued",

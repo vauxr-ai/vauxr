@@ -44,6 +44,7 @@ class ConnectionBinding:
     principal: Principal | None = None
     capabilities: frozenset[str] = field(default_factory=frozenset)
     followup_keys: set[str] = field(default_factory=set)
+    realtime_revision: int = 0
     prompt_revision: int = 0
     listening_prompt_revision: int = -1
     client_actions: dict[str, ClientActionSummary] = field(default_factory=dict)
