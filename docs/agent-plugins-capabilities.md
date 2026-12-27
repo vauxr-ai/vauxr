@@ -248,3 +248,114 @@ Custom applications using `@vauxr/sdk` follow the exact same handshake to advert
 - **Strict privilege isolation:** Granting `client.actions` **never** grants `webhooks.invoke` or any server-side configuration/write authority.
 
 ![Vauxr Support Client Action Turn Sequence](images/agent-ui-navigate-sequence.svg)
+---
+
+## 3. External `Agent` Plugin Packaging & Editable-Install Workflow
+
+Third-party `Agent` plugins live in their own repository or wheel and register an entry point in the `vauxr.plugins` group.
+
+### 3.1 Minimal `pyproject.toml`
+
+```toml
+[build-system]
+requires = ["hatchling>=1.25"]
+build-backend = "hatchling.build"
+
+[project]
+name = "vauxr-agent-example"
+version = "0.1.0"
+requires-python = ">=3.12"
+dependencies = [
+  "vauxr>=0.1.0",
+]
+
+[project.entry-points."vauxr.plugins"]
+example-agent = "vauxr_agent_example:plugin"
+```
+
+### 3.2 Minimal `Agent` Plugin (`src/vauxr_agent_example/__init__.py`)
+
+```python
+from __future__ import annotations
+
+from collections.abc import AsyncIterator
+
+from vauxr.plugin_api import (
+    AgentCapabilities,
+    AgentDelta,
+    CapabilityRequest,
+    HostContext,
+    PluginDescriptor,
+    PluginInstanceConfig,
+    PluginManifest,
+    SettingField,
+    TurnContext,
+)
+
+MANIFEST = PluginManifest(
+    id="example-agent",
+    name="Example Agent",
+    version="0.1.0",
+    capabilities=frozenset({"agent"}),
+    min_vauxr_version="0.0.0.dev0",
+    multi_instance=True,
+    description="Minimal external Agent plugin using shared model profiles and scoped capabilities.",
+    instance_settings_fields=(
+        SettingField(key="model_profile", label="Model Profile", type="model_profile", required=False),
+    ),
+    requested_capabilities=(
+        CapabilityRequest(
+            id="client.actions",
+            reason="Invoke client-declared UI or device actions on the originating device.",
+            scope_kind="client_action_allowlist",
+        ),
+        CapabilityRequest(
+            id="webhooks.invoke",
+            reason="Trigger owner-allowlisted named webhooks when explicitly asked.",
+            scope_kind="webhook_allowlist",
+        ),
+    ),
+)
+
+
+class ExampleAgent:
+    capabilities = AgentCapabilities(
+        supports_streaming=True,
+        compatible_model_providers=("openai", "ollama"),
+    )
+
+    def __init__(self, config: PluginInstanceConfig, host: HostContext) -> None:
+        self._config = config
+        self._host = host
+
+    async def answer(self, turn_ctx: TurnContext) -> AsyncIterator[AgentDelta]:
+        actions = (
+            await turn_ctx.capabilities.client.list_actions()
+            if turn_ctx.capabilities is not None
+            else ()
+        )
+        action_names = ", ".join(a.name for a in actions) or "none"
+        yield AgentDelta(text=f"Heard: {turn_ctx.text} (client actions: {action_names})", final=True)
+
+
+def _create(config: PluginInstanceConfig, host: HostContext) -> ExampleAgent:
+    return ExampleAgent(config, host)
+
+
+plugin = PluginDescriptor(manifest=MANIFEST, factories={"agent": _create})
+```
+
+### 3.3 Local Editable-Install Development Loop
+
+```bash
+# Install into Vauxr's Python environment in editable mode
+pip install -e ./vauxr-agent-example
+# (or: uv pip install -e ./vauxr-agent-example)
+
+# Start Vauxr — PluginHost discovers the plugin via importlib.metadata ("third_party", disabled by default)
+vauxr serve
+```
+
+1. Open **Settings → Plugins** in the Vauxr web portal and toggle **Example Agent** on.
+2. Grant any requested capabilities (for example allowlisted client actions or named webhooks) directly on the plugin card — changes take effect on the next turn with no restart.
+3. Edit your plugin source in place and restart `vauxr` (or write unit tests passing a fake `TurnCapabilities` object directly into `ExampleAgent.answer(turn_ctx)`).

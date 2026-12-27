@@ -28,15 +28,15 @@ def store(tmp_path, monkeypatch):
     seed("speech-test", Role.DEVICE, "a")
     seed("integration-test", Role.INTEGRATION, "agent")
     backends = (
-        Backend("whisper", "stt", "whisper", "small", "127.0.0.1", 10300),
-        Backend("parakeet", "stt", "parakeet-v3", "v3", "127.0.0.1", 10301),
-        Backend("piper", "tts", "piper", "piper-model", "127.0.0.1", 10200, ("amy", "sam")),
-        Backend("kokoro", "tts", "kokoro", "kokoro-model", "127.0.0.1", 10201, ("af", "bf")),
+        Backend("whisper", "stt", "wyoming", "small", "127.0.0.1", 10300),
+        Backend("parakeet", "stt", "wyoming", "v3", "127.0.0.1", 10301),
+        Backend("piper", "tts", "wyoming", "piper-model", "127.0.0.1", 10200, ("amy", "sam")),
+        Backend("kokoro", "tts", "wyoming", "kokoro-model", "127.0.0.1", 10201, ("af", "bf")),
     )
     store = SpeechStore(tmp_path, backends)
-    monkeypatch.setattr(speech, "get_store", lambda: store)
     import vauxr.web.speech as speech_http
 
+    monkeypatch.setattr(speech, "get_store", lambda: store)
     monkeypatch.setattr(speech_http, "get_store", lambda: store)
     yield store
     auth._store = None
@@ -371,7 +371,7 @@ def test_legacy_environment_and_operator_registry_restart(tmp_path, monkeypatch)
     monkeypatch.setenv("PIPER_VOICE", "legacy-voice")
     config.reset_config()
     try:
-        extra = Backend("extra", "tts", "kokoro", "model", "127.0.0.1", 12003, ("af",))
+        extra = Backend("extra", "tts", "wyoming", "model", "127.0.0.1", 12003, ("af",))
         initialized = speech.get_store()
         data = json.loads(initialized.path.read_text())
         data["providers"].append(asdict(extra))
@@ -579,7 +579,8 @@ async def test_enrolled_browser_webrtc_routes_rtp_to_pipeline(
     from pipecat.audio.vad.silero import SileroVADAnalyzer
 
     from tests.auth_helpers import TRANSPORT_HEADERS
-    from vauxr.agents import langchain
+    from vauxr.plugins.agents.vauxr_support.plugin import VauxrSupportAgent
+    from vauxr.plugins.sdk import AgentDelta
     from vauxr.agents import registry as agents
     from vauxr.devices import registry
     from vauxr.provisioning.lifecycle_schema import empty_state
@@ -591,7 +592,7 @@ async def test_enrolled_browser_webrtc_routes_rtp_to_pipeline(
     registry.reset()
     manager = realtime_session.RealtimeManager()
     monkeypatch.setattr(realtime_session, "_manager", manager)
-    agent = SimpleNamespace(id="agent", type="langchain")
+    agent = SimpleNamespace(id="agent", type="vauxr-support")
     monkeypatch.setattr(agents, "get_for_device", lambda _: agent)
     monkeypatch.setattr(agents, "get_active", lambda: agent)
     monkeypatch.setattr(agents, "get_by_id", lambda _: agent)
@@ -624,11 +625,11 @@ async def test_enrolled_browser_webrtc_routes_rtp_to_pipeline(
         calls.append("STT")
         return "Browser question"
 
-    async def answer(agent_id: str, device_id: str, text: str, *, is_current: Callable[[], bool]) -> str:
-        assert (agent_id, device_id, text) == ("agent", "a", "Browser question")
-        assert is_current()
+    async def answer(self, turn_ctx):
+        assert (turn_ctx.agent_id, turn_ctx.device_id, turn_ctx.text) == ("agent", "a", "Browser question")
+        assert turn_ctx.is_current()
         calls.append("Agent")
-        return "Browser reply."
+        yield AgentDelta(text="Browser reply.", is_final=True, run_id="vauxr-support")
 
     async def synthesize(text: str, *, selection: speech.Selection, **kwargs: object) -> AsyncIterator[bytes]:
         assert text == "Browser reply." and selection.tts.id == "piper"
@@ -640,7 +641,7 @@ async def test_enrolled_browser_webrtc_routes_rtp_to_pipeline(
             int(9000 * math.sin(2 * math.pi * 440 * i / rate)) for i in range(count)
         ))
 
-    monkeypatch.setattr(langchain, "answer", answer)
+    monkeypatch.setattr(VauxrSupportAgent, "answer", answer)
     monkeypatch.setattr(realtime_speech, "transcribe", transcribe)
     monkeypatch.setattr(realtime_speech, "synthesize", synthesize)
     remote = RTCPeerConnection(RTCConfiguration(iceServers=[]))

@@ -81,6 +81,28 @@ function OwnerApp() {
   const humanControlRef = useRef<(message: { type: string; human?: unknown }) => boolean>(() => false);
   const [settingsDirty, setSettingsDirty] = useState(false);
   const [activeSection, setActiveSection] = useState<SectionId>("agents");
+  const [requestedSettingsScreen, setRequestedSettingsScreen] = useState<{ id: string; nonce: number } | null>(null);
+  const navigateActionRef = useRef<(view: string) => boolean>(() => false);
+  navigateActionRef.current = (view: string) => {
+    if (view === "home" || view === "agents") {
+      setActiveSection("agents");
+      return true;
+    }
+    if (view === "devices") {
+      setActiveSection("devices");
+      return true;
+    }
+    if (view === "settings") {
+      setActiveSection("settings");
+      return true;
+    }
+    if (view === "plugins" || view === "webhooks") {
+      setActiveSection("settings");
+      setRequestedSettingsScreen({ id: view, nonce: Date.now() });
+      return true;
+    }
+    return false;
+  };
   const [assistantOpen, setAssistantOpen] = useState(false);
   const [connectionModalOpen, setConnectionModalOpen] = useState(false);
   const [browserConnectionError, setBrowserConnectionError] = useState("");
@@ -238,6 +260,30 @@ function OwnerApp() {
   const [client] = useState(() => new VauxrClient({
     audio: withSoundEffects(browserAudio(), () => soundEffectsRef.current),
     wakeWord: localWakeWord(() => wakePhraseRef.current),
+    clientActions: [
+      {
+        name: "ui.navigate",
+        description: "Open a view in the Vauxr web portal.",
+        params_schema: {
+          type: "object",
+          properties: {
+            view: {
+              type: "string",
+              enum: ["home", "devices", "agents", "plugins", "webhooks", "settings"],
+            },
+          },
+          required: ["view"],
+          additionalProperties: false,
+        },
+        handler: (params) => {
+          const view = typeof params.view === "string" ? params.view : "";
+          if (!navigateActionRef.current(view)) {
+            return { status: "failed", detail: `Unsupported view: ${view}` };
+          }
+          return { status: "ok", data: { view } };
+        },
+      },
+    ],
     transportEvents: wsOpts,
   }));
   const ws = useWebSocket(wsOpts, client.socket);
@@ -936,6 +982,7 @@ function OwnerApp() {
           ) : activeSection === "settings" ? (
             <>
               <SettingsPanel
+                requestedScreen={requestedSettingsScreen}
                 onDirtyChange={setSettingsDirty}
                 wsUrl={wsUrl}
                 token=""

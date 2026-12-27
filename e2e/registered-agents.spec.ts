@@ -21,7 +21,7 @@ for (const width of [390, 1366])
       .click();
     const create = page.getByRole("dialog", { name: "Add Agent", exact: true });
     await create
-      .getByRole("button", {name:"Choose Household assistant",exact:true})
+      .getByRole("button", {name:"Choose Vauxr Support",exact:true})
       .click();
     await create.getByLabel("Agent name").fill("Household assistant");
     await create

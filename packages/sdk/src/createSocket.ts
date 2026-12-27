@@ -26,6 +26,26 @@ export interface ChatReply {
   text: string;
 }
 
+export interface ClientActionDeclaration {
+  name: string;
+  description: string;
+  params_schema: Record<string, unknown>;
+}
+
+export interface ClientActionResultPayload {
+  status: "ok" | "failed";
+  data?: Record<string, unknown>;
+  detail?: string;
+}
+
+export type ClientActionHandler = (
+  params: Record<string, unknown>,
+) => ClientActionResultPayload | Promise<ClientActionResultPayload>;
+
+export interface ClientActionDefinition extends ClientActionDeclaration {
+  handler: ClientActionHandler;
+}
+
 function randomRequestId(): string {
   const bytes = new Uint8Array(16);
   crypto.getRandomValues(bytes);
@@ -34,6 +54,7 @@ function randomRequestId(): string {
 
 export interface UseWebSocketOpts {
   reconnect?: boolean | { initialDelayMs?: number; maxDelayMs?: number };
+  clientActions?: ClientActionDefinition[];
   onTransportLost?: () => void;
   onRevoked?: (event: { code: number; reason: string }) => void;
   onControl?: (message: Control) => void;
@@ -108,6 +129,12 @@ export function formatServerMessageLog(msg: Record<string, unknown>): string {
   }
   if (type === "chat.reply") {
     return "Server message: chat.reply";
+  }
+  if (type === "client.action.request") {
+    const actionName = sanitizeLogText(msg.name, 64);
+    return actionName
+      ? `Server message: client.action.request (${actionName})`
+      : "Server message: client.action.request";
   }
   return `Server message: ${type}`;
 }
@@ -204,12 +231,16 @@ export function createSocket(opts: UseWebSocketOpts) {
             ws.close();
             return;
           }
+          const declaredActions = opts.clientActions?.map(
+            ({ name, description, params_schema }) => ({ name, description, params_schema }),
+          );
           ws.send(
             JSON.stringify({
               type: "hello",
               device_id: deviceId,
               token,
               caps: ["ws", "webrtc", "realtime.followup"],
+              ...(declaredActions && declaredActions.length > 0 ? { actions: declaredActions } : {}),
             }),
           );
           addLog("sys", "WebSocket open; authenticating scoped browser device");
@@ -291,6 +322,42 @@ export function createSocket(opts: UseWebSocketOpts) {
                     pending.resolve({ requestId: msg.request_id, text: msg.text });
                   }
                 }
+                break;
+              }
+              case "client.action.request": {
+                const requestId = typeof msg.request_id === "string" ? msg.request_id : "";
+                const actionName = typeof msg.name === "string" ? msg.name : "";
+                const params = msg.params && typeof msg.params === "object" && !Array.isArray(msg.params)
+                  ? (msg.params as Record<string, unknown>)
+                  : {};
+                if (!requestId || !actionName) break;
+                const action = opts.clientActions?.find((item) => item.name === actionName);
+                const sendResult = (result: ClientActionResultPayload) => {
+                  if (wsRef.current !== ws || ws.readyState !== WebSocket.OPEN) return;
+                  ws.send(
+                    JSON.stringify({
+                      type: "client.action.result",
+                      request_id: requestId,
+                      status: result.status === "ok" ? "ok" : "failed",
+                      ...(result.data !== undefined ? { data: result.data } : {}),
+                      ...(result.detail ? { detail: result.detail } : {}),
+                    }),
+                  );
+                };
+                if (!action) {
+                  sendResult({ status: "failed", detail: `Action '${actionName}' is not registered` });
+                  break;
+                }
+                void Promise.resolve()
+                  .then(() => action.handler(params))
+                  .then(
+                    (res) => sendResult(res && typeof res === "object" ? res : { status: "ok" }),
+                    (err) =>
+                      sendResult({
+                        status: "failed",
+                        detail: sanitizeLogText(err instanceof Error ? err.message : String(err), 160) || "Action failed",
+                      }),
+                  );
                 break;
               }
               case "error": {

@@ -52,7 +52,7 @@ async def fake_openai():
 
 
 def _selection(backend, voice="marin"):
-    return speech.Selection(Backend("whisper", "stt", "whisper", "m", "127.0.0.1", 1), backend, voice)
+    return speech.Selection(Backend("whisper", "stt", "wyoming", "m", "127.0.0.1", 1), backend, voice)
 
 
 async def test_streams_pcm_with_shared_voice_and_resamples(fake_openai, monkeypatch):
@@ -221,5 +221,26 @@ async def test_openai_stt_and_dynamic_tts_sample_rate(monkeypatch):
         assert rates == [16000]
         assert len(out) == 3200
         assert captured["tts_auth"] == "Bearer hush-dev-local-key"
+    finally:
+        await server.close()
+
+
+async def test_openai_readiness_falls_back_to_models_list_on_404(monkeypatch):
+    """OpenAI-compatible gateways like vauxr-hush may expose /v1/models without /v1/models/{id}."""
+    app = web.Application()
+    app.router.add_get(
+        "/v1/models",
+        lambda _r: web.json_response(
+            {"object": "list", "data": [{"id": "kokoro-82m"}, {"id": "whisper-large-v3-turbo"}]}
+        ),
+    )
+    server = TestServer(app)
+    await server.start_server()
+    try:
+        monkeypatch.setenv("HUSH_API_KEY", "hush-dev-local-key")
+        tts = speech.Backend("hush-tts", "tts", "openai", "kokoro-82m", "127.0.0.1", server.port, ("af_heart",))
+        missing = speech.Backend("hush-missing", "tts", "openai", "nonexistent", "127.0.0.1", server.port, ("af_heart",))
+        assert await speech.readiness(tts) == "ready"
+        assert await speech.readiness(missing) == "unavailable"
     finally:
         await server.close()

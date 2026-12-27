@@ -54,13 +54,13 @@ test("pipeline model radio selection persists through the authenticated runtime 
   await page.getByRole("button", {name:"Edit Vauxr Support",exact:true}).click();
   const entity = page.getByRole("dialog", {name:"Vauxr Support settings",exact:true});
   await entity.getByRole("radio", {name:/Pipeline local model/}).check();
-  expect(await (await page.request.get(`${server.origin}/api/local-agents/vauxr-support/runtime`)).json()).not.toHaveProperty("profile_id", "pipeline-local");
+  expect(await (await page.request.get(`${server.origin}/api/agents/vauxr-support/runtime`)).json()).not.toHaveProperty("profile_id", "pipeline-local");
   await page.keyboard.press("Escape");
-  const runtimeWrite = page.waitForResponse(response => response.url().endsWith("/api/local-agents/vauxr-support/runtime") && response.request().method()==="POST");
+  const runtimeWrite = page.waitForResponse(response => response.url().endsWith("/api/agents/vauxr-support/runtime") && response.request().method()==="POST");
   await page.getByRole("button", {name:"Save pipeline configuration",exact:true}).click();
   expect((await runtimeWrite).status()).toBe(200);
   await expect(page.getByRole("dialog",{name:"Voice pipeline",exact:true})).toHaveCount(0);
-  expect(await (await page.request.get(`${server.origin}/api/local-agents/vauxr-support/runtime`)).json()).toMatchObject({profile_id:"pipeline-local"});
+  expect(await (await page.request.get(`${server.origin}/api/agents/vauxr-support/runtime`)).json()).toMatchObject({profile_id:"pipeline-local"});
   await server.restart(); await page.reload();
   await openAgentAction(page, "Voice pipeline for Vauxr Support");
   await page.getByRole("button", {name:"Edit Vauxr Support",exact:true}).click();

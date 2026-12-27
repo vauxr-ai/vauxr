@@ -362,7 +362,7 @@ async def device_command(request: web.Request) -> web.Response:
 @_require_auth
 async def list_agents(_request: web.Request) -> web.Response:
     from vauxr.agents.avatars import metadata
-    from vauxr.agents.integration_metadata import public_metadata
+    from vauxr.agents.integration_metadata import public_metadata, type_label
     from vauxr.speech.store import get_store as voice_store
 
     agents = [
@@ -373,6 +373,8 @@ async def list_agents(_request: web.Request) -> web.Response:
             "chat_only": voice_store().chat_only_agent(c.id),
             "integration_metadata": public_metadata(c),
             "type": c.type,
+            "type_label": type_label(c),
+            "removable": agent_registry.is_agent_removable(c),
             "active": c.active,
             "createdAt": c.createdAt,
             **metadata(c.id),
@@ -413,12 +415,6 @@ async def agent_avatar(request: web.Request) -> web.Response:
         return web.json_response({"error": "Invalid image; use PNG, JPEG or WebP up to 2 MiB and 2048 by 2048"}, status=400)
     except (OSError, ImportError):
         return web.json_response({"error": "Avatar storage unavailable"}, status=503)
-
-
-@_require_auth
-async def create_agent(request: web.Request) -> web.Response:
-    # Replaced by the independently scoped enrollment/lifecycle packages.
-    return web.json_response({"error": "operation not implemented"}, status=501)
 
 
 @_require_auth
@@ -683,8 +679,6 @@ def attach_http_routes(app: web.Application) -> None:
     from vauxr.telemetry.http import attach_telemetry
     attach_telemetry(app, transport_boundary)
     attach_owner(app)
-    from vauxr.agents.support import attach_support
-    attach_support(app, transport_boundary)
     from vauxr.plugins import attach_plugins
     attach_plugins(app, transport_boundary)
     from vauxr.agents.local import attach_local_agents
@@ -707,7 +701,6 @@ def attach_http_routes(app: web.Application) -> None:
     app.router.add_get("/api/agents", list_agents)
     app.router.add_get("/api/agents/{agent_id}/avatar", agent_avatar)
     app.router.add_post("/api/agents/{agent_id}/avatar", agent_avatar)
-    app.router.add_post("/api/agents", create_agent)
     app.router.add_delete("/api/agents/{agent_id}", delete_agent)
     app.router.add_post("/api/agents/{agent_id}/activate", activate_agent)
     app.router.add_patch("/api/agents/{agent_id}", rename_agent)

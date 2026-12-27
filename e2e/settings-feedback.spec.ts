@@ -160,10 +160,10 @@ for (const width of [320, 390, 1440])
     await page.getByRole("button", { name: "Cancel", exact: true }).click();
     await select("Plugins");
     await expect(
-      page.getByRole("heading", { name: "No plugin settings registered" }),
+      page.getByRole("heading", { name: "Installed plugins", exact: true }),
     ).toBeVisible();
     await page
-      .getByRole("heading", { name: "Plugin settings", exact: true })
+      .getByRole("heading", { name: "Installed plugins", exact: true })
       .scrollIntoViewIfNeeded();
     await capture("plugins-empty");
     await select("Apps & Integrations");

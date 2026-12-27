@@ -2,12 +2,12 @@
   "source_revision": "6d57a87c2ae8e0d442822482c58a041e1dbd1634",
   "repository": "https://github.com/vauxr-ai/vauxr",
   "scope": "Every explicit router registration under src, expanding the speech-path loop. Includes both composition roots; duplicate static fallback registrations retained. HEAD is implicit, not counted as an explicit registration.",
-  "registration_calls": 55,
-  "expanded_registrations": 59,
-  "unique_method_paths": 58,
+  "registration_calls": 53,
+  "expanded_registrations": 57,
+  "unique_method_paths": 56,
   "classification_counts": {
     "excluded-transport": 3,
-    "http": 51,
+    "http": 49,
     "legacy-unimplemented": 2,
     "internal-browser": 1,
     "static-fallback": 2,
@@ -400,30 +400,6 @@
     },
     {
       "method": "GET",
-      "path": "/api/settings/plugins",
-      "classification": "http",
-      "reference": "api-http-settings.md",
-      "source": "src/vauxr/plugins/settings.py",
-      "line": 230,
-      "handler": "boundary(handle)",
-      "source_url": "https://github.com/vauxr-ai/vauxr/blob/6d57a87c2ae8e0d442822482c58a041e1dbd1634/src/vauxr/plugins/settings.py#L230",
-      "implicit_head": true,
-      "conditional": null
-    },
-    {
-      "method": "PUT",
-      "path": "/api/settings/plugins/{plugin_id}",
-      "classification": "http",
-      "reference": "api-http-settings.md",
-      "source": "src/vauxr/plugins/settings.py",
-      "line": 231,
-      "handler": "boundary(handle)",
-      "source_url": "https://github.com/vauxr-ai/vauxr/blob/6d57a87c2ae8e0d442822482c58a041e1dbd1634/src/vauxr/plugins/settings.py#L231",
-      "implicit_head": false,
-      "conditional": null
-    },
-    {
-      "method": "GET",
       "path": "/api/settings/providers",
       "classification": "http",
       "reference": "api-http-settings.md",
@@ -541,30 +517,6 @@
       "source_url": "https://github.com/vauxr-ai/vauxr/blob/6d57a87c2ae8e0d442822482c58a041e1dbd1634/src/vauxr/web/speech.py#L61",
       "implicit_head": false,
       "conditional": "Connected enrolled browser and speech backend"
-    },
-    {
-      "method": "GET",
-      "path": "/api/support",
-      "classification": "http",
-      "reference": "api-http-settings.md",
-      "source": "src/vauxr/agents/support.py",
-      "line": 128,
-      "handler": "boundary(handle)",
-      "source_url": "https://github.com/vauxr-ai/vauxr/blob/6d57a87c2ae8e0d442822482c58a041e1dbd1634/src/vauxr/agents/support.py#L128",
-      "implicit_head": true,
-      "conditional": null
-    },
-    {
-      "method": "POST",
-      "path": "/api/support",
-      "classification": "http",
-      "reference": "api-http-settings.md",
-      "source": "src/vauxr/agents/support.py",
-      "line": 129,
-      "handler": "boundary(handle)",
-      "source_url": "https://github.com/vauxr-ai/vauxr/blob/6d57a87c2ae8e0d442822482c58a041e1dbd1634/src/vauxr/agents/support.py#L129",
-      "implicit_head": false,
-      "conditional": null
     },
     {
       "method": "GET",

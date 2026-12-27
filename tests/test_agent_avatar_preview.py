@@ -258,7 +258,7 @@ async def test_catalog_avatar_from_installed_package_outside_checkout(client, mo
 
     expected = files('vauxr.agents').joinpath('assets/vauxr-support.png').read_bytes()
     monkeypatch.chdir(tmp_path)
-    response = await client.post('/api/local-agents', headers=owner_headers(client),
+    response = await client.post('/api/agents', headers=owner_headers(client),
                                  json={'definition_id': 'vauxr-support', 'name': 'Catalog Support'})
     assert response.status == 201
     agent_id = (await response.json())['id']

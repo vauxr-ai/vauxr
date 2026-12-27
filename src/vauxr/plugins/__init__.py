@@ -6,11 +6,7 @@ from collections.abc import Awaitable, Callable
 from aiohttp import web
 
 def catalog() -> list[dict[str, str]]:
-    return [
-        {"id": "support", "name": "Vauxr Support", "distribution": "builtin"},
-        {"id": "openclaw", "name": "OpenClaw"},
-        {"id": "langchain", "name": "LangChain", "distribution": "bundled"},
-    ]
+    return []
 
 
 def attach_plugins(
@@ -21,7 +17,5 @@ def attach_plugins(
     ],
 ) -> None:
     from vauxr.plugins.http import attach_plugin_routes
-    from vauxr.plugins.settings import attach_plugin_settings
 
-    attach_plugin_settings(app, boundary)
     attach_plugin_routes(app, boundary, catalog_fn=catalog)

@@ -71,7 +71,7 @@ def _decode(data: object, path: Path) -> tuple[list[Agent], str]:
         raise invalid(path, "agents/active_agent", "expected an array and a string")
 
     host = get_default_host()
-    allowed_types = host.known_agent_types() | {"langchain"}
+    allowed_types = host.known_agent_types()
     adapters = host.agent_and_connector_adapters()
 
     agents = []
@@ -95,22 +95,8 @@ def _decode(data: object, path: Path) -> tuple[list[Agent], str]:
         ):
             raise invalid(path, field, "expected nonempty strings, a supported agent type and boolean flags")
 
-        if row["type"] == "langchain":
-            from vauxr.plugins.agents import definition
-
-            try:
-                definition(row.get("definition_id", ""))
-            except (StopIteration, TypeError):
-                raise invalid(path, field, "Unknown registered agent definition") from None
-        if row["id"] == "vauxr-support" and (
-            row["type"] != "langchain"
-            or row.get("definition_id") != "vauxr-support"
-            or not row.get("builtin")
-            or row.get("integration")
-        ):
-            raise invalid(path, field, "Default Support must retain its registered builtin identity")
-        if row["type"] == "langchain" and row.get("integration"):
-            raise invalid(path, field, "Registered local agents do not use integration credentials")
+        if row.get("definition_id") is not None:
+            raise invalid(path, field, "Legacy definition_id is no longer supported; use plugin agent type")
 
         owner = host.agent_type_owner(row["type"])
         validate_fn = getattr(owner, "validate_agent_row", None)
@@ -164,40 +150,48 @@ def _startup_builtin_agents() -> list[Agent]:
     return builtins
 
 
+def _migrate_data(current: dict, path: Path) -> dict:
+    import copy
+
+    migrated = copy.deepcopy(current)
+    if not isinstance(migrated, dict) or not isinstance(migrated.get("agents"), list):
+        _decode(current, path)
+    adapters = get_default_host().agent_and_connector_adapters()
+    kept_rows = []
+    dropped_ids: set[str] = set()
+    for row in migrated["agents"]:
+        if not isinstance(row, dict):
+            _decode(current, path)
+        if "builtin" in row and row["builtin"] is None:
+            row.pop("builtin", None)
+        for adapter in adapters:
+            migrate_fn = getattr(adapter, "migrate_legacy_row", None)
+            if callable(migrate_fn) and migrate_fn(row):
+                break
+        if row.get("type") == "langchain":
+            row_id = row.get("id")
+            if isinstance(row_id, str) and row_id:
+                dropped_ids.add(row_id)
+            continue
+        kept_rows.append(row)
+    migrated["agents"] = kept_rows
+    if migrated.get("active_agent") in dropped_ids:
+        migrated["active_agent"] = ""
+    _decode(migrated, path)
+    return migrated
+
+
 def load() -> None:
     global _loaded, _agents, _active_agent
     _loaded, _agents, _active_agent = False, [], ""
     path = _path()
-    host = get_default_host()
-    adapters = host.agent_and_connector_adapters()
     startup_builtins = _startup_builtin_agents()
 
     if path.exists():
         data = read_json(path)
-
-        def migrate(current: dict) -> dict:
-            import copy
-
-            migrated = copy.deepcopy(current)
-            if not isinstance(migrated, dict) or not isinstance(migrated.get("agents"), list):
-                _decode(current, path)
-            for row in migrated["agents"]:
-                if not isinstance(row, dict):
-                    _decode(current, path)
-                if row.get("type") in ("support", "langgraph"):
-                    row["definition_id"] = "vauxr-support" if row["type"] == "support" else "household"
-                    row["type"] = "langchain"
-                    continue
-                for adapter in adapters:
-                    migrate_fn = getattr(adapter, "migrate_legacy_row", None)
-                    if callable(migrate_fn) and migrate_fn(row):
-                        break
-            _decode(migrated, path)
-            return migrated
-
-        migrated = migrate(data)
+        migrated = _migrate_data(data, path)
         if migrated != data:
-            data = update_json(path, migrate)
+            data = update_json(path, lambda current: _migrate_data(current, path))
         agents, active = _decode(data, path)
         for builtin_agent in startup_builtins:
             if not any(a.id == builtin_agent.id for a in agents):
@@ -221,45 +215,33 @@ def load() -> None:
 
 
 def ensure_support() -> None:
-    """Install the built-in route at service startup without changing existing selection."""
+    """Install plugin-provided default built-in routes at startup without changing existing selection."""
     _ensure_loaded()
     host = get_default_host()
-    support_spec: dict[str, Any] | None = None
     for adapter in host.agent_and_connector_adapters():
-        support_fn = getattr(adapter, "default_support_agent", None)
-        if callable(support_fn):
-            candidate = support_fn()
-            if isinstance(candidate, dict):
-                support_spec = candidate
-                break
-    if support_spec is None:
-        support_spec = {
-            "id": "vauxr-support",
-            "name": "Vauxr Support",
-            "type": "langchain",
-            "createdAt": datetime.fromtimestamp(0, tz=UTC).isoformat(),
-            "builtin": True,
-            "definition_id": "vauxr-support",
-        }
-    support_id = str(support_spec["id"])
-    if get_by_id(support_id) is not None:
-        from vauxr.agents.avatars import install_support
+        provider_fn = getattr(adapter, "default_builtin_agents", None)
+        if not callable(provider_fn):
+            continue
+        specs = provider_fn()
+        if not isinstance(specs, (list, tuple)):
+            continue
+        on_registered = getattr(adapter, "on_agent_registered", None)
+        for spec in specs:
+            if not isinstance(spec, dict):
+                continue
+            builtin_agent = _agent_from_descriptor(spec, active=False)
+            if get_by_id(builtin_agent.id) is not None:
+                if callable(on_registered):
+                    on_registered(builtin_agent.id)
+                continue
 
-        install_support(support_id)
-        return
-    installation = Path(get_config().data_dir) / "support-installation.json"
-    if installation.exists() and read_json(installation).get("removed"):
-        return
-    support = _agent_from_descriptor(support_spec, active=False)
+            def change(data: dict, added: Agent = builtin_agent) -> dict:
+                agents, active = _decode(data, _path())
+                return _encode([*agents, added], active or (added.id if not agents else ""))
 
-    def change(data: dict) -> dict:
-        agents, active = _decode(data, _path())
-        return _encode([*agents, support], active or (support.id if not agents else ""))
-
-    from vauxr.agents.avatars import install_support
-
-    install_support(support.id)
-    _commit(change)
+            if callable(on_registered):
+                on_registered(builtin_agent.id)
+            _commit(change)
 
 
 def validate_authority() -> None:
@@ -397,10 +379,19 @@ def rename(agent_id: str, name: str) -> bool:
     return renamed
 
 
+def is_agent_removable(agent: Agent) -> bool:
+    """Return whether an agent may be removed, delegating to its owning plugin when available."""
+    owner = get_default_host().agent_type_owner(agent.type)
+    can_remove_fn = getattr(owner, "can_remove_agent", None)
+    if callable(can_remove_fn):
+        return bool(can_remove_fn(agent))
+    return not bool(agent.builtin)
+
+
 def remove(agent_id: str) -> bool:
-    """Remove routing metadata, preserving protected builtins other than Support."""
+    """Remove routing metadata when the agent is removable."""
     agent = get_by_id(agent_id)
-    if agent is None or (agent.builtin and agent.definition_id != "vauxr-support"):
+    if agent is None or not is_agent_removable(agent):
         return False
 
     def change(data: dict) -> dict:
@@ -421,7 +412,7 @@ def retire_invalid(store: CredentialStore) -> None:
         return
 
     def change(data: dict) -> dict:
-        agents, active = _decode(data, path)
+        agents, active = _decode(_migrate_data(data, path), path)
         valid = {
             row["agent_id"]
             for row in store.integration.get("requests", {}).values()

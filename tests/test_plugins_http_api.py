@@ -415,10 +415,6 @@ async def test_plugins_api_discovery_capabilities_options_and_auth(tmp_path):
         assert "sk-super-secret-provider-key" not in raw_text
 
         by_id = {row["id"]: row for row in body}
-        # Existing Support / LangChain distribution entries preserved; no self-hosted OpenClaw package download.
-        assert "download" not in by_id["openclaw"]
-        assert by_id["support"]["distribution"] == "builtin"
-        assert by_id["langchain"]["distribution"] == "bundled"
 
         # All 5 capability kinds represented across discovered plugins.
         assert by_id["demo-stt"]["capabilities"] == ["stt"]
@@ -444,7 +440,7 @@ async def test_plugins_api_discovery_capabilities_options_and_auth(tmp_path):
         assert "api_key" not in agent_opts["model_profiles"][0]
         assert "credential" not in agent_opts["model_profiles"][0]
 
-        # Agent targets include enabled AgentAdapters and paired connectors (excluding self).
+        # Agent targets include enabled Agents and paired connectors (excluding self).
         target_ids = {t["id"]: t["kind"] for t in agent_opts["agent_targets"]}
         assert target_ids["demo-helper"] == "agent"
         assert target_ids["paired-openclaw"] == "connector"
@@ -610,5 +606,142 @@ async def test_settings_persistence_secret_masking_and_tier2_instances(tmp_path)
         )
         assert inst_get.status == 200
         assert (await inst_get.json())["values"] == {"label": "Office Router"}
+
+    await host.stop()
+
+
+@pytest.mark.asyncio
+async def test_plugin_test_connection_and_credential_status(tmp_path, monkeypatch):
+    monkeypatch.setenv("VAUXR_DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("DEMO_TEST_API_KEY", "env-super-secret-token")
+    reset_config()
+
+    class _ConfigurableSTT(_FakeSTT):
+        def __init__(self, status_factory: Callable[[], Awaitable[ReadinessStatus]]) -> None:
+            self._status_factory = status_factory
+
+        async def readiness(self) -> ReadinessStatus:
+            return await self._status_factory()
+
+    current_result: dict[str, Any] = {"mode": "ready"}
+
+    async def _status_factory() -> ReadinessStatus:
+        mode = current_result["mode"]
+        if mode == "ready":
+            return ReadinessStatus(state="ready", detail="endpoint=https://api.example.com")
+        if mode == "unconfigured":
+            return ReadinessStatus(state="unconfigured", detail="API key is not configured")
+        if mode == "leak":
+            return ReadinessStatus(
+                state="unavailable",
+                detail="Upstream failed with env-super-secret-token and saved-secret-xyz",
+            )
+        if mode == "boom":
+            raise RuntimeError("secret-in-exception: env-super-secret-token")
+        return ReadinessStatus(state="unavailable", detail="Service unreachable")
+
+    manifest_enabled = PluginManifest(
+        id="probe-stt",
+        name="Probe STT",
+        version="1.0.0",
+        capabilities=frozenset({"stt"}),
+        min_vauxr_version="0.0.0.dev0",
+        settings_fields=(
+            SettingField("api_key", "API Key", "secret", required=False, env_var="DEMO_TEST_API_KEY"),
+        ),
+    )
+    manifest_disabled = PluginManifest(
+        id="disabled-stt",
+        name="Disabled STT",
+        version="1.0.0",
+        capabilities=frozenset({"stt"}),
+        min_vauxr_version="0.0.0.dev0",
+    )
+
+    eps = [
+        _FakeEntryPoint(
+            "probe-stt",
+            lambda: PluginDescriptor(manifest=manifest_enabled, factory=lambda cfg, h: _ConfigurableSTT(_status_factory)),
+            dist=_FakeDist("vauxr"),
+        ),
+        _FakeEntryPoint(
+            "disabled-stt",
+            lambda: PluginDescriptor(manifest=manifest_disabled, factory=lambda cfg, h: _FakeSTT()),
+            dist=_FakeDist("vauxr-plugin-third-party"),
+        ),
+    ]
+    host = PluginHost(data_dir=tmp_path, vauxr_version="2026.12.16", entry_points_loader=lambda: eps)
+    await host.start()
+    app = make_http_app()
+    app[PLUGIN_HOST] = host
+
+    async with TestClient(TestServer(app)) as client:
+        headers = owner_headers(client)
+
+        # Unauthenticated request rejected with 401
+        unauth = await client.post("/api/plugins/probe-stt/test")
+        assert unauth.status == 401
+
+        # 404 for unknown plugin
+        missing = await client.post("/api/plugins/does-not-exist/test", headers=headers)
+        assert missing.status == 404
+
+        # 409 for disabled plugin
+        disabled = await client.post("/api/plugins/disabled-stt/test", headers=headers)
+        assert disabled.status == 409
+
+        # Ready
+        ok = await client.post("/api/plugins/probe-stt/test", headers=headers)
+        assert ok.status == 200
+        assert await ok.json() == {"state": "ready", "detail": "endpoint=https://api.example.com"}
+
+        # Unconfigured
+        current_result["mode"] = "unconfigured"
+        unconf = await client.post("/api/plugins/probe-stt/test", headers=headers)
+        assert unconf.status == 200
+        assert await unconf.json() == {"state": "unconfigured", "detail": "API key is not configured"}
+
+        # Save a secret and verify credential_status in GET /api/plugins and PUT /settings
+        put_res = await client.put(
+            "/api/plugins/probe-stt/settings",
+            json={
+                "values": {},
+                "secrets": {"api_key": "saved-secret-xyz"},
+                "clear_secrets": [],
+                "secret_sources": {"api_key": "saved"},
+            },
+            headers=headers,
+        )
+        assert put_res.status == 200
+        put_body = await put_res.json()
+        assert put_body["credential_status"]["api_key"] == {
+            "env_var": "DEMO_TEST_API_KEY",
+            "env_configured": True,
+            "saved_configured": True,
+            "source": "saved",
+            "effective": "saved",
+        }
+        assert "saved-secret-xyz" not in json.dumps(put_body)
+
+        list_res = await client.get("/api/plugins", headers=headers)
+        assert list_res.status == 200
+        probe_entry = next(item for item in await list_res.json() if item["id"] == "probe-stt")
+        assert probe_entry["settings"]["credential_status"]["api_key"]["effective"] == "saved"
+
+        # Secret scrubbing on detail and safe error handling on exceptions
+        current_result["mode"] = "leak"
+        leak_res = await client.post("/api/plugins/probe-stt/test", headers=headers)
+        assert leak_res.status == 200
+        leak_body = await leak_res.json()
+        assert leak_body["state"] == "unavailable"
+        assert "env-super-secret-token" not in leak_body["detail"]
+        assert "saved-secret-xyz" not in leak_body["detail"]
+
+        current_result["mode"] = "boom"
+        boom_res = await client.post("/api/plugins/probe-stt/test", headers=headers)
+        assert boom_res.status == 200
+        boom_body = await boom_res.json()
+        assert boom_body == {"state": "unavailable", "detail": "Connection test failed."}
+        assert "env-super-secret-token" not in json.dumps(boom_body)
 
     await host.stop()

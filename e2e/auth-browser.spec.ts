@@ -33,10 +33,10 @@ test.beforeEach(async () => {
   writeFileSync(resolve(data, "speech.json"), JSON.stringify({
     version: 1,
     providers: [
-      { id: "whisper", kind: "stt", adapter: "whisper", model: "test", host: "127.0.0.1", port: 1 },
-      { id: "piper", kind: "tts", adapter: "piper", model: "test", host: "127.0.0.1", port: 1, voices: ["amy"] },
-      { id: "parakeet", kind: "stt", adapter: "parakeet-v3", model: "v3", host: "127.0.0.1", port: 1 },
-      { id: "kokoro", kind: "tts", adapter: "kokoro", model: "kokoro-test", host: "127.0.0.1", port: 1, voices: ["af", "bf"] },
+      { id: "whisper", kind: "stt", adapter: "wyoming", model: "test", host: "127.0.0.1", port: 1 },
+      { id: "piper", kind: "tts", adapter: "wyoming", model: "test", host: "127.0.0.1", port: 1, voices: ["amy"] },
+      { id: "parakeet", kind: "stt", adapter: "wyoming", model: "v3", host: "127.0.0.1", port: 1 },
+      { id: "kokoro", kind: "tts", adapter: "wyoming", model: "kokoro-test", host: "127.0.0.1", port: 1, voices: ["af", "bf"] },
     ],
     defaults: { mode: "standard", stt_backend: "whisper", tts_backend: "piper", voices: { piper: "amy", kokoro: "af" } },
     devices: {},

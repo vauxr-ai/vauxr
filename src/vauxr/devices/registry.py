@@ -8,15 +8,24 @@ config updates through to disk.
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Iterator
+import json
+import re
+import secrets
+from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
+from types import MappingProxyType
 from typing import Any, Literal
 
 from vauxr.auth.policy import Principal
 from vauxr.config import get_config
 from vauxr.devices.config import DeviceConfig, load_device_configs, save_device_configs
+from vauxr.plugins.sdk import ClientActionSummary
+
+_CLIENT_ACTION_NAME_RE = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}\Z")
+_MAX_DECLARED_ACTIONS = 32
+_MAX_ACTION_SCHEMA_BYTES = 8192
 
 ConnectionState = Literal["idle", "listening", "processing", "speaking", "offline"]
 
@@ -37,6 +46,8 @@ class ConnectionBinding:
     followup_keys: set[str] = field(default_factory=set)
     prompt_revision: int = 0
     listening_prompt_revision: int = -1
+    client_actions: dict[str, ClientActionSummary] = field(default_factory=dict)
+    pending_client_actions: dict[str, asyncio.Future[dict[str, Any]]] = field(default_factory=dict)
 
 
 @dataclass
@@ -184,6 +195,8 @@ def register(
         entry.binding = prev.binding
         entry.volume = prev.volume
     else:
+        if prev is not None:
+            _fail_pending_client_actions(prev, "Device reconnected")
         entry.binding.principal = principal
     _devices[device_id] = entry
     notify_state_change(device_id)
@@ -203,6 +216,7 @@ def unregister(device_id: str, ws: Any | None = None) -> None:
     if ws is not None and entry.ws is not ws:
         return
     abort_active_turn(device_id)
+    _fail_pending_client_actions(entry, "Device disconnected")
     _devices.pop(device_id, None)
     notify_state_change(device_id)
 
@@ -301,9 +315,137 @@ def next_seq(device_id: str) -> int:
     return entry.seq
 
 
+def _fail_pending_client_actions(entry: DeviceEntry, reason: str) -> None:
+    pending = entry.binding.pending_client_actions
+    if not pending:
+        return
+    items = list(pending.items())
+    pending.clear()
+    for _req_id, fut in items:
+        if not fut.done():
+            fut.set_result({"status": "unavailable", "detail": reason})
+
+
+def _sanitize_client_action(raw: object) -> ClientActionSummary | None:
+    if not isinstance(raw, Mapping):
+        return None
+    name = raw.get("name")
+    description = raw.get("description", "")
+    params_schema = raw.get("params_schema")
+    if not isinstance(name, str) or not _CLIENT_ACTION_NAME_RE.fullmatch(name):
+        return None
+    if not isinstance(description, str) or len(description) > 240 or any(
+        ord(c) < 32 or ord(c) == 127 for c in description
+    ):
+        return None
+    if not isinstance(params_schema, Mapping):
+        return None
+    try:
+        encoded = json.dumps(dict(params_schema), separators=(",", ":"))
+    except (TypeError, ValueError):
+        return None
+    if len(encoded.encode("utf-8")) > _MAX_ACTION_SCHEMA_BYTES:
+        return None
+    parsed_schema = json.loads(encoded)
+    if not isinstance(parsed_schema, dict):
+        return None
+    return ClientActionSummary(
+        name=name,
+        description=description.strip(),
+        params_schema=MappingProxyType(parsed_schema),
+    )
+
+
+def set_client_actions(device_id: str, raw_actions: object) -> None:
+    """Store client-declared actions in memory for the current /device WS session."""
+    entry = _devices.get(device_id)
+    if entry is None:
+        return
+    parsed: dict[str, ClientActionSummary] = {}
+    if isinstance(raw_actions, list):
+        for item in raw_actions[:_MAX_DECLARED_ACTIONS]:
+            action = _sanitize_client_action(item)
+            if action is not None and action.name not in parsed:
+                parsed[action.name] = action
+    entry.binding.client_actions = parsed
+
+
+def get_client_actions(device_id: str) -> dict[str, ClientActionSummary]:
+    """Return declared client actions for a currently connected device."""
+    entry = _devices.get(device_id)
+    if entry is None:
+        return {}
+    return dict(entry.binding.client_actions)
+
+
+def list_declared_client_actions() -> list[dict[str, str]]:
+    """Return unique (name, description) pairs declared by currently connected devices."""
+    seen: dict[str, str] = {}
+    for entry in _devices.values():
+        for action in entry.binding.client_actions.values():
+            if action.name not in seen:
+                seen[action.name] = action.description
+    return [{"name": name, "description": desc} for name, desc in sorted(seen.items())]
+
+
+def resolve_client_action_result(device_id: str, ws: Any, msg: Mapping[str, Any]) -> bool:
+    """Correlate a client.action.result WS frame back to its waiting caller."""
+    entry = _devices.get(device_id)
+    if entry is None or entry.ws is not ws:
+        return False
+    request_id = msg.get("request_id")
+    if not isinstance(request_id, str) or not request_id:
+        return False
+    fut = entry.binding.pending_client_actions.pop(request_id, None)
+    if fut is None or fut.done():
+        return False
+    status = msg.get("status")
+    normalized_status = "ok" if status == "ok" else "failed"
+    raw_data = msg.get("data")
+    data = dict(raw_data) if isinstance(raw_data, Mapping) else None
+    raw_detail = msg.get("detail")
+    detail = raw_detail[:240] if isinstance(raw_detail, str) else ""
+    fut.set_result({"status": normalized_status, "data": data, "detail": detail})
+    return True
+
+
+async def dispatch_client_action(
+    device_id: str,
+    name: str,
+    params: Mapping[str, Any],
+    *,
+    timeout: float = 10.0,
+) -> dict[str, Any]:
+    """Send client.action.request strictly to device_id and await correlated result."""
+    entry = _devices.get(device_id)
+    if entry is None or entry.ws is None or getattr(entry.ws, "closed", False):
+        return {"status": "unavailable", "detail": "Device is not connected"}
+    request_id = secrets.token_hex(12)
+    fut: asyncio.Future[dict[str, Any]] = asyncio.get_running_loop().create_future()
+    entry.binding.pending_client_actions[request_id] = fut
+    frame = {
+        "type": "client.action.request",
+        "request_id": request_id,
+        "name": name,
+        "params": dict(params),
+    }
+    try:
+        await entry.ws.send_str(json.dumps(frame, separators=(",", ":")))
+    except (ConnectionResetError, RuntimeError, OSError):
+        entry.binding.pending_client_actions.pop(request_id, None)
+        return {"status": "unavailable", "detail": "Device connection unavailable"}
+    try:
+        return await asyncio.wait_for(fut, timeout=timeout)
+    except TimeoutError:
+        entry.binding.pending_client_actions.pop(request_id, None)
+        return {"status": "timeout", "detail": "Client action timed out"}
+
+
 def reset() -> None:
     """Clear all in-memory state. Test helper only."""
     global _configs, _configs_loaded
+    for entry in list(_devices.values()):
+        _fail_pending_client_actions(entry, "Registry reset")
     _devices.clear()
     _state_waiters.clear()
     _configs = {}

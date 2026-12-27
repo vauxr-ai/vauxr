@@ -87,18 +87,38 @@ async def readiness(
     api_key_override: str | None = None,
 ) -> str:
     """Bounded model lookup; no synthesis, no audio, no credential exposure."""
+    origin = base_url(backend, url_override=url_override)
     encoded_model = urllib.parse.quote(backend.model, safe="")
     try:
         async with (
-            asyncio.timeout(2),
+            asyncio.timeout(3),
             aiohttp.ClientSession(headers=_headers(backend, api_key_override=api_key_override)) as http,
-            http.get(
-                f"{base_url(backend, url_override=url_override)}/v1/models/{encoded_model}",
-                allow_redirects=False,
-            ) as response,
         ):
-            return "ready" if response.status == 200 else "unavailable"
-    except (OSError, TimeoutError, aiohttp.ClientError, OpenAISpeechError):
+            async with http.get(
+                f"{origin}/v1/models/{encoded_model}",
+                allow_redirects=False,
+            ) as response:
+                if response.status == 200:
+                    return "ready"
+                if response.status not in (404, 405):
+                    return "unavailable"
+            async with http.get(
+                f"{origin}/v1/models",
+                allow_redirects=False,
+            ) as list_response:
+                if list_response.status != 200:
+                    return "unavailable"
+                raw = await list_response.content.read(262145)
+                if len(raw) > 262144:
+                    return "unavailable"
+                payload = json.loads(raw)
+                rows = payload.get("data", []) if isinstance(payload, dict) else []
+                if isinstance(rows, list) and any(
+                    isinstance(row, dict) and row.get("id") == backend.model for row in rows
+                ):
+                    return "ready"
+                return "unavailable"
+    except (OSError, TimeoutError, aiohttp.ClientError, OpenAISpeechError, ValueError, json.JSONDecodeError):
         return "unavailable"
 
 
@@ -109,7 +129,7 @@ async def discover(
     api_key_override: str | None = None,
 ) -> dict[str, object]:
     """Discover models and optional voice metadata from an OpenAI-compatible /v1/models endpoint."""
-    if backend.adapter == "openai-live":
+    if backend.kind == "realtime":
         return {
             "models": [],
             "voices": list(backend.voices),

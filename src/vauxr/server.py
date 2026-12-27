@@ -154,6 +154,9 @@ async def handle_text(
         await _device_button(state, ctx, msg)
     elif msg_type == "text.input":
         await _text_input(state, ws, ctx, msg)
+    elif msg_type == "client.action.result":
+        if ctx.device_id is not None:
+            registry.resolve_client_action_result(ctx.device_id, ws, msg)
     else:
         await send_json(
             ws,
@@ -164,8 +167,8 @@ async def handle_text(
 async def _authorize_message(ws: web.WebSocketResponse, ctx: ConnectionCtx, msg: dict[str, Any]) -> bool:
     operation = WS_OPERATIONS.get(msg.get("type"))
     principal = authenticate(msg.get("token")) if "token" in msg else ctx.principal
-    # Status is telemetry for this socket only, never routed by payload ID.
-    is_status = msg.get("type") == "device.status"
+    # Status and client.action.result belong strictly to this authenticated socket.
+    is_status = msg.get("type") in {"device.status", "client.action.result"}
     resource = ctx.device_id if is_status else msg.get("device_id", ctx.device_id)
     authenticated = current(principal)
     valid = (authenticated and allowed(principal, operation, resource=resource)
@@ -277,6 +280,8 @@ async def _hello(ws: web.WebSocketResponse, ctx: ConnectionCtx, msg: dict[str, A
         ctx.hello_received = True
         entry.report_volume(msg.get("volume"))
         entry.binding.capabilities = frozenset(caps_list)
+        raw_actions = msg.get("actions") if "actions" in msg else msg.get("client_actions")
+        registry.set_client_actions(device_key, raw_actions)
         platform = msg.get("platform") if isinstance(msg.get("platform"), str) else None
         fw_version = msg.get("fw_version") if isinstance(msg.get("fw_version"), str) else None
         registry.set_hello_info(device_key, platform=platform, fw_version=fw_version)

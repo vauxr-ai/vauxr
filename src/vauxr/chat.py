@@ -69,12 +69,11 @@ async def run_chat(
             "Request already used or browser busy. Stop voice before sending text; do not retry an uncertain action"
         )
 
-    resolved = None
-    if agent.type != "langchain":
-        host = get_default_host()
-        resolved = host.resolve_agent_plugin(agent.type)
-        if resolved is None:
-            raise ChatError("Selected agent unavailable; choose an available conversation agent")
+    host = get_default_host()
+    resolved = host.resolve_agent_plugin(agent.type)
+    if resolved is None:
+        raise ChatError("Selected agent unavailable; choose an available conversation agent")
+    cap_kind, plugin_id, adapter = resolved
 
     _active.add(key)
     _seen.append(replay)
@@ -109,15 +108,14 @@ async def run_chat(
         origin="chat",
         abort_event=abort,
         is_current=is_current,
+        capabilities=host.create_turn_capabilities(
+            plugin_id,
+            agent_id=agent.id,
+            device_id=device_id,
+        ),
     )
 
     async def _collect_response() -> str:
-        if agent.type == "langchain":
-            from vauxr.agents.langchain import answer
-
-            return await answer(agent.id, device_id, text, is_current=is_current)
-        assert resolved is not None
-        cap_kind, _plugin_id, adapter = resolved
         parts: list[str] = []
         total = 0
         with bind_turn_transports(agent_server=server, direct_client=direct, on_revoked=revoked):
