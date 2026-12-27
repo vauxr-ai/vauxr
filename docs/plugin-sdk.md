@@ -627,7 +627,7 @@ Local and framework-backed agents (such as Vauxr Support or a custom local deleg
 
 Most `Agent` plugins only implement `answer()` and leave `capabilities.supports_custom_pipeline = False` (with `create_pipecat_pipeline()` returning `None`), letting Vauxr core assemble the standard `STT -> answer() -> TTS` Pipecat pipeline automatically.
 
-The bundled **Fast Delegator** uses the standard Pipeline and implements
+The bundled [Fast Delegator plugin](site/fast-delegator.md) uses the standard Pipeline and implements
 `answer()`; it does not opt into the custom pipeline hook. It uses
 `host.consult_agent` for background work. Core binds its result to the originating
 Pipeline speech transport; see the [Fast Delegator delivery path](site/architecture.md#asynchronous-voice-follow-up).

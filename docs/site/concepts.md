@@ -44,38 +44,8 @@ dialog. **Cancel** leaves the request pending; **Deny request** submits the deni
 If this confirmation is opened inside Add Agent, Escape closes only the
 confirmation and returns focus to its trigger, leaving Add Agent open.
 
-### Fast Delegator
-
-Choose **Fast Delegator** in **Agents → + Add Agent** for a Pipeline voice
-agent that answers simple questions itself and hands longer tasks to another
-agent. In **Settings → Plugins → Fast Delegator**, choose a fast Ollama or
-OpenAI-compatible **Model profile** and a **Target agent** available to the
-device. Select the Fast Delegator instance as the device's conversation agent.
-
-Fast Delegator answers greetings and questions it can handle reliably. If a
-permitted request needs current information, external access, personal context
-it lacks, or tools it doesn't have, it tries the configured target before
-declining for lack of access. A short acknowledgment means the request was
-dispatched, not that it succeeded.
-
-With an enrolled OpenClaw target, direct questions and replies are saved in the
-same per-device OpenClaw conversation that handles delegated requests, using the
-[backend exchange shared with Live](api-transports.md#realtime-backend-exchange-internal-integration-contract).
-Earlier turns are saved before the backend handles the next delegated request;
-the acknowledgment need not wait for those writes. Other targets still receive
-the delegated request through their normal consultation path.
-
-The result plays in the originating Pipeline conversation when there is a quiet
-gap, including while the mic is passively listening. If the conversation has
-closed, Vauxr can announce on the same device connection instead. It does not
-replay interrupted audio into a replacement conversation. Fast Delegator still
-uses Pipeline speech, not an OpenAI Live session. Client actions and webhooks
-are optional and require owner grants.
-
-Plugin settings are shared defaults. To override the target or system prompt
-for one instance, use the owner-only
-[instance settings API](api-http-settings.md#plugin-distribution-and-declared-settings).
-Choose a different target from the Fast Delegator instance itself.
+Individual plugins have their own setup guides. See the
+[Fast Delegator plugin](fast-delegator.md) for one example.
 
 ## Authority is not routing
 
