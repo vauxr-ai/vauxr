@@ -198,7 +198,7 @@ class AgentServer:
         from contextlib import aclosing
 
         from vauxr.plugins.host import get_default_host
-        from vauxr.plugins.sdk import TurnContext
+        from vauxr.plugins.sdk import HumanContext, TurnContext
 
         host = get_default_host()
         resolved = host.resolve_agent_plugin(active.type)
@@ -212,6 +212,19 @@ class AgentServer:
                 previous = self._local_tasks.get(device_id)
                 if previous is not None and not previous.done() and not previous.cancelling():
                     return False
+
+                resolved_human, resolved_active = self._resolve_human_context(
+                    device_id, human=human, active_humans=active_humans,
+                )
+                turn_human = (
+                    HumanContext(
+                        human=resolved_human,  # type: ignore[arg-type]
+                        active_humans=tuple(resolved_active),
+                    )
+                    if resolved_human is not None
+                    else None
+                )
+                device_display_name = load_device_display_name(get_config().data_dir, device_id)
 
                 async def respond() -> None:
                     if previous is not None and not previous.done():
@@ -230,6 +243,8 @@ class AgentServer:
                             device_id=device_id,
                             session_key=f"vauxr:{device_id}",
                             text=text,
+                            human=turn_human,
+                            device_display_name=device_display_name,
                             origin="voice",
                             is_current=is_current,
                             capabilities=host.create_turn_capabilities(
@@ -340,6 +355,30 @@ class AgentServer:
 
         return detach
 
+    @staticmethod
+    def _resolve_human_context(
+        device_id: str,
+        *,
+        human: dict[str, object] | str | None = None,
+        active_humans: list[dict[str, object]] | None = None,
+    ) -> tuple[dict[str, object] | str | None, list[dict[str, object]]]:
+        if human is not None or active_humans is not None:
+            return (
+                human if human is not None else "unknown",
+                active_humans if active_humans is not None else [],
+            )
+        from vauxr.humans import store as human_store
+        from vauxr.humans.identifier import get_human_identifier
+
+        human_ctx = get_human_identifier().get_state(device_id).agent_payload()
+        if (
+            human_store.has_enrolled_humans()
+            or human_ctx["human"] != "unknown"
+            or bool(human_ctx["active_humans"])
+        ):
+            return human_ctx["human"], list(human_ctx["active_humans"])
+        return None, []
+
     def _send_transcript_frame(
         self,
         conn: _Connection,
@@ -358,21 +397,12 @@ class AgentServer:
             "sessionKey": f"vauxr:{device_id}",
             "text": text,
         }
-        if human is not None or active_humans is not None:
-            frame["human"] = human if human is not None else "unknown"
-            frame["active_humans"] = active_humans if active_humans is not None else []
-        else:
-            from vauxr.humans import store as human_store
-            from vauxr.humans.identifier import get_human_identifier
-
-            human_ctx = get_human_identifier().get_state(device_id).agent_payload()
-            if (
-                human_store.has_enrolled_humans()
-                or human_ctx["human"] != "unknown"
-                or bool(human_ctx["active_humans"])
-            ):
-                frame["human"] = human_ctx["human"]
-                frame["active_humans"] = human_ctx["active_humans"]
+        resolved_human, resolved_active = self._resolve_human_context(
+            device_id, human=human, active_humans=active_humans,
+        )
+        if resolved_human is not None:
+            frame["human"] = resolved_human
+            frame["active_humans"] = resolved_active
         name = load_device_display_name(get_config().data_dir, device_id)
         if name is not None:
             frame["deviceDisplayName"] = name

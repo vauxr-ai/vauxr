@@ -1390,3 +1390,135 @@ async def _exercise_connector(peer, agent_server, tmp_path: Path, played: list[s
         if connector.returncode is None:
             connector.terminate()
         await connector.wait()
+
+
+async def test_agent_server_send_transcript_populates_human_and_device_metadata_for_delegator(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """AgentServer.send_transcript() populates TurnContext.human and device_display_name."""
+    from types import SimpleNamespace
+
+    from vauxr.agents import registry as agent_registry
+    from vauxr.agents.server import AgentServer
+    from vauxr.devices.config import save_device_configs
+    from vauxr.humans import identifier as human_identifier
+    from vauxr.humans import store as human_store
+    from vauxr.plugins import host as plugin_host_mod
+    from vauxr.speech.store import get_store as get_speech_store
+
+    monkeypatch.setenv("VAUXR_DATA_DIR", str(tmp_path))
+    reset_config()
+    agent_registry.load()
+
+    def _openai_handler(_body: dict[str, Any], _call_index: int) -> dict[str, Any]:
+        return {
+            "choices": [
+                {
+                    "message": {
+                        "role": "assistant",
+                        "content": "Hi Alex!",
+                    }
+                }
+            ]
+        }
+
+    server, base_url, recorded = await _start_mock_openai_server(_openai_handler)
+    try:
+        save_device_configs(str(tmp_path), {"dev-voice-1": {"name": "Living Room Speaker"}})
+
+        fake_state = SimpleNamespace(
+            agent_payload=lambda: {
+                "human": {"id": "h-1", "name": "Alex", "confidence": 0.95, "sticky": False},
+                "active_humans": [
+                    {"id": "h-1", "name": "Alex", "last_heard_at": "2026-12-28T10:00:00Z", "confidence": 0.95},
+                    {"id": "h-2", "name": "Sam", "last_heard_at": "2026-12-28T09:59:00Z", "confidence": 0.9},
+                ],
+            }
+        )
+        fake_identifier = SimpleNamespace(get_state=lambda _device_id: fake_state)
+        monkeypatch.setattr(human_identifier, "get_human_identifier", lambda: fake_identifier)
+        monkeypatch.setattr(human_store, "has_enrolled_humans", lambda: True)
+
+        host = _MockHost(
+            settings={
+                "model_profile": "fast-openai",
+                "target_agent": "deep-agent",
+                "system_prompt": "Be concise.",
+            },
+            profiles={
+                "fast-openai": ResolvedModelProfile(
+                    id="fast-openai",
+                    name="Fast OpenAI",
+                    provider="openai",
+                    endpoint=base_url,
+                    model="gpt-5-mini",
+                    api_key="test-key",
+                    protocol="openai",
+                )
+            },
+        )
+        adapter = DelegatorAgent(host.get_settings(), host)
+
+        captured_turn: list[TurnContext] = []
+        original_answer = adapter.answer
+
+        async def _spy_answer(turn_ctx: TurnContext):
+            captured_turn.append(turn_ctx)
+            async for delta in original_answer(turn_ctx):
+                yield delta
+
+        adapter.answer = _spy_answer  # type: ignore[method-assign]
+        fake_host = SimpleNamespace(
+            resolve_agent_plugin=lambda agent_type: (
+                ("agent", "delegator", adapter) if agent_type == "delegator" else None
+            ),
+            agent_type_owner=lambda agent_type: (
+                ("agent", "delegator") if agent_type == "delegator" else None
+            ),
+            create_turn_capabilities=lambda *_a, **_kw: None,
+        )
+        monkeypatch.setattr(plugin_host_mod, "get_default_host", lambda: fake_host)
+
+        delegator_agent = agent_registry.Agent("fast-1", "Fast", "delegator", False, "now")
+        agent_registry.register(delegator_agent)
+        get_speech_store().update(
+            {"available_agent_ids": [delegator_agent.id], "agent_id": delegator_agent.id},
+            "dev-voice-1",
+        )
+
+        agent_server = AgentServer()
+        done = asyncio.Event()
+        replies: list[str] = []
+        errors: list[str] = []
+        agent_server.add_response_listener(
+            "dev-voice-1",
+            {
+                "on_delta": lambda _rid, text: replies.append(text),
+                "on_end": lambda _rid: done.set(),
+                "on_error": lambda _rid, msg: (errors.append(msg), done.set()),
+            },
+        )
+
+        assert agent_server.send_transcript("dev-voice-1", "Who is speaking?")
+        await asyncio.wait_for(done.wait(), timeout=5)
+        assert not errors
+        assert replies == ["Hi Alex!"]
+        assert len(captured_turn) == 1
+        assert captured_turn[0].device_display_name == "Living Room Speaker"
+        assert captured_turn[0].human == HumanContext(
+            human={"id": "h-1", "name": "Alex", "confidence": 0.95, "sticky": False},
+            active_humans=(
+                {"id": "h-1", "name": "Alex", "last_heard_at": "2026-12-28T10:00:00Z", "confidence": 0.95},
+                {"id": "h-2", "name": "Sam", "last_heard_at": "2026-12-28T09:59:00Z", "confidence": 0.9},
+            ),
+        )
+
+        assert len(recorded) == 1
+        system_content = recorded[0]["messages"][0]["content"]
+        assert '"device_display_name": "Living Room Speaker"' in system_content
+        assert '"speaker": {"name": "Alex", "id": "h-1"}' in system_content
+        assert '"active_humans": [{"name": "Alex", "id": "h-1"}, {"name": "Sam", "id": "h-2"}]' in system_content
+        assert recorded[0]["messages"][-1] == {"role": "user", "content": "Who is speaking?"}
+    finally:
+        await server.close()
+        reset_config()
