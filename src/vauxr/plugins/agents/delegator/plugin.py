@@ -224,10 +224,10 @@ class DelegatorAgent:
                 detail="Selected model profile is unavailable or missing credentials",
             )
         if resolved is None:
-            return ReadinessStatus(state="unconfigured", detail="Configure a model profile in Settings")
+            return ReadinessStatus(state="unconfigured", detail="Configure a model profile in Agent settings")
         target_agent = self._resolve_target_agent(agent_id)
         if not target_agent:
-            return ReadinessStatus(state="unconfigured", detail="Configure a target agent in Settings")
+            return ReadinessStatus(state="unconfigured", detail="Configure a target agent in Agent settings")
         return ReadinessStatus(
             state="ready",
             detail=f"{resolved.provider}:{resolved.model} -> {target_agent}",

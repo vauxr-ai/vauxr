@@ -574,3 +574,45 @@ test("renders credential source selector, effective status pill, and Test connec
     },
   ]);
 });
+
+it("hides Test connection for multi-instance plugins without plugin-level settings_schema", async () => {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (path: string) => {
+      if (path === "/api/plugins") {
+        return jsonResp([
+          {
+            id: "delegator",
+            name: "Fast Delegator",
+            source: "bundled",
+            managed: true,
+            version: "1.0.0",
+            description: "Per-instance agent plugin.",
+            capabilities: ["agent"],
+            multi_instance: true,
+            enabled: true,
+            status: "enabled",
+            settings_schema: [],
+          },
+          samplePlugins[2],
+        ]);
+      }
+      return jsonResp({}, 404);
+    }),
+  );
+
+  render(<PluginsPanel />);
+  const perInstanceCard = await screen.findByRole("article", {
+    name: "Fast Delegator runtime plugin",
+  });
+  expect(
+    within(perInstanceCard).queryByRole("button", { name: "Test connection" }),
+  ).not.toBeInTheDocument();
+
+  const speechCard = screen.getByRole("article", {
+    name: "Demo Speech runtime plugin",
+  });
+  expect(
+    within(speechCard).getByRole("button", { name: "Test connection" }),
+  ).toBeInTheDocument();
+});
