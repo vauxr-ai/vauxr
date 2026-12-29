@@ -575,7 +575,7 @@ test("renders credential source selector, effective status pill, and Test connec
   ]);
 });
 
-it("hides Test connection for multi-instance plugins without plugin-level settings_schema", async () => {
+it("hides Test connection for any plugin without plugin-level settings_schema", async () => {
   vi.stubGlobal(
     "fetch",
     vi.fn(async (path: string) => {
@@ -594,6 +594,19 @@ it("hides Test connection for multi-instance plugins without plugin-level settin
             status: "enabled",
             settings_schema: [],
           },
+          {
+            id: "openclaw",
+            name: "OpenClaw Connector",
+            source: "bundled",
+            managed: true,
+            version: "1.0.0",
+            description: "Connector plugin without plugin-level settings.",
+            capabilities: ["connector"],
+            multi_instance: false,
+            enabled: true,
+            status: "enabled",
+            settings_schema: [],
+          },
           samplePlugins[2],
         ]);
       }
@@ -607,6 +620,13 @@ it("hides Test connection for multi-instance plugins without plugin-level settin
   });
   expect(
     within(perInstanceCard).queryByRole("button", { name: "Test connection" }),
+  ).not.toBeInTheDocument();
+
+  const connectorCard = screen.getByRole("article", {
+    name: "OpenClaw Connector runtime plugin",
+  });
+  expect(
+    within(connectorCard).queryByRole("button", { name: "Test connection" }),
   ).not.toBeInTheDocument();
 
   const speechCard = screen.getByRole("article", {

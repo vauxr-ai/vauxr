@@ -503,10 +503,7 @@ export default function PluginsPanel({
 
               {plugin.enabled &&
                 plugin.status === "enabled" &&
-                !(
-                  plugin.multi_instance &&
-                  (!plugin.settings_schema || plugin.settings_schema.length === 0)
-                ) && (
+                Boolean(plugin.settings_schema && plugin.settings_schema.length > 0) && (
                 <div className="plugin-test-row">
                   <button
                     type="button"
