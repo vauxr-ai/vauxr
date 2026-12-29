@@ -596,10 +596,12 @@ async def _voice_end(state: AppState, ws: web.WebSocketResponse, ctx: Connection
                     and backend.port == 443 else '')
             # Only the turn that still owns this connection may clear it.
             # An aborted turn can finish after a replacement has started.
+            # Passive follow-up waiting is not active user speech; voice.start
+            # transitions the device back to "listening" when speech begins.
             e = registry.get(device_id)
             if e is entry and e is not None and e.abort_event is abort:
                 ctx.state = ConnectionState.IDLE
-                registry.set_state(device_id, "listening" if output.follow_up else "idle")
+                registry.set_state(device_id, "idle")
                 e.abort_event = None
 
     asyncio.create_task(_run())

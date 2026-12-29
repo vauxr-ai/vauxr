@@ -213,3 +213,36 @@ it("plays 0x03 push audio after audio.start when idle/stopped and rearms wake cl
   armSpy.mockRestore();
   disarmSpy.mockRestore();
 });
+
+it("plays 0x03 push audio during passive hands-free follow-up and stops passive capture first", async () => {
+  const armSpy = vi.spyOn(VauxrClient.prototype, "armWake").mockResolvedValue(undefined);
+  const disarmSpy = vi.spyOn(VauxrClient.prototype, "disarmWake").mockImplementation(() => {});
+  mocks.realtime.state = "stopped";
+  mocks.request.mockImplementation(async (path: string) => ({
+    ok: true,
+    json: async () => (path === "/api/agents" ? [] : { voice: { mode: "pipeline", interaction: "hands-free" } }),
+  }));
+
+  render(<App />);
+  fireEvent.click(screen.getByText("Connect"));
+  await waitFor(() => expect(armSpy).toHaveBeenCalledTimes(1));
+
+  // Enter hands-free capture (passive listening, user has not spoken yet).
+  fireEvent.click(screen.getByRole("button", { name: "Action: Wake device" }));
+  await waitFor(() => expect(mocks.audio.startCapture).toHaveBeenCalledTimes(1));
+  mocks.audio.stopCapture.mockClear();
+
+  const pcm = new ArrayBuffer(3200);
+  act(() => {
+    mocks.control.onPushAudio(pcm, 24000);
+  });
+
+  expect(mocks.audio.stopCapture).toHaveBeenCalledOnce();
+  expect(mocks.audio.setPlaybackRate).toHaveBeenLastCalledWith(24000);
+  expect(mocks.audio.queuePlayback).toHaveBeenCalledExactlyOnceWith(pcm);
+  expect(mocks.wsRef.setState).toHaveBeenLastCalledWith("speaking");
+  expect(screen.getByText("Playing announcement")).toBeInTheDocument();
+
+  armSpy.mockRestore();
+  disarmSpy.mockRestore();
+});
