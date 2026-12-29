@@ -756,6 +756,91 @@ class RealtimeSession:
         if self._task is not None:
             await self._task.queue_frames([LLMRunFrame()])
 
+    def _pipeline_gap_ready(self) -> bool:
+        """Whether this open WebRTC Pipeline peer is at a safe speech gap.
+
+        Registry "listening" includes a passive mic; only an admitted speech
+        segment or pending output owns this gap. Warm-quiet peers have paused
+        WebRTC playback (`_mic_paused`) and belong to WS push audio instead.
+        """
+        return (
+            self._live_service is None
+            and self.is_peer_live()
+            and self._owns_control()
+            and self._task is not None
+            and not self._ended_notified
+            and not self._mic_paused
+            and not self._turn_active
+            and not self._awaiting_reply
+            and not self._reply_active()
+            and not self._pending_ends
+            and not self._sending_turn_ends
+            and not (self._agent_media.keys() - self._interrupted_media)
+            and self._delegated_output is None
+        )
+
+    async def speak_pipeline_result(
+        self,
+        text: str,
+        follow_up: bool,
+        is_current: Current,
+        *,
+        same_connection: Current | None = None,
+    ) -> Delivery:
+        """Queue one PipelineResultFrame into an already-verified safe gap."""
+        from vauxr.realtime.llm import PipelineResultFrame
+        from vauxr.speech.store import get_store
+
+        receipt: asyncio.Future[Delivery] = asyncio.get_running_loop().create_future()
+        self._delegated_output = receipt
+        self._awaiting_reply = True  # Reserve before yielding to a racing VAD onset.
+        self._cancel_listen_timer()
+        self._touch_activity()
+        live = registry.get(self.device_id)
+        keep_listening = follow_up or (live is not None and live.state == "listening")
+        consumption = self._pipeline_consumption
+        audio_writes = consumption.audio_writes if consumption is not None else 0
+        generation = self._turn_generation
+
+        def valid() -> bool:
+            return (
+                (same_connection is None or same_connection())
+                and is_current()
+                and self._owns_control()
+                and not self._closed
+                and not receipt.done()
+                and not get_store().chat_only(self.device_id)
+            )
+
+        async def finish(drained: bool) -> None:
+            if receipt.done():
+                return
+            if not valid():
+                receipt.set_result("retired")
+                return
+            if self._turn_generation == generation:
+                self._awaiting_reply = False
+            if drained:
+                if self._context is not None:
+                    self._context.add_message({"role": "assistant", "content": text})
+                self._sending_turn_ends += 1
+                try:
+                    await self._send_audio_end(keep_listening)
+                finally:
+                    self._sending_turn_ends -= 1
+            if not receipt.done():
+                emitted = consumption is not None and consumption.audio_writes > audio_writes
+                receipt.set_result("output_drained" if drained and emitted else "not_sent")
+
+        try:
+            await self._task.queue_frames([PipelineResultFrame(text, valid, finish)])
+            return await receipt
+        finally:
+            if self._delegated_output is receipt:
+                self._delegated_output = None
+            if self._turn_generation == generation:
+                self._awaiting_reply = False
+
     def _pipeline_reply_origin(self) -> ReplyOrigin:
         entry = registry.get(self.device_id)
         revision = entry.binding.realtime_revision if entry is not None else -1
@@ -778,7 +863,6 @@ class RealtimeSession:
 
         async def speak(text: str, follow_up: bool, is_current: Current) -> Delivery:
             nonlocal fallback_prompt
-            from vauxr.realtime.llm import PipelineResultFrame
             from vauxr.speech.store import get_store
 
             async with asyncio.timeout(300), self._delegated_gap:
@@ -791,57 +875,13 @@ class RealtimeSession:
                         return "closed"
                     if session is not self:
                         return "retired"
-                    # Registry "listening" includes a passive mic; only an
-                    # admitted speech segment or pending output owns this gap.
-                    if (self.is_peer_live() and self._owns_control() and self._task is not None
-                            and not self._ended_notified and not self._turn_active and not self._awaiting_reply
-                            and not self._reply_active() and not self._pending_ends and not self._sending_turn_ends
-                            and not (self._agent_media.keys() - self._interrupted_media)
-                            and self._delegated_output is None):
+                    if self._pipeline_gap_ready():
                         break
                     await asyncio.sleep(0.05)
 
-                receipt: asyncio.Future[Delivery] = asyncio.get_running_loop().create_future()
-                self._delegated_output = receipt
-                self._awaiting_reply = True  # Reserve before yielding to a racing VAD onset.
-                self._cancel_listen_timer()
-                self._touch_activity()
-                live = registry.get(self.device_id)
-                keep_listening = follow_up or (live is not None and live.state == "listening")
-                consumption = self._pipeline_consumption
-                audio_writes = consumption.audio_writes if consumption is not None else 0
-                generation = self._turn_generation
-
-                def valid() -> bool:
-                    return (same_connection() and is_current() and self._owns_control()
-                            and not self._closed and not receipt.done() and not get_store().chat_only(self.device_id))
-
-                async def finish(drained: bool) -> None:
-                    if receipt.done():
-                        return
-                    if not valid():
-                        receipt.set_result("retired")
-                        return
-                    if self._turn_generation == generation:
-                        self._awaiting_reply = False
-                    if drained:
-                        self._sending_turn_ends += 1
-                        try:
-                            await self._send_audio_end(keep_listening)
-                        finally:
-                            self._sending_turn_ends -= 1
-                    if not receipt.done():
-                        emitted = consumption is not None and consumption.audio_writes > audio_writes
-                        receipt.set_result("output_drained" if drained and emitted else "not_sent")
-
-                try:
-                    await self._task.queue_frames([PipelineResultFrame(text, valid, finish)])
-                    return await receipt
-                finally:
-                    if self._delegated_output is receipt:
-                        self._delegated_output = None
-                    if self._turn_generation == generation:
-                        self._awaiting_reply = False
+                return await self.speak_pipeline_result(
+                    text, follow_up, is_current, same_connection=same_connection,
+                )
 
         return ReplyOrigin(speak, can_fallback)
 
@@ -1349,6 +1389,13 @@ class RealtimeManager:
         """Whether a warm Pipecat session with a live peer exists."""
         session = self._sessions.get(device_id)
         return session is not None and session.is_peer_live()
+
+    def pipeline_session_ready(self, device_id: str) -> RealtimeSession | None:
+        """Return the active WebRTC Pipeline session if it is at a safe speech gap."""
+        session = self._sessions.get(device_id)
+        if isinstance(session, RealtimeSession) and session._pipeline_gap_ready():
+            return session
+        return None
 
     def followup_state(self, entry: registry.DeviceEntry) -> registry.ConnectionState:
         """A retained peer can have work in flight even when WS state is idle."""
