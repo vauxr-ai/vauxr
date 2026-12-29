@@ -123,7 +123,7 @@ export async function installWakePack(): Promise<InstallWakePackResult> {
 }
 
 /** Chrome on-device recognition only; wake matches never become conversation input. */
-export function localWakeWord(phrase: () => string = () => defaultWakePhrase): WakeWordAdapter {
+export function createLocalWakeWord(phrase: () => string = () => defaultWakePhrase): WakeWordAdapter {
   return {
     async start({ signal, onWake, onError }) {
       const api = speechApi();

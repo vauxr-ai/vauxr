@@ -6,7 +6,7 @@ import {
   VauxrState,
   createFollowUpWindow,
   loadWakePhrase,
-  localWakeWord,
+  createLocalWakeWord,
 } from "@vauxr/sdk";
 import { useBrowserWake } from "./hooks/useBrowserWake";
 import "./hooks/realtimeDiagnostics";
@@ -265,7 +265,7 @@ function OwnerApp() {
 
   const [client] = useState(() => new VauxrClient({
     audio: withSoundEffects(browserAudio(), () => soundEffectsRef.current),
-    wakeWord: localWakeWord(() => wakePhraseRef.current),
+    wakeWord: createLocalWakeWord(() => wakePhraseRef.current),
     clientActions: [
       {
         name: "ui.navigate",

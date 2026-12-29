@@ -983,7 +983,7 @@ export async function handleDeviceRevocation(
 
 /**
  * Create a reusable WebSocket revocation handler suitable for VauxrClientOptions.onRevoked
- * or UseWebSocketOpts.onRevoked.
+ * or SocketOptions.onRevoked.
  */
 export function createRevocationHandler(
   options: HandleRevocationOptions,

@@ -52,7 +52,7 @@ function randomRequestId(): string {
   return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
 }
 
-export interface UseWebSocketOpts {
+export interface SocketOptions {
   reconnect?: boolean | { initialDelayMs?: number; maxDelayMs?: number };
   clientActions?: ClientActionDefinition[];
   onTransportLost?: () => void;
@@ -140,7 +140,7 @@ export function formatServerMessageLog(msg: Record<string, unknown>): string {
 }
 
 /** Authenticated device framing and control dispatch; callers decide when media belongs to a turn. */
-export function createSocket(opts: UseWebSocketOpts) {
+export function createSocket(opts: SocketOptions) {
   const { stateCell, subscribe } = observable();
   const wsRef = ref<WebSocket | null>(null);
   const seqRef = ref(0);

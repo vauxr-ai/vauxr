@@ -1,4 +1,4 @@
-import { defaultWakePhrase, installWakePack, loadWakePhrase, localWakeWord, normalizeWakePhrase, saveWakePhrase, WakePackNeeded } from "@vauxr/sdk";
+import { createLocalWakeWord, defaultWakePhrase, installWakePack, loadWakePhrase, normalizeWakePhrase, saveWakePhrase, WakePackNeeded } from "@vauxr/sdk";
 
 function setup(availability = "available", brand = "Google Chrome", phrase = defaultWakePhrase) {
   const available = vi.fn(async () => availability);
@@ -21,7 +21,7 @@ function setup(availability = "available", brand = "Google Chrome", phrase = def
   const controller = new AbortController();
   const onWake = vi.fn();
   const onError = vi.fn();
-  const arm = () => localWakeWord(() => phrase).start({ signal: controller.signal, onWake, onError });
+  const arm = () => createLocalWakeWord(() => phrase).start({ signal: controller.signal, onWake, onError });
   const result = (transcript: string | string[], isFinal = true) => instance.dispatchEvent(
     Object.assign(new Event("result"), { resultIndex: 0, results: [Object.assign([transcript].flat().map(text => ({ transcript: text })), { isFinal })] }),
   );

@@ -5,7 +5,7 @@ import {
   defaultWakePhrase,
   installWakePack,
   loadWakePhrase,
-  localWakeWord,
+  createLocalWakeWord,
   normalizeWakePhrase,
   saveWakePhrase,
   supportsLocalWake,
@@ -59,7 +59,7 @@ test("normalizeWakePhrase validates phrases and load/saveWakePhrase scopes per a
   );
 });
 
-test("localWakeWord checks Chrome availability, matches phrases, and aborts cleanly", async () => {
+test("createLocalWakeWord checks Chrome availability, matches phrases, and aborts cleanly", async () => {
   const calls = { available: 0, install: 0, start: 0, abort: 0 };
   class FakeRecognition extends EventTarget {
     processLocally = false;
@@ -93,7 +93,7 @@ test("localWakeWord checks Chrome availability, matches phrases, and aborts clea
       const controller = new AbortController();
       let wakes = 0;
       const errors = [];
-      await localWakeWord(() => defaultWakePhrase).start({
+      await createLocalWakeWord(() => defaultWakePhrase).start({
         signal: controller.signal,
         onWake: () => { wakes++; },
         onError: (err) => errors.push(err),
@@ -127,7 +127,7 @@ test("localWakeWord checks Chrome availability, matches phrases, and aborts clea
   );
 });
 
-test("localWakeWord throws WakePackNeeded when speech pack is downloadable", async () => {
+test("createLocalWakeWord throws WakePackNeeded when speech pack is downloadable", async () => {
   const SpeechRecognition = function () {};
   SpeechRecognition.available = async () => "downloadable";
   SpeechRecognition.install = async () => true;
@@ -140,7 +140,7 @@ test("localWakeWord throws WakePackNeeded when speech pack is downloadable", asy
     async () => {
       const controller = new AbortController();
       await assert.rejects(
-        () => localWakeWord().start({ signal: controller.signal, onWake: () => {}, onError: () => {} }),
+        () => createLocalWakeWord().start({ signal: controller.signal, onWake: () => {}, onError: () => {} }),
         (err) => err instanceof WakePackNeeded && err.downloading === false,
       );
     },

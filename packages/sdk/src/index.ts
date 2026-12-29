@@ -13,7 +13,7 @@ export type {
   ConnectionState,
   LogEntry,
   SendTextOptions,
-  UseWebSocketOpts,
+  SocketOptions,
 } from "./createSocket.js";
 export { createRealtime } from "./createRealtime.js";
 export type { Control } from "./createRealtime.js";
@@ -37,10 +37,10 @@ export {
 export type { FollowUpWindow } from "./voiceProtocol.js";
 export {
   WakePackNeeded,
+  createLocalWakeWord,
   defaultWakePhrase,
   installWakePack,
   loadWakePhrase,
-  localWakeWord,
   normalizeWakePhrase,
   saveWakePhrase,
   supportsLocalWake,

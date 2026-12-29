@@ -3,7 +3,7 @@ import {
   type ChatReply,
   type ClientActionDefinition,
   type SendTextOptions,
-  type UseWebSocketOpts,
+  type SocketOptions,
 } from "./createSocket.js";
 import { createRealtime, type Control } from "./createRealtime.js";
 import { createWebAudioAdapter } from "./createWebAudioAdapter.js";
@@ -40,7 +40,7 @@ export interface VauxrClientOptions {
   /** Client-declared actions advertised on /device WS hello and handled on client.action.request. */
   clientActions?: ClientActionDefinition[];
   /** Host-owned turn scheduling (e.g. local VAD and policy). */
-  transportEvents?: Partial<UseWebSocketOpts>;
+  transportEvents?: Partial<SocketOptions>;
 }
 
 /** Owns device authentication and turn policy; transport and media lifetimes stay in their adapters. */

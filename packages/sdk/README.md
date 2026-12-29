@@ -156,7 +156,7 @@ segmenter.push(
 
 ### Wake Word
 
-- **`localWakeWord(phrase?: () => string)`** → `WakeWordAdapter`: Optional Chrome on-device Web Speech API wake-word adapter. Rejects with `WakePackNeeded` if the browser language pack is not installed.
+- **`createLocalWakeWord(phrase?: () => string)`** → `WakeWordAdapter`: Optional Chrome on-device Web Speech API wake-word adapter. Rejects with `WakePackNeeded` if the browser language pack is not installed.
 - **`WakePackNeeded`**: `Error` subclass thrown when on-device speech recognition requires installing a language pack.
 - **`supportsLocalWake()`** → `boolean`: Checks browser support for on-device speech recognition.
 - **`installWakePack()`** → `Promise<InstallWakePackResult>`: Prompts the browser to install the required on-device recognition pack.
@@ -198,7 +198,7 @@ tracker.handleControl(message);
 
 ### Transports
 
-- **`createSocket(opts: UseWebSocketOpts)`**: Low-level authenticated device WebSocket transport handling `hello`, PCM frames, push audio, text turns, client actions, and reconnect/revocation close handling.
+- **`createSocket(opts: SocketOptions)`**: Low-level authenticated device WebSocket transport handling `hello`, PCM frames, push audio, text turns, client actions, and reconnect/revocation close handling.
 - **`createRealtime(send)`**: Low-level WebRTC live/pipeline media controller managing `/device/webrtc/offer` signaling, warm/cold wakes, pre-roll, standby, and follow-up playback.
 
 ### Enrollment & Credentials
