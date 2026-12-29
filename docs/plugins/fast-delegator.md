@@ -34,6 +34,12 @@ require owner grants before the plugin can see or call them.
 - **Background delegation:** Permitted requests that need current information,
   external access, personal context, or tools the fast model lacks are
   dispatched to the configured target agent in the background.
+- **Speaker & device context:** When speaker identification or a device display
+  name is available, Fast Delegator passes the identified speaker, active
+  humans in the room, and device name to the front-end model as untrusted turn
+  metadata in system context (without modifying the user transcript or rolling
+  history), and forwards the human identity context to the delegated target
+  agent.
 - **Acknowledgment vs. completion:** A brief spoken acknowledgment means the
   request was dispatched to the target agent—not that the target agent
   succeeded.
