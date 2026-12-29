@@ -188,9 +188,9 @@ it("renders discovered plugins, all 5 capability badges, error state, and integr
     within(brokenCard).getByRole("switch", { name: "Enable broken-plugin" }),
   ).toBeDisabled();
 
-  const catalog = screen.getByRole("region", { name: "Integration plugins" });
-  expect(within(catalog).getByText("Vauxr Support")).toBeInTheDocument();
-  expect(within(catalog).getByText("LangChain")).toBeInTheDocument();
+  expect(
+    screen.queryByRole("region", { name: "Integration plugins" }),
+  ).not.toBeInTheDocument();
 });
 
 it("toggles plugin enable state and surfaces 409 active-usage conflict warnings", async () => {

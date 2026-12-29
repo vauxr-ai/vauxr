@@ -138,7 +138,6 @@ export default function PluginsPanel({
   }, [load]);
 
   const managedPlugins = plugins.filter((p) => p.managed);
-  const distributionPlugins = plugins.filter((p) => Boolean(p.distribution));
 
   async function togglePlugin(plugin: PluginEntry, nextEnabled: boolean) {
     setBusyId(plugin.id);
@@ -599,59 +598,6 @@ export default function PluginsPanel({
             </article>
           );
         })}
-      </section>
-
-      <section
-        id="plugins"
-        tabIndex={-1}
-        aria-label="Integration plugins"
-        className="card auth-panel p-5 space-y-3"
-      >
-        <h2>Integration plugins</h2>
-        <p>
-          External connector pairing and credential setup live in{" "}
-          {onNavigate ? (
-            <button
-              type="button"
-              className="inline-nav-link"
-              onClick={() => onNavigate("apps")}
-            >
-              Apps &amp; Integrations
-            </button>
-          ) : (
-            "Settings → Apps & Integrations"
-          )}
-          . Installing a package does not connect it or configure a model.
-        </p>
-        {error && <p role="alert">{error}</p>}
-        {!loaded && !error && <p role="status">Loading plugins…</p>}
-        {loaded && distributionPlugins.length === 0 && (
-          <p>No integration packages available.</p>
-        )}
-        {distributionPlugins.map((plugin) => (
-          <section
-            key={plugin.id}
-            aria-label={`${plugin.name} plugin`}
-            className="space-y-2"
-          >
-            <h3>{plugin.name}</h3>
-            {plugin.distribution === "builtin" ? (
-              <p>
-                Built in and enabled. Configure its independent runtime in
-                Agents → Vauxr Support.
-              </p>
-            ) : (
-              <p>
-                Included agent implementation. Choose a registered
-                implementation in Agents → + Add Agent and configure its model
-                runtime.
-              </p>
-            )}
-          </section>
-        ))}
-        <p>
-          The Pipecat integration plugin is not available in this catalog yet.
-        </p>
       </section>
     </div>
   );
