@@ -71,6 +71,14 @@ colors:
   accent-200-light: "rgb(74, 34, 137)"
   accent-300-light: "rgb(95, 44, 171)"
   accent-400-light: "rgb(112, 65, 190)"
+  brand-start-dark: "#a78bfa"
+  brand-end-dark: "#c084fc"
+  brand-shadow-dark: "#22d3ee"
+  brand-tagline-dark: "#22d3ee"
+  brand-start-light: "#7c3aed"
+  brand-end-light: "#a855f7"
+  brand-shadow-light: "#c4b5fd"
+  brand-tagline-light: "#0e7490"
   primary: "#bda0ff"
 typography:
   body:
@@ -182,6 +190,10 @@ for new surfaces and controls; avoid adding near-duplicate colors.
 | `--muted` | `#a6a5b2` | `#656071` | Secondary text |
 | `--accent` | `#bda0ff` | `#6c3bc2` | Violet emphasis and focus |
 | `--accent-ink` | `#21113e` | `#ffffff` | Text on semantic accent fills |
+| `--brand-start` | `#a78bfa` | `#7c3aed` | Sidebar wordmark gradient start |
+| `--brand-end` | `#c084fc` | `#a855f7` | Sidebar wordmark gradient end |
+| `--brand-shadow` | `#22d3ee` | `#c4b5fd` | Sidebar wordmark chiseled offset stroke |
+| `--brand-tagline` | `#22d3ee` | `#0e7490` | Sidebar wordmark monospace tagline (AA contrast) |
 
 CSS also defines RGB ramps `--neutral-50` through `--neutral-950` and
 `--accent-100` through `--accent-950`. Tailwind's legacy `zinc` and `indigo`
@@ -601,3 +613,7 @@ The green Talk button on an agent row opens Voice Assistant for that agent witho
 ### Humans and voiceprint enrollment
 
 The **Humans** navigation destination sits directly below **Agents** and reuses the Agents list row language: avatar button opening an upload/remove modal, inline pencil rename, voiceprint status pill, and ⋯ overflow menu (**Enroll voice** / **Re-enroll voice**, **Clear voiceprint** with an accessible disabled-reason tooltip when none is enrolled, and **Delete human**). **+ Add Human** sits beside the page title in the same header row as Agents. The **Enroll voice** modal records guided phrases from the browser microphone with step progress and discards raw audio after saving L2-normalized embeddings.
+
+### Sidebar brand wordmark and favicon
+
+The primary sidebar header renders the inline chiseled block `VAUXR` vector wordmark inside the sidebar `<h1>` (preserving the accessible heading name `Vauxr`), using `--brand-start`/`--brand-end` for the gradient foreground and `--brand-shadow` for the offset chiseled outline (`55%` opacity in dark mode, opaque lavender in light mode), paired with a single-line monospace `open-source voice gateway` subtitle in `--brand-tagline` (WCAG AA compliant in both themes). The browser favicon (`web-client/public/favicon.svg`) uses the matching chiseled `V` emblem on a dark rounded squircle.

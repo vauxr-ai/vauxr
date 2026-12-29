@@ -25,6 +25,12 @@
   --muted: #a6a5b2;
   --accent: #bda0ff;
   --accent-ink: #21113e;
+  --brand-start: #a78bfa;
+  --brand-end: #c084fc;
+  --brand-shadow: #22d3ee;
+  --brand-shadow-opacity: 0.55;
+  --brand-shadow-width: 1.5;
+  --brand-tagline: #22d3ee;
   --neutral-50: 250 250 252;
   --neutral-100: 241 240 245;
   --neutral-200: 222 221 230;
@@ -58,6 +64,12 @@
   --muted: #656071;
   --accent: #6c3bc2;
   --accent-ink: #fff;
+  --brand-start: #7c3aed;
+  --brand-end: #a855f7;
+  --brand-shadow: #c4b5fd;
+  --brand-shadow-opacity: 1;
+  --brand-shadow-width: 1.6;
+  --brand-tagline: #0e7490;
   --neutral-50: 20 18 27;
   --neutral-100: 36 33 45;
   --neutral-200: 48 44 59;
@@ -154,11 +166,52 @@
   min-width: 0;
   overflow-y: auto;
 }
-.app-sidebar h1 {
-  text-transform: none;
-  letter-spacing: -0.03em;
-  font-size: 22px;
-  color: var(--text);
+.sidebar-brand {
+  margin-bottom: 28px;
+  padding-inline: 4px;
+  min-width: 0;
+}
+.sidebar-brand-heading {
+  margin: 0;
+  line-height: 1;
+}
+.sidebar-wordmark-wrap {
+  position: relative;
+  display: block;
+  width: 100%;
+  max-width: 152px;
+}
+.sidebar-wordmark {
+  display: block;
+  width: 100%;
+  height: auto;
+  overflow: visible;
+}
+.sidebar-wordmark-face {
+  position: absolute;
+  inset: 0;
+  background-image: linear-gradient(135deg, var(--brand-start), var(--brand-end));
+  mask-repeat: no-repeat;
+  mask-size: 100% 100%;
+  -webkit-mask-repeat: no-repeat;
+  -webkit-mask-size: 100% 100%;
+  pointer-events: none;
+}
+.sidebar-wordmark-shadow {
+  fill: none;
+  stroke: var(--brand-shadow);
+  stroke-opacity: var(--brand-shadow-opacity);
+  stroke-width: var(--brand-shadow-width);
+}
+.sidebar-brand-tagline {
+  margin: 6px 0 0 1px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 9px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  line-height: 1.25;
+  white-space: nowrap;
+  color: var(--brand-tagline);
 }
 .sidebar-footer {
   margin-top: auto;
@@ -434,6 +487,13 @@
   .app-sidebar {
     padding-inline: 12px;
   }
+  .sidebar-wordmark-wrap {
+    max-width: 136px;
+  }
+  .sidebar-brand-tagline {
+    font-size: 8px;
+    letter-spacing: 0.03em;
+  }
 }
 @media (max-width: 760px) {
   .app-shell,
@@ -448,18 +508,17 @@
     border-bottom: 1px solid var(--line);
     overflow: visible;
   }
-  .app-sidebar > div:first-child {
+  .sidebar-brand {
     margin: 0 0 10px;
+    padding-inline: 0;
   }
-  .app-sidebar > div:first-child > span {
-    width: 28px;
-    height: 28px;
+  .sidebar-wordmark-wrap {
+    max-width: 120px;
   }
-  .app-sidebar h1 {
-    font-size: 18px;
-  }
-  .app-sidebar > div:first-child p {
-    display: none;
+  .sidebar-brand-tagline {
+    margin-top: 4px;
+    font-size: 9px;
+    letter-spacing: 0.08em;
   }
   .app-sidebar nav {
     display: grid;
