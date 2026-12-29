@@ -45,9 +45,15 @@ for (const width of [390, 1366])
         .getByRole("button", { name: "Create agent", exact: true })
         .click();
       await expect(modal).toHaveCount(0);
+      const settingsDialog = page.getByRole("dialog", { name: "Agent settings", exact: true });
+      await expect(settingsDialog).toBeVisible();
+      await expect(
+        settingsDialog.getByRole("heading", { name: "Design fixture", level: 3, exact: true }),
+      ).toBeVisible();
+      await page.keyboard.press("Escape");
+      await expect(settingsDialog).toHaveCount(0);
       await expect(page.getByRole("heading",{name:"Design fixture", level:3, exact:true})).toBeVisible();
       await expect(page.locator("dialog.agent-detail-modal")).toHaveCount(0);
-      await expect(trigger).toBeFocused();
       await page.reload();
       await expect(
         page.getByRole("heading", {
