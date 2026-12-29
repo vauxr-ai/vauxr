@@ -87,8 +87,10 @@ function formatConflict(conflict: PluginConflict): string {
 
 export default function PluginsPanel({
   onDirtyChange,
+  onNavigate,
 }: {
   onDirtyChange?: (dirty: boolean) => void;
+  onNavigate?: (screen: string) => void;
 }) {
   const [plugins, setPlugins] = useState<PluginEntry[]>([]);
   const [loaded, setLoaded] = useState(false);
@@ -471,6 +473,22 @@ export default function PluginsPanel({
                 </ul>
               )}
 
+              {plugin.capabilities?.includes("connector") && onNavigate && (
+                <div className="plugin-connector-callout">
+                  <p>
+                    Pair and manage external runtimes for this connector in{" "}
+                    <strong>Apps &amp; Integrations</strong>.
+                  </p>
+                  <button
+                    type="button"
+                    className="neutral-action"
+                    onClick={() => onNavigate("apps")}
+                  >
+                    Pair in Apps &amp; Integrations
+                  </button>
+                </div>
+              )}
+
               {plugin.homepage && (
                 <p>
                   <a href={plugin.homepage} target="_blank" rel="noreferrer">
@@ -591,10 +609,19 @@ export default function PluginsPanel({
       >
         <h2>Integration plugins</h2>
         <p>
-          Install an integration in its own runtime, then enroll its connection
-          in Settings → Apps &amp; Integrations. Installing a package does not
-          connect it or configure a model. Running plugins use the existing
-          trusted integration connection.
+          External connector pairing and credential setup live in{" "}
+          {onNavigate ? (
+            <button
+              type="button"
+              className="inline-nav-link"
+              onClick={() => onNavigate("apps")}
+            >
+              Apps &amp; Integrations
+            </button>
+          ) : (
+            "Settings → Apps & Integrations"
+          )}
+          . Installing a package does not connect it or configure a model.
         </p>
         {error && <p role="alert">{error}</p>}
         {!loaded && !error && <p role="status">Loading plugins…</p>}

@@ -636,3 +636,28 @@ it("hides Test connection for any plugin without plugin-level settings_schema", 
     within(speechCard).getByRole("button", { name: "Test connection" }),
   ).toBeInTheDocument();
 });
+
+it("offers direct navigation to Apps & Integrations from connector plugins", async () => {
+  const user = userEvent.setup();
+  const onNavigate = vi.fn();
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (path: string) => {
+      if (path === "/api/plugins") {
+        return jsonResp([samplePlugins[3]]);
+      }
+      return jsonResp({}, 404);
+    }),
+  );
+
+  render(<PluginsPanel onNavigate={onNavigate} />);
+  const connectorCard = await screen.findByRole("article", {
+    name: "Demo Router runtime plugin",
+  });
+  await user.click(
+    within(connectorCard).getByRole("button", {
+      name: "Pair in Apps & Integrations",
+    }),
+  );
+  expect(onNavigate).toHaveBeenCalledWith("apps");
+});

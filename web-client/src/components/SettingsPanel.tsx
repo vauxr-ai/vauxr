@@ -3,7 +3,7 @@ import type { ComponentProps } from "react";
 import TelemetrySettings from "./TelemetrySettings";
 import PluginsPanel from "./PluginsPanel";
 import AccessPanel from "./AccessPanel";
-import IntegrationEnrollment from "./IntegrationEnrollment";
+import AppsIntegrationsPanel from "./AppsIntegrationsPanel";
 import WebhooksPanel from "./WebhooksPanel";
 import { ModelProviders, VoiceProviders } from "./ProviderSettings";
 import Icon, { type IconName } from "./Icon";
@@ -120,6 +120,14 @@ export default function SettingsPanel(
     return () => window.removeEventListener("beforeunload", warn);
   }, [dirty]);
   const current = screens.find((s) => s.id === screen) ?? screens[0];
+  const navigateScreen = (nextScreen: string) => {
+    if (nextScreen === screen) return;
+    const target = screens.find((s) => s.id === nextScreen);
+    if (!target) return;
+    if (dirty && !confirm("Discard unsaved Settings edits?")) return;
+    setDirty(false);
+    selectScreen(target.id);
+  };
   return (
     <div className="settings-layout administration">
       <nav className="settings-nav" aria-label="Settings sections">
@@ -127,12 +135,7 @@ export default function SettingsPanel(
           <button
             key={s.id}
             aria-current={screen === s.id ? "page" : undefined}
-            onClick={() => {
-              if (s.id === screen) return;
-              if (dirty && !confirm("Discard unsaved Settings edits?")) return;
-              setDirty(false);
-              selectScreen(s.id);
-            }}
+            onClick={() => navigateScreen(s.id)}
           >
             <Icon name={s.icon} />
             <span>
@@ -155,25 +158,18 @@ export default function SettingsPanel(
         )}
         {screen === "privacy" && <TelemetrySettings />}
         {screen === "models" && <ModelProviders onDirtyChange={setDirty} />}
-        {screen === "plugins" && <PluginsPanel onDirtyChange={setDirty} />}
-        {screen === "apps" && (
-          <section className="card settings-form">
-            <span className="eyebrow">Apps & Integrations</span>
-            <h2>Connect an agent</h2>
-            <p>
-              Start enrollment from the Vauxr plugin in your OpenClaw runtime,
-              then approve its matching request here. Approval connects that
-              runtime without changing your selected agent.
-            </p>
-            <p>
-              Integration credential rotation and revocation are available in
-              Access &amp; security. Device pairing is in Devices → + Add
-              Device.
-            </p>
-            <IntegrationEnrollment />
-          </section>
+        {screen === "plugins" && (
+          <PluginsPanel
+            onDirtyChange={setDirty}
+            onNavigate={navigateScreen}
+          />
         )}
-        {screen === "security" && <AccessPanel mode="security" />}
+        {screen === "apps" && (
+          <AppsIntegrationsPanel onNavigate={navigateScreen} />
+        )}
+        {screen === "security" && (
+          <AccessPanel mode="security" onNavigate={navigateScreen} />
+        )}
         {screen === "webhooks" && (
           <WebhooksPanel {...webhooksProps} onDirtyChange={setDirty} />
         )}

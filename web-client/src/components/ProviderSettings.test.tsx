@@ -153,6 +153,57 @@ it("opens dedicated settings screens while voice is disconnected", async () => {
   expect(screen.queryByText("Global STT default")).not.toBeInTheDocument();
 });
 
+it("navigates between Plugins, Apps & Integrations, and Access & security via inline links", async () => {
+  const user = userEvent.setup();
+  const fetcher = vi.fn(async (path: string) =>
+    response(
+      path === "/api/plugins"
+        ? [
+            {
+              id: "openclaw",
+              name: "OpenClaw",
+              version: "1.0.0",
+              capabilities: ["connector"],
+              managed: true,
+              enabled: true,
+              status: "enabled",
+              source: "bundled",
+            },
+          ]
+        : path === "/api/agents"
+          ? []
+          : path === "/api/devices"
+            ? []
+            : path === "/api/settings/speech"
+              ? { providers: [] }
+              : path === "/api/speech"
+                ? { defaults: {} }
+                : { requests: [] },
+    ),
+  );
+  vi.stubGlobal("fetch", fetcher);
+  render(
+    <SettingsPanel wsUrl="" token="" wsState="disconnected" addLog={vi.fn()} />,
+  );
+  await screen.findByText("Global STT default");
+
+  await user.click(screen.getByRole("button", { name: /^Plugins/ }));
+  await user.click(
+    await screen.findByRole("button", { name: "Pair in Apps & Integrations" }),
+  );
+  await screen.findByRole("heading", { name: "Connect an agent", exact: true });
+
+  await user.click(
+    screen.getByRole("button", { name: "Open Access & security" }),
+  );
+  await screen.findByRole("heading", { name: "Access & security", exact: true });
+
+  await user.click(
+    screen.getByRole("button", { name: "Apps & Integrations", exact: true }),
+  );
+  await screen.findByRole("heading", { name: "Connect an agent", exact: true });
+});
+
 it("focuses the committed Settings screen without stealing the next keyboard action", async () => {
   const user = userEvent.setup();
   const frames: FrameRequestCallback[] = [];

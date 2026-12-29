@@ -31,8 +31,10 @@ const stateHelp: Record<string, string> = {
 };
 export default function AccessPanel({
   mode = "all",
+  onNavigate,
 }: {
   mode?: "all" | "pairing" | "security";
+  onNavigate?: (screen: string) => void;
 }) {
   const [pairs, setPairs] = useState<Pair[]>([]);
   const [devices, setDevices] = useState<
@@ -230,9 +232,20 @@ export default function AccessPanel({
           ))}
           <h3>Integration credentials</h3>
           <p>
-            New connections require owner-approved integration enrollment.
-            Existing integration rotation/revocation uses lifecycle v1; it never
-            reveals an agent token.
+            Pair new external runtimes in{" "}
+            {onNavigate ? (
+              <button
+                type="button"
+                className="inline-nav-link"
+                onClick={() => onNavigate("apps")}
+              >
+                Apps &amp; Integrations
+              </button>
+            ) : (
+              "Settings → Apps & Integrations"
+            )}
+            . Rotate or revoke existing integration access below using lifecycle
+            v1; agent tokens are never revealed here.
           </p>
           {agents
             .filter(

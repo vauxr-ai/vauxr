@@ -218,3 +218,14 @@ it("keeps the operation identity through partial status replies and never treats
   expect(writes[1]).toEqual(writes[0]);
   expect(writes[1]).toMatchObject({ role: "integration", subject: "agent-1" });
 });
+
+it("links directly to Apps & Integrations when onNavigate is provided", async () => {
+  vi.mocked(ownerPost).mockResolvedValue({ requests: [] });
+  const onNavigate = vi.fn();
+  const user = userEvent.setup();
+  render(<AccessPanel mode="security" onNavigate={onNavigate} />);
+  await user.click(
+    await screen.findByRole("button", { name: "Apps & Integrations" }),
+  );
+  expect(onNavigate).toHaveBeenCalledWith("apps");
+});
