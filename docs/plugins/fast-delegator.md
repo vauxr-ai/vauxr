@@ -8,16 +8,17 @@ reliably to a configured target agent in the background.
 
 1. In **Agents → + Add Agent**, choose **Fast Delegator** and create an
    instance.
-2. In **Settings → Plugins → Fast Delegator**, configure:
+2. In the instance's **Agent settings → Configuration** tab (which opens
+   automatically after creation, or via the agent's action menu), configure:
    - **Model profile**: an Ollama or OpenAI-compatible profile for fast replies.
    - **Target agent**: a backing agent available to the device (must be a
-     different agent from the Fast Delegator instance itself).
+     different agent from the Fast Delegator instance itself; can also be
+     selected from the **Voice Pipeline** graph).
    - **System prompt** *(optional)*: overrides the default front-end prompt.
 3. Select the Fast Delegator instance as the device's conversation agent.
 
-Plugin settings act as shared defaults across all Fast Delegator instances. To
-override the model profile, target agent, or system prompt for a single
-instance, use the owner-only
+Each Fast Delegator agent stores its own model profile, target agent, and
+system prompt via the owner-only
 [instance settings API](../site/api-http-settings.md#plugin-distribution-and-declared-settings).
 
 ### Optional capabilities
@@ -39,10 +40,11 @@ require owner grants before the plugin can see or call them.
 
 ## Conversation history and result delivery
 
-- **Shared OpenClaw history:** When the target agent is an enrolled OpenClaw
-  integration, direct turns and delegated requests share the device's
-  per-device OpenClaw conversation. Earlier direct turns are recorded before a
-  delegated request runs.
+- **Shared backend conversation:** When the target agent is an enrolled
+  connector integration that supports shared backend conversation scopes,
+  direct turns and delegated requests share the device's per-device backend
+  conversation. Earlier direct turns are recorded before a delegated request
+  runs.
 - **Voice result playback:** Fast Delegator runs in Pipeline mode (not an
   OpenAI Live session). When a delegated result arrives while the original
   conversation is still open, Vauxr waits for a quiet gap after the

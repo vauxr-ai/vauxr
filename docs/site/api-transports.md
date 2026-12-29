@@ -10,10 +10,10 @@ this socket. Devices also receive remote commands such as `set_volume`,
 
 ### Agent WebSocket — `GET /agent`
 
-External AI backends and plugins authenticate with `agent.auth`, receive
+External AI backends and connectors authenticate with `agent.auth`, receive
 user transcripts, stream replies, and send asynchronous voice follow-ups.
-For Live sessions and Pipeline agents sharing an enrolled OpenClaw backend
-conversation, `bootstrap` opens a conversation scope,
+For Live sessions and Pipeline agents sharing a backend conversation with an
+enrolled integration, `bootstrap` opens a conversation scope,
 `record` saves conversation fragments, `consult` asks the agent to handle
 a user turn, and `release` closes the scope without deleting the conversation.
 
@@ -344,12 +344,12 @@ complete turn is available, there is no consult request. Casual user turns
 and spoken assistant fragments continue through `record`.
 
 Pipeline agents that open a shared backend conversation scope against an
-enrolled OpenClaw target use the same durable, per-device conversation as Live
-without making that target the device's selected voice agent. Direct exchanges
-use `record` without dispatching a backend run. Earlier records commit before a
-delegated `consult` runs; `consult` receives the original user utterance once,
-and the front-end acknowledgment is stored as a separate assistant record.
-`release` removes the temporary scope, not the conversation.
+enrolled integration target use the same durable, per-device conversation as
+Live without making that target the device's selected voice agent. Direct
+exchanges use `record` without dispatching a backend run. Earlier records
+commit before a delegated `consult` runs; `consult` receives the original user
+utterance once, and the front-end acknowledgment is stored as a separate
+assistant record. `release` removes the temporary scope, not the conversation.
 
 Plugin deduplicates realtime request work by request identity and serializes
 non-consult work per device; this is not an HTTP idempotency guarantee.
