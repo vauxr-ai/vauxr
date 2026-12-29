@@ -102,3 +102,22 @@ async def test_close_cancels_inflight_send_and_rejects_late_enqueue() -> None:
     assert relay._task.done()
     assert relay.metrics()["pending"] == 0
     failed.assert_not_called()
+
+
+async def test_close_during_inflight_undelivered_send_does_not_increment_failures() -> None:
+    entered, release = asyncio.Event(), asyncio.Event()
+    failed = Mock()
+
+    async def send(_message: dict[str, object]) -> bool:
+        entered.set()
+        await release.wait()
+        return False
+
+    relay = TranscriptRelay(send, failed)
+    relay.enqueue("assistant", "closing", "a1", True)
+    await entered.wait()
+    relay._closed = True
+    release.set()
+    await asyncio.wait_for(relay.close(drain=True), 1)
+    assert relay.metrics()["failures"] == 0
+    failed.assert_not_called()

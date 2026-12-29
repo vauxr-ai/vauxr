@@ -249,6 +249,11 @@ export function ModelProviders({
               setStatus(
                 "Provider profile saved. Agent assignments are unchanged.",
               );
+              window.dispatchEvent(
+                new CustomEvent("speech-settings-changed", {
+                  detail: { source: "settings", scope: "global" },
+                }),
+              );
             } catch {
               setSecretDirty(false);
               setError(
@@ -742,7 +747,11 @@ export function VoiceProviders({
                 "Voice provider saved. Applies to new turns; reconnect active WebRTC sessions.",
               );
               await load();
-              window.dispatchEvent(new Event("speech-settings-changed"));
+              window.dispatchEvent(
+                new CustomEvent("speech-settings-changed", {
+                  detail: { source: "settings", scope: "global" },
+                }),
+              );
             } catch {
               setError(
                 "Provider change could not be completed. Stop active voice and refresh stored settings before retrying; some changes may have saved.",

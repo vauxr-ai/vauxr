@@ -69,11 +69,15 @@ class TranscriptRelay:
             try:
                 delivered = await asyncio.wait_for(self._send(message), timeout=self._timeout)
                 if delivered is False:
-                    self._failed()
+                    if not self._closed:
+                        self._failed()
                     return
                 self.sent += 1
+            except asyncio.CancelledError:
+                raise
             except Exception:  # noqa: BLE001 - Fail closed without logging transport payloads.
-                self._failed()
+                if not self._closed:
+                    self._failed()
                 return
             finally:
                 self.last_send_ms = (time.monotonic() - self.started_at) * 1000

@@ -338,3 +338,38 @@ it.each([
     expect(screen.getByRole("alert")).toHaveTextContent("invalid or cross-origin WebRTC offer URL");
   }
 });
+
+it("recovers cleanly when pressing Action after a Live failure or stale history banner", async () => {
+  await setup();
+  fireEvent.click(screen.getByRole("radio", { name: "Live" }));
+  await waitFor(() => expect(screen.getByRole("radio", { name: "Live" })).toHaveAttribute("aria-checked", "true"));
+
+  // Simulate a prior Live auth/startup error surfaced via WS error control.
+  act(() => {
+    mocks.control.onError("REALTIME_PROVIDER_ERROR", "Realtime failed. Check the realtime provider credentials.");
+  });
+  expect(screen.getByRole("alert")).toHaveTextContent("Realtime failed.");
+  expect(screen.getByRole("status")).toHaveTextContent("Voice needs attention");
+
+  // Pressing Action immediately clears the stale error banner and starts a fresh Live session.
+  await act(async () => {
+    fireEvent.click(screen.getByRole("button", { name: "Action: Wake device" }));
+  });
+  expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  expect(screen.getByRole("status")).not.toHaveTextContent("Voice needs attention");
+  expect(mocks.startRealtime).toHaveBeenCalledTimes(1);
+
+  // Simulate a stale history warning banner from an earlier session, then verify
+  // saving global provider settings clears the banner without an off/on toggle.
+  act(() => {
+    mocks.control.onError("REALTIME_HISTORY_FAILED", "Some voice history could not be saved to the backend.");
+  });
+  expect(screen.getByRole("alert")).toHaveTextContent("Some voice history could not be saved");
+  expect(screen.getByRole("status")).toHaveTextContent("Voice needs attention");
+
+  await act(async () => {
+    window.dispatchEvent(new CustomEvent("speech-settings-changed", { detail: { source: "settings", scope: "global" } }));
+  });
+  await waitFor(() => expect(screen.queryByRole("alert")).not.toBeInTheDocument());
+  expect(screen.getByRole("status")).not.toHaveTextContent("Voice needs attention");
+});

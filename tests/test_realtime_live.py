@@ -714,3 +714,118 @@ async def test_browser_live_followup_uses_production_track_without_opening_mic(
                 await asyncio.gather(receiver, return_exceptions=True)
             await handler.close()
             registry.unregister(device, ws)
+
+
+async def test_bootstrap_cancellation_cleans_up_pending_tasks(monkeypatch):
+    import vauxr.agents.registry as agent_registry
+    import vauxr.realtime.session as realtime_session
+    from vauxr.realtime.live import start_live
+    from vauxr.realtime.session import RealtimeManager, RealtimeSession
+
+    monkeypatch.setenv("OPENAI_API_KEY", "local-test-only")
+    monkeypatch.setattr(agent_registry, "get_for_device", lambda _d: SimpleNamespace(id="selected", type="openclaw"))
+    manager = RealtimeManager()
+    monkeypatch.setattr(realtime_session, "_manager", manager)
+    entered, release = asyncio.Event(), asyncio.Event()
+    operations: list[str] = []
+
+    async def request(_agent, _device, _scope, operation, _payload, *, timeout=30):
+        operations.append(operation)
+        if operation == "bootstrap":
+            entered.set()
+            await release.wait()
+            return {"instructions": "", "messages": []}
+        return {}
+
+    session = RealtimeSession("browser-cancel", SimpleNamespace(realtime_request=request))
+    manager._sessions["browser-cancel"] = session
+    connection = SimpleNamespace(disconnect=AsyncMock())
+
+    start_task = asyncio.create_task(start_live(session, connection))
+    await asyncio.wait_for(entered.wait(), 2)
+    # Simulate session close arriving during bootstrap before bootstrap returns.
+    await session.close()
+    release.set()
+    with pytest.raises(ValueError, match="Realtime startup cancelled during bootstrap"):
+        await start_task
+    assert session._closed is True
+    assert session._live_service is not None
+    assert session._live_service.transcript_relay._closed is True
+    assert session._live_service.flush_task is None
+    assert "release" in operations
+    connection.disconnect.assert_awaited()
+
+    # Also verify direct task cancellation during bootstrap cleans up cleanly.
+    entered2 = asyncio.Event()
+
+    async def request2(_agent, _device, _scope, operation, _payload, *, timeout=30):
+        if operation == "bootstrap":
+            entered2.set()
+            await asyncio.Event().wait()
+        return {}
+
+    session2 = RealtimeSession("browser-cancel-2", SimpleNamespace(realtime_request=request2))
+    manager._sessions["browser-cancel-2"] = session2
+    connection2 = SimpleNamespace(disconnect=AsyncMock())
+    start_task2 = asyncio.create_task(start_live(session2, connection2))
+    await asyncio.wait_for(entered2.wait(), 2)
+    start_task2.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await start_task2
+    assert session2._closed is True
+    connection2.disconnect.assert_awaited()
+
+
+async def test_session_close_does_not_spuriously_increment_transcript_failures_or_report_history_error(
+    monkeypatch,
+):
+    import vauxr.devices.registry as registry
+    import vauxr.realtime.session as realtime_session
+    from vauxr.realtime.session import RealtimeManager, RealtimeSession
+
+    monkeypatch.setenv("OPENAI_API_KEY", "local-test-only")
+    manager = RealtimeManager()
+    monkeypatch.setattr(realtime_session, "_manager", manager)
+    sent_ws: list[dict[str, object]] = []
+
+    async def send_str(raw: str) -> None:
+        sent_ws.append(json.loads(raw))
+
+    ws = SimpleNamespace(closed=False, send_str=send_str)
+    registry.register("browser-clean-close", ws)
+    try:
+        async def request(_agent, _device, _scope, operation, payload, *, timeout=30):
+            if operation == "record":
+                return {"recorded": len(payload["fragments"])}
+            return {}
+
+        session = RealtimeSession("browser-clean-close", SimpleNamespace(realtime_request=request))
+        manager._sessions["browser-clean-close"] = session
+        llm = LiveService(session, "selected", {"realtime_model": "gpt-live-1", "realtime_voice": "cedar"})
+        session._live_service = llm
+
+        # Queue a browser transcript snapshot whose delivery races with session.close().
+        send_started, allow_send = asyncio.Event(), asyncio.Event()
+        original_send_control = session._send_control
+
+        async def slow_send_control(message: dict[str, object]) -> bool:
+            send_started.set()
+            await allow_send.wait()
+            return await original_send_control(message)
+
+        monkeypatch.setattr(session, "_send_control", slow_send_control)
+        llm.transcript_relay.enqueue("assistant", "Hello there", "t1", True)
+        await asyncio.wait_for(send_started.wait(), 2)
+
+        close_task = asyncio.create_task(session.close())
+        await asyncio.sleep(0)
+        allow_send.set()
+        await asyncio.wait_for(close_task, 2)
+
+        assert llm.transcript_relay.metrics()["failures"] == 0
+        history_errors = [
+            m for m in sent_ws if m.get("type") == "error" and m.get("code") == "REALTIME_HISTORY_FAILED"
+        ]
+        assert history_errors == []
+    finally:
+        registry.unregister("browser-clean-close", ws)
