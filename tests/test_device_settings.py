@@ -87,7 +87,6 @@ def test_config_json_realtime_vad_and_taper_overrides(
                 "confidence": 0.7,
                 "start_secs": 0.3,
                 "stop_secs": 1.5,
-                "browser_stop_secs": 0.55,
                 "min_volume": 0.15,
             },
             "vad_barge_in": {
@@ -112,10 +111,11 @@ def test_config_json_realtime_vad_and_taper_overrides(
         )
         assert get_realtime_vad_barge_in("phys-ovr").stop_secs == 1.5
 
+        # Explicit realtime.vad.stop_secs in config.json overrides both physical and browser defaults.
         browser_vad = get_realtime_vad("browser-ovr")
-        assert browser_vad.stop_secs == 0.55
-        assert get_realtime_vad_barge_in("browser-ovr").stop_secs == 0.55
-        assert realtime_policy_extras("browser-ovr")["vad"]["stop_secs"] == 0.55
+        assert browser_vad.stop_secs == 1.5
+        assert get_realtime_vad_barge_in("browser-ovr").stop_secs == 1.5
+        assert realtime_policy_extras("browser-ovr")["vad"]["stop_secs"] == 1.5
         assert realtime_policy_extras("phys-ovr")["vad"]["stop_secs"] == 1.5
     finally:
         cfg_mod.reset_config()
@@ -151,7 +151,7 @@ def test_config_json_barge_in_explicit_stop_secs(
     {"vad": {"confidence": 1.5}},
     {"vad": {"start_secs": 0}},
     {"vad": {"stop_secs": -0.5}},
-    {"vad": {"browser_stop_secs": 0.0}},
+    {"vad": {"browser_stop_secs": 0.7}},
     {"vad": {"min_volume": -0.1}},
     {"vad": {"min_volume": 1.1}},
     {"vad": {"stop_secs": "0.7"}},

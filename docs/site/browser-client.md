@@ -42,9 +42,9 @@ or **Hands-Free** (the browser detects utterance boundaries via `SpeechSegmenter
 **Pipeline + WebRTC** is hands-free: the gateway uses Silero to segment microphone RTP,
 sends the result through STT → Agent → TTS, and plays the reply on WebRTC.
 By default it ends an utterance after 700 ms of detected silence for browser
-devices (configurable via `realtime.vad.browser_stop_secs` in `config.json`),
-including when you interrupt a reply (barge-in). Physical speakers default to
-2.0 s (`realtime.vad.stop_secs`), and this timing does not apply to Live mode.
+devices (or 2.0 s for physical speakers), including when you interrupt a reply
+(barge-in), unless overridden via `realtime.vad.stop_secs` in `config.json`.
+This timing does not apply to Live mode.
 
 Use an agent supported by the WebRTC pipeline (OpenClaw integration or
 LangChain), with STT and TTS configured. Pipeline keeps up to 10 seconds of

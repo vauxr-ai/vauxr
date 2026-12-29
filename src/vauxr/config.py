@@ -18,7 +18,6 @@ from vauxr.devices.settings import (
     _BARGE_IN_VAD_CONFIDENCE,
     _BARGE_IN_VAD_MIN_VOLUME,
     _BARGE_IN_VAD_START_SECS,
-    _DEFAULT_BROWSER_VAD_STOP_SECS,
     _DEFAULT_T_IDLE1_MS,
     _DEFAULT_T_IDLE2_MS,
     _DEFAULT_VAD_CONFIDENCE,
@@ -141,8 +140,7 @@ class RealtimeTaperConfig:
 class RealtimeVadConfig:
     confidence: float = _DEFAULT_VAD_CONFIDENCE
     start_secs: float = _DEFAULT_VAD_START_SECS
-    stop_secs: float = _DEFAULT_VAD_STOP_SECS
-    browser_stop_secs: float = _DEFAULT_BROWSER_VAD_STOP_SECS
+    stop_secs: float | None = None
     min_volume: float = _DEFAULT_VAD_MIN_VOLUME
 
 
@@ -403,8 +401,14 @@ def _realtime_tuning(
     )
 
     vad_raw = _realtime_subtable(
-        path, realtime_section, "vad", "confidence start_secs stop_secs browser_stop_secs min_volume",
+        path, realtime_section, "vad", "confidence start_secs stop_secs min_volume",
     )
+    vad_stop: float | None = None
+    if "stop_secs" in vad_raw:
+        vad_stop = _float_in_range(
+            path, "realtime.vad", vad_raw, "stop_secs", _DEFAULT_VAD_STOP_SECS,
+            min_val=0.0, min_inclusive=False,
+        )
     vad = RealtimeVadConfig(
         confidence=_float_in_range(
             path, "realtime.vad", vad_raw, "confidence", _DEFAULT_VAD_CONFIDENCE,
@@ -414,14 +418,7 @@ def _realtime_tuning(
             path, "realtime.vad", vad_raw, "start_secs", _DEFAULT_VAD_START_SECS,
             min_val=0.0, min_inclusive=False,
         ),
-        stop_secs=_float_in_range(
-            path, "realtime.vad", vad_raw, "stop_secs", _DEFAULT_VAD_STOP_SECS,
-            min_val=0.0, min_inclusive=False,
-        ),
-        browser_stop_secs=_float_in_range(
-            path, "realtime.vad", vad_raw, "browser_stop_secs", _DEFAULT_BROWSER_VAD_STOP_SECS,
-            min_val=0.0, min_inclusive=False,
-        ),
+        stop_secs=vad_stop,
         min_volume=_float_in_range(
             path, "realtime.vad", vad_raw, "min_volume", _DEFAULT_VAD_MIN_VOLUME,
             min_val=0.0, max_val=1.0, min_inclusive=True,

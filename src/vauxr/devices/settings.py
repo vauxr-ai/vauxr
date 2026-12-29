@@ -163,8 +163,9 @@ def get_realtime_settings(device_id: str) -> RealtimeDeviceSettings:
     """Resolve all per-device realtime settings.
 
     Applies ``config.json`` ``realtime`` overrides (falling back to module
-    defaults) and device-kind defaults (browser devices use
-    ``browser_stop_secs`` for idle and barge-in stop silence).
+    defaults) and device-kind defaults (browser devices default to
+    ``_DEFAULT_BROWSER_VAD_STOP_SECS`` when ``realtime.vad.stop_secs`` is not
+    explicitly overridden).
     """
     from vauxr.config import get_config
 
@@ -175,7 +176,8 @@ def get_realtime_settings(device_id: str) -> RealtimeDeviceSettings:
         t_idle1_ms=rt_cfg.taper.t_idle1_ms,
         t_idle2_ms=rt_cfg.taper.t_idle2_ms,
     )
-    idle_stop = rt_cfg.vad.browser_stop_secs if browser else rt_cfg.vad.stop_secs
+    default_stop = _DEFAULT_BROWSER_VAD_STOP_SECS if browser else _DEFAULT_VAD_STOP_SECS
+    idle_stop = rt_cfg.vad.stop_secs if rt_cfg.vad.stop_secs is not None else default_stop
     vad = RealtimeVadSettings(
         confidence=rt_cfg.vad.confidence,
         start_secs=rt_cfg.vad.start_secs,
@@ -183,13 +185,9 @@ def get_realtime_settings(device_id: str) -> RealtimeDeviceSettings:
         min_volume=rt_cfg.vad.min_volume,
     )
     barge_in_stop = (
-        rt_cfg.vad.browser_stop_secs
-        if browser and rt_cfg.vad_barge_in.stop_secs is None
-        else (
-            rt_cfg.vad_barge_in.stop_secs
-            if rt_cfg.vad_barge_in.stop_secs is not None
-            else rt_cfg.vad.stop_secs
-        )
+        rt_cfg.vad_barge_in.stop_secs
+        if rt_cfg.vad_barge_in.stop_secs is not None
+        else idle_stop
     )
     vad_barge_in = RealtimeVadSettings(
         confidence=rt_cfg.vad_barge_in.confidence,

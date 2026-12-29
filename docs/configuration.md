@@ -99,12 +99,11 @@ Native TLS requires an HTTPS owner origin.
 | `realtime.taper.t_idle2_ms` | None | `180000` | Warm-quiet inactivity timer before tearing down WebRTC (positive integer ms) |
 | `realtime.vad.confidence` | None | `0.6` | Idle Silero VAD confidence threshold `(0, 1]` |
 | `realtime.vad.start_secs` | None | `0.4` | Idle Silero VAD speech-onset duration in seconds `(0, inf)` |
-| `realtime.vad.stop_secs` | None | `2.0` | Idle Silero VAD end-of-speech silence duration in seconds for physical devices `(0, inf)` |
-| `realtime.vad.browser_stop_secs` | None | `0.7` | Idle and default barge-in Silero VAD end-of-speech silence duration in seconds for browser devices `(0, inf)` |
+| `realtime.vad.stop_secs` | None | `2.0` (`0.7` for browser devices) | Idle Silero VAD end-of-speech silence duration in seconds `(0, inf)` |
 | `realtime.vad.min_volume` | None | `0.1` | Idle Silero VAD minimum smoothed volume floor `[0, 1]` |
 | `realtime.vad_barge_in.confidence` | None | `0.85` | Barge-in Silero VAD confidence threshold while the assistant is speaking `(0, 1]` |
 | `realtime.vad_barge_in.start_secs` | None | `0.6` | Barge-in Silero VAD speech-onset duration in seconds `(0, inf)` |
-| `realtime.vad_barge_in.stop_secs` | None | Inherits `vad.browser_stop_secs` (browser) or `vad.stop_secs` (physical) | Explicit barge-in end-of-speech silence duration in seconds `(0, inf)` |
+| `realtime.vad_barge_in.stop_secs` | None | Inherits effective `vad.stop_secs` | Explicit barge-in end-of-speech silence duration in seconds `(0, inf)` |
 | `realtime.vad_barge_in.min_volume` | None | `0.45` | Barge-in Silero VAD minimum smoothed volume floor `[0, 1]` |
 | `speech.stt_url` | `STT_URL`, then `WHISPER_URL` | `tcp://127.0.0.1:10300` | Initial Whisper endpoint |
 | `speech.tts_url` | `TTS_URL`, then `PIPER_URL` | `tcp://127.0.0.1:10200` | Initial Piper endpoint |
