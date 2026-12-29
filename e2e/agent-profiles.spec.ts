@@ -48,14 +48,14 @@ for (const width of [390, 1366]) test(`saved profile drives registered runtime a
     await expect(page.locator(".agent-list .pill").getByText("Default", { exact: true })).toHaveCount(1);
     await expect(page.getByRole("button", { name: "Default", exact: true })).toHaveCount(0);
     await page.getByRole("button", { name: "+ Add Agent", exact: true }).click();
-    await expect(page.getByRole("group",{name:"Agent type"}).getByRole("button")).toHaveCount(2);
+    await expect(page.getByRole("button", { name: "Choose Fast Delegator", exact: true })).toBeVisible();
     await page.getByRole("button",{name:"Choose Vauxr Support",exact:true}).click();
     await page.getByLabel("Agent name", { exact: true }).fill("Profile household");
     await page.getByRole("button", { name: "Create agent", exact: true }).click();
     console.log(`Profile ${width}: created agent`);
     await expect(page.getByRole("heading", {name:"Profile household", level:3, exact:true})).toBeVisible();
     await closeAgentDetail(page);
-    await openAgentAction(page, "Runtime settings for Profile household");
+    await openAgentAction(page, "Agent settings for Profile household");
     const runtime = page.getByRole("region", { name: "Agent model runtime", exact: true });
     await runtime.getByLabel("Model provider", { exact: true }).selectOption("profile");
     await runtime.getByLabel("Model profile", { exact: true }).selectOption("selected-local");
@@ -72,7 +72,7 @@ for (const width of [390, 1366]) test(`saved profile drives registered runtime a
     await runtime.screenshot({ path: `/tmp/vauxr-b2-integrated-runtime-${width}.png` });
     await server.restart();
     await page.reload();
-    await openAgentAction(page, "Runtime settings for Profile household");
+    await openAgentAction(page, "Agent settings for Profile household");
     await expect(runtime.getByLabel("Model profile", { exact: true })).toHaveValue("selected-local");
     await closeAgentDetail(page);
     await page.getByRole("switch", { name: "Power", checked: false }).click();

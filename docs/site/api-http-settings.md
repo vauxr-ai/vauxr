@@ -168,13 +168,20 @@ a plugin has registered a settings schema.
 | GET /api/plugins | None | Catalog array of discovered plugins and built-in/bundled entries |
 | GET /api/plugins/{plugin_id}/settings | None | `{id,name,fields,values,secrets,options}` |
 | PUT /api/plugins/{plugin_id}/settings | Object below | Updated plugin settings view |
+| GET /api/plugins/{plugin_id}/instances/{instance_id}/settings | None | Instance settings and available options |
+| PUT /api/plugins/{plugin_id}/instances/{instance_id}/settings | Object below | Updated instance settings view |
 
 Catalog entries include builtin Support, bundled LangChain, and discovered runtime plugins.
 External client packages are installed via standard package managers with `min_vauxr_version`
 compatibility checks. Query error: 400 `{error:"invalid request"}`.
 
 Declared fields expose `key,label,type,required,default,choices,min,max`. Types:
-string/integer/boolean/secret. `values` excludes secrets; `secrets` maps secret
+`string`, `integer`, `boolean`, `secret`, `model_profile`, and `agent_target`.
+An **instance** (`instance_id`) is one configured agent that uses a multi-instance
+plugin (for example, two agents backed by the same plugin with different model
+profiles or prompts); instance settings override that plugin's shared defaults
+for declared fields.
+`values` excludes secrets; `secrets` maps secret
 keys to configured booleans. PUT allows only optional `values:{}`, `secrets:{}`,
 `clear_secrets:[]`, defaulting to those empty values. Omitted fields persist.
 Only loaded, registered keys can be saved. Strings max 4096, no controls;

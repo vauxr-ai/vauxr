@@ -17,15 +17,16 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 import vauxr.devices.registry as registry
+from vauxr.agents.reply_origin import Current, Delivery, ReplyOrigin, bind_reply_origin
 from vauxr.config import get_config
 from vauxr.devices.config import FollowUpMode
 from vauxr.idle_segmenter import IdleSegmenter
 from vauxr.protocol import encode_text_message
 from vauxr.segment_queue import SegmentQueue
-from vauxr.speech.store import Selection, resolve
-from vauxr.utils import make_binary_frame
+from vauxr.speech.store import Selection, get_store, resolve
 from vauxr.speech.stt import transcribe
 from vauxr.speech.tts import synthesize
+from vauxr.utils import make_binary_frame
 
 if TYPE_CHECKING:
 
@@ -248,6 +249,62 @@ async def _route_via_openclaw_direct(
         await send_audio_end(result.follow_up)
 
 
+async def _speak_passive_ws_result(
+    device_id: str, socket: Any, text: str, selection: Selection,
+    target_rate: int | None, owns_conversation: Current,
+) -> Delivery:
+    """A follow-up-enabled WS conversation can receive a fresh native audio span."""
+    live = registry.get(device_id)
+    if live is None or not owns_conversation() or live.state != "listening" or live.abort_event is not None:
+        return "retired"
+    output_abort = asyncio.Event()
+    live.abort_event = output_abort
+    registry.set_state(device_id, "speaking")
+
+    def owns() -> bool:
+        return (not output_abort.is_set() and owns_conversation() and registry.get(device_id) is live
+                and live.abort_event is output_abort)
+
+    sample_rate = 0
+    chunks_sent = False
+
+    def on_rate(rate: int) -> None:
+        nonlocal sample_rate
+        sample_rate = rate
+
+    try:
+        async with asyncio.timeout(_AGENT_RESPONSE_TIMEOUT_S):
+            async for chunk in synthesize(
+                text, device_id=device_id, selection=selection, target_rate=target_rate,
+                abort_event=output_abort, on_sample_rate=on_rate,
+            ):
+                if not owns():
+                    return "interrupted"
+                if not chunks_sent:
+                    if not sample_rate:
+                        return "not_sent"
+                    await _send_json(socket, {"type": "audio.start", "sample_rate": sample_rate})
+                if not owns():
+                    return "interrupted"
+                await _send_binary(socket, device_id, 0x02, chunk)
+                chunks_sent = True
+            if not owns():
+                return "interrupted"
+            return "sent" if chunks_sent else "not_sent"
+    except (OSError, RuntimeError, TimeoutError, ValueError):
+        log.warning("Delegated WS speech could not be sent")
+        return "not_sent"
+    finally:
+        try:
+            if owns() and chunks_sent:
+                await _send_audio_end(socket, True, device_id=device_id)
+        finally:
+            if registry.get(device_id) is live and live.abort_event is output_abort:
+                live.abort_event = None
+                if live.state == "speaking":
+                    registry.set_state(device_id, "listening")
+
+
 async def _route_via_agent(
     device_id: str,
     transcript_text: str,
@@ -268,7 +325,62 @@ async def _route_via_agent(
     idle_pause_ms = get_config().streaming_tts.idle_pause_ms
     start_state = {"sent_start": False}
 
+    socket = getattr(ws, "ws", ws)  # The production turn output fences writes on the raw socket.
+    entry = registry.get(device_id)
+    revision = (entry.binding.prompt_revision, entry.binding.realtime_revision) if entry is not None else None
+    turn_current = getattr(ws, "turn_current", None)
+    sealed = False
+    kept_open = False
+    completed = False
+    origin_ended = asyncio.Event()
+    chunks_sent = 0
+    continuation: tuple[str, bool, Current, asyncio.Future[Delivery]] | None = None
+
+    def valid_origin() -> bool:
+        live = registry.get(device_id)
+        return (
+            entry is not None and live is not None and live.ws is socket and live.binding is entry.binding
+            and not live.ws.closed and live.state != "offline" and not abort.is_set()
+            and (live.binding.prompt_revision, live.binding.realtime_revision) == revision
+            and (turn_current is None or turn_current()) and not get_store().chat_only(device_id)
+        )
+
+    async def speak_result(text: str, follow_up: bool, is_current: Current) -> Delivery:
+        nonlocal continuation
+        if not valid_origin() or not is_current():
+            return "retired"
+        if sealed:
+            await origin_ended.wait()
+            if not completed or not valid_origin() or not is_current():
+                return "retired"
+            if not kept_open or turn_current is None:
+                return "closed"
+            # The WS handler releases its ack stream just after audio.end.
+            try:
+                async with asyncio.timeout(_AGENT_RESPONSE_TIMEOUT_S):
+                    while valid_origin() and is_current():
+                        live = registry.get(device_id)
+                        if live is not None and live.abort_event is not abort:
+                            return await _speak_passive_ws_result(
+                                device_id, socket, text, selection, target_rate,
+                                lambda: valid_origin() and is_current(),
+                            )
+                        await asyncio.sleep(0.05)
+            except TimeoutError:
+                return "not_sent"
+            return "retired"
+        if continuation is not None:
+            return "not_sent"
+        receipt: asyncio.Future[Delivery] = asyncio.get_running_loop().create_future()
+        continuation = (text, follow_up, is_current, receipt)
+        return await receipt
+
+    origin = ReplyOrigin(
+        speak_result, lambda: completed and (not kept_open or turn_current is None) and valid_origin(),
+    )
+
     async def synth_segment(text: str) -> None:
+        nonlocal chunks_sent
         if not text:
             return
 
@@ -283,6 +395,7 @@ async def _route_via_agent(
             if abort.is_set():
                 return
             await _send_binary(ws, device_id, 0x02, chunk)
+            chunks_sent += 1
 
     def on_tts_error(error: Exception) -> None:
         log.error("TTS segment failed: %s", error)
@@ -348,7 +461,9 @@ async def _route_via_agent(
 
     try:
         # Bind the exact response owner before dispatch, including local runtimes.
-        if not agent_server.send_transcript(device_id, transcript_text, listener=listener):
+        with bind_reply_origin(origin if entry is not None and entry.ws is socket else None):
+            sent = agent_server.send_transcript(device_id, transcript_text, listener=listener)
+        if not sent:
             await _send_json(ws, {"type": "error", "code": "NO_AGENT", "message": "Active agent not connected"})
             if not abort.is_set():
                 await send_audio_end(False)
@@ -407,8 +522,35 @@ async def _route_via_agent(
         _record_completed_turn(device_id, transcript_text, result.reply_text)
         if hasattr(ws, "turn_completed"):
             await ws.turn_completed(result.reply_text)
-        await send_audio_end(result.follow_up)
+
+        # The standard WS conversation ends with this audio.end. A result
+        # admitted before that boundary can use the same 0x02 audio stream.
+        follow_up = result.follow_up
+        sealed = True
+        if continuation is not None:
+            text, keep_listening, is_current, receipt = continuation
+            if valid_origin() and is_current() and not receipt.done():
+                previous_chunks = chunks_sent
+                try:
+                    await synth_segment(text)
+                except Exception as error:  # noqa: BLE001 - Match the primary Pipeline TTS queue.
+                    on_tts_error(error)
+                    if not receipt.done():
+                        receipt.set_result("not_sent")
+                else:
+                    sent = chunks_sent > previous_chunks and valid_origin() and is_current()
+                    if not receipt.done():
+                        receipt.set_result("sent" if sent else "interrupted")
+                    follow_up = follow_up or (sent and keep_listening)
+        if not abort.is_set():
+            await send_audio_end(follow_up)
+            kept_open = follow_up
+            completed = True
     finally:
+        sealed = True
+        origin_ended.set()
+        if continuation is not None and not continuation[3].done():
+            continuation[3].set_result("retired")
         abort_waiter.cancel()
         agent_server.remove_response_listener(device_id, listener)
         segmenter.abort()

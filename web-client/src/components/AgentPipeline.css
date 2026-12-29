@@ -54,6 +54,10 @@
 .pipeline-connections path { vector-effect:non-scaling-stroke; }
 .pipeline-connections-left { grid-column:2; }
 .pipeline-connections-right { grid-column:4; }
+.pipeline-graph-has-targets { grid-template-columns:minmax(0,1fr) minmax(18px,.32fr) minmax(0,1.05fr) minmax(18px,.32fr) minmax(0,1fr) minmax(18px,.32fr) minmax(0,1fr); }
+.pipeline-connections-target { grid-column:6; }
+.pipeline-targets { grid-column:7; flex-direction:column; gap:12px; }
+.pipeline-targets .pipeline-entity { width:100%; }
 .pipeline-graph-realtime { grid-template-rows:minmax(180px,auto); }
 .pipeline-graph-realtime .pipeline-endpoint,.pipeline-graph-realtime .pipeline-connections { grid-row:1; }
 .pipeline-graph .pipeline-entity { width:100%; }
@@ -62,6 +66,11 @@
 @media(max-width:540px) {
   .agent-pipeline { padding:12px; }
   .pipeline-graph { grid-template-columns:minmax(0,1fr) 20px minmax(0,1.15fr) 20px minmax(0,1fr); grid-template-rows:repeat(2,minmax(164px,1fr)); }
+  .pipeline-graph-has-targets { grid-template-columns:minmax(0,1fr) 12px minmax(0,1.05fr) 12px minmax(0,1fr) 12px minmax(0,1fr); }
+  .pipeline-graph-has-targets .pipeline-icon { width:36px; height:36px; border-radius:11px; }
+  .pipeline-graph-has-targets .pipeline-icon svg { width:22px; height:22px; }
+  .pipeline-graph-has-targets .pipeline-entity strong,.pipeline-graph-has-targets .pipeline-entity-label { font-size:10px; }
+  .pipeline-graph-has-targets .pipeline-entity small { font-size:9px; }
   .pipeline-graph-realtime { grid-template-rows:minmax(180px,auto); }
   .pipeline-graph .pipeline-edit { padding:4px 6px; font-size:11px; max-width:100%; }
 }
@@ -116,4 +125,4 @@
 .pipeline-graph .pipeline-entity-label:hover { border:0; background:transparent; box-shadow:none; }
 
 /* Bound endpoint names so user text cannot displace graph controls. */
-.pipeline-agent-name,.pipeline-agent .pipeline-entity > strong { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden; max-width:100%; line-height:1.4; }
+.pipeline-agent-name,.pipeline-agent .pipeline-entity > strong,.pipeline-targets .pipeline-entity > strong { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden; max-width:100%; line-height:1.4; }

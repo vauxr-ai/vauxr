@@ -37,7 +37,12 @@ def _compatible_providers(record: PluginRecord) -> tuple[str, ...] | None:
     return None
 
 
-def _plugin_options(host: PluginHost, record: PluginRecord) -> dict[str, Any]:
+def _plugin_options(
+    host: PluginHost,
+    record: PluginRecord,
+    *,
+    exclude_agent_id: str | None = None,
+) -> dict[str, Any]:
     """Build non-secret dropdown options for model_profile and agent_target fields."""
     allowed_providers = _compatible_providers(record)
     model_profiles_supported = allowed_providers is None or len(allowed_providers) > 0
@@ -63,6 +68,8 @@ def _plugin_options(host: PluginHost, record: PluginRecord) -> dict[str, Any]:
 
     agent_targets: list[dict[str, str]] = []
     seen_targets: set[str] = {record.id}
+    if exclude_agent_id:
+        seen_targets.add(exclude_agent_id)
     for agent_id in host.agent_registry:
         if agent_id in seen_targets:
             continue
@@ -344,7 +351,10 @@ def attach_plugin_routes(
         except OSError:
             return web.json_response({"error": "Settings storage unavailable."}, status=503)
         return web.json_response(
-            {**view, "options": _plugin_options(host, record)},
+            {
+                **view,
+                "options": _plugin_options(host, record, exclude_agent_id=instance_id),
+            },
             headers={"Cache-Control": "no-store"},
         )
 

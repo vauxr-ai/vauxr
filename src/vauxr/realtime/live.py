@@ -24,6 +24,7 @@ from pipecat.workers.base_worker import BaseWorker
 from pipecat.workers.runner import WorkerRunner
 
 import vauxr.agents.registry as agent_registry
+from vauxr.agents.conversation import bootstrap_conversation, consult_conversation
 from vauxr.config import get_config
 from vauxr.realtime.gain import apply_gain, db_to_linear
 from vauxr.realtime.transport import use_receive_only_audio_clock
@@ -64,7 +65,7 @@ class BackendWorker(BaseWorker):
         request = await self.live.claim_consultation()
         if request is None:
             return "No new complete utterance is available for backend consultation.", False
-        result = await self.live.request("consult", {"request": request}, timeout=300)
+        result = await consult_conversation(self.live.request, request)
         text = str(result.get("text", ""))
         if result.get("yielded") is True and not text.strip():
             # Pipecat drops empty updates and speaks a no-answer fallback.
@@ -128,7 +129,7 @@ async def start_live(session: Any, connection: Any) -> None:
     # Bootstrap may create remote scope even when its reply fails or is invalid.
     # Give session teardown ownership before the first remote request.
     session._live_service = llm
-    bootstrap = await llm.request("bootstrap")
+    bootstrap = await bootstrap_conversation(llm.request)
     if session._closed or (session._startup is not None and session._startup.closed):
         raise ValueError("Realtime startup cancelled during bootstrap")
     instructions = bootstrap.get("instructions", "")

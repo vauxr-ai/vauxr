@@ -76,6 +76,7 @@ class AudioConsumption:
         self._client = output._client
         self._pending: set[asyncio.Future[bool]] = set()
         self._failed = False
+        self.audio_writes = 0
         output.write_audio_frame = self.write_audio_frame
 
     async def write_audio_frame(self, frame: OutputAudioRawFrame) -> bool:
@@ -90,6 +91,7 @@ class AudioConsumption:
         except Exception:
             self._failed = True
             raise
+        self.audio_writes += 1
         self._pending.add(consumed)
         consumed.add_done_callback(self._consumed)
         return await asyncio.shield(consumed)

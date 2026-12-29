@@ -33,6 +33,7 @@ class SettingField:
     min: int | None = None
     max: int | None = None
     env_var: str | None = None
+    multiline: bool = False
 
 
 def validate_value(field: SettingField, value: object) -> None:
@@ -44,6 +45,12 @@ def validate_value(field: SettingField, value: object) -> None:
         valid = isinstance(value, str) and (value == "" or bool(ID.fullmatch(value)))
     elif field.type == "agent_target":
         valid = isinstance(value, str) and len(value) <= 200 and not any(ord(c) < 32 for c in value)
+    elif field.type == "string" and field.multiline:
+        valid = (
+            isinstance(value, str)
+            and len(value) <= 4096
+            and not any(ord(c) < 32 and c not in ("\n", "\r", "\t") for c in value)
+        )
     else:
         valid = isinstance(value, str) and len(value) <= 4096 and not any(ord(c) < 32 for c in value)
     if not valid or (field.required and value == ""):
@@ -75,6 +82,8 @@ def validate_setting_fields(
             or not text(field.label)
             or field.type not in SETTING_FIELD_TYPES
             or type(field.required) is not bool
+            or type(field.multiline) is not bool
+            or (field.multiline and (field.type != "string" or bool(field.choices)))
             or not isinstance(field.choices, tuple)
             or len(field.choices) > 64
             or len(set(field.choices)) != len(field.choices)
@@ -465,6 +474,9 @@ class PluginStore:
         validate_setting_fields(tier2_fields, min_fields=0, max_fields=32)
         field_map = {f.key: f for f in tier2_fields}
         values, secrets, clear, secret_sources = _parse_update_body(field_map, body)
+        for key, value in values.items():
+            if field_map[key].type == "agent_target" and value == instance_id:
+                raise ValueError("Agent cannot target itself")
         with locked(self.path):
             data = self.read()
             cur_values, cur_secrets = self.resolve_tier2(

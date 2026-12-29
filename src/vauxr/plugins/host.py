@@ -8,17 +8,20 @@ import inspect
 import logging
 import re
 from collections import OrderedDict
-from collections.abc import Awaitable, Callable, Iterable, Iterator, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Coroutine, Iterable, Iterator, Mapping, Sequence
 from contextlib import aclosing, contextmanager
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
-from importlib.metadata import PackageNotFoundError, entry_points, version as pkg_version
+from importlib.metadata import PackageNotFoundError, entry_points
+from importlib.metadata import version as pkg_version
 from pathlib import Path
 from types import MappingProxyType
-from typing import Any, Literal
+from typing import Any, Literal, cast
 
 from packaging.version import InvalidVersion, Version
 
+from vauxr.agents.conversation import BackendConversationTurn
+from vauxr.agents.reply_origin import get_reply_origin
 from vauxr.config_files import read_json, update_json
 from vauxr.plugins.schema import validate_json_schema
 from vauxr.plugins.sdk import (
@@ -28,6 +31,7 @@ from vauxr.plugins.sdk import (
     MAX_CONSULT_DEPTH,
     Agent,
     AnnounceResult,
+    BackendConversationScope,
     CapabilityId,
     CapabilityKind,
     CapabilityRequest,
@@ -59,12 +63,12 @@ from vauxr.plugins.settings import PluginStore, validate_setting_fields
 from vauxr.settings.providers import (
     ID,
     ProviderStore,
-    directory as default_data_dir,
     provider_matches_compatible,
     provider_specs,
     resolve_profile,
-    text as valid_text,
 )
+from vauxr.settings.providers import directory as default_data_dir
+from vauxr.settings.providers import text as valid_text
 
 log = logging.getLogger("vauxr.plugins.host")
 
@@ -375,6 +379,24 @@ class _ScopedHostContext:
     def _caller_id(self) -> str:
         return self._instance_id or self._plugin_id
 
+    def open_backend_conversation(
+        self, turn_ctx: TurnContext, target_agent_id: str,
+    ) -> BackendConversationScope | None:
+        return self._host._open_backend_conversation(self._plugin_id, turn_ctx, target_agent_id)
+
+    def finish_backend_conversation(self, scope: BackendConversationScope, reply: str) -> None:
+        if not isinstance(scope, BackendConversationTurn) or scope.reply.done():
+            return
+        scope.reply.set_result(reply)
+        if not scope.delegated:
+            async def persist() -> None:
+                try:
+                    await scope.run()
+                except (RuntimeError, TimeoutError, OSError, ValueError, TypeError):
+                    log.warning("Backend conversation turn could not be saved")
+
+            self._host._track_background(persist())
+
     async def consult_agent(
         self,
         target_agent_id: str,
@@ -384,6 +406,8 @@ class _ScopedHostContext:
         human: HumanContext | None = None,
         background: bool = False,
         timeout: float = 300.0,
+        on_delivered: Callable[[ConsultResult], None] | None = None,
+        conversation: BackendConversationScope | None = None,
     ) -> ConsultResult:
         return await self._host._consult_agent(
             caller_id=self._caller_id,
@@ -394,6 +418,8 @@ class _ScopedHostContext:
             human=human,
             background=background,
             timeout=timeout,
+            on_delivered=on_delivered,
+            conversation=conversation,
         )
 
     async def announce(
@@ -617,6 +643,8 @@ class PluginHost:
 
         self._connector_bindings: dict[str, ConnectorBinding] = {}
         self._background_tasks: set[asyncio.Task[None]] = set()
+        self._conversation_slots: set[asyncio.Future[bool]] = set()
+        self._conversation_tails: dict[tuple[str, str], asyncio.Future[bool]] = {}
         self._idempotency_keys: OrderedDict[tuple[str, str, str], None] = OrderedDict()
 
     # --- Dynamic capability registries (read-only views) ---
@@ -1585,6 +1613,70 @@ class PluginHost:
                 return target_agent_id in allowed
         return True
 
+    def _track_background(self, work: Coroutine[object, object, None]) -> None:
+        task = asyncio.create_task(work)
+        self._background_tasks.add(task)
+        task.add_done_callback(self._background_tasks.discard)
+
+    def _open_backend_conversation(
+        self, caller_plugin_id: str, turn: TurnContext, target_id: str,
+    ) -> BackendConversationTurn | None:
+        from vauxr.agents import registry
+
+        target = registry.get_by_id(target_id)
+        if target is None or not target.integration:
+            return None
+        resolved = self.resolve_agent_plugin(target.type)
+        factory = getattr(resolved[2], "open_backend_conversation", None) if resolved is not None else None
+        if not callable(factory):
+            return None
+
+        device_id, source_id = turn.device_id, turn.agent_id
+        target_type = target.type
+
+        def is_current() -> bool:
+            source = registry.get_for_device(device_id)
+            current_target = registry.get_by_id(target_id)
+            if source is None or source.id != source_id:
+                return False
+            source_resolved = self.resolve_agent_plugin(source.type)
+            if source_resolved is None or source_resolved[1] != caller_plugin_id:
+                return False
+            try:
+                settings = self.get_plugin_config(caller_plugin_id, instance_id=source_id).settings
+            except (KeyError, ValueError, OSError):
+                return False
+            if "target_agent" in settings:
+                selected_target = settings.get("target_agent")
+                if not isinstance(selected_target, str) or selected_target.strip() != target_id:
+                    return False
+            return (
+                current_target is not None
+                and current_target.integration
+                and current_target.type == target_type
+                and self._device_allows_agent(device_id, source.id)
+                and self._device_allows_agent(device_id, target_id)
+            )
+
+        if not is_current() or not turn.is_current():
+            return None
+        backend = factory(target_id, turn.device_id, is_current, turn.human)
+        key = (target_id, turn.device_id)
+        if len(self._conversation_slots) >= 128:
+            raise ValueError("Backend conversation capacity reached")
+        settled = asyncio.get_running_loop().create_future()
+        previous = self._conversation_tails.get(key)
+        self._conversation_tails[key] = settled
+        self._conversation_slots.add(settled)
+
+        def clear(done: asyncio.Future[bool]) -> None:
+            self._conversation_slots.discard(done)
+            if self._conversation_tails.get(key) is done:
+                self._conversation_tails.pop(key, None)
+
+        settled.add_done_callback(clear)
+        return BackendConversationTurn(backend, turn.text, is_current, previous, settled)
+
     async def _consult_agent(
         self,
         *,
@@ -1596,6 +1688,8 @@ class PluginHost:
         human: HumanContext | None,
         background: bool,
         timeout: float,
+        on_delivered: Callable[[ConsultResult], None] | None = None,
+        conversation: BackendConversationScope | None = None,
     ) -> ConsultResult:
         chain = _consult_chain.get()
         root = _consult_root.get()
@@ -1608,11 +1702,43 @@ class PluginHost:
         if not self._device_allows_agent(device_id, target_agent_id):
             raise ValueError(f"Agent {target_agent_id!r} is not permitted for device {device_id!r}")
 
-        # Resolve target uniformly across AgentAdapter and ConnectorAdapter.
+        from vauxr.agents import registry as agent_registry
+
+        # Enrolled IDs are registry identities, not plugin IDs. Resolve the
+        # owning connector against current enrollment rather than caching it.
+        registered = agent_registry.get_by_id(target_agent_id)
         agent_adapter = self._agent.get(target_agent_id)
+        target_plugin_id = target_agent_id
         connector_adapter: ConnectorAdapter | None = None
         integration_id: str | None = None
-        if agent_adapter is None:
+        consult_current: Callable[[], bool] | None = None
+        if registered is not None and registered.integration:
+            resolved = self.resolve_agent_plugin(registered.type)
+            if resolved is None or resolved[0] != "connector":
+                raise ValueError("Enrolled agent connector is unavailable")
+            connector_adapter = cast(ConnectorAdapter, resolved[2])
+            integration_id = registered.id
+            agent_adapter = None
+            source = agent_registry.get_for_device(device_id)
+
+            def is_paired_route_current() -> bool:
+                selected = agent_registry.get_for_device(device_id)
+                target = agent_registry.get_by_id(target_agent_id)
+                return (
+                    source is not None
+                    and selected is not None
+                    and selected.id == source.id
+                    and self._device_allows_agent(device_id, source.id)
+                    and self._device_allows_agent(device_id, target_agent_id)
+                    and target is not None
+                    and target.integration
+                    and target.type == registered.type
+                )
+
+            consult_current = is_paired_route_current
+            if not consult_current():
+                raise ValueError("Device has no authorized consultation route")
+        elif agent_adapter is None:
             binding = self._connector_bindings.get(target_agent_id)
             if binding is not None:
                 connector_adapter = self._connector.get(binding.connector_id)
@@ -1621,17 +1747,31 @@ class PluginHost:
                 if connector_adapter.auth_mode == "paired_ws" and not binding.paired_valid:
                     raise ValueError(f"Connector integration {binding.integration_id!r} is not paired or revoked")
                 integration_id = binding.integration_id
-            elif target_agent_id in self._connector:
-                connector_adapter = self._connector[target_agent_id]
-                if connector_adapter.auth_mode == "paired_ws":
-                    raise ValueError(f"Paired connector {target_agent_id!r} requires a valid integration binding")
-                integration_id = target_agent_id
             else:
-                raise ValueError(f"Target agent {target_agent_id!r} is unavailable")
+                resolved = self.resolve_agent_plugin(registered.type) if registered is not None else None
+                if resolved is not None and resolved[0] == "agent":
+                    _, target_plugin_id, resolved_adapter = resolved
+                    agent_adapter = cast(Agent, resolved_adapter)
+                elif target_agent_id in self._connector:
+                    connector_adapter = self._connector[target_agent_id]
+                    if connector_adapter.auth_mode == "paired_ws":
+                        raise ValueError(f"Paired connector {target_agent_id!r} requires a valid integration binding")
+                    integration_id = target_agent_id
+                else:
+                    raise ValueError(f"Target agent {target_agent_id!r} is unavailable")
 
-        target_plugin_id = target_agent_id if agent_adapter is not None else (
-            connector_adapter.connector_id if connector_adapter is not None else target_agent_id
-        )
+        conversation_turn = conversation if isinstance(conversation, BackendConversationTurn) else None
+        if conversation is not None and conversation_turn is None:
+            raise ValueError("Invalid backend conversation handle")
+        if conversation_turn is not None:
+            if (not background or conversation_turn.delegated
+                    or conversation_turn.backend.agent_id != target_agent_id
+                    or conversation_turn.backend.device_id != device_id or not conversation_turn.is_current()):
+                raise ValueError("Backend conversation route is unavailable")
+            consult_current = conversation_turn.is_current
+
+        if connector_adapter is not None:
+            target_plugin_id = connector_adapter.connector_id
         turn_ctx = TurnContext(
             agent_id=target_agent_id,
             device_id=device_id,
@@ -1639,6 +1779,7 @@ class PluginHost:
             text=prompt,
             human=human,
             origin="consult",
+            is_current=consult_current or (lambda: True),
             capabilities=self.create_turn_capabilities(
                 target_plugin_id,
                 agent_id=target_agent_id,
@@ -1651,6 +1792,9 @@ class PluginHost:
             chain_token = _consult_chain.set(next_chain)
             root_token = _consult_root.set(effective_root)
             try:
+                if conversation_turn is not None:
+                    result = await conversation_turn.run(timeout)
+                    return ConsultResult(text=str(result.get("text", "")), yielded=result.get("yielded") is True)
                 stream = (
                     agent_adapter.answer(turn_ctx)
                     if agent_adapter is not None
@@ -1674,25 +1818,80 @@ class PluginHost:
                 _consult_root.reset(root_token)
 
         if background:
+            origin = get_reply_origin() if not chain else None
+            source = agent_registry.get_for_device(device_id) if origin is not None else None
+            source_id = source.id if source is not None else None
+
             async def _bg() -> None:
                 try:
                     outcome = await run_turn()
-                    if outcome.text.strip():
-                        await self._announce(
-                            plugin_id=caller_plugin_id,
-                            device_id=device_id,
-                            text_message=outcome.text,
-                            follow_up=outcome.follow_up,
-                            idempotency_key=None,
-                        )
                 except asyncio.CancelledError:
                     raise
-                except Exception as err:  # noqa: BLE001
-                    log.warning("Background consultation to %s failed: %s", target_agent_id, _sanitize_error(err))
+                except Exception:  # noqa: BLE001
+                    log.warning("Background consultation outcome: failed")
+                    outcome = ConsultResult(text="I couldn't complete that request with the backing agent.")
+                try:
+                    if consult_current is not None and not consult_current():
+                        log.info("Background consultation outcome: route_changed")
+                        return
+                    text = _FOLLOW_UP_TAG.sub("", outcome.text).strip()
+                    if not text:
+                        return
+                    if len(text) > ANNOUNCEMENT_TEXT_LIMIT:
+                        log.info("Background consultation delivery: text_out_of_bounds")
+                        return
 
-            task = asyncio.create_task(_bg())
-            self._background_tasks.add(task)
-            task.add_done_callback(self._background_tasks.discard)
+                    def route_valid() -> bool:
+                        if consult_current is not None and not consult_current():
+                            return False
+                        if origin is None:
+                            return True
+                        selected = agent_registry.get_for_device(device_id)
+                        return (
+                            selected is not None and selected.id == source_id
+                            and self._device_allows_agent(device_id, selected.id)
+                            and self._device_allows_agent(device_id, target_agent_id)
+                        )
+
+                    def fallback_valid() -> bool:
+                        return route_valid() and (origin is None or origin.can_fallback())
+
+                    if origin is not None:
+                        delivery = await origin.speak(
+                            text, outcome.follow_up or bool(_FOLLOW_UP_TAG.search(outcome.text)), route_valid,
+                        )
+                        log.info("Background consultation native speech: %s", delivery)
+                        if delivery != "closed":
+                            if delivery in ("sent", "output_drained") and on_delivered is not None:
+                                on_delivered(outcome)
+                            return
+
+                    async def announced(status: str, reason: str) -> None:
+                        log.info("Background consultation announcement outcome: %s (%s)", status, reason)
+                        if status == "sent" and on_delivered is not None:
+                            on_delivered(outcome)
+
+                    announcement = await self._announce(
+                        plugin_id=caller_plugin_id,
+                        device_id=device_id,
+                        text_message=outcome.text,
+                        follow_up=outcome.follow_up,
+                        idempotency_key=None,
+                        is_current=fallback_valid,
+                        on_done=announced if on_delivered is not None else None,
+                    )
+                    log.info("Background consultation delivery: %s", announcement.status)
+                    # A queue receipt is not evidence that speech was played.
+                    if on_delivered is not None and announcement.status == "played":
+                        on_delivered(outcome)
+                except asyncio.CancelledError:
+                    raise
+                except Exception:  # noqa: BLE001
+                    log.warning("Background consultation delivery: failed")
+
+            if conversation_turn is not None:
+                conversation_turn.delegated = True
+            self._track_background(_bg())
             return ConsultResult(text="", yielded=True)
 
         return await run_turn()
@@ -1705,7 +1904,11 @@ class PluginHost:
         text_message: str,
         follow_up: bool,
         idempotency_key: str | None,
+        is_current: Callable[[], bool] | None = None,
+        on_done: Callable[[str, str], Awaitable[None]] | None = None,
     ) -> AnnounceResult:
+        if is_current is not None and not is_current():
+            return AnnounceResult(status="rejected", reason="route_changed")
         if not isinstance(text_message, str):
             return AnnounceResult(status="rejected", reason="invalid_text")
         had_tag = bool(_FOLLOW_UP_TAG.search(text_message))
@@ -1727,13 +1930,15 @@ class PluginHost:
                 device_id, cleaned, resolved_follow_up, idempotency_key
             )
 
-        import vauxr.announcements as announcements
         import vauxr.devices.registry as device_registry
+        from vauxr import announcements
 
         device = device_registry.get(device_id)
         if device is None:
             return AnnounceResult(status="offline", reason="device_not_connected")
-        outcome = await announcements.submit_announcement(device, cleaned)
+        outcome = await announcements.submit_announcement(
+            device, cleaned, is_current=is_current, **({"on_done": on_done} if on_done is not None else {}),
+        )
         status_map = {
             announcements.AnnouncementResult.SENT: "played",
             announcements.AnnouncementResult.QUEUED: "queued",

@@ -595,3 +595,68 @@ it("starts the agent pipeline editor on the legacy realtime default", async () =
   render(<SpeechSettings agentId="agent" />);
   expect(await screen.findByRole("tab", {name:"Live", selected:true})).toBeVisible();
 });
+
+it("renders generic downstream target nodes for agent_target fields and saves selections via instance settings API", async () => {
+  const schema = [
+    { key: "model_profile", label: "Model profile", type: "model_profile" as const, required: false, choices: [] },
+    { key: "primary_target", label: "Primary target", type: "agent_target" as const, required: false, choices: [] },
+    { key: "fallback_target", label: "Fallback target", type: "agent_target" as const, required: false, choices: [] },
+  ];
+  let savedValues: Record<string, string> = { primary_target: "deep-1", fallback_target: "" };
+  const fetcher = vi.fn().mockImplementation(async (path: string, init?: RequestInit) => {
+    if (path === "/api/plugins/custom-router/instances/router-1/settings") {
+      if (init?.method === "PUT") {
+        const parsed = JSON.parse(String(init.body));
+        savedValues = { ...savedValues, ...parsed.values };
+      }
+      return {
+        ok: true,
+        json: async () => ({
+          plugin_id: "custom-router",
+          instance_id: "router-1",
+          fields: schema,
+          values: savedValues,
+          secrets: {},
+          options: {
+            agent_targets: [
+              { id: "router-1", name: "Self Router", kind: "agent" },
+              { id: "deep-1", name: "Deep Assistant", kind: "agent" },
+              { id: "oc-1", name: "External Connector", kind: "connector" },
+            ],
+          },
+        }),
+      };
+    }
+    return { ok: true, json: async () => ({ ...view, policy: previewPolicy }) };
+  });
+  vi.stubGlobal("fetch", fetcher);
+
+  render(
+    <SpeechSettings
+      agentId="router-1"
+      agentType="custom-router"
+      pluginId="custom-router"
+      instanceSettingsSchema={schema}
+      agentName="Self Router"
+    />,
+  );
+
+  const primaryBtn = await screen.findByRole("button", { name: "Edit Primary target" });
+  expect(primaryBtn).toHaveTextContent("Deep Assistant");
+  const fallbackBtn = screen.getByRole("button", { name: "Edit Fallback target" });
+  expect(fallbackBtn).toHaveTextContent("Not configured");
+
+  fireEvent.click(fallbackBtn);
+  expect(await screen.findByRole("dialog", { name: "Fallback target settings" })).toBeVisible();
+  expect(screen.queryByRole("radio", { name: /Self Router/ })).toBeNull();
+  const extChoice = screen.getByRole("radio", { name: /External Connector/ });
+  fireEvent.click(extChoice);
+
+  await waitFor(() => expect(screen.getByRole("button", { name: "Edit Fallback target" })).toHaveTextContent("External Connector"));
+  const putCall = fetcher.mock.calls.find(([p, init]) => p === "/api/plugins/custom-router/instances/router-1/settings" && init?.method === "PUT");
+  expect(JSON.parse(String(putCall?.[1]?.body))).toEqual({
+    values: { fallback_target: "oc-1" },
+    secrets: {},
+    clear_secrets: [],
+  });
+});

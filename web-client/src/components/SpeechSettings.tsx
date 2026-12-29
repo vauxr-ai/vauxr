@@ -4,6 +4,7 @@ import VoiceSample from "./VoiceSample";
 import AgentPipelineEditor from "./AgentPipelineEditor";
 import RefreshButton from "./RefreshButton";
 import { ownerFetch } from "../auth/api";
+import type { SettingField } from "./PluginSchemaForm";
 import { useCallback, useEffect, useId, useState } from "react";
 
 export type Backend = {
@@ -107,11 +108,13 @@ export default function SpeechSettings({
   deviceId,
   agentId,
   onModeChange,
-  onSaved, agentName, agentType, browserDeviceId, browserConnected = false, browserCredential,
+  onSaved, agentName, agentType, pluginId, instanceSettingsSchema, browserDeviceId, browserConnected = false, browserCredential,
 }: {
   onSaved?: () => void;
   agentName?: string;
   agentType?: string;
+  pluginId?: string;
+  instanceSettingsSchema?: SettingField[];
   browserDeviceId?: string;
   browserConnected?: boolean;
   browserCredential?: () => string | null;
@@ -277,7 +280,7 @@ export default function SpeechSettings({
     {data?.error && <p role="alert">{data.error}</p>}
     {data?.policy?.conflict && <p role="alert">{data.policy.conflict}</p>}
     {!data && error && <RefreshButton label="Retry voice configuration" busy={busy} onClick={() => void update()}/>}
-    {data?.policy && defaults && <AgentPipelineEditor onSaved={onSaved} key={agentId} agentId={agentId} agentType={agentType} agentName={agentName || agentId}
+    {data?.policy && defaults && <AgentPipelineEditor onSaved={onSaved} key={agentId} agentId={agentId} agentType={agentType} pluginId={pluginId} instanceSettingsSchema={instanceSettingsSchema} agentName={agentName || agentId}
       policy={data.policy} defaults={defaults} backends={data.backends} hasProviderDraft={Object.keys(providerDraft).length > 0} saved={saved} busy={busy} mode={shownMode} onModeChange={setEditMode}
       onDraft={patch => void update(patch)} onSave={patch => update({...providerDraft, ...patch})} onRefresh={() => void update()}
       preview={<VoiceSample browserDeviceId={browserDeviceId} browserConnected={browserConnected} browserCredential={browserCredential} backend={selectedTts} voice={selectedVoice} mode={shownMode}/>}/>}

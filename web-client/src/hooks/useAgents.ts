@@ -1,6 +1,8 @@
 import { ownerFetch } from "../auth/api";
 import { useCallback } from "react";
 
+import type { SettingField } from "../components/PluginSchemaForm";
+
 export interface IntegrationMetadata {
   framework: string;
   framework_label?: string;
@@ -21,6 +23,8 @@ export interface ApiAgent {
   avatar_revision?: string;
   chat_only?: boolean;
   integration_metadata?: IntegrationMetadata;
+  plugin_id?: string;
+  instance_settings_schema?: SettingField[];
 }
 
 export function useAgents(_baseUrl = "", _token = "") {

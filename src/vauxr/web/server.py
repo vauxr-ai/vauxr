@@ -361,12 +361,29 @@ async def device_command(request: web.Request) -> web.Response:
 
 @_require_auth
 async def list_agents(_request: web.Request) -> web.Response:
+    from dataclasses import asdict
+
     from vauxr.agents.avatars import metadata
     from vauxr.agents.integration_metadata import public_metadata, type_label
+    from vauxr.plugins.host import get_default_host
     from vauxr.speech.store import get_store as voice_store
 
-    agents = [
-        {
+    host = get_default_host()
+
+    def _instance_schema(agent_type: str) -> tuple[str | None, list[dict[str, object]]]:
+        resolved = host.resolve_agent_plugin(agent_type)
+        if resolved is None or resolved[0] != "agent":
+            return None, []
+        plugin_id = resolved[1]
+        record = host.plugins.get(plugin_id)
+        if record is None or record.manifest is None or not record.manifest.instance_settings_fields:
+            return plugin_id, []
+        return plugin_id, [asdict(f) for f in record.manifest.instance_settings_fields]
+
+    agents = []
+    for c in agent_registry.get_all():
+        plugin_id, instance_schema = _instance_schema(c.type)
+        row: dict[str, object] = {
             "id": c.id,
             "definition_id": c.definition_id,
             "name": c.name,
@@ -379,9 +396,10 @@ async def list_agents(_request: web.Request) -> web.Response:
             "createdAt": c.createdAt,
             **metadata(c.id),
             **({"builtin": c.builtin} if c.builtin is not None else {}),
+            **({"plugin_id": plugin_id} if plugin_id else {}),
+            **({"instance_settings_schema": instance_schema} if instance_schema else {}),
         }
-        for c in agent_registry.get_all()
-    ]
+        agents.append(row)
     log.debug("200 agents listed: %d", len(agents))
     return web.json_response(agents)
 

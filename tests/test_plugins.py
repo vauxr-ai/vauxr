@@ -19,9 +19,9 @@ async def test_owner_catalog_boundary(monkeypatch, tmp_path):
             response = await client.get("/api/plugins", headers=headers)
             assert response.status == 200
             entries = await response.json()
-            assert {p["id"] for p in entries} == {"wyoming", "openai", "openclaw", "vauxr-support"}
+            assert {p["id"] for p in entries} == {"wyoming", "openai", "openclaw", "vauxr-support", "delegator"}
             by_id = {p["id"]: p for p in entries}
-            for bundled_id in ("wyoming", "openai", "openclaw", "vauxr-support"):
+            for bundled_id in ("wyoming", "openai", "openclaw", "vauxr-support", "delegator"):
                 assert by_id[bundled_id]["source"] == "bundled"
                 assert by_id[bundled_id]["enabled"] is True
                 assert by_id[bundled_id]["managed"] is True
@@ -31,6 +31,12 @@ async def test_owner_catalog_boundary(monkeypatch, tmp_path):
             assert by_id["vauxr-support"]["capability_grants"] == {
                 "client.actions": ["ui.navigate"],
                 "webhooks.invoke": [],
+            }
+            assert by_id["delegator"]["capabilities"] == ["agent"]
+            assert by_id["delegator"]["multi_instance"] is True
+            assert by_id["delegator"]["capability_grants"] == {
+                "webhooks.invoke": [],
+                "client.actions": [],
             }
             assert "download" not in by_id["openclaw"]
             assert (await client.get("/api/plugins/openclaw/package", headers=headers)).status == 404

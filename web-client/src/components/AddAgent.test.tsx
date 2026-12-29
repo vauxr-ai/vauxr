@@ -80,3 +80,37 @@ it("offers keyboard-accessible guide help without submitting or clearing the dra
   expect(onCreated).not.toHaveBeenCalled();
   expect(fetcher.mock.calls).toHaveLength(1);
 });
+
+it("forwards has_instance_settings when creating an agent whose plugin declares instance settings", async () => {
+  const user = userEvent.setup();
+  const onCreated = vi.fn();
+  const fetcher = vi.fn(async (_path: string, init?: RequestInit) => ({
+    ok: true,
+    json: async () =>
+      init?.method === "POST"
+        ? { id: "new-router", name: "Living Room", type: "custom-router" }
+        : {
+            definitions: [
+              {
+                id: "custom-router",
+                name: "Custom Router",
+                framework: "custom-router",
+                supported_modes: ["pipeline"],
+                has_instance_settings: true,
+              },
+            ],
+          },
+  }));
+  vi.stubGlobal("fetch", fetcher);
+  render(<AddAgent onCreated={onCreated} />);
+  await user.click(screen.getByRole("button", { name: "+ Add Agent" }));
+  await user.click(await screen.findByRole("button", { name: "Choose Custom Router" }));
+  await user.type(screen.getByLabelText("Agent name"), "Living Room");
+  await user.click(screen.getByRole("button", { name: "Create agent" }));
+  expect(onCreated).toHaveBeenCalledWith({
+    id: "new-router",
+    name: "Living Room",
+    type: "custom-router",
+    has_instance_settings: true,
+  });
+});

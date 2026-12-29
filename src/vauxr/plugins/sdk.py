@@ -391,8 +391,32 @@ class ResolvedModelProfile:
 
 
 @runtime_checkable
+class BackendConversationScope(Protocol):
+    """Opaque handle for one turn in a shared backend conversation."""
+
+    @property
+    def delegated(self) -> bool: ...
+
+
+@runtime_checkable
 class HostContext(Protocol):
     """Core runtime primitives exposed to plugins with zero cross-plugin imports."""
+
+    def open_backend_conversation(
+        self,
+        turn_ctx: TurnContext,
+        target_agent_id: str,
+    ) -> BackendConversationScope | None:
+        """Open a shared backend conversation turn if the target connector supports it."""
+        ...
+
+    def finish_backend_conversation(
+        self,
+        scope: BackendConversationScope,
+        reply: str,
+    ) -> None:
+        """Complete a shared backend conversation turn with the front-end reply."""
+        ...
 
     async def consult_agent(
         self,
@@ -403,7 +427,11 @@ class HostContext(Protocol):
         human: HumanContext | None = None,
         background: bool = False,
         timeout: float = 300.0,
-    ) -> ConsultResult: ...
+        on_delivered: Callable[[ConsultResult], None] | None = None,
+        conversation: BackendConversationScope | None = None,
+    ) -> ConsultResult:
+        """Consult a target. In background mode, notify after speech is actually delivered."""
+        ...
 
     async def announce(
         self,
@@ -674,6 +702,7 @@ __all__ = [
     "AgentDelta",
     "AnnounceResult",
     "AnnounceStatus",
+    "BackendConversationScope",
     "CapabilityId",
     "CapabilityKind",
     "CapabilityRequest",

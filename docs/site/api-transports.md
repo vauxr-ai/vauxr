@@ -10,9 +10,10 @@ this socket. Devices also receive remote commands such as `set_volume`,
 
 ### Agent WebSocket — `GET /agent`
 
-External AI backends and plugins authenticate with `agent.auth`, receive
+External AI backends and connectors authenticate with `agent.auth`, receive
 user transcripts, stream replies, and send asynchronous voice follow-ups.
-For Realtime conversations, `bootstrap` opens a conversation scope,
+For Live sessions and Pipeline agents sharing a backend conversation with an
+enrolled integration, `bootstrap` opens a conversation scope,
 `record` saves conversation fragments, `consult` asks the agent to handle
 a user turn, and `release` closes the scope without deleting the conversation.
 
@@ -316,8 +317,8 @@ Server sends `agent.realtime.request` with string `requestId` (32 hex characters
 `{}`); optional stored `deviceDisplayName`. Plugin answers
 `agent.realtime.result` with the same `requestId` and `deviceId`, and either
 `result: object` or truthy `error` (normally string). Missing string requestId
-returns `INVALID_MESSAGE`. Only the matching connection/device/pending request
-can complete the future. Default request timeout is 30 seconds; consult uses
+returns `INVALID_MESSAGE`. Only the matching connection, device and pending
+request can complete the future, and the route must still be authorized. Default request timeout is 30 seconds; consult uses
 300 seconds. Local timeout/cancellation removes the pending future, **does not**
 send backend cancellation. Check backend status before retrying an action.
 
@@ -328,10 +329,10 @@ send backend cancellation. Check backend status before retrying an action.
 | `consult` | `request: string` (max 32000 characters at plugin) | `text: string`, optional `yielded: boolean`; dispatches verbatim speech from the latest complete, unrecorded user turn and may execute tools |
 | `release` | `{}` | `released:true`; drops ephemeral scope, not durable transcript |
 
-When a Live consult returns `yielded: true` with empty or blank text, the server
-reports internally that the backend yielded and has not reported a final result.
-This private thinking update is not spoken and does not claim the action failed
-or succeeded. A yielded consult is not itself an asynchronous voice follow-up.
+A consult that returns `yielded: true` with no text is not a completion report.
+Live can speak a brief background-work acknowledgment. A Pipeline caller that
+already acknowledged dispatch does not speak a second reply for an empty result.
+Later `agent.followup` delivery, if requested, is a separate operation.
 
 Each record fragment has `id` matching `[a-zA-Z0-9_-]{1,100}`, `role` user or
 assistant, `text: string` up to 16000 characters and optional `delivered: boolean`.
@@ -341,6 +342,14 @@ A turn sent through `consult` is omitted from `record`: the backend dispatch
 owns its user history entry even if its acknowledgement is lost. If no new
 complete turn is available, there is no consult request. Casual user turns
 and spoken assistant fragments continue through `record`.
+
+Pipeline agents that open a shared backend conversation scope against an
+enrolled integration target use the same durable, per-device conversation as
+Live without making that target the device's selected voice agent. Direct
+exchanges use `record` without dispatching a backend run. Earlier records
+commit before a delegated `consult` runs; `consult` receives the original user
+utterance once, and the front-end acknowledgment is stored as a separate
+assistant record. `release` removes the temporary scope, not the conversation.
 
 Plugin deduplicates realtime request work by request identity and serializes
 non-consult work per device; this is not an HTTP idempotency guarantee.

@@ -8,10 +8,11 @@ reporting, and turn/live-consult streaming.
 from __future__ import annotations
 
 import asyncio
-from collections.abc import AsyncIterator, Sequence
+from collections.abc import AsyncIterator, Callable, Mapping, Sequence
 from datetime import UTC, datetime
 from typing import Any
 
+from vauxr.agents.conversation import BackendConversation
 from vauxr.config import get_config
 from vauxr.plugins.sdk import (
     AgentDelta,
@@ -256,10 +257,18 @@ class OpenClawPluginAdapter:
             queue.put_nowait(("error", run_id, message))
 
         listener = {"on_delta": on_delta, "on_end": on_end, "on_error": on_error}
-        server.add_response_listener(turn_ctx.device_id, listener)
-        server.retain_media_turn(turn_ctx.agent_id or integration_id, abort, on_revoked)
+        detach: Callable[[], None] | None = None
+        consultation = turn_ctx.origin == "consult"
+        if not consultation:
+            server.add_response_listener(turn_ctx.device_id, listener)
+            server.retain_media_turn(turn_ctx.agent_id or integration_id, abort, on_revoked)
         try:
-            if not server.send_transcript(turn_ctx.device_id, turn_ctx.text, listener=listener):
+            if consultation:
+                detach = server.send_consultation(
+                    turn_ctx.agent_id, turn_ctx.device_id, turn_ctx.text,
+                    listener=listener, is_current=turn_ctx.is_current,
+                )
+            elif not server.send_transcript(turn_ctx.device_id, turn_ctx.text, listener=listener):
                 raise ConnectionError("Selected agent is not connected")
             while True:
                 kind, run_id, payload = await queue.get()
@@ -273,10 +282,32 @@ class OpenClawPluginAdapter:
                 elif kind == "error":
                     raise RuntimeError(payload or "Agent request failed")
         finally:
-            server.remove_response_listener(turn_ctx.device_id, listener)
-            server.release_media_turn(abort)
+            if consultation:
+                if detach is not None:
+                    detach()
+            else:
+                server.remove_response_listener(turn_ctx.device_id, listener)
+                server.release_media_turn(abort)
 
     # --- LiveConsultConnectorAdapter ---
+
+    def open_backend_conversation(
+        self, agent_id: str, device_id: str, is_current: Callable[[], bool], human: HumanContext | None,
+    ) -> BackendConversation:
+        async def request(
+            target: str, device: str, session: str, operation: str,
+            payload: Mapping[str, object] | None = None, *, timeout: float = 30,
+        ) -> dict[str, object]:
+            server = self._resolve_agent_server()
+            if server is None:
+                raise RuntimeError("Backend conversation connector unavailable")
+            raw_payload = dict(payload) if payload is not None else None
+            return await server.realtime_request(
+                target, device, session, operation, raw_payload,
+                timeout=timeout, route_current=is_current, human=human,
+            )
+
+        return BackendConversation(request, agent_id, device_id)
 
     async def bootstrap_live(
         self,
@@ -320,7 +351,7 @@ class OpenClawPluginAdapter:
                 for f in fragments
             ]
         }
-        await server.realtime_request(agent_id, device_id, session_id, "record_transcript", payload)
+        await server.realtime_request(agent_id, device_id, session_id, "record", payload)
 
     async def release_live(
         self,

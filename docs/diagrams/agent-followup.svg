@@ -28,7 +28,7 @@
 
     <rect x="98" y="172" width="644" height="104" rx="10" fill="white" stroke="#7787ac"/>
     <text x="420" y="197" font-weight="700">2 · Vauxr checks the active route and device connection</text>
-    <text x="420" y="221" font-family="monospace" font-size="15">AgentServer._handle_authenticated_message → Followups.submit</text>
+    <text x="420" y="221" font-family="monospace" font-size="15">AgentServer._handle_authenticated_message → AnnounceHandler.submit</text>
     <text x="420" y="245">Ignore repeats; wait up to 30 seconds if the device is busy.</text>
     <text x="420" y="265" font-family="monospace" font-size="15">idempotencyKey · HOLD_SECONDS · agent.followup.result</text>
 

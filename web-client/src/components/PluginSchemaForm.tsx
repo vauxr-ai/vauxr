@@ -10,6 +10,7 @@ export type SettingField = {
   min?: number | null;
   max?: number | null;
   env_var?: string | null;
+  multiline?: boolean;
 };
 
 export type CredentialStatus = {
@@ -51,6 +52,7 @@ export type PluginSettingsPayload = {
 
 type Props = {
   pluginId: string;
+  excludeAgentId?: string;
   fields: SettingField[];
   values: Record<string, string | number | boolean>;
   secrets: Record<string, boolean>;
@@ -84,6 +86,7 @@ function initialSources(
 
 export default function PluginSchemaForm({
   pluginId,
+  excludeAgentId,
   fields,
   values,
   secrets,
@@ -108,7 +111,9 @@ export default function PluginSchemaForm({
   if (visibleFields.length === 0) return null;
 
   const modelProfiles = options?.model_profiles ?? [];
-  const agentTargets = options?.agent_targets ?? [];
+  const agentTargets = (options?.agent_targets ?? []).filter(
+    (t) => !excludeAgentId || t.id !== excludeAgentId,
+  );
 
   async function handleSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -158,8 +163,18 @@ export default function PluginSchemaForm({
       onSubmit={handleSubmit}
     >
       <fieldset disabled={busy} className="settings-fields">
-        {visibleFields.map((f) => (
-          <div key={f.key}>
+        {visibleFields.map((f) => {
+          const isMultiline =
+            f.type === "string" &&
+            f.choices.length === 0 &&
+            (f.multiline || f.key === "system_prompt");
+          const rawVal = values[f.key];
+          const textareaDefault =
+            isMultiline && typeof f.default === "string" && f.default && rawVal === f.default
+              ? ""
+              : String(rawVal ?? "");
+          return (
+          <div key={f.key} className={isMultiline ? "field-wide" : undefined}>
             {f.type === "boolean" ? (
               <label className="check-field">
                 <input
@@ -333,6 +348,19 @@ export default function PluginSchemaForm({
                       </option>
                     ))}
                   </select>
+                ) : isMultiline ? (
+                  <textarea
+                    name={f.key}
+                    rows={6}
+                    maxLength={4096}
+                    required={f.required}
+                    placeholder={
+                      typeof f.default === "string" && f.default
+                        ? f.default
+                        : undefined
+                    }
+                    defaultValue={textareaDefault}
+                  />
                 ) : (
                   <input
                     name={f.key}
@@ -372,7 +400,8 @@ export default function PluginSchemaForm({
               </>
             )}
           </div>
-        ))}
+          );
+        })}
       </fieldset>
       <div className="plugin-form-actions">
         <button type="submit" disabled={busy}>

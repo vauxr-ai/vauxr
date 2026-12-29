@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import asyncio
 import json
-import secrets
 import time
 from typing import Any
 
@@ -26,6 +25,12 @@ from pipecat.services.openai._constants import OPENAI_SAMPLE_RATE
 from pipecat.services.openai.live import events as live_events
 from pipecat.services.openai.live.llm import ClientDelegation, OpenAILiveLLMService
 
+from vauxr.agents.conversation import (
+    BackendConversation,
+    ConversationBuffer,
+    claim_utterance,
+    release_conversation,
+)
 from vauxr.config import get_config
 from vauxr.devices import registry as device_registry
 from vauxr.plugins.speech.openai.auth import resolve_openai_api_key
@@ -34,7 +39,7 @@ from vauxr.realtime.live import BackendWorker
 from vauxr.realtime.transcript import TranscriptRelay
 
 
-class OpenAILiveService(OpenAILiveLLMService):
+class OpenAILiveService(OpenAILiveLLMService, ConversationBuffer):
     """Keep Pipecat's audio/interruption/delegation behavior; mirror transcript separately.
 
     The transcript callback is a pinned 1.9.0 integration seam. Its timed fragments
@@ -67,9 +72,13 @@ class OpenAILiveService(OpenAILiveLLMService):
             if entry is not None and "realtime.followup" in entry.binding.capabilities:
                 self.device_activity = DeviceActivity(session, browser_socket=entry.ws)
         self.agent_id = agent_id
-        self.session_id = secrets.token_hex(16)
-        self.fragments: list[dict[str, object]] = []
-        self.consultable_user_ids: list[str] = []
+        self.backend = BackendConversation(
+            lambda *args, **kwargs: session._agent_server.realtime_request(*args, **kwargs),
+            agent_id,
+            getattr(session, "device_id", ""),
+        )
+        self.session_id = self.backend.session_id
+        self.init_buffer()
         self.next_user_starts_utterance = True
         self.turn_sequence = 0
         self.transcript_turns: dict[str, str] = {}
@@ -77,7 +86,6 @@ class OpenAILiveService(OpenAILiveLLMService):
         self.user_turn_done = asyncio.Event()
         self.user_turn_done.set()
         self.finishing = False
-        self.flush_lock = asyncio.Lock()
         self.flush_task: asyncio.Task | None = None
         from vauxr.realtime.human_identifier_tap import LiveHumanIdentifierTap
 
@@ -241,14 +249,7 @@ class OpenAILiveService(OpenAILiveLLMService):
         *,
         timeout: float = 30,
     ) -> dict:
-        return await self.session._agent_server.realtime_request(
-            self.agent_id,
-            self.session.device_id,
-            self.session_id,
-            operation,
-            payload,
-            timeout=timeout,
-        )
+        return await self.backend.request(operation, payload, timeout=timeout)
 
     async def _handle_evt_transcript_delta(self, evt: Any) -> None:
         if self.finishing:
@@ -421,13 +422,7 @@ class OpenAILiveService(OpenAILiveLLMService):
                 await self.audio_diagnostics.close()
 
     async def release(self) -> None:
-        """Release the plugin's transient connection scope without touching history."""
-        try:
-            await asyncio.wait_for(self.request("release"), timeout=1.5)
-        except (Exception, asyncio.CancelledError):
-            # The plugin may already be disconnected. Server-side teardown must
-            # still finish; a later bootstrap creates a fresh transient scope.
-            pass
+        await release_conversation(self.request)
 
     async def claim_consultation(self) -> str | None:
         """Hand the latest complete user utterance exclusively to backend dispatch."""
@@ -439,61 +434,7 @@ class OpenAILiveService(OpenAILiveLLMService):
         if turn_id is None or self.finishing:
             return None
         await self.user_turn_done.wait()
-        async with self.flush_lock:
-            while (
-                self.consultable_user_ids
-                and self.consultable_user_ids[-1] == turn_id
-                and self.user_turn_done.is_set()
-                and not self.finishing
-            ):
-                start_id = self.consultable_user_ids[0]
-                index = next(
-                    (i for i, fragment in enumerate(self.fragments) if fragment["id"] == start_id),
-                    None,
-                )
-                if index is None:
-                    return None
-                if index:
-                    # Earlier turns must be in history before dispatching this one.
-                    await self._record_batch(min(index, 64))
-                    continue
-                # Dispatch owns every fragment even if its acknowledgment is lost.
-                count = len(self.consultable_user_ids)
-                claimed = self.fragments[:count]
-                del self.fragments[:count]
-                self.consultable_user_ids.clear()
-                if count == 1:
-                    return str(claimed[0]["text"])
-                return " ".join(str(fragment["text"]).strip() for fragment in claimed)
-        return None
-
-    async def _record_batch(self, limit: int) -> None:
-        batch = self.fragments[:limit]
-        if self.consultable_user_ids and any(
-            fragment["id"] == self.consultable_user_ids[0] for fragment in batch
-        ):
-            # A lost ACK leaves this batch retryable by ID, but not consultable.
-            self.consultable_user_ids.clear()
-        await self.request("record", {"fragments": batch})
-        del self.fragments[: len(batch)]
-
-    async def flush_transcript(self, *, include_consultable: bool = True) -> None:
-        while True:
-            async with self.flush_lock:
-                if not self.fragments:
-                    return
-                limit = 64
-                if not include_consultable and self.consultable_user_ids:
-                    start_id = self.consultable_user_ids[0]
-                    index = next(
-                        (i for i, fragment in enumerate(self.fragments) if fragment["id"] == start_id),
-                        None,
-                    )
-                    if index == 0:
-                        return
-                    if index is not None:
-                        limit = min(index, 64)
-                await self._record_batch(limit)
+        return await claim_utterance(self, turn_id, lambda: self.user_turn_done.is_set() and not self.finishing)
 
 
 LiveService = OpenAILiveService
