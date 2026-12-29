@@ -1,5 +1,5 @@
 import { WakePhrase } from "./EmulatorWake";
-import { loadWakePhrase, saveWakePhrase } from "../hooks/localWakeWord";
+import { loadWakePhrase, saveWakePhrase } from "@vauxr/sdk";
 import { ownerFetch } from "../auth/api";
 import AgentInstanceSettings from "./AgentInstanceSettings";
 import SupportSettings from "./SupportSettings";

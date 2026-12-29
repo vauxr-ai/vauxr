@@ -132,10 +132,6 @@ class _MediaCompletion:
                 await self.session._drain_ends()
 
 
-# Match browser WebSocket SpeechSegmenter: 11,200 quiet samples at 16 kHz.
-_BROWSER_PIPELINE_STOP_SECS = 0.7
-
-
 class RealtimeSession:
     """One device's live WebRTC pipeline + WS control relay."""
 
@@ -343,8 +339,6 @@ class RealtimeSession:
         vad = get_realtime_vad(self.device_id)
         vad_bi = get_realtime_vad_barge_in(self.device_id)
         browser_pipeline = self._browser_wake is not None
-        idle_stop = _BROWSER_PIPELINE_STOP_SECS if browser_pipeline else vad.stop_secs
-        barge_in_stop = _BROWSER_PIPELINE_STOP_SECS if browser_pipeline else vad_bi.stop_secs
         log.info(
             "realtime[%s]: VAD idle confidence=%.2f start_secs=%.2f "
             "stop_secs=%.2f min_volume=%.2f | barge-in enabled=%s confidence=%.2f "
@@ -352,12 +346,12 @@ class RealtimeSession:
             self.device_id,
             vad.confidence,
             vad.start_secs,
-            idle_stop,
+            vad.stop_secs,
             vad.min_volume,
             self._barge_in_enabled(),
             vad_bi.confidence,
             vad_bi.start_secs,
-            barge_in_stop,
+            vad_bi.stop_secs,
             vad_bi.min_volume,
         )
         # Keep handles to both profiles + the analyzer so _apply_vad_profile()
@@ -365,13 +359,13 @@ class RealtimeSession:
         self._vad_normal_params = VADParams(
             confidence=vad.confidence,
             start_secs=vad.start_secs,
-            stop_secs=idle_stop,
+            stop_secs=vad.stop_secs,
             min_volume=vad.min_volume,
         )
         self._vad_barge_in_params = VADParams(
             confidence=vad_bi.confidence,
             start_secs=vad_bi.start_secs,
-            stop_secs=barge_in_stop,
+            stop_secs=vad_bi.stop_secs,
             min_volume=vad_bi.min_volume,
         )
         self._vad_active_params = self._vad_normal_params

@@ -23,7 +23,16 @@ import vauxr.realtime.session as realtime
 async def test_pipeline_emits_stop_only_after_profile_silence(
     monkeypatch: pytest.MonkeyPatch, browser: bool, barge_in: bool,
 ) -> None:
-    session = realtime.RealtimeSession("pipeline-vad-test", agent_server=object())
+    from vauxr.auth.service import get_store as auth_store
+    from vauxr.devices.settings import realtime_policy_extras
+
+    device_id = "pipeline-vad-test"
+    if browser:
+        auth_store().lifecycle.setdefault("bindings", {})[device_id] = {"kind": "browser"}
+    else:
+        auth_store().lifecycle.get("bindings", {}).pop(device_id, None)
+
+    session = realtime.RealtimeSession(device_id, agent_server=object())
     if browser:
         session._browser_wake = (AsyncMock(), 1)
     monkeypatch.setattr(session, "_barge_in_enabled", lambda: True)
@@ -84,6 +93,10 @@ async def test_pipeline_emits_stop_only_after_profile_silence(
             assert analyzer.params.confidence == 0.85
 
         stop_secs = 0.7 if browser else 2.0
+        # hello realtime.vad.stop_secs matches what session.py actually runs.
+        assert realtime_policy_extras(device_id)["vad"]["stop_secs"] == stop_secs
+        assert session._vad_normal_params.stop_secs == stop_secs
+        assert session._vad_barge_in_params.stop_secs == stop_secs
         stop_blocks = round(stop_secs / block_secs)
         await feed(stop_blocks - 1, voice=False)
         assert len(boundaries) == 1

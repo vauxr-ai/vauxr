@@ -1,4 +1,4 @@
-import { defaultWakePhrase, installWakePack, loadWakePhrase, localWakeWord, normalizeWakePhrase, saveWakePhrase, WakePackNeeded } from "./localWakeWord";
+import { defaultWakePhrase, installWakePack, loadWakePhrase, localWakeWord, normalizeWakePhrase, saveWakePhrase, WakePackNeeded } from "@vauxr/sdk";
 
 function setup(availability = "available", brand = "Google Chrome", phrase = defaultWakePhrase) {
   const available = vi.fn(async () => availability);

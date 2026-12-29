@@ -1,4 +1,4 @@
-import type { WakeWordAdapter } from "@vauxr/sdk";
+import type { WakeWordAdapter } from "./adapters.js";
 
 interface LocalRecognizer extends EventTarget {
   lang: string;
@@ -42,13 +42,13 @@ export function loadWakePhrase(agentId = ""): string {
   } catch { return sessionPhrases.get(key) ?? defaultWakePhrase; }
 }
 
-export function saveWakePhrase(phrase: string, agentId = "") {
+export function saveWakePhrase(phrase: string, agentId = ""): void {
   const key = scopedPhraseKey(agentId);
   try { localStorage.setItem(key, phrase); sessionPhrases.delete(key); }
   catch { sessionPhrases.set(key, phrase); }
 }
 
-function tokens(text: string) {
+function tokens(text: string): string[] {
   return text.toLowerCase().replace(/’/g, "'").match(/[\p{L}\p{M}\p{N}]+(?:'[\p{L}\p{M}\p{N}]+)*/gu) ?? [];
 }
 
@@ -71,8 +71,9 @@ function matchesWakePhrase(expected: string[], transcript: string): boolean {
   });
 }
 
-function biasWakePhrase(recognizer: LocalRecognizer, phrase: string) {
-  const Phrase = (window as Window & {
+function biasWakePhrase(recognizer: LocalRecognizer, phrase: string): void {
+  if (typeof globalThis === "undefined") return;
+  const Phrase = (globalThis as typeof globalThis & {
     SpeechRecognitionPhrase?: new (phrase: string, boost: number) => object;
   }).SpeechRecognitionPhrase;
   if (!Phrase || !("phrases" in recognizer)) return;
@@ -80,13 +81,14 @@ function biasWakePhrase(recognizer: LocalRecognizer, phrase: string) {
   catch { /* Recognition still works on builds without contextual biasing. */ }
 }
 
-function speechApi() {
+function speechApi(): LocalSpeechApi | undefined {
+  if (typeof navigator === "undefined" || typeof globalThis === "undefined") return;
   // Chromium derivatives can expose available() without a local recognition backend.
   const brands = (navigator as Navigator & {
     userAgentData?: { brands: { brand: string }[] };
   }).userAgentData?.brands;
   if (!brands?.some(({ brand }) => brand === "Google Chrome")) return;
-  const api = (window as Window & { SpeechRecognition?: LocalSpeechApi }).SpeechRecognition;
+  const api = (globalThis as typeof globalThis & { SpeechRecognition?: LocalSpeechApi }).SpeechRecognition;
   return api?.available ? api : undefined;
 }
 
@@ -100,8 +102,13 @@ export class WakePackNeeded extends Error {
   }
 }
 
+export interface InstallWakePackResult {
+  installed: boolean;
+  outcome: string;
+}
+
 /** Call directly from the install button to preserve Chrome's user activation. */
-export async function installWakePack() {
+export async function installWakePack(): Promise<InstallWakePackResult> {
   const api = speechApi();
   if (!api?.install || !api.available) throw new Error("Installation API unavailable");
   if (await api.install(englishOptions())) return { installed: true, outcome: "install() returned true" };

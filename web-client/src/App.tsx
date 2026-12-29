@@ -1,11 +1,16 @@
 import type { ApiAgent } from "./hooks/useAgents";
-import { VauxrClient, VauxrState } from "@vauxr/sdk";
-import { loadWakePhrase, localWakeWord } from "./hooks/localWakeWord";
+import {
+  ABORT_MESSAGE,
+  SpeechSegmenter,
+  VauxrClient,
+  VauxrState,
+  createFollowUpWindow,
+  loadWakePhrase,
+  localWakeWord,
+} from "@vauxr/sdk";
 import { useBrowserWake } from "./hooks/useBrowserWake";
 import "./hooks/realtimeDiagnostics";
-import { ABORT_MESSAGE } from "./hooks/voiceProtocol";
 import { jsonResponse, ownerFetch } from "./auth/api";
-import { SpeechSegmenter } from "./hooks/speechSegmenter";
 import { useMicHistory } from "./hooks/micHistory";
 import { useMicCalibration } from "./hooks/useMicCalibration";
 import { useRealtime } from "./hooks/useRealtime";
@@ -175,10 +180,10 @@ function OwnerApp() {
   const captureReadyRef = useRef(false);
   const captureGeneration = useRef(0);
   const replyTimer = useRef<ReturnType<typeof setTimeout>>();
-  const followUpTimer = useRef<ReturnType<typeof setTimeout>>();
+  const followUpWindow = useRef(createFollowUpWindow());
   const clearVoiceTimers = () => {
     if (replyTimer.current !== undefined) { clearTimeout(replyTimer.current); replyTimer.current = undefined; }
-    if (followUpTimer.current !== undefined) { clearTimeout(followUpTimer.current); followUpTimer.current = undefined; }
+    followUpWindow.current.cancel();
   };
   const stopCapture = () => {
     captureGeneration.current++;
@@ -470,10 +475,10 @@ function OwnerApp() {
       setFollowUpListening(followUp && socketHandsFree && talkingRef.current);
       if (followUp && socketHandsFree && talkingRef.current) {
         // Follow-up is an opportunity, not permission to retain the mic forever.
-        followUpTimer.current = setTimeout(() => {
+        followUpWindow.current.arm(() => {
           stopCapture();
           if (playbackEnabled.current) audio.cue("goodbye");
-        }, 12000);
+        });
       }
     };
     const queued = audio.playbackRemainingMs?.() ?? 0;

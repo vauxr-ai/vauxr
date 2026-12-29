@@ -1,8 +1,8 @@
 """Per-device feature settings.
 
 These shared runtime defaults are separate from persisted device configuration
-in ``vauxr.devices.config``. Lookup signatures accept ``device_id`` but currently
-ignore it; they do not implement per-device overrides or credential policy.
+in ``vauxr.devices.config``. Lookup signatures resolve device kind (e.g.
+browser vs physical) and any ``config.json`` ``realtime`` overrides.
 """
 
 from __future__ import annotations
@@ -30,6 +30,9 @@ _DEFAULT_VAD_START_SECS = 0.4
 # through thinking pauses; onset (start_secs) is unchanged so barge-in stays
 # responsive once they actually start.
 _DEFAULT_VAD_STOP_SECS = 2.0
+# Browser Pipeline WebRTC matches the browser WebSocket SpeechSegmenter
+# (700 ms = 11,200 quiet samples at 16 kHz) for responsive end-of-speech.
+_DEFAULT_BROWSER_VAD_STOP_SECS = 0.7
 # This device's post-AEC speech arrives quietly (peak ~0.15, room noise ~0.05),
 # so even a 0.2 floor clipped normal-volume utterances. Keep min_volume just
 # above the noise floor and let Silero's neural confidence do the real
@@ -127,11 +130,17 @@ _DEFAULT_REALTIME = RealtimeDeviceSettings(
 )
 
 
-def get_segmentation(device_id: str) -> SegmentationSettings:
-    """Resolve a device's TTS segmentation settings.
+def _is_browser_device(device_id: str) -> bool:
+    if not device_id:
+        return False
+    from vauxr.auth.service import get_store as auth_store
 
-    Every device currently gets the shared defaults; authentication is separate.
-    """
+    binding = auth_store().lifecycle.get("bindings", {}).get(device_id)
+    return isinstance(binding, dict) and binding.get("kind") == "browser"
+
+
+def get_segmentation(device_id: str) -> SegmentationSettings:
+    """Resolve a device's TTS segmentation settings."""
     return get_realtime_settings(device_id).segmentation
 
 
@@ -153,10 +162,47 @@ def get_realtime_vad_barge_in(device_id: str) -> RealtimeVadSettings:
 def get_realtime_settings(device_id: str) -> RealtimeDeviceSettings:
     """Resolve all per-device realtime settings.
 
-    Every device currently gets the same immutable bundle.
+    Applies ``config.json`` ``realtime`` overrides (falling back to module
+    defaults) and device-kind defaults (browser devices use
+    ``browser_stop_secs`` for idle and barge-in stop silence).
     """
-    _ = device_id
-    return _DEFAULT_REALTIME
+    from vauxr.config import get_config
+
+    rt_cfg = get_config().realtime
+    browser = _is_browser_device(device_id)
+
+    taper = TaperSettings(
+        t_idle1_ms=rt_cfg.taper.t_idle1_ms,
+        t_idle2_ms=rt_cfg.taper.t_idle2_ms,
+    )
+    idle_stop = rt_cfg.vad.browser_stop_secs if browser else rt_cfg.vad.stop_secs
+    vad = RealtimeVadSettings(
+        confidence=rt_cfg.vad.confidence,
+        start_secs=rt_cfg.vad.start_secs,
+        stop_secs=idle_stop,
+        min_volume=rt_cfg.vad.min_volume,
+    )
+    barge_in_stop = (
+        rt_cfg.vad.browser_stop_secs
+        if browser and rt_cfg.vad_barge_in.stop_secs is None
+        else (
+            rt_cfg.vad_barge_in.stop_secs
+            if rt_cfg.vad_barge_in.stop_secs is not None
+            else rt_cfg.vad.stop_secs
+        )
+    )
+    vad_barge_in = RealtimeVadSettings(
+        confidence=rt_cfg.vad_barge_in.confidence,
+        start_secs=rt_cfg.vad_barge_in.start_secs,
+        stop_secs=barge_in_stop,
+        min_volume=rt_cfg.vad_barge_in.min_volume,
+    )
+    return RealtimeDeviceSettings(
+        segmentation=_DEFAULT_SEGMENTATION,
+        taper=taper,
+        vad=vad,
+        vad_barge_in=vad_barge_in,
+    )
 
 
 def realtime_policy_extras(device_id: str) -> dict[str, Any]:

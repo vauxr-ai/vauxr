@@ -38,12 +38,13 @@ Both modes report `LISTENING`; read `client.mode` for the selected mode.
 ### In the Voice Assistant
 
 **Pipeline + WebSocket** offers a choice of **Push-to-Talk**
-or **Hands-Free** (the browser detects utterance boundaries). **Pipeline +
-WebRTC** is hands-free: the gateway uses Silero to segment microphone RTP,
+or **Hands-Free** (the browser detects utterance boundaries via `SpeechSegmenter`).
+**Pipeline + WebRTC** is hands-free: the gateway uses Silero to segment microphone RTP,
 sends the result through STT → Agent → TTS, and plays the reply on WebRTC.
-It ends an utterance after about 700 ms of detected silence, including when
-you interrupt a reply (barge-in). This timing does not apply to physical
-speakers or Live mode.
+By default it ends an utterance after 700 ms of detected silence for browser
+devices (configurable via `realtime.vad.browser_stop_secs` in `config.json`),
+including when you interrupt a reply (barge-in). Physical speakers default to
+2.0 s (`realtime.vad.stop_secs`), and this timing does not apply to Live mode.
 
 Use an agent supported by the WebRTC pipeline (OpenClaw integration or
 LangChain), with STT and TTS configured. Pipeline keeps up to 10 seconds of

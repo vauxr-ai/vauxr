@@ -116,6 +116,12 @@ const client = new VauxrClient({
 - `createWebAudioAdapter` — default Web Audio capture and PCM playback (`AudioAdapter`)
 - `createSocket` — low-level device WebSocket client
 - `createRealtime` — WebRTC live/pipeline media helper
+- `SpeechSegmenter` — configurable 16 kHz Int16 PCM utterance endpointing (`silenceMs`, `maxDurationMs`, `rmsThreshold`, defaulting to `700` ms / `30` s)
+- `ABORT_MESSAGE`, `DEFAULT_FOLLOW_UP_WINDOW_MS`, `createFollowUpWindow` — WebSocket voice turn cancellation and 12 s follow-up window helpers
+- `localWakeWord`, `supportsLocalWake`, `installWakePack`, `WakePackNeeded`, `normalizeWakePhrase`, `loadWakePhrase`, `saveWakePhrase` — optional Chrome on-device Web Speech API wake-word adapter and phrase helpers
+- `createIdentifiedHumanTracker`, `parseIdentifiedHumanControl` — non-React speaker-ID event tracker (`human.identified` → `human` + `activeHumans`)
+- `encodeWavBytes`, `encodePcm16ToWavBase64`, `downsampleTo16k`, `bytesToBase64`, `ENROLL_SAMPLE_RATE` — pure TypeScript 16 kHz mono PCM16 WAV encoding helpers
+- `createMicHistory`, `MIC_HISTORY_MS` — bounded rolling microphone telemetry history
 - `observePlayback`, `realtimeDiagnostics` — playback and realtime diagnostics helpers
 
 ## Methods
