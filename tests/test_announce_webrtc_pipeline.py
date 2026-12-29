@@ -286,3 +286,156 @@ async def test_announce_interrupted_after_webrtc_admission_never_replays_over_ws
     finally:
         release.set()
         await case.cleanup()
+
+
+async def test_delivered_announce_records_into_delegator_history_for_next_turn(
+    monkeypatch: pytest.MonkeyPatch, tmp_path,
+) -> None:
+    """Delivered proactive announcements notify the active Agent plugin so follow-up turns see them."""
+    from vauxr.agents import registry as agent_registry
+    from vauxr.config import get_config, reset_config
+    from vauxr.plugins import host as host_mod
+    from vauxr.plugins.agents.delegator.plugin import DelegatorAgent
+    from vauxr.plugins.sdk import PluginInstanceConfig
+
+    monkeypatch.setenv("VAUXR_DATA_DIR", str(tmp_path))
+    reset_config()
+    try:
+        plugin_host = host_mod.PluginHost(data_dir=tmp_path)
+        delegator = DelegatorAgent(
+            PluginInstanceConfig("delegator", None, {}, {}),
+            plugin_host,  # type: ignore[arg-type]
+        )
+        plugin_host._agent["delegator"] = delegator
+        monkeypatch.setattr(host_mod, "get_default_host", lambda: plugin_host)
+        monkeypatch.setattr(
+            agent_registry,
+            "get_for_device",
+            lambda dev: agent_registry.Agent("fast-1", "Fast", "delegator", True, "now")
+            if dev == "pipe-history"
+            else None,
+        )
+
+        case = await _start_pipeline_session(monkeypatch, device_id="pipe-history")
+        try:
+            # 1) Delivered over WebRTC Pipeline -> appended to DelegatorAgent._history.
+            await case.submit("k-hist-webrtc", "The subagent returned 42.")
+            replies = await case.wait_replies(1)
+            assert [r["status"] for r in replies] == ["played"]
+            key = (get_config().data_dir, "fast-1", "pipe-history")
+            assert delegator._history[key] == [
+                {"role": "assistant", "content": "The subagent returned 42."},
+            ]
+
+            # 2) Close WebRTC and deliver via WS push audio -> also appended.
+            await case.manager.stop("pipe-history")
+            await case.submit("k-hist-ws", "Backup finished cleanly.")
+            replies = await case.wait_replies(2)
+            assert [r["status"] for r in replies] == ["played", "played"]
+            assert delegator._history[key] == [
+                {"role": "assistant", "content": "The subagent returned 42."},
+                {"role": "assistant", "content": "Backup finished cleanly."},
+            ]
+
+            # 3) Rejected/cancelled announcements must NOT pollute history.
+            await case.submit("k-hist-reject", "   ")
+            replies = await case.wait_replies(3)
+            assert replies[-1]["status"] == "rejected"
+            assert len(delegator._history[key]) == 2
+        finally:
+            await case.cleanup()
+    finally:
+        reset_config()
+
+
+async def test_cancelled_announce_does_not_record_in_agent_history(
+    monkeypatch: pytest.MonkeyPatch, tmp_path,
+) -> None:
+    """An announcement interrupted after admission must not be recorded in agent history."""
+    from vauxr.agents import registry as agent_registry
+    from vauxr.config import get_config, reset_config
+    from vauxr.plugins import host as host_mod
+    from vauxr.plugins.agents.delegator.plugin import DelegatorAgent
+    from vauxr.plugins.sdk import PluginInstanceConfig
+
+    started = asyncio.Event()
+    release = asyncio.Event()
+
+    async def hold_in_tts(_text: str) -> None:
+        started.set()
+        await release.wait()
+
+    monkeypatch.setenv("VAUXR_DATA_DIR", str(tmp_path))
+    reset_config()
+    try:
+        plugin_host = host_mod.PluginHost(data_dir=tmp_path)
+        delegator = DelegatorAgent(
+            PluginInstanceConfig("delegator", None, {}, {}),
+            plugin_host,  # type: ignore[arg-type]
+        )
+        plugin_host._agent["delegator"] = delegator
+        monkeypatch.setattr(host_mod, "get_default_host", lambda: plugin_host)
+        monkeypatch.setattr(
+            agent_registry,
+            "get_for_device",
+            lambda dev: agent_registry.Agent("fast-1", "Fast", "delegator", True, "now")
+            if dev == "pipe-cancel-hist"
+            else None,
+        )
+
+        case = await _start_pipeline_session(
+            monkeypatch, device_id="pipe-cancel-hist", synth_hook=hold_in_tts,
+        )
+        try:
+            await case.submit("k-cancel-hist", "Interrupted announcement.")
+            async with asyncio.timeout(5):
+                await started.wait()
+            await case.manager.stop("pipe-cancel-hist")
+            release.set()
+
+            replies = await case.wait_replies(1)
+            assert [r["status"] for r in replies] == ["cancelled"]
+            key = (get_config().data_dir, "fast-1", "pipe-cancel-hist")
+            assert key not in delegator._history
+        finally:
+            release.set()
+            await case.cleanup()
+    finally:
+        reset_config()
+
+
+async def test_agent_without_record_announcement_hook_delivers_cleanly(
+    monkeypatch: pytest.MonkeyPatch, tmp_path,
+) -> None:
+    """Agent plugins that do not implement record_announcement() continue to work cleanly."""
+    from vauxr.agents import registry as agent_registry
+    from vauxr.config import reset_config
+    from vauxr.plugins import host as host_mod
+
+    class _MinimalAgent:
+        pass
+
+    monkeypatch.setenv("VAUXR_DATA_DIR", str(tmp_path))
+    reset_config()
+    try:
+        plugin_host = host_mod.PluginHost(data_dir=tmp_path)
+        plugin_host._agent["minimal-agent"] = _MinimalAgent()  # type: ignore[assignment]
+        monkeypatch.setattr(host_mod, "get_default_host", lambda: plugin_host)
+        monkeypatch.setattr(
+            agent_registry,
+            "get_for_device",
+            lambda dev: agent_registry.Agent("min-1", "Minimal", "minimal-agent", True, "now")
+            if dev == "pipe-minimal"
+            else None,
+        )
+
+        case = await _start_pipeline_session(monkeypatch, device_id="pipe-minimal")
+        try:
+            await case.submit("k-min", "Hello from background.")
+            replies = await case.wait_replies(1)
+            assert [r["status"] for r in replies] == ["played"]
+            assert case.webrtc_spoken == ["Hello from background."]
+        finally:
+            await case.cleanup()
+    finally:
+        reset_config()

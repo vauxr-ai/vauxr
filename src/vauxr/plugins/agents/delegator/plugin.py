@@ -363,6 +363,14 @@ class DelegatorAgent:
         while len(self._history) > _MAX_HISTORY_DEVICES:
             self._history.popitem(last=False)
 
+    def record_announcement(self, agent_id: str, device_id: str, text: str) -> None:
+        """Record a delivered proactive announcement in rolling assistant history."""
+        cleaned = text.strip()
+        if not cleaned:
+            return
+        key = (get_config().data_dir, agent_id, device_id)
+        self._append_messages(key, [{"role": "assistant", "content": cleaned}])
+
     # --- Turn execution ---
 
     async def answer(self, turn_ctx: TurnContext) -> AsyncIterator[AgentDelta]:

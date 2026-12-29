@@ -156,8 +156,14 @@ class AnnounceHandler:
                 )
             session = pipeline_session(live)
             if session is not None:
-                return await _play_pipeline(session, text, valid, follow_up=follow_up)
-            return await _play(live, text, valid, follow_up=follow_up)
+                outcome = await _play_pipeline(session, text, valid, follow_up=follow_up)
+            else:
+                outcome = await _play(live, text, valid, follow_up=follow_up)
+            if outcome == "played":
+                from vauxr.plugins.host import get_default_host
+
+                get_default_host().notify_announcement_delivered(device_id, text)
+            return outcome
 
         item = announcements.SpeechItem(
             play=play_item,
