@@ -197,11 +197,6 @@ it("navigates between Plugins, Apps & Integrations, and Access & security via in
     screen.getByRole("button", { name: "Open Access & security" }),
   );
   await screen.findByRole("heading", { name: "Access & security", exact: true });
-
-  await user.click(
-    screen.getByRole("button", { name: "Apps & Integrations", exact: true }),
-  );
-  await screen.findByRole("heading", { name: "Connect an agent", exact: true });
 });
 
 it("focuses the committed Settings screen without stealing the next keyboard action", async () => {

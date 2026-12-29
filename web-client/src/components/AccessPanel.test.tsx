@@ -22,14 +22,14 @@ beforeEach(() => {
     async (path) =>
       new Response(
         JSON.stringify(
-          path.endsWith("agents")
-            ? [{ id: "agent-1", name: "OpenClaw" }]
+          path.endsWith("devices")
+            ? [{ id: "device-1", name: "Kitchen Speaker", state: "online" }]
             : [],
         ),
       ),
   );
 });
-it("retains integration revoke ID before a possibly committed error and retries that same operation", async () => {
+it("retains device revoke ID before a possibly committed error and retries that same operation", async () => {
   const operations: object[] = [];
   let attempts = 0;
   vi.mocked(ownerPost).mockImplementation(async (path, body = {}) => {
@@ -49,7 +49,7 @@ it("retains integration revoke ID before a possibly committed error and retries 
   });
   const user = userEvent.setup();
   render(<AccessPanel />);
-  await user.click(await screen.findByText("revoke integration"));
+  await user.click(await screen.findByText("revoke device"));
   await screen.findByRole("alert");
   expect(screen.getByText(/outcome unknown/)).toBeInTheDocument();
   await user.click(screen.getByText("Retry same operation"));
@@ -59,8 +59,8 @@ it("retains integration revoke ID before a possibly committed error and retries 
   expect(operations).toHaveLength(2);
   expect(operations[0]).toEqual(operations[1]);
   expect(operations[0]).toMatchObject({
-    role: "integration",
-    subject: "agent-1",
+    role: "device",
+    subject: "device-1",
   });
 });
 it("shows expired pairing as terminal and never infers consent from its name", async () => {
@@ -208,7 +208,7 @@ it("keeps the operation identity through partial status replies and never treats
   });
   const user = userEvent.setup();
   render(<AccessPanel />);
-  await user.click(await screen.findByText("rotate integration"));
+  await user.click(await screen.findByText("rotate device"));
   await screen.findByRole("alert");
   await user.click(screen.getByRole("button", { name: "Refresh status", exact: true }));
   await screen.findByText("Delivery attempted; durable save has NOT been acknowledged.");
@@ -216,16 +216,17 @@ it("keeps the operation identity through partial status replies and never treats
   await screen.findByRole("alert");
   expect(writes).toHaveLength(2);
   expect(writes[1]).toEqual(writes[0]);
-  expect(writes[1]).toMatchObject({ role: "integration", subject: "agent-1" });
+  expect(writes[1]).toMatchObject({ role: "device", subject: "device-1" });
 });
 
-it("links directly to Apps & Integrations when onNavigate is provided", async () => {
+it("keeps Access & security focused on device credentials without integration credential controls", async () => {
   vi.mocked(ownerPost).mockResolvedValue({ requests: [] });
-  const onNavigate = vi.fn();
-  const user = userEvent.setup();
-  render(<AccessPanel mode="security" onNavigate={onNavigate} />);
-  await user.click(
-    await screen.findByRole("button", { name: "Apps & Integrations" }),
-  );
-  expect(onNavigate).toHaveBeenCalledWith("apps");
+  render(<AccessPanel mode="security" />);
+  await screen.findByRole("heading", { name: "Device credentials" });
+  expect(
+    screen.queryByRole("heading", { name: "Integration credentials" }),
+  ).not.toBeInTheDocument();
+  expect(screen.queryByLabelText("Identity role")).not.toBeInTheDocument();
+  expect(screen.queryByText("rotate integration")).not.toBeInTheDocument();
+  expect(screen.queryByText("revoke integration")).not.toBeInTheDocument();
 });

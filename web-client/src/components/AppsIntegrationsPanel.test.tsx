@@ -171,3 +171,63 @@ test("guides user from enabling connector through copy, approval, and connected 
   );
   expect(onNavigate).toHaveBeenCalledWith("security");
 });
+
+test("supports rotating and revoking a known offline integration by ID", async () => {
+  const user = userEvent.setup();
+  vi.mocked(ownerFetch).mockImplementation(async (path) => {
+    if (path === "/api/plugins") return jsonResp([enabledConnector]);
+    if (path === "/api/agents") return jsonResp([]);
+    return jsonResp({}, 404);
+  });
+  vi.mocked(ownerPost).mockImplementation(async (path, body = {}) => {
+    if (path === "/api/integrations/v1/list") return { requests: [] };
+    if (path === "/api/lifecycle/v1/rotate") {
+      return { ...body, action: "rotate", state: "queued" };
+    }
+    if (path === "/api/lifecycle/v1/revoke") {
+      return { ...body, action: "revoke", state: "revoked" };
+    }
+    throw new Error(`Unexpected POST ${path}`);
+  });
+
+  render(<AppsIntegrationsPanel />);
+  const step3 = await screen.findByRole("region", {
+    name: "Step 3: Connected integrations",
+  });
+
+  await user.click(within(step3).getByText("Manage offline integration by ID"));
+  const offlineInput = within(step3).getByLabelText("Offline integration ID");
+  const rotateBtn = within(step3).getByRole("button", {
+    name: "Rotate offline integration",
+  });
+  const revokeBtn = within(step3).getByRole("button", {
+    name: "Revoke offline integration",
+  });
+  expect(rotateBtn).toBeDisabled();
+  expect(revokeBtn).toBeDisabled();
+
+  await user.type(offlineInput, "int_offline_42");
+  await user.click(rotateBtn);
+  await waitFor(() =>
+    expect(ownerPost).toHaveBeenCalledWith(
+      "/api/lifecycle/v1/rotate",
+      expect.objectContaining({
+        role: "integration",
+        subject: "int_offline_42",
+      }),
+    ),
+  );
+  await within(step3).findByText(/Last rotate: queued/);
+
+  await user.click(revokeBtn);
+  await waitFor(() =>
+    expect(ownerPost).toHaveBeenCalledWith(
+      "/api/lifecycle/v1/revoke",
+      expect.objectContaining({
+        role: "integration",
+        subject: "int_offline_42",
+      }),
+    ),
+  );
+  await within(step3).findByText(/Last revoke: revoked/);
+});

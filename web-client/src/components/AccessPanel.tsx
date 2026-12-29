@@ -31,17 +31,12 @@ const stateHelp: Record<string, string> = {
 };
 export default function AccessPanel({
   mode = "all",
-  onNavigate,
 }: {
   mode?: "all" | "pairing" | "security";
-  onNavigate?: (screen: string) => void;
 }) {
   const [pairs, setPairs] = useState<Pair[]>([]);
   const [devices, setDevices] = useState<
     { id: string; name: string; state?: string }[]
-  >([]);
-  const [agents, setAgents] = useState<
-    { id: string; name: string; type?: string }[]
   >([]);
   const [operations, setOperations] = useState<Operation[]>(() => {
     try {
@@ -54,7 +49,6 @@ export default function AccessPanel({
   const [busy, setBusy] = useState(false);
   const [loaded, setLoaded] = useState(false);
   const [subject, setSubject] = useState("");
-  const [role, setRole] = useState("device");
   const retain = (rows: Operation[]) => {
     sessionStorage.setItem("vauxr-operations", JSON.stringify(rows));
     setOperations(rows);
@@ -79,7 +73,6 @@ export default function AccessPanel({
     if (mode !== "security") await refreshPairs();
     const d = await jsonResponse(await ownerFetch("/api/devices"));
     setDevices(Array.isArray(d) ? d : d.devices);
-    setAgents(await jsonResponse(await ownerFetch("/api/agents")));
     setLoaded(true);
   }
   useEffect(() => {
@@ -230,72 +223,22 @@ export default function AccessPanel({
               ))}
             </div>
           ))}
-          <h3>Integration credentials</h3>
-          <p>
-            Pair new external runtimes in{" "}
-            {onNavigate ? (
-              <button
-                type="button"
-                className="inline-nav-link"
-                onClick={() => onNavigate("apps")}
-              >
-                Apps &amp; Integrations
-              </button>
-            ) : (
-              "Settings → Apps & Integrations"
-            )}
-            . Rotate or revoke existing integration access below using lifecycle
-            v1; agent tokens are never revealed here.
-          </p>
-          {agents
-            .filter(
-              (agent) =>
-                agent.id !== "openclaw-direct" &&
-                (!agent.type || agent.type === "openclaw"),
-            )
-            .map((c) => (
-              <div key={c.id}>
-                {c.name} — {c.id}
-                {["rotate", "revoke"].map((a) => (
-                  <button
-                    className="m-2"
-                    disabled={busy}
-                    key={a}
-                    onClick={() => run(() => operate(a, "integration", c.id))}
-                  >
-                    {a} integration
-                  </button>
-                ))}
-              </div>
-            ))}
           <details>
             <summary>Known offline identity</summary>
             <p>
-              The device list may omit a never-connected or retired client.
+              The device list may omit a never-connected or retired device.
               Enter its exact retained subject ID; display names are not IDs.
             </p>
-            <select
-              aria-label="Identity role"
-              value={role}
-              onChange={(e) => setRole(e.target.value)}
-            >
-              <option>device</option>
-              <option>integration</option>
-            </select>
             <input
               aria-label="Subject ID"
               value={subject}
               onChange={(e) => setSubject(e.target.value)}
             />
-            {[
-              "rotate",
-              "revoke",
-              ...(role === "device" ? ["recover"] : []),
-            ].map((a) => (
+            {["rotate", "revoke", "recover"].map((a) => (
               <button
                 key={a}
                 disabled={busy || !subject}
-                onClick={() => run(() => operate(a, role, subject))}
+                onClick={() => run(() => operate(a, "device", subject))}
               >
                 {a} known identity
               </button>

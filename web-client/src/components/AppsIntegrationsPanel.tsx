@@ -74,6 +74,7 @@ export default function AppsIntegrationsPanel({
   const [copyError, setCopyError] = useState("");
   const [lifecycleBusyId, setLifecycleBusyId] = useState<string | null>(null);
   const [lifecycleError, setLifecycleError] = useState("");
+  const [offlineSubject, setOfflineSubject] = useState("");
   const [operations, setOperations] = useState<Operation[]>(readOperations);
   const copyTimer = useRef<number | null>(null);
 
@@ -183,22 +184,26 @@ export default function AppsIntegrationsPanel({
     }
   }
 
-  async function operateIntegration(
+  async function operateIntegrationById(
     action: "rotate" | "revoke",
-    agent: ConnectedAgent,
+    subjectId: string,
+    label?: string,
   ) {
+    const trimmed = subjectId.trim();
+    if (!trimmed) return;
+    const target = label ? `${label} (${trimmed})` : trimmed;
     const promptText =
       action === "rotate"
-        ? `Rotate integration credential for ${agent.name} (${agent.id})? Offline rotation remains queued until the client saves and acknowledges.`
-        : `Revoke integration access for ${agent.name} (${agent.id})? This immediately retires access; agent settings are preserved.`;
+        ? `Rotate integration credential for ${target}? Offline rotation remains queued until the client saves and acknowledges.`
+        : `Revoke integration access for ${target}? This immediately retires access; agent settings are preserved.`;
     if (!confirm(promptText)) return;
 
-    setLifecycleBusyId(agent.id);
+    setLifecycleBusyId(trimmed);
     setLifecycleError("");
     const op: Operation = {
       operation_id: randomId(),
       role: "integration",
-      subject: agent.id,
+      subject: trimmed,
       action,
     };
     const nextRows = [...readOperations(), op];
@@ -444,7 +449,9 @@ export default function AppsIntegrationsPanel({
                         type="button"
                         className="neutral-action"
                         disabled={isBusy}
-                        onClick={() => void operateIntegration("rotate", agent)}
+                        onClick={() =>
+                          void operateIntegrationById("rotate", agent.id, agent.name)
+                        }
                       >
                         Rotate key
                       </button>
@@ -452,7 +459,9 @@ export default function AppsIntegrationsPanel({
                         type="button"
                         className="neutral-action"
                         disabled={isBusy}
-                        onClick={() => void operateIntegration("revoke", agent)}
+                        onClick={() =>
+                          void operateIntegrationById("revoke", agent.id, agent.name)
+                        }
                       >
                         Revoke access
                       </button>
@@ -462,8 +471,56 @@ export default function AppsIntegrationsPanel({
               })}
             </ul>
           )}
+          <details className="integration-offline-disclosure">
+            <summary>Manage offline integration by ID</summary>
+            <p>
+              The connected list may omit an offline, never-connected, or
+              retired integration. Enter its exact retained integration ID;
+              display names are not IDs.
+            </p>
+            <div className="integration-offline-controls">
+              <input
+                aria-label="Offline integration ID"
+                placeholder="int_..."
+                value={offlineSubject}
+                onChange={(e) => setOfflineSubject(e.target.value)}
+              />
+              <button
+                type="button"
+                className="neutral-action"
+                disabled={lifecycleBusyId !== null || !offlineSubject.trim()}
+                onClick={() =>
+                  void operateIntegrationById("rotate", offlineSubject)
+                }
+              >
+                Rotate offline integration
+              </button>
+              <button
+                type="button"
+                className="neutral-action"
+                disabled={lifecycleBusyId !== null || !offlineSubject.trim()}
+                onClick={() =>
+                  void operateIntegrationById("revoke", offlineSubject)
+                }
+              >
+                Revoke offline integration
+              </button>
+            </div>
+            {offlineSubject.trim() &&
+              latestOpBySubject.get(offlineSubject.trim()) && (
+                <small role="status">
+                  Last {latestOpBySubject.get(offlineSubject.trim())!.action}:{" "}
+                  {latestOpBySubject.get(offlineSubject.trim())!.state ||
+                    "outcome unknown"}{" "}
+                  —{" "}
+                  {LIFECYCLE_STATE_HELP[
+                    latestOpBySubject.get(offlineSubject.trim())!.state || ""
+                  ] || "Check Access & security to refresh status."}
+                </small>
+              )}
+          </details>
           <p className="integration-footnote">
-            Need offline identity recovery or full lifecycle operation history?{" "}
+            Need full retained lifecycle operation history?{" "}
             {onNavigate ? (
               <button
                 type="button"

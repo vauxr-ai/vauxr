@@ -437,16 +437,16 @@ managing external connector runtimes (such as OpenClaw):
 2. **Install & approve pairing:** Provide one-click copy controls for the client
    install command and server origin beside the owner-approved enrollment code
    flow (`IntegrationEnrollment`).
-3. **Connected integrations:** List paired external agents with status pills and
-   inline **Rotate key** / **Revoke access** lifecycle actions, plus a direct
-   navigation link to **Access & security** for offline identity recovery or full
-   retained operation history.
+3. **Connected integrations:** List paired external agents with status pills,
+   inline **Rotate key** / **Revoke access** lifecycle actions, and an expandable
+   **Manage offline integration by ID** disclosure for offline rotate/revoke, plus
+   a direct navigation link to **Access & security** for full retained operation
+   history.
 
 **Settings → Plugins** stays focused on runtime plugin discovery, enable/disable,
 capabilities, and plugin settings, with a direct **Pair in Apps & Integrations**
 action on connector plugins. **Settings → Access & security** stays focused on
-owner identity lifecycle and revocation, linking directly to **Apps & Integrations**
-for pairing new external runtimes.
+device credentials, owner session, and retained operation audit.
 
 ### Privacy and telemetry
 

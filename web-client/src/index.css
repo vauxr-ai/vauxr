@@ -1982,6 +1982,31 @@ button.icon-close {
   flex-wrap: wrap;
   gap: 8px;
 }
+.integration-offline-disclosure {
+  display: grid;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-control);
+  background: var(--panel-raised);
+}
+.integration-offline-disclosure summary {
+  cursor: pointer;
+  font-weight: 500;
+}
+.integration-offline-disclosure p {
+  margin: 0;
+}
+.integration-offline-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.integration-offline-controls input {
+  flex: 1 1 200px;
+  min-width: 0;
+}
 .integration-footnote {
   margin: 0;
 }

@@ -167,9 +167,7 @@ export default function SettingsPanel(
         {screen === "apps" && (
           <AppsIntegrationsPanel onNavigate={navigateScreen} />
         )}
-        {screen === "security" && (
-          <AccessPanel mode="security" onNavigate={navigateScreen} />
-        )}
+        {screen === "security" && <AccessPanel mode="security" />}
         {screen === "webhooks" && (
           <WebhooksPanel {...webhooksProps} onDirtyChange={setDirty} />
         )}
