@@ -426,14 +426,17 @@ function OwnerApp() {
   };
   wsOpts.onPushAudio = (pcm, rate) => {
     // Push audio is a separate wire frame; it must not open the turn-response gate.
+    // Allow push/announcement audio during passive follow-up when the user is not
+    // actively speaking, cleanly stopping passive capture first.
     if (
       chatOnly ||
-      talkingRef.current ||
+      (talkingRef.current && (pushToTalk || segmenter.current.active)) ||
       responseExpected.current ||
       (realtime.state !== "stopped" && realtime.state !== "standby")
     )
       return;
     clearVoiceTimers();
+    if (talkingRef.current) stopCapture();
     client.disarmWake();
     acceptPush.current = true;
     audio.setPlaybackRate(rate);
