@@ -575,7 +575,12 @@ class RealtimeAdapter(Protocol):
 
 @runtime_checkable
 class Agent(Protocol):
-    """Conversational agent plugin used by Pipeline WS, Pipeline WebRTC, Chat, and Live consult."""
+    """Conversational agent plugin used by Pipeline WS, Pipeline WebRTC, Chat, and Live consult.
+
+    Plugins may also define an optional ``record_announcement(agent_id, device_id, text)``
+    method; core calls it via ``getattr`` after a proactive announcement finishes playing
+    on a device routed to that agent.
+    """
 
     @property
     def capabilities(self) -> AgentCapabilities: ...

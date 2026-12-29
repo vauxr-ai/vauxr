@@ -5,6 +5,7 @@ import asyncio
 import logging
 from collections.abc import Awaitable, Callable
 from contextlib import aclosing
+from typing import TYPE_CHECKING
 
 from vauxr import announcements
 from vauxr.auth.policy import Operation, Role, allowed
@@ -14,6 +15,9 @@ from vauxr.pipeline import strip_follow_up_tag
 from vauxr.speech.store import get_store, resolve
 from vauxr.speech.tts import synthesize
 from vauxr.utils import make_binary_frame
+
+if TYPE_CHECKING:
+    from vauxr.realtime.session import RealtimeSession
 
 log = logging.getLogger(__name__)
 
@@ -109,8 +113,19 @@ class AnnounceHandler:
         deadline = asyncio.get_running_loop().time() + HOLD_SECONDS
         initial = manager.followup_state(entry)
         revision = binding.prompt_revision
-        held = initial != "idle" or not announcements.can_play_immediately(entry)
-        listening = initial == "listening"
+
+        def pipeline_session(live: registry.DeviceEntry) -> RealtimeSession | None:
+            if (live.abort_event is not None or live.id in get_manager().followup_wakes
+                    or get_store().voice_settings(device_id)["mode"] == "live"):
+                return None
+            return get_manager().pipeline_session_ready(device_id)
+
+        def can_play(live: registry.DeviceEntry) -> bool:
+            return announcements._can_announce(live) or pipeline_session(live) is not None
+
+        initial_pipeline = pipeline_session(entry) is not None
+        held = not announcements.can_play_immediately(entry, ready=can_play(entry))
+        listening = initial == "listening" and not initial_pipeline
 
         def check_item(_live: registry.DeviceEntry, now: float) -> tuple[str, str] | None:
             if not valid():
@@ -139,7 +154,16 @@ class AnnounceHandler:
                 return await play(
                     get_manager(), live, text, valid, follow_up=follow_up,
                 )
-            return await _play(live, text, valid, follow_up=follow_up)
+            session = pipeline_session(live)
+            if session is not None:
+                outcome = await _play_pipeline(session, text, valid, follow_up=follow_up)
+            else:
+                outcome = await _play(live, text, valid, follow_up=follow_up)
+            if outcome == "played":
+                from vauxr.plugins.host import get_default_host
+
+                get_default_host().notify_announcement_delivered(device_id, text)
+            return outcome
 
         item = announcements.SpeechItem(
             play=play_item,
@@ -147,6 +171,7 @@ class AnnounceHandler:
             group=self,
             deadline=deadline,
             check=check_item,
+            can_play=can_play,
             on_wait=on_wait,
             on_done=result,
         )
@@ -161,6 +186,26 @@ class AnnounceHandler:
         binding.followup_keys.add(key)
         if held:
             await result("held")
+
+
+async def _play_pipeline(
+    session: RealtimeSession, text: str, valid: Callable[[], bool], *, follow_up: bool = False,
+) -> str:
+    try:
+        async with asyncio.timeout(_MAX_AUDIO_SECONDS + _PLAY_OVERHEAD_SECONDS), session._delegated_gap:
+            if not valid():
+                return "cancelled"
+            if not session._pipeline_gap_ready():
+                return "cancelled"
+            delivery = await session.speak_pipeline_result(text, follow_up, valid)
+    except Exception:  # noqa: BLE001 - provider/transport failures stay inside this playback task.
+        log.warning("Pipeline announcement playback failed")
+        return "rejected" if valid() else "cancelled"
+    if delivery == "output_drained":
+        return "played"
+    if delivery == "not_sent":
+        return "rejected" if valid() else "cancelled"
+    return "cancelled"
 
 
 async def _play(

@@ -49,6 +49,7 @@ class SpeechItem:
     group: object | None = None
     deadline: float | None = None
     check: Callable[[registry.DeviceEntry, float], tuple[str, str] | None] | None = None
+    can_play: Callable[[registry.DeviceEntry], bool] | None = None
     on_wait: Callable[[registry.ConnectionState], Awaitable[None]] | None = None
     on_done: Callable[[str, str], Awaitable[None]] | None = None
 
@@ -82,13 +83,15 @@ def _can_announce(device: registry.DeviceEntry) -> bool:
             and device.id not in manager.followup_wakes and manager.followup_state(device) == "idle")
 
 
-def can_play_immediately(device: registry.DeviceEntry) -> bool:
-    """Return True if device is idle and has no active or queued push audio."""
+def can_play_immediately(
+    device: registry.DeviceEntry, *, ready: bool | None = None,
+) -> bool:
+    """Return True if device is ready and has no active or queued push audio."""
     queue = _announcement_queues.get(device.id)
     if queue is not None and not queue.disconnected and queue.matches(device):
         if queue.active is not None or queue.waiting:
             return False
-    return _can_announce(device)
+    return _can_announce(device) if ready is None else ready
 
 
 def enqueue_speech(
@@ -260,7 +263,9 @@ async def _drain_announcements(queue: _AnnouncementQueue) -> None:
                 if not queue.waiting:
                     return
 
-                if _can_announce(live):
+                head = queue.waiting[0]
+                ready = head.can_play(live) if head.can_play is not None else _can_announce(live)
+                if ready:
                     item = queue.waiting.popleft()
                     queue.active = item
                     play_task = asyncio.create_task(item.play(live))
@@ -289,8 +294,11 @@ async def _drain_announcements(queue: _AnnouncementQueue) -> None:
                 live_after = registry.get(device_id)
                 if queue.disconnected or not queue.matches(live_after):
                     continue
-                if live_after is not None and _can_announce(live_after):
-                    continue
+                if live_after is not None and queue.waiting:
+                    next_head = queue.waiting[0]
+                    if (next_head.can_play(live_after) if next_head.can_play is not None
+                            else _can_announce(live_after)):
+                        continue
                 deadlines = [p.deadline for p in queue.waiting if p.deadline is not None]
                 wait_for = _ANNOUNCEMENT_CHECK
                 if deadlines:

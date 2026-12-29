@@ -1237,6 +1237,27 @@ class PluginHost:
                 return ("connector", plugin_id, adapter)
         return None
 
+    def notify_announcement_delivered(self, device_id: str, text: str) -> None:
+        """Notify the active Agent plugin for device_id that an announcement played."""
+        from vauxr.agents import registry as agent_registry
+
+        active = agent_registry.get_for_device(device_id)
+        if active is None:
+            return
+        resolved = self.resolve_agent_plugin(active.type)
+        if resolved is None:
+            return
+        cap_kind, plugin_id, adapter = resolved
+        if cap_kind != "agent":
+            return
+        hook = getattr(adapter, "record_announcement", None)
+        if not callable(hook):
+            return
+        try:
+            hook(active.id, device_id, text)
+        except Exception:  # noqa: BLE001 - optional plugin hook must not break delivery.
+            log.warning("Agent plugin %s record_announcement failed", plugin_id)
+
     def _bundled_agent_connector_descriptors(self) -> list[PluginDescriptor]:
         descriptors: list[PluginDescriptor] = []
         for ep in iter_bundled_entry_points():
