@@ -31,7 +31,8 @@ function readOperations(): LifecycleOperation[] {
   }
 }
 
-export function useDeviceLifecycle() {
+export function useDeviceLifecycle(options?: { onSettled?: () => void }) {
+  const onSettled = options?.onSettled;
   const [operations, setOperations] = useState<LifecycleOperation[]>(readOperations);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -103,8 +104,9 @@ export function useDeviceLifecycle() {
             row.operation_id === op.operation_id ? { ...row, ...result } : row,
           ),
         );
+        onSettled?.();
       }),
-    [retain, run],
+    [onSettled, retain, run],
   );
 
   const refreshOperationStatus = useCallback(
@@ -119,8 +121,9 @@ export function useDeviceLifecycle() {
             row.operation_id === operationId ? { ...row, ...result } : row,
           ),
         );
+        onSettled?.();
       }),
-    [retain, run],
+    [onSettled, retain, run],
   );
 
   return {
@@ -169,7 +172,7 @@ export function DeviceCredentialControls({
   );
 }
 
-export function DeviceCredentialsFooter({
+export function CredentialUpdatesBox({
   operations,
   busy,
   error,
@@ -187,18 +190,26 @@ export function DeviceCredentialsFooter({
   ) => void;
   onRefreshStatus: (operationId: string) => void;
 }) {
-  const [subject, setSubject] = useState("");
+  if (operations.length === 0 && !busy && !error) {
+    return null;
+  }
 
   return (
     <section
-      className="device-credentials-footer"
-      aria-label="Device credentials & recovery"
+      className="device-credential-infobox"
+      aria-label="Credential updates"
     >
-      {busy && (
-        <p role="status" className="device-muted">
-          Submitting credential request…
-        </p>
-      )}
+      <div className="device-credential-infobox-header">
+        <h3>
+          Credential updates
+          {operations.length > 0 ? ` (${operations.length})` : ""}
+        </h3>
+        {busy && (
+          <span role="status" className="device-muted">
+            Submitting credential request…
+          </span>
+        )}
+      </div>
       {error && (
         <div className="device-lifecycle-error" role="alert">
           <p>{error}</p>
@@ -208,96 +219,56 @@ export function DeviceCredentialsFooter({
           </p>
         </div>
       )}
-
-      <details className="device-offline-disclosure">
-        <summary>Known offline device identity</summary>
-        <div className="device-offline-body">
-          <p className="device-muted">
-            The device list may omit a never-connected or retired device. Enter
-            its exact retained subject ID; display names are not IDs.
-          </p>
-          <div className="device-offline-controls">
-            <input
-              aria-label="Subject ID"
-              value={subject}
-              onChange={(e) => setSubject(e.target.value)}
-            />
-            {(["rotate", "revoke", "recover"] as const).map((action) => (
-              <button
-                key={action}
-                type="button"
-                className="neutral-action"
-                disabled={busy || !subject.trim()}
-                onClick={() => onOperate(action, "device", subject.trim())}
-              >
-                {action} known identity
-              </button>
-            ))}
-          </div>
-        </div>
-      </details>
-
-      <details
-        className="device-operations-disclosure"
-        open={operations.length > 0 || undefined}
-      >
-        <summary>
-          Retained operations in this tab
-          {operations.length > 0 ? ` (${operations.length})` : ""}
-        </summary>
-        <div className="device-operations-body">
+      {operations.length > 0 && (
+        <>
           <p className="device-muted">
             Refresh status after errors or lost replies; retry uses the same
-            operation ID. No automatic retry can claim completion. Recovery
-            grants last five minutes; offline rotations expire after 24 hours,
-            and delivery starts a maximum five-minute save deadline.
+            operation ID. Recovery grants last five minutes; offline rotations
+            expire after 24 hours, and delivery starts a five-minute save
+            deadline.
           </p>
-          {operations.length === 0 ? (
-            <p className="device-muted">No retained operations in this tab.</p>
-          ) : (
-            <ul className="device-operations-list">
-              {operations.map((op) => (
-                <li key={op.operation_id} className="device-operation-row">
-                  <p>
-                    {op.role} <code>{op.subject}</code>: {op.action} —{" "}
-                    {op.state || "outcome unknown"}
-                  </p>
-                  <p className="device-muted">
-                    {LIFECYCLE_STATE_HELP[op.state || ""] ||
-                      "Outcome unknown. Refresh status using this operation ID; no save acknowledgement has been confirmed."}
-                  </p>
-                  <small className="device-muted">
-                    {op.operation_id}
-                    {op.expires_at
-                      ? ` · expires ${new Date(op.expires_at * 1000).toLocaleString()}`
-                      : ""}
-                    {op.overlap_until
-                      ? ` · save deadline ${new Date(op.overlap_until * 1000).toLocaleString()}`
-                      : ""}
-                  </small>
-                  <div className="device-operation-actions">
-                    <RefreshButton
-                      label="Refresh status"
-                      busy={busy}
-                      onClick={() => onRefreshStatus(op.operation_id)}
-                    />
-                    <button
-                      type="button"
-                      className="neutral-action"
-                      disabled={busy}
-                      onClick={() =>
-                        onOperate(op.action, op.role, op.subject, op)
-                      }
-                    >
-                      Retry same operation
-                    </button>
-                  </div>
-                </li>
-              ))}
-            </ul>
-          )}
-        </div>
-      </details>
+          <ul className="device-operations-list">
+            {operations.map((op) => (
+              <li key={op.operation_id} className="device-operation-row">
+                <p>
+                  {op.role} <code>{op.subject}</code>: {op.action} —{" "}
+                  {op.state || "outcome unknown"}
+                </p>
+                <p className="device-muted">
+                  {LIFECYCLE_STATE_HELP[op.state || ""] ||
+                    "Outcome unknown. Refresh status using this operation ID; no save acknowledgement has been confirmed."}
+                </p>
+                <small className="device-muted">
+                  {op.operation_id}
+                  {op.expires_at
+                    ? ` · expires ${new Date(op.expires_at * 1000).toLocaleString()}`
+                    : ""}
+                  {op.overlap_until
+                    ? ` · save deadline ${new Date(op.overlap_until * 1000).toLocaleString()}`
+                    : ""}
+                </small>
+                <div className="device-operation-actions">
+                  <RefreshButton
+                    label="Refresh status"
+                    busy={busy}
+                    onClick={() => onRefreshStatus(op.operation_id)}
+                  />
+                  <button
+                    type="button"
+                    className="neutral-action"
+                    disabled={busy}
+                    onClick={() =>
+                      onOperate(op.action, op.role, op.subject, op)
+                    }
+                  >
+                    Retry same operation
+                  </button>
+                </div>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
     </section>
   );
 }

@@ -300,12 +300,12 @@ test("owner setup, signed pairing, scoped browser lifecycle, tabs, reload and lo
   await expect(page.getByRole("alert").filter({ hasText: /Microphone capture failed/ })).toBeVisible();
   expect(frames.some((f) => JSON.parse(f).type === "voice.start")).toBe(false);
   await page.getByRole("switch", { name: "Power", checked: true }).click();
-  // Offline rotation UI: retain queued state, then connect to deliver/save/ACK.
+  // Offline rotation UI: toggle offline devices inline, queue rotation, then connect to deliver/save/ACK.
   await page.getByRole("button", { name: "Devices", exact: true }).click();
-  await page.getByText("Known offline device identity").click();
-  await page.getByLabel("Subject ID").fill(identity.deviceId);
+  await page.getByRole("switch", { name: "Show offline devices" }).click();
+  await page.getByRole("button", { name: new RegExp(identity.deviceId) }).click();
   page.once("dialog", (dialog) => dialog.accept());
-  await page.getByText("rotate known identity").click();
+  await page.getByRole("button", { name: "rotate device", exact: true }).click();
   await expect(
     page.getByText("Queued; may be offline. No replacement saved."),
   ).toBeVisible();

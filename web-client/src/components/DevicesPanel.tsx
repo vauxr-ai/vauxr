@@ -3,8 +3,8 @@ import type { BrowserVoiceProps } from "./VoiceSample";
 import RefreshButton from "./RefreshButton";
 import AddDeviceModal from "./AddDeviceModal";
 import {
+  CredentialUpdatesBox,
   DeviceCredentialControls,
-  DeviceCredentialsFooter,
   useDeviceLifecycle,
 } from "./DeviceCredentials";
 import EventLog from "./EventLog";
@@ -48,7 +48,9 @@ interface ApiDeviceWithConfig {
   id: string;
   name: string;
   state: string;
-  lastSeen: string;
+  connected?: boolean;
+  credential_state?: "active" | "retired";
+  lastSeen?: string | null;
   config: DeviceConfig;
   platform?: string;
   fw_version?: string;
@@ -125,8 +127,8 @@ export default function DevicesPanel({
   const { listWebhooks } = useWebhooks(baseUrl, token);
 
   const [addingDevice, setAddingDevice] = useState(false);
+  const [showOffline, setShowOffline] = useState(false);
   const addDeviceTrigger = useRef<HTMLButtonElement>(null);
-  const lifecycle = useDeviceLifecycle();
   const [devices, setDevices] = useState<ApiDeviceWithConfig[]>([]);
   const [webhooks, setWebhooks] = useState<ApiWebhook[]>([]);
   const [error, setError] = useState("");
@@ -142,7 +144,9 @@ export default function DevicesPanel({
     if (pendingWrites.current) return;
     const readRevision = revision.current;
     try {
-      const res = await ownerFetch("/api/devices");
+      const res = await ownerFetch(
+        showOffline ? "/api/devices?include_offline=true" : "/api/devices",
+      );
       if (!res.ok) {
         let msg = res.statusText;
         try {
@@ -170,7 +174,13 @@ export default function DevicesPanel({
     } finally {
       setLoading(false);
     }
-  }, [listWebhooks]);
+  }, [listWebhooks, showOffline]);
+
+  const lifecycle = useDeviceLifecycle({
+    onSettled: useCallback(() => {
+      void refresh();
+    }, [refresh]),
+  });
 
   useEffect(() => {
     if (wsState === "disconnected") return;
@@ -258,73 +268,85 @@ export default function DevicesPanel({
   }
 
   return (
-    <div className="card overflow-hidden">
-      <div className="flex items-center justify-end gap-3 border-b border-white/5 px-5 py-3">
-        <button
-          ref={addDeviceTrigger}
-          type="button"
-          className="button-primary"
-          aria-haspopup="dialog"
-          onClick={() => setAddingDevice(true)}
-        >
-          + Add Device
-        </button>
-        <RefreshButton label="Refresh" onClick={refresh} />
-      </div>
-      {addingDevice && (
-        <AddDeviceModal
-          returnFocus={addDeviceTrigger}
-          onClose={() => setAddingDevice(false)}
-          onPaired={() => void refresh()}
-        />
-      )}
-
-      <div className="px-5 py-4">
-        {error && (
-          <p
-            role="alert"
-            className="mb-2 rounded-md border border-red-500/30 bg-red-500/10 px-3 py-2 text-xs text-red-300"
-          >
-            {error}
-          </p>
-        )}
-        {loading ? (
-          <p role="status" className="text-sm text-zinc-400">
-            Loading devices…
-          </p>
-        ) : devices.length === 0 && !error ? (
-          <p className="text-xs text-zinc-500">No devices yet</p>
-        ) : (
-          <ul className="space-y-2">
-            {devices.map((d) => (
-              <DeviceCard
-                key={d.id}
-                {...browserVoice}
-                device={d}
-                expanded={!!expanded[d.id]}
-                onToggle={() => toggleExpanded(d.id)}
-                onPatch={updateDeviceConfig}
-                saveStatus={saveStatus[d.id]}
-                api={api}
-                addLog={addLog}
-                httpBase={baseUrl}
-                logs={logs}
-                webhooks={webhooks}
-                credentialBusy={lifecycle.busy}
-                onOperateCredential={lifecycle.operate}
-              />
-            ))}
-          </ul>
-        )}
-      </div>
-
-      <DeviceCredentialsFooter
+    <div className="devices-panel-stack">
+      <CredentialUpdatesBox
         operations={lifecycle.operations}
         busy={lifecycle.busy}
         error={lifecycle.error}
         onOperate={lifecycle.operate}
         onRefreshStatus={lifecycle.refreshOperationStatus}
       />
+      <div className="card overflow-hidden">
+        <div className="devices-toolbar flex flex-wrap items-center justify-between gap-3 border-b border-white/5 px-5 py-3">
+          <label className="device-switch device-offline-toggle">
+            <input
+              type="checkbox"
+              role="switch"
+              checked={showOffline}
+              onChange={(event) => setShowOffline(event.target.checked)}
+            />
+            Show offline devices
+          </label>
+          <div className="flex items-center gap-3">
+            <button
+              ref={addDeviceTrigger}
+              type="button"
+              className="button-primary"
+              aria-haspopup="dialog"
+              onClick={() => setAddingDevice(true)}
+            >
+              + Add Device
+            </button>
+            <RefreshButton label="Refresh" onClick={refresh} />
+          </div>
+        </div>
+        {addingDevice && (
+          <AddDeviceModal
+            returnFocus={addDeviceTrigger}
+            onClose={() => setAddingDevice(false)}
+            onPaired={() => void refresh()}
+          />
+        )}
+
+        <div className="px-5 py-4">
+          {error && (
+            <p
+              role="alert"
+              className="mb-2 rounded-md border border-red-500/30 bg-red-500/10 px-3 py-2 text-xs text-red-300"
+            >
+              {error}
+            </p>
+          )}
+          {loading ? (
+            <p role="status" className="text-sm text-zinc-400">
+              Loading devices…
+            </p>
+          ) : devices.length === 0 && !error ? (
+            <p className="text-xs text-zinc-500">No devices yet</p>
+          ) : (
+            <ul className="space-y-2">
+              {devices.map((d) => (
+                <DeviceCard
+                  key={d.id}
+                  {...browserVoice}
+                  device={d}
+                  expanded={!!expanded[d.id]}
+                  onToggle={() => toggleExpanded(d.id)}
+                  onPatch={updateDeviceConfig}
+                  saveStatus={saveStatus[d.id]}
+                  api={api}
+                  addLog={addLog}
+                  httpBase={baseUrl}
+                  logs={logs}
+                  webhooks={webhooks}
+                  credentialBusy={lifecycle.busy}
+                  onOperateCredential={lifecycle.operate}
+                />
+              ))}
+            </ul>
+          )}
+        </div>
+      </div>
     </div>
   );
 }
@@ -361,9 +383,20 @@ function DeviceCard({
 }: DeviceCardProps) {
   const [startupChime, setStartupChime] = useState(loadStartupChime);
   const [effectiveMode, setEffectiveMode] = useState<"pipeline" | "live" | null | "unknown">("unknown");
+  const isOfflineOnly = device.connected === false;
+  const isRetired = device.credential_state === "retired" || device.state === "retired";
   const chatOnly = effectiveMode === null || (effectiveMode === "unknown" && device.chat_only === true);
-  const pill = STATE_PILL[device.state] ?? STATE_PILL.offline;
-  const dot = STATE_DOT[device.state] ?? STATE_DOT.offline;
+  const pill = isRetired
+    ? "device-badge-retired"
+    : isOfflineOnly
+      ? "device-badge-offline"
+      : (STATE_PILL[device.state] ?? STATE_PILL.offline);
+  const dot = isRetired
+    ? "device-dot-retired"
+    : isOfflineOnly
+      ? "device-dot-offline"
+      : (STATE_DOT[device.state] ?? STATE_DOT.offline);
+  const badgeLabel = isRetired ? "Retired" : isOfflineOnly ? "Offline" : device.state;
   const mode: FollowUpMode = device.config?.follow_up_mode ?? "auto";
   const voiceMode = device.config?.voice_mode ?? "webrtc";
   const bargeIn = device.config?.barge_in !== false;
@@ -489,14 +522,20 @@ function DeviceCard({
             </span>
             <span className={`pill ${pill}`}>
               <span aria-hidden className={`h-1.5 w-1.5 rounded-full ${dot}`} />
-              {device.state}
+              {badgeLabel}
             </span>
           </div>
           <div className="text-[11px] text-zinc-500">
             {device.id}
             {device.platform ? ` · ${device.platform}` : ""}
             {device.fw_version ? ` · ${device.fw_version}` : ""}
-            {" · "}last seen {formatLastSeen(device.lastSeen)}
+            {device.lastSeen
+              ? ` · last seen ${formatLastSeen(device.lastSeen)}`
+              : isRetired
+                ? " · access revoked"
+                : isOfflineOnly
+                  ? " · not currently connected"
+                  : ""}
           </div>
         </div>
         <SaveBadge status={saveStatus} />
@@ -513,6 +552,21 @@ function DeviceCard({
           id={panelId}
           className="space-y-4 border-t border-white/5 px-3 py-3"
         >
+          {isOfflineOnly ? (
+            <>
+              <p className="device-muted">
+                {isRetired
+                  ? "This device's credentials have been revoked. Re-pair or issue a recovery grant to reconnect; saved settings are preserved."
+                  : "This device is currently offline. Live audio and diagnostic controls are available once it reconnects."}
+              </p>
+              <DeviceCredentialControls
+                deviceId={device.id}
+                busy={credentialBusy}
+                onOperate={onOperateCredential}
+              />
+            </>
+          ) : (
+            <>
           <header className="device-detail-heading">
             {editingName ? <form onSubmit={event => { event.preventDefault(); handleNameBlur(); setEditingName(false); nameButton.current?.focus(); }}>
               <input aria-label="Device name" autoFocus value={nameDraft} onChange={event => setNameDraft(event.target.value)} onBlur={() => { handleNameBlur(); setEditingName(false); }} onKeyDown={event => { if (event.key === "Escape") { event.preventDefault(); cancelName.current = true; setNameDraft(device.config?.name || device.name); setEditingName(false); nameButton.current?.focus(); } }} />
@@ -614,6 +668,8 @@ function DeviceCard({
             {commandStatus && <p role="status">{commandStatus}</p>}
             {ctlError && <p role="alert">{ctlError}</p>}
           </Modal>}
+            </>
+          )}
 
         </div>
       )}

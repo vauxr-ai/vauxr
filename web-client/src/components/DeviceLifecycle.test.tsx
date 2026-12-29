@@ -3,8 +3,8 @@ import userEvent from "@testing-library/user-event";
 import { createRef } from "react";
 import AddDeviceModal from "./AddDeviceModal";
 import {
+  CredentialUpdatesBox,
   DeviceCredentialControls,
-  DeviceCredentialsFooter,
   useDeviceLifecycle,
 } from "./DeviceCredentials";
 import GeneralSettingsPanel from "./GeneralSettingsPanel";
@@ -19,17 +19,17 @@ function LifecycleHarness({ deviceId = "device-1" }: { deviceId?: string }) {
   const lifecycle = useDeviceLifecycle();
   return (
     <div>
-      <DeviceCredentialControls
-        deviceId={deviceId}
-        busy={lifecycle.busy}
-        onOperate={lifecycle.operate}
-      />
-      <DeviceCredentialsFooter
+      <CredentialUpdatesBox
         operations={lifecycle.operations}
         busy={lifecycle.busy}
         error={lifecycle.error}
         onOperate={lifecycle.operate}
         onRefreshStatus={lifecycle.refreshOperationStatus}
+      />
+      <DeviceCredentialControls
+        deviceId={deviceId}
+        busy={lifecycle.busy}
+        onOperate={lifecycle.operate}
       />
     </div>
   );
@@ -128,7 +128,7 @@ it("keeps the operation identity through partial status replies and never treats
   expect(writes[1]).toMatchObject({ role: "device", subject: "device-1" });
 });
 
-it("supports rotating a known offline device identity by exact subject ID", async () => {
+it("hides the Credential updates infobox when empty and shows it with heading once an operation starts", async () => {
   vi.mocked(ownerPost).mockImplementation(async (path, body = {}) => {
     if (path.endsWith("/rotate")) {
       return { ...body, action: "rotate", state: "queued" };
@@ -136,11 +136,21 @@ it("supports rotating a known offline device identity by exact subject ID", asyn
     throw new Error("Unexpected endpoint");
   });
   const user = userEvent.setup();
-  render(<LifecycleHarness />);
-  await user.click(screen.getByText("Known offline device identity"));
-  await user.type(screen.getByLabelText("Subject ID"), "device_offline_99");
-  await user.click(screen.getByRole("button", { name: "rotate known identity" }));
-  await screen.findByText("Queued; may be offline. No replacement saved.");
+  render(<LifecycleHarness deviceId="device_offline_99" />);
+  expect(
+    screen.queryByRole("region", { name: "Credential updates" }),
+  ).not.toBeInTheDocument();
+  expect(
+    screen.queryByText(/Known offline device identity/i),
+  ).not.toBeInTheDocument();
+  expect(
+    screen.queryByText(/Retained operations in this tab/i),
+  ).not.toBeInTheDocument();
+
+  await user.click(screen.getByRole("button", { name: "rotate device" }));
+  const box = await screen.findByRole("region", { name: "Credential updates" });
+  expect(box).toHaveTextContent("Credential updates (1)");
+  expect(box).toHaveTextContent("Queued; may be offline. No replacement saved.");
   expect(ownerPost).toHaveBeenCalledWith(
     "/api/lifecycle/v1/rotate",
     expect.objectContaining({ role: "device", subject: "device_offline_99" }),

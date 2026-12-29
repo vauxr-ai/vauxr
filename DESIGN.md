@@ -467,10 +467,16 @@ messages (`PairingMessages`).
   768px, and 1366px in both themes, reconciles `/api/enrollment/v1/initiate`
   and `/api/enrollment/v1/approve` / `deny`, and returns focus to the trigger
   on close.
+- A compact **Show offline devices** switch (off by default) toggles
+  `GET /api/devices?include_offline=true` and renders paired-offline and retired
+  devices inline in the main devices list with **Offline** and **Retired**
+  status badges.
 - Each expanded device card includes per-device **Device credentials** actions
-  (**rotate**, **revoke**, **recover**), while collapsible **Known offline
-  device identity** and **Retained operations in this tab** disclosures sit at
-  the bottom of the Devices panel.
+  (**rotate**, **revoke**, **recover**); offline and retired device cards omit
+  live-only audio, pipeline, and diagnostic controls.
+- A **Credential updates** infobox renders at the top of the Devices screen
+  when active or recent credential operations exist (with **Refresh status**
+  and **Retry same operation** controls) and stays hidden when empty.
 
 ### Privacy and telemetry
 
