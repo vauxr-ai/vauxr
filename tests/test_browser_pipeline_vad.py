@@ -83,7 +83,7 @@ async def test_pipeline_emits_stop_only_after_profile_silence(
 
         await feed(round(onset[1] / block_secs), voice=True)
         assert len(boundaries) == 1 and isinstance(boundaries[0], VADUserStartedSpeakingFrame)
-        if browser and barge_in:
+        if barge_in:
             # The real interruption/drain callbacks would reset Silero's
             # state via set_params() unless the profile change is deferred.
             monkeypatch.setattr(realtime, "_BOT_IDLE_DEBOUNCE_S", 0)
@@ -92,7 +92,7 @@ async def test_pipeline_emits_stop_only_after_profile_silence(
             await session._drain_timer
             assert analyzer.params.confidence == 0.85
 
-        stop_secs = 0.7 if browser else 2.0
+        stop_secs = 0.7
         # hello realtime.vad.stop_secs matches what session.py actually runs.
         assert realtime_policy_extras(device_id)["vad"]["stop_secs"] == stop_secs
         assert session._vad_normal_params.stop_secs == stop_secs
@@ -106,7 +106,7 @@ async def test_pipeline_emits_stop_only_after_profile_silence(
         await feed(1, voice=False)
         assert len(boundaries) == 2 and isinstance(boundaries[1], VADUserStoppedSpeakingFrame)
         assert boundaries[1].stop_secs == stop_secs
-        if browser and barge_in:
+        if barge_in:
             assert analyzer.params.confidence == 0.6
     finally:
         await session.close()

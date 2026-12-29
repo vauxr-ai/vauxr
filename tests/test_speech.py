@@ -867,7 +867,7 @@ async def test_pipeline_webrtc_audio_gate_precedes_snapshot_interrupt_and_transc
                 await session.start(connection)
         analyzer = session._vad_analyzer
         assert analyzer.params.model_dump() == {
-            "confidence": 0.6, "start_secs": 0.4, "stop_secs": 2.0, "min_volume": 0.1,
+            "confidence": 0.6, "start_secs": 0.4, "stop_secs": 0.7, "min_volume": 0.1,
         }
         # Substitute only acoustic scores. Pipecat still counts actual PCM
         # windows, emits boundaries, buffers audio and dispatches batch STT.
@@ -919,9 +919,9 @@ async def test_pipeline_webrtc_audio_gate_precedes_snapshot_interrupt_and_transc
                 await probe.push_frame(BotStartedSpeakingFrame(), FrameDirection.UPSTREAM)
                 await asyncio.wait_for(playback.wait(), 2)
                 assert analyzer.params.model_dump() == (
-                    {"confidence": 0.85, "start_secs": 0.6, "stop_secs": 2.0, "min_volume": 0.45}
+                    {"confidence": 0.85, "start_secs": 0.6, "stop_secs": 0.7, "min_volume": 0.45}
                     if mode == "playing" else
-                    {"confidence": 0.6, "start_secs": 0.4, "stop_secs": 2.0, "min_volume": 0.1}
+                    {"confidence": 0.6, "start_secs": 0.4, "stop_secs": 0.7, "min_volume": 0.1}
                 )
                 assert events == ["audio.start"]
                 events.clear()

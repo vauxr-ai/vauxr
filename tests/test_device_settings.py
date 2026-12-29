@@ -34,7 +34,7 @@ def test_vad_defaults() -> None:
     vad = get_realtime_vad("dev-A")
     assert 0.0 < vad.confidence <= 1.0
     assert vad.start_secs > 0
-    assert vad.stop_secs == 2.0
+    assert vad.stop_secs == 0.7
     assert vad.min_volume >= 0
 
 
@@ -43,7 +43,7 @@ def test_realtime_settings_bundle_is_consistent() -> None:
     assert rt.segmentation == get_segmentation("dev-A")
     assert rt.taper == get_taper("dev-A")
     assert rt.vad == get_realtime_vad("dev-A")
-    assert rt.vad_barge_in.stop_secs == 2.0
+    assert rt.vad_barge_in.stop_secs == 0.7
 
 
 def test_realtime_policy_extras_shape() -> None:
@@ -54,26 +54,23 @@ def test_realtime_policy_extras_shape() -> None:
     taper = get_taper("dev-A")
     assert extras["taper"]["t_idle1_ms"] == taper.t_idle1_ms
     assert extras["taper"]["t_idle2_ms"] == taper.t_idle2_ms
-    assert extras["vad"]["stop_secs"] == 2.0
+    assert extras["vad"]["stop_secs"] == 0.7
 
 
 def test_settings_keyed_by_device_id() -> None:
-    # Same defaults for non-browser devices, and lookup accepts any key.
+    # Unified defaults across all devices regardless of device ID or kind.
     assert get_realtime_settings("anything") == get_realtime_settings("else")
 
 
-def test_browser_device_uses_browser_stop_secs(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_all_device_kinds_share_unified_vad_default(monkeypatch: pytest.MonkeyPatch) -> None:
     store = auth_store()
     monkeypatch.setitem(store.lifecycle.setdefault("bindings", {}), "browser-1", {"kind": "browser"})
     monkeypatch.setitem(store.lifecycle["bindings"], "physical-1", {"kind": "physical"})
 
-    assert get_realtime_vad("browser-1").stop_secs == 0.7
-    assert get_realtime_vad_barge_in("browser-1").stop_secs == 0.7
-    assert realtime_policy_extras("browser-1")["vad"]["stop_secs"] == 0.7
-
-    assert get_realtime_vad("physical-1").stop_secs == 2.0
-    assert get_realtime_vad_barge_in("physical-1").stop_secs == 2.0
-    assert realtime_policy_extras("physical-1")["vad"]["stop_secs"] == 2.0
+    for device_id in ("browser-1", "physical-1"):
+        assert get_realtime_vad(device_id).stop_secs == 0.7
+        assert get_realtime_vad_barge_in(device_id).stop_secs == 0.7
+        assert realtime_policy_extras(device_id)["vad"]["stop_secs"] == 0.7
 
 
 def test_config_json_realtime_vad_and_taper_overrides(

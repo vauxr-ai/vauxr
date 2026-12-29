@@ -1,8 +1,8 @@
 """Per-device feature settings.
 
 These shared runtime defaults are separate from persisted device configuration
-in ``vauxr.devices.config``. Lookup signatures resolve device kind (e.g.
-browser vs physical) and any ``config.json`` ``realtime`` overrides.
+in ``vauxr.devices.config``. Lookup signatures apply ``config.json``
+``realtime`` overrides and fall back to the module defaults below.
 """
 
 from __future__ import annotations
@@ -24,15 +24,11 @@ _DEFAULT_T_IDLE2_MS = 180_000
 # device via hello so firmware-side tuning stays aligned where applicable.
 _DEFAULT_VAD_CONFIDENCE = 0.6
 _DEFAULT_VAD_START_SECS = 0.4
-# stop_secs is the silence-after-speech that ends a turn. At 0.6–1.0 a normal
-# mid-sentence breath/pause ended the turn early ("Sorry, I only caught 'I'"),
-# so the LLM started processing while the user was still talking. 2.0 holds
-# through thinking pauses; onset (start_secs) is unchanged so barge-in stays
-# responsive once they actually start.
-_DEFAULT_VAD_STOP_SECS = 2.0
-# Browser Pipeline WebRTC matches the browser WebSocket SpeechSegmenter
-# (700 ms = 11,200 quiet samples at 16 kHz) for responsive end-of-speech.
-_DEFAULT_BROWSER_VAD_STOP_SECS = 0.7
+# stop_secs is the silence-after-speech that ends a turn. 0.7 s matches the
+# WebSocket SpeechSegmenter (700 ms = 11,200 quiet samples at 16 kHz) for
+# responsive end-of-speech across all WebRTC Pipeline devices; overridable via
+# config.json ``realtime.vad.stop_secs``.
+_DEFAULT_VAD_STOP_SECS = 0.7
 # This device's post-AEC speech arrives quietly (peak ~0.15, room noise ~0.05),
 # so even a 0.2 floor clipped normal-volume utterances. Keep min_volume just
 # above the noise floor and let Silero's neural confidence do the real
@@ -130,15 +126,6 @@ _DEFAULT_REALTIME = RealtimeDeviceSettings(
 )
 
 
-def _is_browser_device(device_id: str) -> bool:
-    if not device_id:
-        return False
-    from vauxr.auth.service import get_store as auth_store
-
-    binding = auth_store().lifecycle.get("bindings", {}).get(device_id)
-    return isinstance(binding, dict) and binding.get("kind") == "browser"
-
-
 def get_segmentation(device_id: str) -> SegmentationSettings:
     """Resolve a device's TTS segmentation settings."""
     return get_realtime_settings(device_id).segmentation
@@ -163,21 +150,18 @@ def get_realtime_settings(device_id: str) -> RealtimeDeviceSettings:
     """Resolve all per-device realtime settings.
 
     Applies ``config.json`` ``realtime`` overrides (falling back to module
-    defaults) and device-kind defaults (browser devices default to
-    ``_DEFAULT_BROWSER_VAD_STOP_SECS`` when ``realtime.vad.stop_secs`` is not
-    explicitly overridden).
+    defaults).
     """
+    del device_id
     from vauxr.config import get_config
 
     rt_cfg = get_config().realtime
-    browser = _is_browser_device(device_id)
 
     taper = TaperSettings(
         t_idle1_ms=rt_cfg.taper.t_idle1_ms,
         t_idle2_ms=rt_cfg.taper.t_idle2_ms,
     )
-    default_stop = _DEFAULT_BROWSER_VAD_STOP_SECS if browser else _DEFAULT_VAD_STOP_SECS
-    idle_stop = rt_cfg.vad.stop_secs if rt_cfg.vad.stop_secs is not None else default_stop
+    idle_stop = rt_cfg.vad.stop_secs
     vad = RealtimeVadSettings(
         confidence=rt_cfg.vad.confidence,
         start_secs=rt_cfg.vad.start_secs,

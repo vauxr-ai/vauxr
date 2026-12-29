@@ -212,7 +212,7 @@ class RealtimeSession:
         # device's residual echo doesn't self-interrupt the reply. Populated when
         # the pipeline is built; _vad_active_params tracks which is live to avoid
         # redundant set_params() churn across inter-sentence gaps.
-        self._browser_vad_in_speech = False
+        self._vad_in_speech = False
         self._vad_analyzer: Any = None
         self._vad_normal_params: Any = None
         self._vad_barge_in_params: Any = None
@@ -338,7 +338,6 @@ class RealtimeSession:
 
         vad = get_realtime_vad(self.device_id)
         vad_bi = get_realtime_vad_barge_in(self.device_id)
-        browser_pipeline = self._browser_wake is not None
         log.info(
             "realtime[%s]: VAD idle confidence=%.2f start_secs=%.2f "
             "stop_secs=%.2f min_volume=%.2f | barge-in enabled=%s confidence=%.2f "
@@ -388,13 +387,13 @@ class RealtimeSession:
 
         session = self
 
-        class _BrowserVADProcessor(VADProcessor):
+        class _SpeechTrackingVADProcessor(VADProcessor):
             async def broadcast_frame(self, frame_cls: type[Frame], **kwargs: object) -> None:
                 if frame_cls is VADUserStartedSpeakingFrame:
-                    session._browser_vad_in_speech = True
+                    session._vad_in_speech = True
                 await super().broadcast_frame(frame_cls, **kwargs)
                 if frame_cls is VADUserStoppedSpeakingFrame:
-                    session._browser_vad_in_speech = False
+                    session._vad_in_speech = False
                     session._apply_vad_profile()
 
         class _AudioMeter(FrameProcessor):
@@ -555,7 +554,6 @@ class RealtimeSession:
                     session._on_bot_stopped_speaking()
                 await self.push_frame(frame, direction)
 
-        vad_processor = _BrowserVADProcessor if browser_pipeline else VADProcessor
         pipeline = Pipeline(
             [
                 transport.input(),
@@ -563,7 +561,7 @@ class RealtimeSession:
                 _MicGate(),
                 _AudioMeter(),
                 # Keep raw VAD boundaries in the same ordered stream as replayed PCM.
-                vad_processor(vad_analyzer=self._vad_analyzer),
+                _SpeechTrackingVADProcessor(vad_analyzer=self._vad_analyzer),
                 make_pipeline_human_identifier_tap(self.device_id, self._send_control),
                 stt,
                 _ControlTap(),
@@ -1031,9 +1029,9 @@ class RealtimeSession:
         suppress turn starts for the whole reply window instead.
         """
         # Pipecat set_params() resets the analyzer to QUIET. If playback
-        # drains during a browser barge-in, defer the swap until the real
-        # VAD stop so the reset cannot cut the user's utterance short.
-        if self._vad_analyzer is None or self._browser_vad_in_speech:
+        # drains during a barge-in, defer the swap until the real VAD stop so
+        # the reset cannot cut the user's utterance short.
+        if self._vad_analyzer is None or self._vad_in_speech:
             return
         use_barge_in = self._barge_in_enabled() and self._reply_active()
         desired = self._vad_barge_in_params if use_barge_in else self._vad_normal_params
