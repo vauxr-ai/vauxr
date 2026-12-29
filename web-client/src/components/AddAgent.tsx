@@ -10,11 +10,12 @@ type Definition = {
   name: string;
   framework: string;
   supported_modes: string[];
+  has_instance_settings?: boolean;
 };
 export default function AddAgent({
   onCreated,
 }: {
-  onCreated: (agent: { id: string; name: string }) => Promise<void>;
+  onCreated: (agent: { id: string; name: string; type?: string; has_instance_settings?: boolean }) => Promise<void>;
 }) {
   const trigger = useRef<HTMLButtonElement>(null);
   const [definitions, setDefinitions] = useState<Definition[] | null>(null);
@@ -103,7 +104,11 @@ export default function AddAgent({
                       }),
                     }),
                   );
-                  await onCreated(created);
+                  const selectedDef = definitions?.find((d) => d.id === selected);
+                  await onCreated({
+                    ...created,
+                    ...(selectedDef?.has_instance_settings ? { has_instance_settings: true } : {}),
+                  });
                   setName("");
                   setOpen(false);
                 } catch (err) {

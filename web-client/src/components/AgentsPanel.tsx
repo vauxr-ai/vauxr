@@ -1,6 +1,7 @@
 import { WakePhrase } from "./EmulatorWake";
 import { loadWakePhrase, saveWakePhrase } from "../hooks/localWakeWord";
 import { ownerFetch } from "../auth/api";
+import AgentInstanceSettings from "./AgentInstanceSettings";
 import SupportSettings from "./SupportSettings";
 import IntegrationMetadata from "./IntegrationMetadata";
 import { useEffect, useState, useRef, useId } from "react";
@@ -38,9 +39,13 @@ function positionDeleteTooltip(trigger: HTMLElement, pointer?: {x: number; y: nu
 
 export default function AgentsPanel({
   refreshVersion = 0,
+  openSettingsForAgentId,
+  onOpenedSettings,
   browserDeviceId, browserConnected = false, browserCredential, onTalk, talkBusy, onWakePhraseChange,
 }: {
   refreshVersion?: number;
+  openSettingsForAgentId?: string;
+  onOpenedSettings?: () => void;
   onTalk?: (agent: ApiAgent) => void; talkBusy?: boolean; onWakePhraseChange?: (agentId: string) => void;
   browserDeviceId?: string; browserConnected?: boolean; browserCredential?: () => string | null;
 }) {
@@ -103,6 +108,16 @@ export default function AgentsPanel({
       window.removeEventListener("speech-settings-changed", policyUpdate);
     };
   }, [refreshVersion]);
+
+  useEffect(() => {
+    if (!openSettingsForAgentId) return;
+    const match = agents.find((agent) => agent.id === openSettingsForAgentId);
+    if (!match) return;
+    setError("");
+    setRuntimeTab("configuration");
+    setDiagnosticsId(match.id);
+    onOpenedSettings?.();
+  }, [openSettingsForAgentId, agents, onOpenedSettings]);
 
   useEffect(() => {
     const closeMenus = (event: PointerEvent | KeyboardEvent) => {
@@ -264,8 +279,8 @@ export default function AgentsPanel({
                   onClick={event => {(voiceReturnFocus as {current: HTMLElement | null}).current = dismissActionMenu(event.currentTarget); setVoiceId(agent.id);}}><Icon name="voice-pipeline" size={20}/>Voice pipeline</button>
                 <button type="button" className="agent-route-action" aria-label={`Wake word for ${agent.name}`}
                   onClick={event => { wakeReturnFocus.current = dismissActionMenu(event.currentTarget); setWakeId(agent.id); }}><Icon name="mic" size={20}/>Wake word</button>
-                <button className="agent-route-action" aria-label={`Runtime settings for ${agent.name}`} title="Agent runtime settings"
-                  onClick={event => { (diagnosticsReturnFocus as {current: HTMLElement | null}).current = dismissActionMenu(event.currentTarget); setError(""); setDiagnosticsId(agent.id); }}><Icon name="agent-runtime" size={20}/>Runtime settings</button>
+                <button className="agent-route-action" aria-label={`Agent settings for ${agent.name}`} title="Agent settings"
+                  onClick={event => { (diagnosticsReturnFocus as {current: HTMLElement | null}).current = dismissActionMenu(event.currentTarget); setError(""); setRuntimeTab("configuration"); setDiagnosticsId(agent.id); }}><Icon name="agent-runtime" size={20}/>Agent settings</button>
                 <span className="agent-action-tooltip-trigger"
                   tabIndex={deleteBlocked ? 0 : undefined}
                   aria-label={deleteBlocked ? `Delete ${agent.name} unavailable` : undefined}
@@ -325,6 +340,7 @@ export default function AgentsPanel({
         returnFocus={voiceReturnFocus} onClose={() => setVoiceId("")}>
         <h3 title={voiceAgent.name}>{voiceAgent.name}</h3>
         <SpeechSettings onSaved={() => setVoiceId("")} key={`voice-${voiceAgent.id}`} agentId={voiceAgent.id} agentName={voiceAgent.name} agentType={voiceAgent.type}
+          pluginId={voiceAgent.plugin_id} instanceSettingsSchema={voiceAgent.instance_settings_schema}
           browserDeviceId={browserDeviceId} browserConnected={browserConnected} browserCredential={browserCredential} />
       </Modal>}
       {avatarOpen && selected && <Modal title="Edit agent avatar" className="avatar-editor-modal" returnFocus={avatarReturnFocus}
@@ -341,7 +357,7 @@ export default function AgentsPanel({
         {avatarError && <p role="alert">{avatarError}</p>}
         <div className="modal-actions"><button disabled={avatarBusy} onClick={() => setAvatarOpen(false)}>Cancel</button></div>
       </Modal>}
-      {diagnostics && <Modal title="Agent runtime settings" className="agent-detail-modal agent-detail agent-diagnostics-modal"
+      {diagnostics && <Modal title="Agent settings" className="agent-detail-modal agent-detail agent-diagnostics-modal"
         returnFocus={diagnosticsReturnFocus} onClose={() => setDiagnosticsId("")}>
         <div className="agent-runtime-identity">
           <h3>{diagnostics.name}</h3>
@@ -351,7 +367,7 @@ export default function AgentsPanel({
           </button>}
         </div>
         {error && <p role="alert">{error}</p>}
-        <div className="runtime-tabs" role="tablist" aria-label="Agent runtime sections">
+        <div className="runtime-tabs" role="tablist" aria-label="Agent settings sections">
           {["configuration", "diagnostics"].map((tab,index) => <button type="button" role="tab" key={tab}
             id={`${runtimeTabsId}-${tab}`} aria-controls={`${runtimeTabsId}-${tab}-panel`} aria-selected={runtimeTab === tab} tabIndex={runtimeTab === tab ? 0 : -1}
             onClick={() => setRuntimeTab(tab)} onKeyDown={event => {
@@ -361,8 +377,18 @@ export default function AgentsPanel({
             }}>{tab === "configuration" ? "Configuration" : "Diagnostics"}</button>)}
         </div>
         <section className="runtime-panel" role="tabpanel" id={`${runtimeTabsId}-configuration-panel`} aria-labelledby={`${runtimeTabsId}-configuration`} hidden={runtimeTab !== "configuration"}>
-        {!["openclaw", "openclaw-direct"].includes(diagnostics.type) ? <SupportSettings agentId={diagnostics.id} /> : null}
-          {["openclaw", "openclaw-direct"].includes(diagnostics.type) && <p>Runtime configuration is managed by this agent’s integration. See Diagnostics for its configuration source and connection guidance.</p>}
+          {diagnostics.instance_settings_schema?.length ? (
+            <AgentInstanceSettings
+              key={`${diagnostics.plugin_id || diagnostics.type}:${diagnostics.id}`}
+              pluginId={diagnostics.plugin_id || diagnostics.type}
+              agentId={diagnostics.id}
+              fallbackFields={diagnostics.instance_settings_schema}
+            />
+          ) : !["openclaw", "openclaw-direct"].includes(diagnostics.type) ? (
+            <SupportSettings agentId={diagnostics.id} />
+          ) : (
+            <p>Runtime configuration is managed by this agent’s integration. See Diagnostics for its configuration source and connection guidance.</p>
+          )}
         </section>
         <section className="runtime-panel" role="tabpanel" id={`${runtimeTabsId}-diagnostics-panel`} aria-labelledby={`${runtimeTabsId}-diagnostics`} hidden={runtimeTab !== "diagnostics"}>
         <p>Provider changes apply to new turns. Reconnect WebRTC after changing providers. Readiness checks availability, not model inference; unavailable providers do not fall back automatically.</p>

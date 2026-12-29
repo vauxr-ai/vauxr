@@ -396,14 +396,14 @@ Large agent-type choices in Add Agent use the canonical OpenClaw logo and approv
 Vauxr Support artwork, not generic substitute glyphs.
 
 The current default agent shows only its Default pill, not a disabled duplicate
-Default/Set as default action in the list or runtime settings modal. Keep the
+Default/Set as default action in the list or agent settings modal. Keep the
 runtime identity, status pill and optional action in a compact wrapping row so
 the non-default configuration form and its Save action remain within the modal.
 
 Anchor the ⋯ menu below its trigger with a 6px gap; flip upward only when
 the panel would clip the viewport (16px margin).
 
-The ⋯ menu contains icon-led **Voice pipeline**, **Runtime settings**, and
+The ⋯ menu contains icon-led **Voice pipeline**, **Agent settings**, and
 **Delete agent** actions. Use a comfortable raised panel: current width 252px,
 viewport margin 16px, 48px rows, generous 12px icon/label gaps, quiet violet tint,
 thin border, and soft elevation. Do not turn it into a tiny utility dropdown.
@@ -486,7 +486,11 @@ play promise is not evidence that a human heard the audio.
 
 Keep **Save pipeline configuration** at the bottom of the Agents dialog; it saves
 all dialog edits. Runtime connection/configuration/default routing and technical
-provenance belong in the separate **Agent runtime settings** dialog, not this graph.
+provenance belong in the separate **Agent settings** dialog, not this graph.
+When an agent plugin declares one or more `agent_target` fields in its instance
+settings schema, render bidirectional downstream target node(s) to the right of
+the Agent node with an anchored entity popover to select or clear each target
+(excluding self).
 Device overrides remain subordinate to agent assignment; label inherited routing
 **Use default agent (<name>)**. Metrics must show real telemetry and timeframe,
 never invented history or synthetic counters.
@@ -559,7 +563,7 @@ Agents refinements: Add Agent lives inside the page heading, above its original 
 
 Long agent names retain their full stored/accessibility text and hover title; voice-pipeline headings ellipsize to one line and graph endpoint labels clamp to two lines so neither can overlap graph actions or Save.
 
-Agent overflow actions use native currentColor SVGs at the shared 20px size: Voice pipeline is a wide flanged warp pipe; Runtime settings combines two gears with circular loop arrows. Labels, focus behavior and actions remain unchanged in both themes.
+Agent overflow actions use native currentColor SVGs at the shared 20px size: Voice pipeline is a wide flanged warp pipe; Agent settings combines two gears with circular loop arrows. Labels, focus behavior and actions remain unchanged in both themes.
 
 Agents places Add Agent beside the page title in a single centered header row on phone and desktop, above the description and visible divider.
 

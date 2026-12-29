@@ -745,3 +745,121 @@ async def test_plugin_test_connection_and_credential_status(tmp_path, monkeypatc
         assert "env-super-secret-token" not in json.dumps(boom_body)
 
     await host.stop()
+
+
+async def test_instance_settings_excludes_self_and_syncs_model_profile(tmp_path, monkeypatch):
+    monkeypatch.setenv("VAUXR_DATA_DIR", str(tmp_path))
+    reset_config()
+    agent_registry._reset_for_tests()
+    ProviderStore(tmp_path).save(
+        "fast-ollama",
+        {
+            "name": "Fast Ollama",
+            "provider": "ollama",
+            "endpoint": "http://127.0.0.1:11434",
+            "model": "qwen2.5:3b",
+            "auth": "none",
+        },
+    )
+    app = make_http_app()
+    async with TestClient(TestServer(app)) as client:
+        headers = owner_headers(client)
+        # Create two delegator instances through the agents API.
+        defs_res = await client.get("/api/agents/definitions", headers=headers)
+        assert defs_res.status == 200
+        defs = {d["id"]: d for d in (await defs_res.json())["definitions"]}
+        assert defs["delegator"]["has_instance_settings"] is True
+
+        create_a = await client.post(
+            "/api/agents",
+            json={"definition_id": "delegator", "name": "Kitchen Fast"},
+            headers=headers,
+        )
+        assert create_a.status == 201
+        agent_a = await create_a.json()
+
+        create_b = await client.post(
+            "/api/agents",
+            json={"definition_id": "delegator", "name": "Office Fast"},
+            headers=headers,
+        )
+        assert create_b.status == 201
+        agent_b = await create_b.json()
+
+        # /api/agents exposes plugin_id and instance_settings_schema generically.
+        list_res = await client.get("/api/agents", headers=headers)
+        assert list_res.status == 200
+        by_id = {row["id"]: row for row in await list_res.json()}
+        assert by_id[agent_a["id"]]["plugin_id"] == "delegator"
+        assert [f["key"] for f in by_id[agent_a["id"]]["instance_settings_schema"]] == [
+            "model_profile",
+            "target_agent",
+            "system_prompt",
+        ]
+
+        # Instance settings GET returns full metadata and excludes agent_a itself.
+        get_res = await client.get(
+            f"/api/plugins/delegator/instances/{agent_a['id']}/settings",
+            headers=headers,
+        )
+        assert get_res.status == 200
+        body = await get_res.json()
+        assert body["options"]["model_profiles_supported"] is True
+        assert [p["id"] for p in body["options"]["model_profiles"]] == ["fast-ollama"]
+        target_ids = {t["id"] for t in body["options"]["agent_targets"]}
+        assert agent_a["id"] not in target_ids
+        assert agent_b["id"] in target_ids
+
+        # Self-targeting is rejected by server-side validation.
+        self_res = await client.put(
+            f"/api/plugins/delegator/instances/{agent_a['id']}/settings",
+            json={"values": {"target_agent": agent_a["id"]}, "secrets": {}, "clear_secrets": []},
+            headers=headers,
+        )
+        assert self_res.status == 400
+
+        # Saving model_profile via instance settings is read back via /api/agents/{id}/runtime.
+        put_res = await client.put(
+            f"/api/plugins/delegator/instances/{agent_a['id']}/settings",
+            json={
+                "values": {
+                    "model_profile": "fast-ollama",
+                    "target_agent": agent_b["id"],
+                    "system_prompt": "Line 1\nLine 2",
+                },
+                "secrets": {},
+                "clear_secrets": [],
+            },
+            headers=headers,
+        )
+        assert put_res.status == 200
+        rt_get = await client.get(f"/api/agents/{agent_a['id']}/runtime", headers=headers)
+        assert rt_get.status == 200
+        rt_body = await rt_get.json()
+        assert rt_body["profile_id"] == "fast-ollama"
+        assert rt_body["status"] == "configured"
+
+        # Updating model_profile via /api/agents/{id}/runtime writes back to the same instance setting.
+        ProviderStore(tmp_path).save(
+            "second-ollama",
+            {
+                "name": "Second Ollama",
+                "provider": "ollama",
+                "endpoint": "http://127.0.0.1:11434",
+                "model": "llama3.2:3b",
+                "auth": "none",
+            },
+        )
+        rt_post = await client.post(
+            f"/api/agents/{agent_a['id']}/runtime",
+            json={"profile_id": "second-ollama"},
+            headers=headers,
+        )
+        assert rt_post.status == 200
+        get_after = await client.get(
+            f"/api/plugins/delegator/instances/{agent_a['id']}/settings",
+            headers=headers,
+        )
+        assert get_after.status == 200
+        assert (await get_after.json())["values"]["model_profile"] == "second-ollama"
+

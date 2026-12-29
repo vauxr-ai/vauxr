@@ -55,7 +55,7 @@ for (const width of [390, 1366]) test(`saved profile drives registered runtime a
     console.log(`Profile ${width}: created agent`);
     await expect(page.getByRole("heading", {name:"Profile household", level:3, exact:true})).toBeVisible();
     await closeAgentDetail(page);
-    await openAgentAction(page, "Runtime settings for Profile household");
+    await openAgentAction(page, "Agent settings for Profile household");
     const runtime = page.getByRole("region", { name: "Agent model runtime", exact: true });
     await runtime.getByLabel("Model provider", { exact: true }).selectOption("profile");
     await runtime.getByLabel("Model profile", { exact: true }).selectOption("selected-local");
@@ -72,7 +72,7 @@ for (const width of [390, 1366]) test(`saved profile drives registered runtime a
     await runtime.screenshot({ path: `/tmp/vauxr-b2-integrated-runtime-${width}.png` });
     await server.restart();
     await page.reload();
-    await openAgentAction(page, "Runtime settings for Profile household");
+    await openAgentAction(page, "Agent settings for Profile household");
     await expect(runtime.getByLabel("Model profile", { exact: true })).toHaveValue("selected-local");
     await closeAgentDetail(page);
     await page.getByRole("switch", { name: "Power", checked: false }).click();

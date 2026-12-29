@@ -89,3 +89,90 @@ it("renders server-provided type_label and removable flags generically", async (
   expect(deleteButtons[1]).toBeEnabled(); // builtin, removable=true
   expect(deleteButtons[2]).toBeDisabled(); // builtin, removable=false
 });
+
+it("opens Agent settings with PluginSchemaForm for agents declaring instance_settings_schema, excludes self, and renders multiline textarea", async () => {
+  const user = userEvent.setup();
+  const agent = {
+    id: "fast-1",
+    name: "Kitchen Fast",
+    active: false,
+    type: "custom-router",
+    plugin_id: "custom-router",
+    instance_settings_schema: [
+      { key: "model_profile", label: "Model profile", type: "model_profile" as const, required: false, choices: [] },
+      { key: "target_agent", label: "Target agent", type: "agent_target" as const, required: false, choices: [] },
+      { key: "system_prompt", label: "System prompt", type: "string" as const, required: false, choices: [], multiline: true },
+    ],
+  };
+  mocks.listAgents.mockResolvedValue([agent]);
+  const fetcher = vi.fn(async (_path: string, init?: RequestInit) => {
+    if (init?.method === "PUT") {
+      const sent = JSON.parse(String(init.body));
+      return {
+        ok: true,
+        json: async () => ({
+          plugin_id: "custom-router",
+          instance_id: "fast-1",
+          fields: agent.instance_settings_schema,
+          values: sent.values,
+          secrets: {},
+          options: {
+            model_profiles_supported: true,
+            model_profiles: [{ id: "ollama-fast", name: "Fast Local", provider: "ollama", model: "qwen2.5:3b" }],
+            agent_targets: [
+              { id: "fast-1", name: "Kitchen Fast", kind: "agent" },
+              { id: "backend-1", name: "Deep Assistant", kind: "agent" },
+            ],
+          },
+        }),
+      };
+    }
+    return {
+      ok: true,
+      json: async () => ({
+        plugin_id: "custom-router",
+        instance_id: "fast-1",
+        fields: agent.instance_settings_schema,
+        values: { model_profile: "", target_agent: "", system_prompt: "" },
+        secrets: {},
+        options: {
+          model_profiles_supported: true,
+          model_profiles: [{ id: "ollama-fast", name: "Fast Local", provider: "ollama", model: "qwen2.5:3b" }],
+          agent_targets: [
+            { id: "fast-1", name: "Kitchen Fast", kind: "agent" },
+            { id: "backend-1", name: "Deep Assistant", kind: "agent" },
+          ],
+        },
+      }),
+    };
+  });
+  vi.stubGlobal("fetch", fetcher);
+
+  const onOpened = vi.fn();
+  render(<AgentsPanel openSettingsForAgentId="fast-1" onOpenedSettings={onOpened} />);
+  const dialog = await screen.findByRole("dialog", { name: "Agent settings" });
+  expect(dialog).toBeVisible();
+  expect(onOpened).toHaveBeenCalledTimes(1);
+
+  const targetSelect = await screen.findByLabelText("Target agent");
+  expect(screen.queryByRole("option", { name: /Kitchen Fast/ })).toBeNull();
+  expect(screen.getByRole("option", { name: /Deep Assistant/ })).toBeInTheDocument();
+
+  const promptField = screen.getByLabelText("System prompt");
+  expect(promptField.tagName).toBe("TEXTAREA");
+
+  await user.selectOptions(screen.getByLabelText("Model profile"), "ollama-fast");
+  await user.selectOptions(targetSelect, "backend-1");
+  await user.type(promptField, "Be brief.\nDelegate deep work.");
+  await user.click(screen.getByRole("button", { name: "Save settings" }));
+
+  await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("Agent settings saved."));
+  const putCall = fetcher.mock.calls.find(([, init]) => init?.method === "PUT");
+  expect(putCall?.[0]).toBe("/api/plugins/custom-router/instances/fast-1/settings");
+  expect(JSON.parse(String(putCall?.[1]?.body)).values).toEqual({
+    model_profile: "ollama-fast",
+    target_agent: "backend-1",
+    system_prompt: "Be brief.\nDelegate deep work.",
+  });
+  vi.unstubAllGlobals();
+});

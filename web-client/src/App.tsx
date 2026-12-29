@@ -77,6 +77,7 @@ function subscribeMobileWorkspace(notify: () => void) {
 
 function OwnerApp() {
   const [agentsRefreshVersion, setAgentsRefreshVersion] = useState(0);
+  const [pendingAgentSettingsId, setPendingAgentSettingsId] = useState("");
   const [humansRefreshVersion, setHumansRefreshVersion] = useState(0);
   const humanControlRef = useRef<(message: { type: string; human?: unknown }) => boolean>(() => false);
   const [settingsDirty, setSettingsDirty] = useState(false);
@@ -964,7 +965,10 @@ function OwnerApp() {
           <header className="page-heading">
             <div className="page-title-row">
               <h1>{pageTitle}</h1>
-              {activeSection === "agents" && <div className="agents-toolbar"><AddAgent onCreated={async () => { setAgentsRefreshVersion(value => value + 1); }} /></div>}
+              {activeSection === "agents" && <div className="agents-toolbar"><AddAgent onCreated={async (created) => {
+                if (created.has_instance_settings) setPendingAgentSettingsId(created.id);
+                setAgentsRefreshVersion(value => value + 1);
+              }} /></div>}
               {activeSection === "humans" && <div className="agents-toolbar"><AddHuman onCreated={() => { setHumansRefreshVersion(value => value + 1); }} /></div>}
             </div>
             <p>{pageDescription}</p>
@@ -991,7 +995,7 @@ function OwnerApp() {
               />
             </>
           ) : (
-            <AgentsPanel refreshVersion={agentsRefreshVersion} browserDeviceId={deviceId} browserConnected={isConnected} browserCredential={browserCredential}
+            <AgentsPanel refreshVersion={agentsRefreshVersion} openSettingsForAgentId={pendingAgentSettingsId} onOpenedSettings={() => setPendingAgentSettingsId("")} browserDeviceId={deviceId} browserConnected={isConnected} browserCredential={browserCredential}
               talkBusy={talkBusy} onTalk={agent => {
                 setTalkError("");
                 setTalkTarget(agent);

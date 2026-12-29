@@ -1779,6 +1779,26 @@ button.icon-close {
   padding-top: 8px;
   border-top: 1px solid var(--line);
 }
+.plugin-schema-form textarea {
+  width: 100%;
+  min-height: 92px;
+  resize: vertical;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-control);
+  background: var(--panel-raised);
+  color: var(--text);
+  font: inherit;
+  line-height: 1.45;
+}
+.agent-instance-settings .plugin-schema-form {
+  border-top: 0;
+  padding-top: 0;
+  gap: 12px;
+}
+.agent-instance-settings .plugin-schema-form textarea {
+  min-height: 84px;
+}
 .plugin-form-actions {
   display: flex;
   justify-content: flex-start;

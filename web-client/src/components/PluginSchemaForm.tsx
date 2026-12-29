@@ -10,6 +10,7 @@ export type SettingField = {
   min?: number | null;
   max?: number | null;
   env_var?: string | null;
+  multiline?: boolean;
 };
 
 export type CredentialStatus = {
@@ -51,6 +52,7 @@ export type PluginSettingsPayload = {
 
 type Props = {
   pluginId: string;
+  excludeAgentId?: string;
   fields: SettingField[];
   values: Record<string, string | number | boolean>;
   secrets: Record<string, boolean>;
@@ -84,6 +86,7 @@ function initialSources(
 
 export default function PluginSchemaForm({
   pluginId,
+  excludeAgentId,
   fields,
   values,
   secrets,
@@ -108,7 +111,9 @@ export default function PluginSchemaForm({
   if (visibleFields.length === 0) return null;
 
   const modelProfiles = options?.model_profiles ?? [];
-  const agentTargets = options?.agent_targets ?? [];
+  const agentTargets = (options?.agent_targets ?? []).filter(
+    (t) => !excludeAgentId || t.id !== excludeAgentId,
+  );
 
   async function handleSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -333,6 +338,14 @@ export default function PluginSchemaForm({
                       </option>
                     ))}
                   </select>
+                ) : f.type === "string" && (f.multiline || f.key === "system_prompt") ? (
+                  <textarea
+                    name={f.key}
+                    rows={4}
+                    maxLength={4096}
+                    required={f.required}
+                    defaultValue={String(values[f.key] ?? "")}
+                  />
                 ) : (
                   <input
                     name={f.key}

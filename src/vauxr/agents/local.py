@@ -101,12 +101,16 @@ def _agent_definitions() -> list[dict[str, Any]]:
     for plugin_id, adapter in host.agent_registry.items():
         record = host.plugins.get(plugin_id)
         name = record.manifest.name if record is not None and record.manifest is not None else plugin_id
+        has_instance_settings = bool(
+            record is not None and record.manifest is not None and record.manifest.instance_settings_fields
+        )
         rows.append(
             {
                 "id": plugin_id,
                 "name": name,
                 "framework": plugin_id,
                 "supported_modes": list(adapter.capabilities.supported_modes),
+                "has_instance_settings": has_instance_settings,
             }
         )
     return rows
@@ -119,12 +123,30 @@ def _plugin_has_model_profile_setting(host: PluginHost, plugin_id: str) -> bool:
     return any(f.key == "model_profile" and f.type == "model_profile" for f in record.manifest.settings_fields)
 
 
+def _plugin_has_instance_model_profile_setting(host: PluginHost, plugin_id: str) -> bool:
+    record = host.plugins.get(plugin_id)
+    if record is None or record.manifest is None:
+        return False
+    return any(
+        f.key == "model_profile" and f.type == "model_profile"
+        for f in record.manifest.instance_settings_fields
+    )
+
+
 def _read_local_runtime_settings(host: PluginHost, plugin_id: str, agent_id: str) -> dict[str, str]:
     path = Path(get_config().data_dir) / "local-agent-models.json"
     if path.exists():
         raw = read_json(path)
         if isinstance(raw, dict) and agent_id in raw:
             return validate_runtime(raw[agent_id])
+    if _plugin_has_instance_model_profile_setting(host, plugin_id):
+        try:
+            view = host.instance_settings_view(plugin_id, agent_id)
+            profile_id = str(view.get("values", {}).get("model_profile", "")).strip()
+            if profile_id:
+                return {"profile_id": profile_id}
+        except (KeyError, ValueError, OSError):
+            pass
     if agent_id == plugin_id and _plugin_has_model_profile_setting(host, plugin_id):
         try:
             view = host.plugin_settings_view(plugin_id)
@@ -143,6 +165,21 @@ def _save_local_runtime_settings(
     config: dict[str, str],
 ) -> None:
     path = Path(get_config().data_dir) / "local-agent-models.json"
+    if _plugin_has_instance_model_profile_setting(host, plugin_id):
+        if "profile_id" in config:
+            host.save_instance_settings(
+                plugin_id,
+                agent_id,
+                {"values": {"model_profile": config["profile_id"]}},
+            )
+            if path.exists():
+                update_json(path, lambda current: {k: v for k, v in current.items() if k != agent_id})
+            return
+        host.save_instance_settings(plugin_id, agent_id, {"values": {"model_profile": ""}})
+        if config == EMPTY:
+            if path.exists():
+                update_json(path, lambda current: {k: v for k, v in current.items() if k != agent_id})
+            return
     if agent_id == plugin_id and _plugin_has_model_profile_setting(host, plugin_id):
         if "profile_id" in config:
             host.save_plugin_settings(plugin_id, {"values": {"model_profile": config["profile_id"]}})

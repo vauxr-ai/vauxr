@@ -5,7 +5,7 @@ for(const width of [390,1366]) for(const theme of ['light','dark']) test(`Overfl
  await page.getByLabel('Appearance').selectOption(theme);
  const row=page.locator('.agent-list>li').first();
  await row.locator('details.agent-actions summary').click();
- for(const label of [/Voice pipeline for/,/Runtime settings for/]){
+ for(const label of [/Voice pipeline for/,/Agent settings for/]){
   const button=row.getByRole('button',{name:label});await expect(button).toBeVisible();
   const icon=button.locator('svg');await expect(icon).toHaveAttribute('aria-hidden','true');
   const box=(await icon.boundingBox())!;expect(box.width).toBe(20);expect(box.height).toBe(20);
@@ -14,5 +14,5 @@ for(const width of [390,1366]) for(const theme of ['light','dark']) test(`Overfl
  mkdirSync('/tmp/icons-screens',{recursive:true});await page.screenshot({path:`/tmp/icons-screens/menu-${width}-${theme}.png`});
  await row.getByRole('button',{name:/Voice pipeline for/}).click();await expect(page.getByRole('dialog',{name:'Voice pipeline',exact:true})).toBeVisible();
  await page.keyboard.press('Escape');await row.locator('details.agent-actions summary').click();
- await row.getByRole('button',{name:/Runtime settings for/}).click();await expect(page.getByRole('dialog',{name:'Agent runtime settings',exact:true})).toBeVisible();
+ await row.getByRole('button',{name:/Agent settings for/}).click();await expect(page.getByRole('dialog',{name:'Agent settings',exact:true})).toBeVisible();
 });

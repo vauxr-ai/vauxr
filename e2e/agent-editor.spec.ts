@@ -214,8 +214,8 @@ for (const width of [390, 1366]) for (const theme of ['light', 'dark']) {
       await expect(voice).toBeVisible();
       await page.keyboard.press('Escape');
       const diagnosticsTrigger = page.getByLabel(`Actions for ${renamed}`,{exact:true});
-      await openAgentAction(page, `Runtime settings for ${renamed}`);
-      const diagnostics = page.getByRole('dialog',{name:'Agent runtime settings',exact:true});
+      await openAgentAction(page, `Agent settings for ${renamed}`);
+      const diagnostics = page.getByRole('dialog',{name:'Agent settings',exact:true});
       for (let n = 0; n < 6; n++) {
         await page.keyboard.press('Tab');
         expect(await diagnostics.evaluate(el => el.contains(document.activeElement))).toBe(true);

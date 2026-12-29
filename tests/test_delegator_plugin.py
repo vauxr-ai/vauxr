@@ -240,17 +240,18 @@ async def test_delegator_discovery_manifest_and_settings(tmp_path: Path, monkeyp
         assert MANIFEST.id == "delegator"
         assert MANIFEST.multi_instance is True
         assert MANIFEST.capabilities == frozenset({"agent"})
-        assert [f.key for f in MANIFEST.settings_fields] == [
+        assert MANIFEST.settings_fields == ()
+        assert [f.key for f in MANIFEST.instance_settings_fields] == [
             "model_profile",
             "target_agent",
             "system_prompt",
         ]
-        assert [f.type for f in MANIFEST.settings_fields] == [
+        assert [f.type for f in MANIFEST.instance_settings_fields] == [
             "model_profile",
             "agent_target",
             "string",
         ]
-        assert MANIFEST.instance_settings_fields == MANIFEST.settings_fields
+        assert MANIFEST.instance_settings_fields[2].multiline is True
         assert {req.id: req.bundled_default_grant for req in MANIFEST.requested_capabilities} == {
             "webhooks.invoke": (),
             "client.actions": (),
@@ -268,22 +269,26 @@ async def test_delegator_discovery_manifest_and_settings(tmp_path: Path, monkeyp
                 "webhooks.invoke": (),
                 "client.actions": (),
             }
-            # Plugin-level and instance-level settings resolve cleanly.
-            host.save_plugin_settings(
-                "delegator",
-                {"values": {"target_agent": "vauxr-support", "system_prompt": "Default persona."}},
-            )
+            # Instance-level settings resolve cleanly and reject self-targeting.
             host.save_instance_settings(
                 "delegator",
                 "kitchen-fast",
-                {"values": {"system_prompt": "Kitchen persona."}},
+                {
+                    "values": {
+                        "target_agent": "vauxr-support",
+                        "system_prompt": "Kitchen persona.\nKeep it brief.",
+                    }
+                },
             )
-            tier1 = host.get_plugin_config("delegator")
             tier2 = host.get_plugin_config("delegator", instance_id="kitchen-fast")
-            assert tier1.settings["target_agent"] == "vauxr-support"
-            assert tier1.settings["system_prompt"] == "Default persona."
             assert tier2.settings["target_agent"] == "vauxr-support"
-            assert tier2.settings["system_prompt"] == "Kitchen persona."
+            assert tier2.settings["system_prompt"] == "Kitchen persona.\nKeep it brief."
+            with pytest.raises(ValueError, match="target itself"):
+                host.save_instance_settings(
+                    "delegator",
+                    "kitchen-fast",
+                    {"values": {"target_agent": "kitchen-fast"}},
+                )
         finally:
             await host.stop()
     finally:
@@ -1057,12 +1062,10 @@ async def test_delegator_end_to_end_with_real_plugin_host(
         )
         await host.start()
         try:
-            host.save_plugin_settings(
-                "delegator",
-                {"values": {"model_profile": "local-fast", "target_agent": "unavailable-default"}},
-            )
             host.save_instance_settings(
-                "delegator", "fast-instance", {"values": {"target_agent": registered.id}},
+                "delegator",
+                "fast-instance",
+                {"values": {"model_profile": "local-fast", "target_agent": registered.id}},
             )
             adapter = host.agent_registry["delegator"]
             reply = await _collect_answer(
@@ -1212,8 +1215,10 @@ async def test_selected_delegator_consults_enrolled_peer(
             speech = get_speech_store()
             ids = [selected_id] if scenario == "not_allowed" else [selected_id, target_id]
             speech.update({"available_agent_ids": ids, "agent_id": selected_id}, device_id)
-            app[PLUGIN_HOST].save_plugin_settings(
-                "delegator", {"values": {"model_profile": "local-fast", "target_agent": target_id}},
+            app[PLUGIN_HOST].save_instance_settings(
+                "delegator",
+                selected_id,
+                {"values": {"model_profile": "local-fast", "target_agent": target_id}},
             )
             devices.set_state(device_id, "processing")
             voice_abort = device.abort_event = asyncio.Event()

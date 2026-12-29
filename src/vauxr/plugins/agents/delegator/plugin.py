@@ -77,6 +77,7 @@ _SETTINGS_FIELDS: tuple[SettingField, ...] = (
         label="System prompt",
         type="string",
         required=False,
+        multiline=True,
     ),
 )
 
@@ -91,7 +92,7 @@ MANIFEST = PluginManifest(
         "Fast conversational front-end agent that handles quick turns directly "
         "and delegates complex work to a backing agent in the background."
     ),
-    settings_fields=_SETTINGS_FIELDS,
+    settings_fields=(),
     instance_settings_fields=_SETTINGS_FIELDS,
     requested_capabilities=(
         CapabilityRequest(
@@ -261,7 +262,7 @@ class DelegatorAgent:
     # --- Settings & runtime resolution ---
 
     def _effective_settings(self, agent_id: str) -> Mapping[str, object]:
-        instance_id = agent_id if agent_id and agent_id != "delegator" else self._config.instance_id
+        instance_id = agent_id or self._config.instance_id
         if instance_id:
             try:
                 return self._host.get_settings(instance_id=instance_id).settings
