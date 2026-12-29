@@ -87,8 +87,10 @@ function formatConflict(conflict: PluginConflict): string {
 
 export default function PluginsPanel({
   onDirtyChange,
+  onNavigate,
 }: {
   onDirtyChange?: (dirty: boolean) => void;
+  onNavigate?: (screen: string) => void;
 }) {
   const [plugins, setPlugins] = useState<PluginEntry[]>([]);
   const [loaded, setLoaded] = useState(false);
@@ -136,7 +138,6 @@ export default function PluginsPanel({
   }, [load]);
 
   const managedPlugins = plugins.filter((p) => p.managed);
-  const distributionPlugins = plugins.filter((p) => Boolean(p.distribution));
 
   async function togglePlugin(plugin: PluginEntry, nextEnabled: boolean) {
     setBusyId(plugin.id);
@@ -471,6 +472,22 @@ export default function PluginsPanel({
                 </ul>
               )}
 
+              {plugin.capabilities?.includes("connector") && onNavigate && (
+                <div className="plugin-connector-callout">
+                  <p>
+                    Pair and manage external runtimes for this connector in{" "}
+                    <strong>Apps &amp; Integrations</strong>.
+                  </p>
+                  <button
+                    type="button"
+                    className="neutral-action"
+                    onClick={() => onNavigate("apps")}
+                  >
+                    Pair in Apps &amp; Integrations
+                  </button>
+                </div>
+              )}
+
               {plugin.homepage && (
                 <p>
                   <a href={plugin.homepage} target="_blank" rel="noreferrer">
@@ -581,50 +598,6 @@ export default function PluginsPanel({
             </article>
           );
         })}
-      </section>
-
-      <section
-        id="plugins"
-        tabIndex={-1}
-        aria-label="Integration plugins"
-        className="card auth-panel p-5 space-y-3"
-      >
-        <h2>Integration plugins</h2>
-        <p>
-          Install an integration in its own runtime, then enroll its connection
-          in Settings → Apps &amp; Integrations. Installing a package does not
-          connect it or configure a model. Running plugins use the existing
-          trusted integration connection.
-        </p>
-        {error && <p role="alert">{error}</p>}
-        {!loaded && !error && <p role="status">Loading plugins…</p>}
-        {loaded && distributionPlugins.length === 0 && (
-          <p>No integration packages available.</p>
-        )}
-        {distributionPlugins.map((plugin) => (
-          <section
-            key={plugin.id}
-            aria-label={`${plugin.name} plugin`}
-            className="space-y-2"
-          >
-            <h3>{plugin.name}</h3>
-            {plugin.distribution === "builtin" ? (
-              <p>
-                Built in and enabled. Configure its independent runtime in
-                Agents → Vauxr Support.
-              </p>
-            ) : (
-              <p>
-                Included agent implementation. Choose a registered
-                implementation in Agents → + Add Agent and configure its model
-                runtime.
-              </p>
-            )}
-          </section>
-        ))}
-        <p>
-          The Pipecat integration plugin is not available in this catalog yet.
-        </p>
       </section>
     </div>
   );

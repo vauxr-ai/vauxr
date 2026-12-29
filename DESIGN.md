@@ -427,6 +427,27 @@ and taglines wrap without horizontal overflow. Selection must not change the
 height of a navigation item. Settings navigation is owner-driven; the
 Voice Assistant does not change the selected section or highlight controls.
 
+### Apps & Integrations pairing flow
+
+**Settings → Apps & Integrations** is the single guided home for onboarding and
+managing external connector runtimes (such as OpenClaw):
+
+1. **Connector readiness:** Show managed connector plugin status inline and allow
+   enabling a disabled connector directly in place without leaving the page.
+2. **Install & approve pairing:** Provide one-click copy controls for the client
+   install command and server origin beside the owner-approved enrollment code
+   flow (`IntegrationEnrollment`).
+3. **Connected integrations:** List paired external agents with status pills,
+   inline **Rotate key** / **Revoke access** lifecycle actions, and an expandable
+   **Manage offline integration by ID** disclosure for offline rotate/revoke, plus
+   a direct navigation link to **Access & security** for full retained operation
+   history.
+
+**Settings → Plugins** stays focused on runtime plugin discovery, enable/disable,
+capabilities, and plugin settings, with a direct **Pair in Apps & Integrations**
+action on connector plugins. **Settings → Access & security** stays focused on
+device credentials, owner session, and retained operation audit.
+
 ### Privacy and telemetry
 
 Privacy & telemetry is the last section in Settings. Keep the summary “Help improve Vauxr with anonymous usage statistics” and its

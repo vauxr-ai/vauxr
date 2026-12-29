@@ -13,7 +13,13 @@ interface Request {
   expires_at: number;
 }
 
-export default function IntegrationEnrollment({compact = false}: {compact?: boolean}) {
+export default function IntegrationEnrollment({
+  compact = false,
+  onStatusChange,
+}: {
+  compact?: boolean;
+  onStatusChange?: () => void;
+}) {
   const denyReturnFocus = useRef<HTMLElement | null>(null);
   const [denyingRequest, setDenyingRequest] = useState<Request | null>(null);
   const [page, setPage] = useState(0);
@@ -63,6 +69,7 @@ export default function IntegrationEnrollment({compact = false}: {compact?: bool
               ...(action === "approve" ? { user_code: code } : {}),
             });
             await refresh();
+            onStatusChange?.();
           })} />
       ))}
       {(!compact || !requests.length) && <EnrollmentOutcome/>}
@@ -75,6 +82,7 @@ export default function IntegrationEnrollment({compact = false}: {compact?: bool
           <button type="button" className="button-primary" disabled={busy} onClick={() => void run(async () => {
             await ownerPost("/api/integrations/v1/deny", {request_id: denyingRequest.request_id});
             await refresh();
+            onStatusChange?.();
             setDenyingRequest(null);
           })}>{busy ? "Denying request…" : "Deny request"}</button>
         </div>
@@ -91,7 +99,7 @@ function EnrollmentIntroduction() { return <p>
 
 function EnrollmentOutcome() { return <p>Approval lets the client receive its own credential once. Access starts only after
         its save acknowledgement. Then refresh routing agents and explicitly set it as default.
-        Rotate or revoke existing access in Pairing and access.</p>; }
+        Rotate or revoke existing access in Connected integrations below or in Access &amp; security.</p>; }
 
 function RequestRow({ request, busy, act, compact, onDeny }: {
   onDeny: (trigger: HTMLButtonElement) => void;
