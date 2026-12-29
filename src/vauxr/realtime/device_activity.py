@@ -254,7 +254,7 @@ class DeviceActivity:
                 if self.last_sent != float('-inf'):
                     # Default silence expiry retains the peer for a warm wake.
                     # Explicit tool requests keep their existing stop semantics.
-                    idle = get_taper(self.session.device_id).t_idle1_ms / 1000
+                    idle = get_taper(self.session.device_id).standby_timeout_ms / 1000
                     if (self.requested_follow_up is not None or self.pending_writes
                             or self.delegations or self.processing or now - self.last_sent < idle):
                         return
@@ -304,7 +304,7 @@ class DeviceActivity:
             if self.state == 'listening' and not self.pending_writes and not self.delegations:
                 entry = registry.get(self.session.device_id)
                 if entry is not None and entry.state == 'listening':
-                    idle = get_taper(self.session.device_id).t_idle1_ms / 1000
+                    idle = get_taper(self.session.device_id).standby_timeout_ms / 1000
                     # Preserve the warm peer without a firmware mic control.
                     if now - self.changed >= idle:
                         registry.set_state(self.session.device_id, 'idle')

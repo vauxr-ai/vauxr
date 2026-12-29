@@ -277,7 +277,7 @@ def _browser_abort_message() -> dict[str, str]:
     from pathlib import Path
     from vauxr.auth.policy import WS_OPERATIONS
 
-    source = (Path(__file__).parents[1] / "web-client/src/hooks/voiceProtocol.ts").read_text()
+    source = (Path(__file__).parents[1] / "packages/sdk/src/voiceProtocol.ts").read_text()
     match = re.search(r'export const ABORT_MESSAGE = \{ type: "([^"]+)" \}', source)
     assert match is not None
     message = {"type": match.group(1)}

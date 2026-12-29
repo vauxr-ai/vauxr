@@ -175,8 +175,8 @@ Disabled hello realtime policy is `{"enabled":false,"transport":"ws"}`.
 Enabled policy has `enabled:true`, `transport:"webrtc"`, absolute same-origin
 `offer_url`, `stun` URL, `startup:"ws_pcm_v1"`, and
 `voice_source` (`live_voice_settings` or `speech_settings`), plus device policy
-extras from `devices/settings.py`: `taper.t_idle1_ms: integer` (8000),
-`taper.t_idle2_ms: integer` (180000), `vad.confidence: number` (0.6),
+extras from `devices/settings.py`: `taper.standby_timeout_ms: integer` (8000),
+`taper.disconnect_timeout_ms: integer` (180000), `vad.confidence: number` (0.6),
 `vad.start_secs: number` (0.4), `vad.stop_secs: number` (2.0), and
 `vad.min_volume: number` (0.1). Follow this policy rather than constructing
 an offer URL from the ICE host. `VOICE_CONFLICT` can follow hello.

@@ -1,10 +1,12 @@
 # Build a browser voice client
 
 Use `@vauxr/sdk`, the Vauxr platform SDK for JavaScript and TypeScript, to add
-Vauxr device voice to a browser app. The current SDK ships the browser voice API,
-the counterpart to the `vauxr_client` ESP-IDF component. Dedicated HTTP and agent
-subpaths are not included. The SDK does not enroll devices or replace the owner
-console. If you only want to try voice, use the Voice Assistant in the Vauxr
+Vauxr device voice to a browser app. For the complete list of exported classes,
+factories, options, and helpers, see the
+[`@vauxr/sdk` API Reference](https://github.com/vauxr-ai/vauxr/blob/develop/packages/sdk/README.md#api-reference).
+The current SDK ships the browser voice API, the counterpart to the
+`vauxr_client` ESP-IDF component. Dedicated HTTP and agent subpaths are not
+included. If you only want to try voice, use the Voice Assistant in the Vauxr
 console instead.
 
 ## Start with Pipeline voice
@@ -38,9 +40,15 @@ Both modes report `LISTENING`; read `client.mode` for the selected mode.
 ### In the Voice Assistant
 
 **Pipeline + WebSocket** offers a choice of **Push-to-Talk**
-or **Hands-Free** (the browser detects utterance boundaries). **Pipeline +
-WebRTC** is hands-free: the gateway uses Silero to segment microphone RTP,
+or **Hands-Free** (the browser detects utterance boundaries via `SpeechSegmenter`).
+**Pipeline + WebRTC** is hands-free: the gateway uses Silero to segment microphone RTP,
 sends the result through STT → Agent → TTS, and plays the reply on WebRTC.
+By default it ends an utterance after 700 ms of detected silence across all
+WebRTC Pipeline devices, including when you interrupt a reply (barge-in),
+unless overridden via `realtime.vad.stop_secs` (or
+`realtime.vad_barge_in.stop_secs`) in `config.json`. This timing does not apply
+to Live mode.
+
 Use an agent supported by the WebRTC pipeline (OpenClaw integration or
 LangChain), with STT and TTS configured. Pipeline keeps up to 10 seconds of
 startup microphone input and sends it in order over RTP once the gateway's
@@ -87,7 +95,7 @@ you get by importing the package alone.
   `PROCESSING`, `SPEAKING`, then back to `IDLE` in the standalone SDK.
   `IDLE` has no retained peer. `FOLLOW_UP` keeps the conversation microphone
   open for the next utterance; `STANDBY` pauses the microphone and retains the
-  Live peer for up to `taper.t_idle2_ms` (180,000 ms by default).
+  Live peer for up to `taper.disconnect_timeout_ms` (180,000 ms by default).
 - **Action:** call `action()` to start, resume or interrupt. Use
   `button("double_press")`, `button("triple_press")` or `button("long_press")`
   to send a `device.button` event. The host measures the press timing;

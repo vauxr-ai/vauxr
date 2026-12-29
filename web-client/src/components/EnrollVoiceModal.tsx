@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type RefObject } from "react";
 import Modal from "./Modal";
 import Icon from "./Icon";
-import { encodePcm16ToWavBase64 } from "../hooks/wavEncoder";
+import { encodePcm16ToWavBase64 } from "@vauxr/sdk";
 import type { ApiHuman } from "../hooks/useHumans";
 
 export const ENROLL_PHRASES = [

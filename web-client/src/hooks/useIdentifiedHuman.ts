@@ -1,24 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { IdentifiedHuman } from "./useHumans";
+import {
+  createIdentifiedHumanTracker,
+  parseIdentifiedHumanControl,
+  type IdentifiedHuman,
+  type IdentifiedHumanControlMessage,
+} from "@vauxr/sdk";
 
-export function parseIdentifiedHumanControl(message: {
-  type: string;
-  human?: unknown;
-}): { matched: boolean; human: IdentifiedHuman | null } {
-  if (message.type !== "human.identified") {
-    return { matched: false, human: null };
-  }
-  const hum = message.human;
-  if (
-    hum &&
-    typeof hum === "object" &&
-    typeof (hum as { id?: unknown }).id === "string" &&
-    typeof (hum as { name?: unknown }).name === "string"
-  ) {
-    return { matched: true, human: hum as IdentifiedHuman };
-  }
-  return { matched: true, human: null };
-}
+export { parseIdentifiedHumanControl };
 
 export function useIdentifiedHuman({
   isConnected,
@@ -29,21 +17,19 @@ export function useIdentifiedHuman({
   realtimeState: string;
   deviceId: string;
 }) {
-  const [human, setHuman] = useState<IdentifiedHuman | null>(null);
+  const [tracker] = useState(createIdentifiedHumanTracker);
+  const [state, setState] = useState(() => tracker.snapshot());
   const prevRealtimeStateRef = useRef(realtimeState);
 
+  useEffect(() => tracker.subscribe(setState), [tracker]);
+
   const clear = useCallback(() => {
-    setHuman(null);
-  }, []);
+    tracker.clear();
+  }, [tracker]);
 
   const handleControl = useCallback(
-    (message: { type: string; human?: unknown }): boolean => {
-      const parsed = parseIdentifiedHumanControl(message);
-      if (!parsed.matched) return false;
-      setHuman(parsed.human);
-      return true;
-    },
-    [],
+    (message: IdentifiedHumanControlMessage): boolean => tracker.handleControl(message),
+    [tracker],
   );
 
   // Clear when device changes
@@ -62,8 +48,9 @@ export function useIdentifiedHuman({
     }
   }, [isConnected, realtimeState, clear]);
 
-  const visibleHuman =
-    isConnected && realtimeState !== "standby" ? human : null;
+  const visible = isConnected && realtimeState !== "standby";
+  const visibleHuman: IdentifiedHuman | null = visible ? state.human : null;
+  const visibleActiveHumans: IdentifiedHuman[] = visible ? state.activeHumans : [];
 
-  return { human: visibleHuman, handleControl, clear };
+  return { human: visibleHuman, activeHumans: visibleActiveHumans, handleControl, clear };
 }

@@ -60,8 +60,8 @@ _BOT_IDLE_DEBOUNCE_S = 1.0
 # (turn, user speech, or seed) — NOT a fixed wall clock from session start —
 # so an actively-used warm session (device re-waking within its taper window) is
 # never reaped mid-conversation. Must exceed the device's taper drop timer
-# (T_idle1 + T_idle2): a healthy idle device drops its peer (closing the session
-# via on_client_disconnected) long before this fires.
+# (standby_timeout_ms + disconnect_timeout_ms): a healthy idle device drops its
+# peer (closing the session via on_client_disconnected) long before this fires.
 _SAFETY_BACKSTOP_S = 600.0
 # How often the backstop wakes to check the inactivity deadline.
 _SAFETY_BACKSTOP_POLL_S = 30.0
@@ -212,6 +212,7 @@ class RealtimeSession:
         # device's residual echo doesn't self-interrupt the reply. Populated when
         # the pipeline is built; _vad_active_params tracks which is live to avoid
         # redundant set_params() churn across inter-sentence gaps.
+        self._vad_in_speech = False
         self._vad_analyzer: Any = None
         self._vad_normal_params: Any = None
         self._vad_barge_in_params: Any = None
@@ -247,6 +248,8 @@ class RealtimeSession:
             InterruptionFrame,
             TranscriptionFrame,
             UserStoppedSpeakingFrame,
+            VADUserStartedSpeakingFrame,
+            VADUserStoppedSpeakingFrame,
         )
         from pipecat.pipeline.pipeline import Pipeline
         from pipecat.pipeline.runner import PipelineRunner
@@ -383,6 +386,15 @@ class RealtimeSession:
         )
 
         session = self
+
+        class _SpeechTrackingVADProcessor(VADProcessor):
+            async def broadcast_frame(self, frame_cls: type[Frame], **kwargs: object) -> None:
+                if frame_cls is VADUserStartedSpeakingFrame:
+                    session._vad_in_speech = True
+                await super().broadcast_frame(frame_cls, **kwargs)
+                if frame_cls is VADUserStoppedSpeakingFrame:
+                    session._vad_in_speech = False
+                    session._apply_vad_profile()
 
         class _AudioMeter(FrameProcessor):
             """Log inbound WebRTC audio level ~1×/s so VAD min_volume can be tuned.
@@ -549,7 +561,7 @@ class RealtimeSession:
                 _MicGate(),
                 _AudioMeter(),
                 # Keep raw VAD boundaries in the same ordered stream as replayed PCM.
-                VADProcessor(vad_analyzer=self._vad_analyzer),
+                _SpeechTrackingVADProcessor(vad_analyzer=self._vad_analyzer),
                 make_pipeline_human_identifier_tap(self.device_id, self._send_control),
                 stt,
                 _ControlTap(),
@@ -1016,7 +1028,10 @@ class RealtimeSession:
         barge_in is disabled for this device, stay on the idle profile and
         suppress turn starts for the whole reply window instead.
         """
-        if self._vad_analyzer is None:
+        # Pipecat set_params() resets the analyzer to QUIET. If playback
+        # drains during a barge-in, defer the swap until the real VAD stop so
+        # the reset cannot cut the user's utterance short.
+        if self._vad_analyzer is None or self._vad_in_speech:
             return
         use_barge_in = self._barge_in_enabled() and self._reply_active()
         desired = self._vad_barge_in_params if use_barge_in else self._vad_normal_params
@@ -1163,7 +1178,7 @@ class RealtimeSession:
 
     async def _expire_listening(self) -> None:
         try:
-            await asyncio.sleep(get_taper(self.device_id).t_idle1_ms / 1000)
+            await asyncio.sleep(get_taper(self.device_id).standby_timeout_ms / 1000)
             if await self._send_audio_end(False):
                 log.info("realtime[%s]: state=quiet reason=listen_timeout", self.device_id)
         finally:
@@ -1281,7 +1296,7 @@ class RealtimeManager:
         self._max_preroll_bytes = 16000 * 2 * 10  # 10s @ 16kHz mono
         # Sanity: server backstop must outlive the device taper drop timer.
         taper = get_taper("")
-        drop_ms = taper.t_idle1_ms + taper.t_idle2_ms
+        drop_ms = taper.standby_timeout_ms + taper.disconnect_timeout_ms
         if _SAFETY_BACKSTOP_S * 1000 <= drop_ms:
             log.warning(
                 "realtime safety backstop (%.0fs) is shorter than device taper drop (%dms)",

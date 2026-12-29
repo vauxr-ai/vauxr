@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { VauxrClient } from "@vauxr/sdk";
-import { installWakePack, supportsLocalWake, WakePackNeeded } from "./localWakeWord";
+import { installWakePack, supportsLocalWake, WakePackNeeded } from "@vauxr/sdk";
 
 /** Bind SDK wake detection to UI eligibility; Chrome owns speech-pack downloads. */
 export function useBrowserWake(client: VauxrClient, eligible: boolean, phrase: string, onWake: () => void, onInstallLog: (message: string) => void) {
