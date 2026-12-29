@@ -7,8 +7,9 @@ import IntegrationEnrollment from "./IntegrationEnrollment";
 import WebhooksPanel from "./WebhooksPanel";
 import { ModelProviders, VoiceProviders } from "./ProviderSettings";
 import Icon, { type IconName } from "./Icon";
+import { DEFAULT_SETTINGS_SCREEN, type SettingsScreenId } from "../navigation";
 const screens: {
-  id: string;
+  id: SettingsScreenId;
   label: string;
   description: string;
   icon: IconName;
@@ -70,15 +71,30 @@ const screens: {
 ];
 export default function SettingsPanel(
   props: ComponentProps<typeof WebhooksPanel> & {
+    activeScreen?: SettingsScreenId;
+    onSelectScreen?: (screen: SettingsScreenId) => void;
     requestedScreen?: { id: string; nonce: number } | null;
   },
 ) {
-  const { requestedScreen, ...webhooksProps } = props;
-  const [screen, setScreen] = useState("stt");
+  const { activeScreen, onSelectScreen, requestedScreen, ...webhooksProps } = props;
+  const [uncontrolledScreen, setUncontrolledScreen] = useState<SettingsScreenId>(
+    activeScreen ?? DEFAULT_SETTINGS_SCREEN,
+  );
+  const screen: SettingsScreenId = activeScreen ?? uncontrolledScreen;
+  const selectScreen = (next: SettingsScreenId) => {
+    if (onSelectScreen) {
+      onSelectScreen(next);
+    } else {
+      setUncontrolledScreen(next);
+    }
+  };
   useEffect(() => {
-    if (requestedScreen && screens.some((s) => s.id === requestedScreen.id)) {
-      setDirty(false);
-      setScreen(requestedScreen.id);
+    if (requestedScreen) {
+      const matched = screens.find((s) => s.id === requestedScreen.id);
+      if (matched) {
+        setDirty(false);
+        selectScreen(matched.id);
+      }
     }
   }, [requestedScreen]);
   const [dirty, setDirty] = useState(false);
@@ -88,6 +104,7 @@ export default function SettingsPanel(
   useLayoutEffect(() => {
     if (previousScreen.current !== screen) {
       previousScreen.current = screen;
+      setDirty(false);
       heading.current?.focus();
       if (screen === "privacy") content.current?.scrollIntoView({ block: "start" });
     }
@@ -102,7 +119,7 @@ export default function SettingsPanel(
     window.addEventListener("beforeunload", warn);
     return () => window.removeEventListener("beforeunload", warn);
   }, [dirty]);
-  const current = screens.find((s) => s.id === screen)!;
+  const current = screens.find((s) => s.id === screen) ?? screens[0];
   return (
     <div className="settings-layout administration">
       <nav className="settings-nav" aria-label="Settings sections">
@@ -114,7 +131,7 @@ export default function SettingsPanel(
               if (s.id === screen) return;
               if (dirty && !confirm("Discard unsaved Settings edits?")) return;
               setDirty(false);
-              setScreen(s.id);
+              selectScreen(s.id);
             }}
           >
             <Icon name={s.icon} />

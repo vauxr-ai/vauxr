@@ -17,7 +17,7 @@ import { useRealtime } from "./hooks/useRealtime";
 import OwnerGate from "./auth/OwnerGate";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import Layout from "./components/Layout";
-import Sidebar, { type SectionId } from "./components/Sidebar";
+import Sidebar from "./components/Sidebar";
 import TalkPanel from "./components/TalkPanel";
 import {
   DEFAULT_VOICE, changeBrowserVoice, fromSpeechMode, readBrowserVoice, toSpeechMode,
@@ -37,6 +37,13 @@ import AddHuman from "./components/AddHuman";
 import { useIdentifiedHuman } from "./hooks/useIdentifiedHuman";
 import DevicesPanel from "./components/DevicesPanel";
 import SettingsPanel from "./components/SettingsPanel";
+import {
+  buildNavUrl,
+  formatNavHash,
+  parseNavHash,
+  type NavRoute,
+  type SettingsScreenId,
+} from "./navigation";
 import { useWebSocket } from "./hooks/useWebSocket";
 import { browserAudio, useAudio } from "./hooks/useAudio";
 import { loadSoundEffects, loadStartupChime, saveSoundEffects, withSoundEffects } from "./hooks/soundEffects";
@@ -86,25 +93,87 @@ function OwnerApp() {
   const [humansRefreshVersion, setHumansRefreshVersion] = useState(0);
   const humanControlRef = useRef<(message: { type: string; human?: unknown }) => boolean>(() => false);
   const [settingsDirty, setSettingsDirty] = useState(false);
-  const [activeSection, setActiveSection] = useState<SectionId>("agents");
-  const [requestedSettingsScreen, setRequestedSettingsScreen] = useState<{ id: string; nonce: number } | null>(null);
+  const settingsDirtyRef = useRef(settingsDirty);
+  settingsDirtyRef.current = settingsDirty;
+  const [navRoute, setNavRoute] = useState<NavRoute>(() =>
+    parseNavHash(window.location.hash),
+  );
+  const navRouteRef = useRef(navRoute);
+  navRouteRef.current = navRoute;
+  const activeSection = navRoute.section;
+  const activeSettingsScreen = navRoute.settingsScreen;
+
+  const commitNavRoute = useCallback(
+    (next: NavRoute, historyMode: "push" | "replace" = "push") => {
+      const current = navRouteRef.current;
+      const sameRoute =
+        current.section === next.section &&
+        (next.section !== "settings" ||
+          current.settingsScreen === next.settingsScreen);
+      navRouteRef.current = next;
+      setNavRoute(next);
+      const targetHash = formatNavHash(next);
+      if (window.location.hash !== targetHash) {
+        const url = buildNavUrl(next, window.location);
+        if (historyMode === "replace" || sameRoute) {
+          window.history.replaceState(null, "", url);
+        } else {
+          window.history.pushState(null, "", url);
+        }
+      }
+    },
+    [],
+  );
+
+  // Sync browser Back/Forward and manual hash edits back into React state.
+  useEffect(() => {
+    const syncFromHash = () => {
+      const parsed = parseNavHash(window.location.hash);
+      const current = navRouteRef.current;
+      const changed =
+        parsed.section !== current.section ||
+        (parsed.section === "settings" &&
+          parsed.settingsScreen !== current.settingsScreen);
+      if (!changed) return;
+      if (
+        settingsDirtyRef.current &&
+        !window.confirm("Discard unsaved Settings edits?")
+      ) {
+        // Restore the previous hash so URL and UI stay consistent when the user cancels.
+        window.history.replaceState(null, "", buildNavUrl(current, window.location));
+        return;
+      }
+      navRouteRef.current = parsed;
+      setNavRoute(parsed);
+    };
+    window.addEventListener("hashchange", syncFromHash);
+    window.addEventListener("popstate", syncFromHash);
+    return () => {
+      window.removeEventListener("hashchange", syncFromHash);
+      window.removeEventListener("popstate", syncFromHash);
+    };
+  }, []);
+
   const navigateActionRef = useRef<(view: string) => boolean>(() => false);
   navigateActionRef.current = (view: string) => {
     if (view === "home" || view === "agents") {
-      setActiveSection("agents");
+      commitNavRoute({ section: "agents", settingsScreen: navRouteRef.current.settingsScreen });
+      return true;
+    }
+    if (view === "humans") {
+      commitNavRoute({ section: "humans", settingsScreen: navRouteRef.current.settingsScreen });
       return true;
     }
     if (view === "devices") {
-      setActiveSection("devices");
+      commitNavRoute({ section: "devices", settingsScreen: navRouteRef.current.settingsScreen });
       return true;
     }
     if (view === "settings") {
-      setActiveSection("settings");
+      commitNavRoute({ section: "settings", settingsScreen: navRouteRef.current.settingsScreen });
       return true;
     }
     if (view === "plugins" || view === "webhooks") {
-      setActiveSection("settings");
-      setRequestedSettingsScreen({ id: view, nonce: Date.now() });
+      commitNavRoute({ section: "settings", settingsScreen: view });
       return true;
     }
     return false;
@@ -958,7 +1027,7 @@ function OwnerApp() {
           active={activeSection}
           onSelect={(section) => {
             if (section !== activeSection && settingsDirty && !window.confirm("Discard unsaved Settings edits?")) return;
-            setActiveSection(section);
+            commitNavRoute({ section, settingsScreen: activeSettingsScreen });
           }}
           connectionState={ws.state}
           deviceId={deviceId}
@@ -994,7 +1063,10 @@ function OwnerApp() {
           ) : activeSection === "settings" ? (
             <>
               <SettingsPanel
-                requestedScreen={requestedSettingsScreen}
+                activeScreen={activeSettingsScreen}
+                onSelectScreen={(screen: SettingsScreenId) =>
+                  commitNavRoute({ section: "settings", settingsScreen: screen })
+                }
                 onDirtyChange={setSettingsDirty}
                 wsUrl={wsUrl}
                 token=""
