@@ -51,10 +51,10 @@ require owner grants before the plugin can see or call them.
   direct turns and delegated requests share the device's per-device backend
   conversation. Earlier direct turns are recorded before a delegated request
   runs.
-- **Voice result playback:** Fast Delegator runs in Pipeline mode (not an
-  OpenAI Live session). When a delegated result arrives while the original
-  conversation is still open, Vauxr waits for a quiet gap after the
-  acknowledgment and speaks the result in that conversation. If the
-  conversation has already closed, Vauxr can announce the result on the same
-  device connection while the route is still valid. Interrupted playback is not
-  replayed, and old results are not sent to a replacement conversation.
+- **Voice result playback:** Fast Delegator runs in Pipeline mode. When a
+  delegated result arrives while the original conversation is still open, Vauxr
+  waits for a quiet gap after the acknowledgment and speaks the result in that
+  conversation. If the conversation has already closed, Vauxr can announce the
+  result on the same device connection while the route is still valid.
+  Interrupted playback is not replayed, and old results are not sent to a
+  replacement conversation.
