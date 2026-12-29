@@ -77,6 +77,7 @@ _SETTINGS_FIELDS: tuple[SettingField, ...] = (
         label="System prompt",
         type="string",
         required=False,
+        default=DEFAULT_SYSTEM_PROMPT,
         multiline=True,
     ),
 )

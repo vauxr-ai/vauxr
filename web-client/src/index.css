@@ -916,7 +916,8 @@
 .settings-form input:focus,.settings-form select:focus,.settings-form textarea:focus { outline:2px solid rgb(var(--accent-500) / 0.5333); outline-offset:1px; }
 .settings-form small { font-size:11px; line-height:1.6; color:var(--muted); }
 .settings-form label.check-field { flex-direction:row; align-items:center; }
-.settings-form .field-wide { grid-column:1/-1; }
+.settings-form .field-wide,
+.settings-fields .field-wide { grid-column:1/-1; }
 .provider-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; }
 .provider-tile { display:grid; justify-items:start; gap:12px; text-align:left; padding:20px; border:1px solid var(--line); border-radius:14px; background:var(--panel); min-width:0; overflow-wrap:anywhere; }
 .provider-tile[aria-pressed="true"] { border-color:rgb(var(--accent-500) / 0.6000); background:rgb(var(--accent-500) / .07); }
@@ -1796,8 +1797,10 @@ button.icon-close {
   padding-top: 0;
   gap: 12px;
 }
-.agent-instance-settings .plugin-schema-form textarea {
-  min-height: 84px;
+.agent-instance-settings .plugin-schema-form textarea,
+.plugin-schema-form textarea {
+  min-height: 150px;
+  resize: vertical;
 }
 .plugin-form-actions {
   display: flex;

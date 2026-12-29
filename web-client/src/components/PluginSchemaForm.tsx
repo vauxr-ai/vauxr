@@ -163,8 +163,18 @@ export default function PluginSchemaForm({
       onSubmit={handleSubmit}
     >
       <fieldset disabled={busy} className="settings-fields">
-        {visibleFields.map((f) => (
-          <div key={f.key}>
+        {visibleFields.map((f) => {
+          const isMultiline =
+            f.type === "string" &&
+            f.choices.length === 0 &&
+            (f.multiline || f.key === "system_prompt");
+          const rawVal = values[f.key];
+          const textareaDefault =
+            isMultiline && typeof f.default === "string" && f.default && rawVal === f.default
+              ? ""
+              : String(rawVal ?? "");
+          return (
+          <div key={f.key} className={isMultiline ? "field-wide" : undefined}>
             {f.type === "boolean" ? (
               <label className="check-field">
                 <input
@@ -338,13 +348,18 @@ export default function PluginSchemaForm({
                       </option>
                     ))}
                   </select>
-                ) : f.type === "string" && (f.multiline || f.key === "system_prompt") ? (
+                ) : isMultiline ? (
                   <textarea
                     name={f.key}
-                    rows={4}
+                    rows={6}
                     maxLength={4096}
                     required={f.required}
-                    defaultValue={String(values[f.key] ?? "")}
+                    placeholder={
+                      typeof f.default === "string" && f.default
+                        ? f.default
+                        : undefined
+                    }
+                    defaultValue={textareaDefault}
                   />
                 ) : (
                   <input
@@ -385,7 +400,8 @@ export default function PluginSchemaForm({
               </>
             )}
           </div>
-        ))}
+          );
+        })}
       </fieldset>
       <div className="plugin-form-actions">
         <button type="submit" disabled={busy}>

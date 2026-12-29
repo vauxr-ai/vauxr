@@ -101,7 +101,15 @@ it("opens Agent settings with PluginSchemaForm for agents declaring instance_set
     instance_settings_schema: [
       { key: "model_profile", label: "Model profile", type: "model_profile" as const, required: false, choices: [] },
       { key: "target_agent", label: "Target agent", type: "agent_target" as const, required: false, choices: [] },
-      { key: "system_prompt", label: "System prompt", type: "string" as const, required: false, choices: [], multiline: true },
+      {
+        key: "system_prompt",
+        label: "System prompt",
+        type: "string" as const,
+        required: false,
+        default: "Default assistant instructions.",
+        choices: [],
+        multiline: true,
+      },
     ],
   };
   mocks.listAgents.mockResolvedValue([agent]);
@@ -133,7 +141,11 @@ it("opens Agent settings with PluginSchemaForm for agents declaring instance_set
         plugin_id: "custom-router",
         instance_id: "fast-1",
         fields: agent.instance_settings_schema,
-        values: { model_profile: "", target_agent: "", system_prompt: "" },
+        values: {
+          model_profile: "",
+          target_agent: "",
+          system_prompt: "Default assistant instructions.",
+        },
         secrets: {},
         options: {
           model_profiles_supported: true,
@@ -158,8 +170,12 @@ it("opens Agent settings with PluginSchemaForm for agents declaring instance_set
   expect(screen.queryByRole("option", { name: /Kitchen Fast/ })).toBeNull();
   expect(screen.getByRole("option", { name: /Deep Assistant/ })).toBeInTheDocument();
 
-  const promptField = screen.getByLabelText("System prompt");
+  const promptField = screen.getByLabelText("System prompt") as HTMLTextAreaElement;
   expect(promptField.tagName).toBe("TEXTAREA");
+  expect(promptField).toHaveAttribute("rows", "6");
+  expect(promptField).toHaveAttribute("placeholder", "Default assistant instructions.");
+  expect(promptField.value).toBe("");
+  expect(promptField.closest("div")).toHaveClass("field-wide");
 
   await user.selectOptions(screen.getByLabelText("Model profile"), "ollama-fast");
   await user.selectOptions(targetSelect, "backend-1");

@@ -21,6 +21,7 @@ from vauxr.config import reset_config
 from vauxr.devices import registry as devices
 from vauxr.plugins.agents import bundled_agent_entry_points
 from vauxr.plugins.agents.delegator import MANIFEST, DelegatorAgent, plugin
+from vauxr.plugins.agents.delegator.plugin import DEFAULT_SYSTEM_PROMPT
 from vauxr.plugins.host import PluginHost
 from vauxr.plugins.sdk import (
     Agent,
@@ -252,6 +253,7 @@ async def test_delegator_discovery_manifest_and_settings(tmp_path: Path, monkeyp
             "string",
         ]
         assert MANIFEST.instance_settings_fields[2].multiline is True
+        assert MANIFEST.instance_settings_fields[2].default == DEFAULT_SYSTEM_PROMPT
         assert {req.id: req.bundled_default_grant for req in MANIFEST.requested_capabilities} == {
             "webhooks.invoke": (),
             "client.actions": (),
@@ -269,6 +271,16 @@ async def test_delegator_discovery_manifest_and_settings(tmp_path: Path, monkeyp
                 "webhooks.invoke": (),
                 "client.actions": (),
             }
+            # Unconfigured instance exposes DEFAULT_SYSTEM_PROMPT and blank override falls back cleanly.
+            unconfigured = host.instance_settings_view("delegator", "fresh-fast")
+            assert unconfigured["values"]["system_prompt"] == DEFAULT_SYSTEM_PROMPT
+            host.save_instance_settings(
+                "delegator",
+                "fresh-fast",
+                {"values": {"system_prompt": ""}},
+            )
+            assert adapter._resolve_system_prompt("fresh-fast") == DEFAULT_SYSTEM_PROMPT
+
             # Instance-level settings resolve cleanly and reject self-targeting.
             host.save_instance_settings(
                 "delegator",
