@@ -26,7 +26,7 @@ describe("Sidebar", () => {
     expect(svg).toBeInTheDocument();
     expect(svg).toHaveAttribute("aria-hidden", "true");
     expect(svg?.querySelectorAll(".sidebar-wordmark-shadow path")).toHaveLength(5);
-    expect(svg?.querySelectorAll(".sidebar-wordmark-face path")).toHaveLength(5);
+    expect(heading.querySelector(".sidebar-wordmark-face")).toBeInTheDocument();
     expect(screen.getByText("open-source voice gateway")).toBeInTheDocument();
   });
 

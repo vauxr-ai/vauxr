@@ -1,4 +1,4 @@
-import { useId, type RefObject } from "react";
+import { type RefObject } from "react";
 import Appearance, { useAppearance } from "./Appearance";
 import { useOwnerActions } from "../auth/OwnerGate";
 import Icon, { type IconName } from "./Icon";
@@ -11,6 +11,10 @@ const WORDMARK_GLYPHS = [
   "M104 0 H113 L118.5 11 L124 0 H133 L123.5 15.5 L133.5 32 H124.5 L118.5 20.5 L112.5 32 H103.5 L113.5 15.5 Z",
   "M140 0 H156 C163 0 166.5 3.5 166.5 9.5 C166.5 14 164.2 17.2 160 18.4 L167 32 H158 L152 19.5 H148 V32 H140 Z M148 6.5 V13.5 H155 C157.5 13.5 158.5 12.2 158.5 10 C158.5 7.8 157.5 6.5 155 6.5 Z",
 ] as const;
+
+const WORDMARK_MASK_URI = `url("data:image/svg+xml,${encodeURIComponent(
+  `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 172 37"><g fill="#000" fill-rule="evenodd">${WORDMARK_GLYPHS.map((d) => `<path d="${d}"/>`).join("")}</g></svg>`,
+)}")`;
 
 export type SectionId = "agents" | "humans" | "devices" | "settings";
 
@@ -56,39 +60,32 @@ export default function Sidebar({
   const { theme, setTheme } = useAppearance();
   const { logout, busy, error } = useOwnerActions();
   const isConnected = CONNECTED_STATES.includes(connectionState);
-  const gradientId = useId();
 
   return (
     <aside aria-label="Primary navigation" className="app-sidebar">
       <div className="sidebar-brand">
         <h1 className="sidebar-brand-heading" aria-label="Vauxr">
-          <svg
-            viewBox="0 0 172 37"
-            className="sidebar-wordmark"
-            aria-hidden="true"
-            focusable="false"
-          >
-            <defs>
-              <linearGradient id={gradientId} x1="0" y1="0" x2="1" y2="1">
-                <stop offset="0%" style={{ stopColor: "var(--brand-start)" }} />
-                <stop offset="100%" style={{ stopColor: "var(--brand-end)" }} />
-              </linearGradient>
-            </defs>
-            <g className="sidebar-wordmark-shadow" transform="translate(3, 3)">
-              {WORDMARK_GLYPHS.map((d) => (
-                <path key={`shadow-${d}`} d={d} />
-              ))}
-            </g>
-            <g
-              className="sidebar-wordmark-face"
-              fill={`url(#${gradientId})`}
-              fillRule="evenodd"
+          <span className="sidebar-wordmark-wrap" aria-hidden="true">
+            <svg
+              viewBox="0 0 172 37"
+              className="sidebar-wordmark"
+              aria-hidden="true"
+              focusable="false"
             >
-              {WORDMARK_GLYPHS.map((d) => (
-                <path key={`face-${d}`} d={d} />
-              ))}
-            </g>
-          </svg>
+              <g className="sidebar-wordmark-shadow" transform="translate(3, 3)">
+                {WORDMARK_GLYPHS.map((d) => (
+                  <path key={`shadow-${d}`} d={d} />
+                ))}
+              </g>
+            </svg>
+            <span
+              className="sidebar-wordmark-face"
+              style={{
+                maskImage: WORDMARK_MASK_URI,
+                WebkitMaskImage: WORDMARK_MASK_URI,
+              }}
+            />
+          </span>
         </h1>
         <p className="sidebar-brand-tagline">open-source voice gateway</p>
       </div>
