@@ -15,10 +15,10 @@ from typing import Any
 _DEFAULT_IDLE_PAUSE_MS = 1000
 
 # Warm-idle taper timers handed to the device in the hello realtime policy.
-# T_idle1: Active open-mic with no new turn -> Warm-quiet (pause mic, keep peer).
-# T_idle2: Warm-quiet inactivity -> Drop (tear down WebRTC, back to WS wake-wait).
-_DEFAULT_T_IDLE1_MS = 8_000
-_DEFAULT_T_IDLE2_MS = 180_000
+# standby_timeout_ms: Active open-mic with no new turn -> Standby (pause mic, keep peer).
+# disconnect_timeout_ms: Standby inactivity -> Drop (tear down WebRTC, back to WS wake-wait).
+_DEFAULT_STANDBY_TIMEOUT_MS = 8_000
+_DEFAULT_DISCONNECT_TIMEOUT_MS = 180_000
 
 # Server-side Silero VAD defaults (Pipecat realtime path). Shared with the
 # device via hello so firmware-side tuning stays aligned where applicable.
@@ -68,8 +68,8 @@ class SegmentationSettings:
 class TaperSettings:
     """Device-owned warm-idle taper timers (server is source of truth)."""
 
-    t_idle1_ms: int
-    t_idle2_ms: int
+    standby_timeout_ms: int
+    disconnect_timeout_ms: int
 
 
 @dataclass(frozen=True)
@@ -100,8 +100,8 @@ _DEFAULT_SEGMENTATION = SegmentationSettings(
 )
 
 _DEFAULT_TAPER = TaperSettings(
-    t_idle1_ms=_DEFAULT_T_IDLE1_MS,
-    t_idle2_ms=_DEFAULT_T_IDLE2_MS,
+    standby_timeout_ms=_DEFAULT_STANDBY_TIMEOUT_MS,
+    disconnect_timeout_ms=_DEFAULT_DISCONNECT_TIMEOUT_MS,
 )
 
 _DEFAULT_VAD = RealtimeVadSettings(
@@ -158,8 +158,8 @@ def get_realtime_settings(device_id: str) -> RealtimeDeviceSettings:
     rt_cfg = get_config().realtime
 
     taper = TaperSettings(
-        t_idle1_ms=rt_cfg.taper.t_idle1_ms,
-        t_idle2_ms=rt_cfg.taper.t_idle2_ms,
+        standby_timeout_ms=rt_cfg.taper.standby_timeout_ms,
+        disconnect_timeout_ms=rt_cfg.taper.disconnect_timeout_ms,
     )
     idle_stop = rt_cfg.vad.stop_secs
     vad = RealtimeVadSettings(
@@ -192,8 +192,8 @@ def realtime_policy_extras(device_id: str) -> dict[str, Any]:
     rt = get_realtime_settings(device_id)
     return {
         "taper": {
-            "t_idle1_ms": rt.taper.t_idle1_ms,
-            "t_idle2_ms": rt.taper.t_idle2_ms,
+            "standby_timeout_ms": rt.taper.standby_timeout_ms,
+            "disconnect_timeout_ms": rt.taper.disconnect_timeout_ms,
         },
         "vad": {
             "confidence": rt.vad.confidence,

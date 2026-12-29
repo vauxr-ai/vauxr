@@ -566,7 +566,7 @@ async def test_browser_live_followup_uses_production_track_without_opening_mic(
     monkeypatch.setenv("OPENAI_API_KEY", "local-test-only")
     monkeypatch.setenv("no_proxy", "127.0.0.1")
     monkeypatch.setattr(agent_registry, "get_active", lambda: SimpleNamespace(id="selected", type="openclaw"))
-    monkeypatch.setattr(device_activity, "get_taper", lambda _: SimpleNamespace(t_idle1_ms=0))
+    monkeypatch.setattr(device_activity, "get_taper", lambda _: SimpleNamespace(standby_timeout_ms=0))
     manager = realtime_session.RealtimeManager()
     monkeypatch.setattr(realtime_session, "_manager", manager)
     manager.configure(SimpleNamespace(realtime_request=AsyncMock(return_value={"instructions": "", "messages": []})))

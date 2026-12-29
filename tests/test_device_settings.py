@@ -26,8 +26,8 @@ def test_segmentation_defaults_preserved() -> None:
 
 def test_taper_defaults() -> None:
     taper = get_taper("dev-A")
-    assert taper.t_idle1_ms > 0
-    assert taper.t_idle2_ms > 0
+    assert taper.standby_timeout_ms == 8000
+    assert taper.disconnect_timeout_ms == 180000
 
 
 def test_vad_defaults() -> None:
@@ -49,11 +49,11 @@ def test_realtime_settings_bundle_is_consistent() -> None:
 def test_realtime_policy_extras_shape() -> None:
     extras = realtime_policy_extras("dev-A")
     assert set(extras) == {"taper", "vad"}
-    assert set(extras["taper"]) == {"t_idle1_ms", "t_idle2_ms"}
+    assert set(extras["taper"]) == {"standby_timeout_ms", "disconnect_timeout_ms"}
     assert set(extras["vad"]) == {"confidence", "start_secs", "stop_secs", "min_volume"}
     taper = get_taper("dev-A")
-    assert extras["taper"]["t_idle1_ms"] == taper.t_idle1_ms
-    assert extras["taper"]["t_idle2_ms"] == taper.t_idle2_ms
+    assert extras["taper"]["standby_timeout_ms"] == taper.standby_timeout_ms
+    assert extras["taper"]["disconnect_timeout_ms"] == taper.disconnect_timeout_ms
     assert extras["vad"]["stop_secs"] == 0.7
 
 
@@ -79,7 +79,7 @@ def test_config_json_realtime_vad_and_taper_overrides(
     monkeypatch.setenv("VAUXR_CONFIG_DIR", str(tmp_path))
     write_json(tmp_path / "config.json", {
         "realtime": {
-            "taper": {"t_idle1_ms": 5000, "t_idle2_ms": 90000},
+            "taper": {"standby_timeout_ms": 5000, "disconnect_timeout_ms": 90000},
             "vad": {
                 "confidence": 0.7,
                 "start_secs": 0.3,
@@ -100,7 +100,7 @@ def test_config_json_realtime_vad_and_taper_overrides(
         monkeypatch.setitem(store.lifecycle["bindings"], "phys-ovr", {"kind": "physical"})
 
         taper = get_taper("phys-ovr")
-        assert (taper.t_idle1_ms, taper.t_idle2_ms) == (5000, 90000)
+        assert (taper.standby_timeout_ms, taper.disconnect_timeout_ms) == (5000, 90000)
 
         phys_vad = get_realtime_vad("phys-ovr")
         assert (phys_vad.confidence, phys_vad.start_secs, phys_vad.stop_secs, phys_vad.min_volume) == (
@@ -140,9 +140,9 @@ def test_config_json_barge_in_explicit_stop_secs(
 
 @pytest.mark.parametrize("realtime_payload", [
     {"taper": "not-an-object"},
-    {"taper": {"t_idle1_ms": 0}},
-    {"taper": {"t_idle2_ms": -100}},
-    {"taper": {"t_idle1_ms": True}},
+    {"taper": {"standby_timeout_ms": 0}},
+    {"taper": {"disconnect_timeout_ms": -100}},
+    {"taper": {"standby_timeout_ms": True}},
     {"taper": {"unknown": 1}},
     {"vad": {"confidence": 0.0}},
     {"vad": {"confidence": 1.5}},

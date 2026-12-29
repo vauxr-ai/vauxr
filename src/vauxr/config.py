@@ -18,8 +18,8 @@ from vauxr.devices.settings import (
     _BARGE_IN_VAD_CONFIDENCE,
     _BARGE_IN_VAD_MIN_VOLUME,
     _BARGE_IN_VAD_START_SECS,
-    _DEFAULT_T_IDLE1_MS,
-    _DEFAULT_T_IDLE2_MS,
+    _DEFAULT_DISCONNECT_TIMEOUT_MS,
+    _DEFAULT_STANDBY_TIMEOUT_MS,
     _DEFAULT_VAD_CONFIDENCE,
     _DEFAULT_VAD_MIN_VOLUME,
     _DEFAULT_VAD_START_SECS,
@@ -132,8 +132,8 @@ class StreamingTtsConfig:
 
 @dataclass(frozen=True)
 class RealtimeTaperConfig:
-    t_idle1_ms: int = _DEFAULT_T_IDLE1_MS
-    t_idle2_ms: int = _DEFAULT_T_IDLE2_MS
+    standby_timeout_ms: int = _DEFAULT_STANDBY_TIMEOUT_MS
+    disconnect_timeout_ms: int = _DEFAULT_DISCONNECT_TIMEOUT_MS
 
 
 @dataclass(frozen=True)
@@ -394,10 +394,14 @@ def _positive_int(
 def _realtime_tuning(
     path: Path, realtime_section: dict[str, object],
 ) -> tuple[RealtimeTaperConfig, RealtimeVadConfig, RealtimeVadBargeInConfig]:
-    taper_raw = _realtime_subtable(path, realtime_section, "taper", "t_idle1_ms t_idle2_ms")
+    taper_raw = _realtime_subtable(
+        path, realtime_section, "taper", "standby_timeout_ms disconnect_timeout_ms",
+    )
     taper = RealtimeTaperConfig(
-        t_idle1_ms=_positive_int(path, "realtime.taper", taper_raw, "t_idle1_ms", _DEFAULT_T_IDLE1_MS),
-        t_idle2_ms=_positive_int(path, "realtime.taper", taper_raw, "t_idle2_ms", _DEFAULT_T_IDLE2_MS),
+        standby_timeout_ms=_positive_int(
+            path, "realtime.taper", taper_raw, "standby_timeout_ms", _DEFAULT_STANDBY_TIMEOUT_MS),
+        disconnect_timeout_ms=_positive_int(
+            path, "realtime.taper", taper_raw, "disconnect_timeout_ms", _DEFAULT_DISCONNECT_TIMEOUT_MS),
     )
 
     vad_raw = _realtime_subtable(

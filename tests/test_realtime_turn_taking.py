@@ -349,7 +349,8 @@ async def test_hello_realtime_policy_includes_taper_and_vad(client: TestClient) 
         assert policy["enabled"] is True
         assert policy["transport"] == "webrtc"
         assert "taper" in policy and "vad" in policy
-        assert policy["taper"]["t_idle1_ms"] > 0
+        assert policy["taper"]["standby_timeout_ms"] == 8000
+        assert policy["taper"]["disconnect_timeout_ms"] == 180000
         assert "confidence" in policy["vad"]
         assert policy["vad"]["stop_secs"] == 0.7
 
@@ -646,7 +647,7 @@ async def test_physical_pipeline_followup_deadline_is_owner_scoped(monkeypatch, 
 
     manager = realtime_session.RealtimeManager()
     monkeypatch.setattr(realtime_session, "get_manager", lambda: manager)
-    monkeypatch.setattr(realtime_session, "get_taper", lambda _: SimpleNamespace(t_idle1_ms=10))
+    monkeypatch.setattr(realtime_session, "get_taper", lambda _: SimpleNamespace(standby_timeout_ms=10))
     ws = _FakeWs()
     device = "dev-followup-timeout"
     dev_reg.register(device, ws=ws)

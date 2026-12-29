@@ -60,8 +60,8 @@ _BOT_IDLE_DEBOUNCE_S = 1.0
 # (turn, user speech, or seed) — NOT a fixed wall clock from session start —
 # so an actively-used warm session (device re-waking within its taper window) is
 # never reaped mid-conversation. Must exceed the device's taper drop timer
-# (T_idle1 + T_idle2): a healthy idle device drops its peer (closing the session
-# via on_client_disconnected) long before this fires.
+# (standby_timeout_ms + disconnect_timeout_ms): a healthy idle device drops its
+# peer (closing the session via on_client_disconnected) long before this fires.
 _SAFETY_BACKSTOP_S = 600.0
 # How often the backstop wakes to check the inactivity deadline.
 _SAFETY_BACKSTOP_POLL_S = 30.0
@@ -1178,7 +1178,7 @@ class RealtimeSession:
 
     async def _expire_listening(self) -> None:
         try:
-            await asyncio.sleep(get_taper(self.device_id).t_idle1_ms / 1000)
+            await asyncio.sleep(get_taper(self.device_id).standby_timeout_ms / 1000)
             if await self._send_audio_end(False):
                 log.info("realtime[%s]: state=quiet reason=listen_timeout", self.device_id)
         finally:
@@ -1296,7 +1296,7 @@ class RealtimeManager:
         self._max_preroll_bytes = 16000 * 2 * 10  # 10s @ 16kHz mono
         # Sanity: server backstop must outlive the device taper drop timer.
         taper = get_taper("")
-        drop_ms = taper.t_idle1_ms + taper.t_idle2_ms
+        drop_ms = taper.standby_timeout_ms + taper.disconnect_timeout_ms
         if _SAFETY_BACKSTOP_S * 1000 <= drop_ms:
             log.warning(
                 "realtime safety backstop (%.0fs) is shorter than device taper drop (%dms)",

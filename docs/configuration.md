@@ -95,8 +95,8 @@ Native TLS requires an HTTPS owner origin.
 | `realtime.output_gain_db` | `REALTIME_OUTPUT_GAIN_DB` | `6.0` | Server default output gain in dB |
 | `realtime.audio_diagnostics` | `REALTIME_AUDIO_DIAGNOSTICS` | `false` | WebRTC audio diagnostics |
 | `realtime.record_dir` | `VAUXR_RECORD_DIR` | Unset | Optional audio recording directory |
-| `realtime.taper.t_idle1_ms` | None | `8000` | Warm-idle taper timer before pausing the open microphone (positive integer ms) |
-| `realtime.taper.t_idle2_ms` | None | `180000` | Warm-quiet inactivity timer before tearing down WebRTC (positive integer ms) |
+| `realtime.taper.standby_timeout_ms` | None | `8000` | Warm-idle taper timer before pausing the open microphone (positive integer ms) |
+| `realtime.taper.disconnect_timeout_ms` | None | `180000` | Standby inactivity timer before tearing down WebRTC (positive integer ms) |
 | `realtime.vad.confidence` | None | `0.6` | Idle Silero VAD confidence threshold `(0, 1]` |
 | `realtime.vad.start_secs` | None | `0.4` | Idle Silero VAD speech-onset duration in seconds `(0, inf)` |
 | `realtime.vad.stop_secs` | None | `0.7` | Idle Silero VAD end-of-speech silence duration in seconds `(0, inf)` |

@@ -95,7 +95,7 @@ you get by importing the package alone.
   `PROCESSING`, `SPEAKING`, then back to `IDLE` in the standalone SDK.
   `IDLE` has no retained peer. `FOLLOW_UP` keeps the conversation microphone
   open for the next utterance; `STANDBY` pauses the microphone and retains the
-  Live peer for up to `taper.t_idle2_ms` (180,000 ms by default).
+  Live peer for up to `taper.disconnect_timeout_ms` (180,000 ms by default).
 - **Action:** call `action()` to start, resume or interrupt. Use
   `button("double_press")`, `button("triple_press")` or `button("long_press")`
   to send a `device.button` event. The host measures the press timing;
