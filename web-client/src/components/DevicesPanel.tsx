@@ -1,7 +1,12 @@
 import { loadStartupChime, saveStartupChime } from "../hooks/soundEffects";
 import type { BrowserVoiceProps } from "./VoiceSample";
 import RefreshButton from "./RefreshButton";
-import AccessPanel from "./AccessPanel";
+import AddDeviceModal from "./AddDeviceModal";
+import {
+  DeviceCredentialControls,
+  DeviceCredentialsFooter,
+  useDeviceLifecycle,
+} from "./DeviceCredentials";
 import EventLog from "./EventLog";
 import DeviceVoicePipeline from "./DeviceVoicePipeline";
 import DeviceMetrics from "./DeviceMetrics";
@@ -119,7 +124,9 @@ export default function DevicesPanel({
   const api = useHttpApi(baseUrl, token);
   const { listWebhooks } = useWebhooks(baseUrl, token);
 
-  const [addingDevice,setAddingDevice] = useState(false);
+  const [addingDevice, setAddingDevice] = useState(false);
+  const addDeviceTrigger = useRef<HTMLButtonElement>(null);
+  const lifecycle = useDeviceLifecycle();
   const [devices, setDevices] = useState<ApiDeviceWithConfig[]>([]);
   const [webhooks, setWebhooks] = useState<ApiWebhook[]>([]);
   const [error, setError] = useState("");
@@ -253,10 +260,24 @@ export default function DevicesPanel({
   return (
     <div className="card overflow-hidden">
       <div className="flex items-center justify-end gap-3 border-b border-white/5 px-5 py-3">
-        <button onClick={()=>setAddingDevice(!addingDevice)} aria-expanded={addingDevice}>{addingDevice ? "Close Add Device" : "+ Add Device"}</button>
+        <button
+          ref={addDeviceTrigger}
+          type="button"
+          className="button-primary"
+          aria-haspopup="dialog"
+          onClick={() => setAddingDevice(true)}
+        >
+          + Add Device
+        </button>
         <RefreshButton label="Refresh" onClick={refresh} />
       </div>
-      {addingDevice && <AccessPanel mode="pairing"/>}
+      {addingDevice && (
+        <AddDeviceModal
+          returnFocus={addDeviceTrigger}
+          onClose={() => setAddingDevice(false)}
+          onPaired={() => void refresh()}
+        />
+      )}
 
       <div className="px-5 py-4">
         {error && (
@@ -289,11 +310,21 @@ export default function DevicesPanel({
                 httpBase={baseUrl}
                 logs={logs}
                 webhooks={webhooks}
+                credentialBusy={lifecycle.busy}
+                onOperateCredential={lifecycle.operate}
               />
             ))}
           </ul>
         )}
       </div>
+
+      <DeviceCredentialsFooter
+        operations={lifecycle.operations}
+        busy={lifecycle.busy}
+        error={lifecycle.error}
+        onOperate={lifecycle.operate}
+        onRefreshStatus={lifecycle.refreshOperationStatus}
+      />
     </div>
   );
 }
@@ -309,6 +340,8 @@ interface DeviceCardProps extends BrowserVoiceProps {
   addLog: (dir: LogEntry["dir"], text: string, deviceId?: string) => void;
   httpBase: string;
   webhooks: ApiWebhook[];
+  credentialBusy: boolean;
+  onOperateCredential: (action: string, role: string, subject: string) => void;
 }
 
 function DeviceCard({
@@ -322,6 +355,8 @@ function DeviceCard({
   addLog,
   httpBase,
   webhooks,
+  credentialBusy,
+  onOperateCredential,
   ...browserVoice
 }: DeviceCardProps) {
   const [startupChime, setStartupChime] = useState(loadStartupChime);
@@ -561,6 +596,11 @@ function DeviceCard({
             <DeviceMetrics deviceId={device.id}/>
             <details><summary>Session activity log</summary><p className="device-muted">Actions recorded for this device in this browser session.</p><div className="h-48"><EventLog entries={logs.filter(entry => entry.deviceId === device.id)}/></div></details>
           </section>
+          <DeviceCredentialControls
+            deviceId={device.id}
+            busy={credentialBusy}
+            onOperate={onOperateCredential}
+          />
           {diagnosticsOpen && <Modal title="Device Diagnostics" onClose={() => setDiagnosticsOpen(false)} returnFocus={diagnosticsButton} className="device-diagnostics-modal">
             <p className="device-muted">Commands target {device.config?.name || device.name}. Command delivery is not device acknowledgment.</p>
             <div className="device-diagnostic-grid">

@@ -72,7 +72,6 @@ vi.mock("./hooks/useRealtime", () => ({
 }));
 vi.mock("./components/Layout", () => ({ default: ({ main, talk }: any) => <>{main}{talk}</> }));
 vi.mock("./components/ResizableSplit", () => ({ default: ({ top }: any) => top }));
-vi.mock("./components/AccessPanel", () => ({ default: () => null }));
 vi.mock("./components/ConfigPanel", () => ({
   default: ({ onConnect }: any) => (
     <button onClick={() => onConnect("ws://localhost/device", "opaque-id", "credential")}>

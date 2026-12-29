@@ -1,6 +1,7 @@
 import type { SectionId } from "./components/Sidebar";
 
 export const SETTINGS_SCREEN_IDS = [
+  "general",
   "stt",
   "tts",
   "realtime",
@@ -8,7 +9,6 @@ export const SETTINGS_SCREEN_IDS = [
   "plugins",
   "apps",
   "webhooks",
-  "security",
   "privacy",
 ] as const;
 

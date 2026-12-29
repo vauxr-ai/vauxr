@@ -40,7 +40,7 @@ vi.mock("./components/ProviderSettings", () => ({
 vi.mock("./components/PluginsPanel", () => ({ default: () => <div>PluginsPanelStub</div> }));
 vi.mock("./components/WebhooksPanel", () => ({ default: () => <div>WebhooksPanelStub</div> }));
 vi.mock("./components/TelemetrySettings", () => ({ default: () => <div>TelemetrySettingsStub</div> }));
-vi.mock("./components/AccessPanel", () => ({ default: () => <div>AccessPanelStub</div> }));
+vi.mock("./components/GeneralSettingsPanel", () => ({ default: () => <div>GeneralSettingsStub</div> }));
 vi.mock("./components/IntegrationEnrollment", () => ({ default: () => <div>IntegrationEnrollmentStub</div> }));
 
 function response(body: object, status = 200) {

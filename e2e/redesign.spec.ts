@@ -208,25 +208,24 @@ test("B2 themes, reserved desktop assistant, phone focus and authenticated scree
   await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
 });
 
-test("phone access panel wraps long device identities without horizontal scrolling", async ({
+test("phone devices panel wraps long device identities without horizontal scrolling", async ({
   page,
   server,
 }) => {
   await login(page, server);
   const deviceId = "device_" + "0123456789abcdef".repeat(4);
   await page.route("**/api/devices", (route) => route.fulfill({
-    json: [{ id: deviceId, name: "Living room speaker", state: "connected" }],
+    json: [{ id: deviceId, name: "Living room speaker", state: "connected", lastSeen: "2026-01-01T12:00:00Z", config: {} }],
   }));
   await page.setViewportSize({ width: 390, height: 844 });
   await closeAgentDetail(page);
-  await page.getByRole("button", { name: "Settings", exact: true }).click();
-  await openSettings(page,"Access & security");
-  const panel = page.locator(".auth-panel").filter({
-    has: page.getByRole("heading", { name: "Access & security", exact: true }),
-  });
-  await expect(panel.getByText(deviceId, { exact: false })).toBeVisible();
-  await expect(panel.getByRole("button", { name: "recover device", exact: true })).toBeVisible();
-  for (const region of [page.getByRole("main"), panel]) {
+  await page.getByRole("button", { name: "Devices", exact: true }).click();
+  const card = page.locator("main li").first();
+  await card.getByRole("button").first().click();
+  const credentials = card.getByRole("region", { name: "Device credentials" });
+  await expect(credentials.getByText(deviceId, { exact: false })).toBeVisible();
+  await expect(credentials.getByRole("button", { name: "recover device", exact: true })).toBeVisible();
+  for (const region of [page.getByRole("main"), credentials]) {
     expect(await region.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
   }
 });

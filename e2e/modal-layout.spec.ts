@@ -169,6 +169,9 @@ for (const width of (designDir ? [390,768,1366] : [390,1366])) for (const theme 
   if(designDir) await designAudit(page,`${width}/${theme}/Wake word`);
   await close(wake);
   await page.getByRole('button',{name:'Devices',exact:true}).click();
+  await page.getByRole('button',{name:'+ Add Device',exact:true}).click();
+  const addDevice=page.getByRole('dialog',{name:'Add Device',exact:true});
+  await fits(addDevice,page);await shot('add-device');await close(addDevice);
   const card=page.locator('main li').first();
   await card.getByRole('button').first().click();
   const availability = card.getByRole('region',{name:'Available agents'});

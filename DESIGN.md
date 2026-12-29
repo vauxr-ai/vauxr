@@ -451,14 +451,26 @@ managing external connector runtimes (such as OpenClaw):
    flow (`IntegrationEnrollment`).
 3. **Connected integrations:** List paired external agents with status pills,
    inline **Rotate key** / **Revoke access** lifecycle actions, and an expandable
-   **Manage offline integration by ID** disclosure for offline rotate/revoke, plus
-   a direct navigation link to **Access & security** for full retained operation
-   history.
+   **Manage offline integration by ID** disclosure for offline rotate/revoke.
 
 **Settings → Plugins** stays focused on runtime plugin discovery, enable/disable,
 capabilities, and plugin settings, with a direct **Pair in Apps & Integrations**
-action on connector plugins. **Settings → Access & security** stays focused on
-device credentials, owner session, and retained operation audit.
+action on connector plugins. **Settings → General** hosts custom spoken pairing
+messages (`PairingMessages`).
+
+### Devices pairing and credential lifecycle
+
+**Devices** hosts physical speaker onboarding and device credential lifecycle:
+
+- **+ Add Device** opens a guided 3-step `<dialog>` modal (**Prepare** →
+  **Verify code** → **Paired**) that fits without inner scrolling at 390px,
+  768px, and 1366px in both themes, reconciles `/api/enrollment/v1/initiate`
+  and `/api/enrollment/v1/approve` / `deny`, and returns focus to the trigger
+  on close.
+- Each expanded device card includes per-device **Device credentials** actions
+  (**rotate**, **revoke**, **recover**), while collapsible **Known offline
+  device identity** and **Retained operations in this tab** disclosures sit at
+  the bottom of the Devices panel.
 
 ### Privacy and telemetry
 

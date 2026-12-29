@@ -113,8 +113,7 @@ test("guides user from enabling connector through copy, approval, and connected 
     throw new Error(`Unexpected POST ${path}`);
   });
 
-  const onNavigate = vi.fn();
-  render(<AppsIntegrationsPanel onNavigate={onNavigate} />);
+  render(<AppsIntegrationsPanel />);
 
   // Step 1: Connector starts disabled and can be enabled directly in place.
   const step1 = await screen.findByRole("region", {
@@ -147,7 +146,7 @@ test("guides user from enabling connector through copy, approval, and connected 
     within(step2).getByRole("button", { name: "Approve matching integration" }),
   );
 
-  // Step 3: Connected integration appears and supports inline revoke + Access & security link.
+  // Step 3: Connected integration appears and supports inline revoke.
   const step3 = screen.getByRole("region", {
     name: "Step 3: Connected integrations",
   });
@@ -165,11 +164,9 @@ test("guides user from enabling connector through copy, approval, and connected 
     ),
   );
   await within(step3).findByText(/Last revoke: revoked/);
-
-  await user.click(
-    within(step3).getByRole("button", { name: "Open Access & security" }),
-  );
-  expect(onNavigate).toHaveBeenCalledWith("security");
+  expect(
+    within(step3).queryByRole("button", { name: "Open Access & security" }),
+  ).not.toBeInTheDocument();
 });
 
 test("supports rotating and revoking a known offline integration by ID", async () => {
