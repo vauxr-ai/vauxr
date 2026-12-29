@@ -398,6 +398,7 @@ test("agent names persist independently of shared routing and credentials", asyn
     ).toBe(true);
     await server.restart();
     await page.reload();
+    await page.getByRole("button", { name: "Agents", exact: true }).click();
     await expect(page.getByRole("main")).toBeVisible();
     await expect(page.getByRole("heading", {name:"Remote guide", level:3, exact:true})).toBeVisible();
   } finally {
