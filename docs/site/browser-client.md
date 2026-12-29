@@ -1,10 +1,12 @@
 # Build a browser voice client
 
 Use `@vauxr/sdk`, the Vauxr platform SDK for JavaScript and TypeScript, to add
-Vauxr device voice to a browser app. The current SDK ships the browser voice API,
-the counterpart to the `vauxr_client` ESP-IDF component. Dedicated HTTP and agent
-subpaths are not included. The SDK does not enroll devices or replace the owner
-console. If you only want to try voice, use the Voice Assistant in the Vauxr
+Vauxr device voice to a browser app. For the complete list of exported classes,
+factories, options, and helpers, see the
+[`@vauxr/sdk` API Reference](https://github.com/vauxr-ai/vauxr/blob/develop/packages/sdk/README.md#api-reference).
+The current SDK ships the browser voice API, the counterpart to the
+`vauxr_client` ESP-IDF component. Dedicated HTTP and agent subpaths are not
+included. If you only want to try voice, use the Voice Assistant in the Vauxr
 console instead.
 
 ## Start with Pipeline voice
