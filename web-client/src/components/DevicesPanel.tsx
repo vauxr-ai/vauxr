@@ -293,8 +293,9 @@ export default function DevicesPanel({
             onClick={() => setShowOffline((prev) => !prev)}
           >
             <span>Show offline devices</span>
-            <span className="device-toggle-track" aria-hidden="true">
-              <span className="device-toggle-thumb" />
+            <span className="segmented-control segmented-control--compact" aria-hidden="true">
+              <span className="segmented-option device-toggle-slot" data-selected={!showOffline} />
+              <span className="segmented-option device-toggle-slot" data-selected={showOffline} />
             </span>
           </button>
           <div className="flex items-center gap-3">
