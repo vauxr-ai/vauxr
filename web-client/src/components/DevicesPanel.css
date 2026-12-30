@@ -135,6 +135,57 @@
 
 /* Devices toolbar, offline/retired badges & top Credential updates infobox */
 .devices-panel-stack { display:grid; gap:16px; min-width:0; }
+.device-toggle-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  min-block-size: 44px;
+  padding: 0 4px;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.2;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.device-toggle-track {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  inline-size: 38px;
+  block-size: 22px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--panel-raised);
+  flex-shrink: 0;
+  transition: background-color 150ms ease, border-color 150ms ease;
+}
+.device-toggle-thumb {
+  position: absolute;
+  inset-inline-start: 2px;
+  inline-size: 16px;
+  block-size: 16px;
+  border-radius: 50%;
+  background: var(--muted);
+  transition: transform 150ms ease, background-color 150ms ease;
+}
+.device-toggle-switch:hover:not(:disabled) .device-toggle-track {
+  border-color: var(--accent);
+}
+.device-toggle-switch[aria-checked="true"] .device-toggle-track {
+  background: var(--accent);
+  border-color: var(--accent);
+}
+.device-toggle-switch[aria-checked="true"] .device-toggle-thumb {
+  background: var(--accent-ink);
+  transform: translateX(16px);
+}
+@media (prefers-reduced-motion: reduce) {
+  .device-toggle-track,
+  .device-toggle-thumb { transition: none; }
+}
 .pill.device-badge-offline { border-color:var(--line); background:var(--panel-raised); color:var(--muted); }
 .pill.device-badge-retired { border-color:rgb(var(--status-error) / .55); background:rgb(var(--status-error) / .12); color:var(--text); }
 .device-dot-offline { background:var(--muted); }
