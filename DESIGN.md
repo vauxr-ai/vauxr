@@ -505,6 +505,15 @@ Tabs support arrow-key navigation and Home/End; switches expose checked state an
 keyboard activation. Keep at least one voice mode enabled and exactly one valid,
 enabled default. Mark the default Pipeline/Live tab with a checkmark.
 
+All toggle switches across the app use the canonical **compact segmented-control
+switch** (`.segmented-control.segmented-control--compact`, `--radius-control`
+rounded-rectangle track with `padding: 2px`, `gap: 2px`, `1px solid var(--line)`,
+and two `28 × 22` rounded-rectangle `.segmented-option` slots whose active half
+uses the accent selected state) rendered as a single `button[role="switch"]`
+with `aria-checked` and `.focus-ring`. Omit `Off` / `On` text labels inside
+the slots by default unless explicitly requested (such as Assistant Power).
+Never use generic round/iOS-style pill checkboxes.
+
 Small entity-local popovers contain labeled radio groups for provider, voice, or
 model selection. Anchor to the activating label, fit the viewport, support keyboard
 selection/Escape, and restore focus. Do not make users cross-reference controls in
