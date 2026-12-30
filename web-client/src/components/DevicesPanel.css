@@ -138,8 +138,8 @@
 .device-toggle-switch {
   display: inline-flex;
   align-items: center;
-  gap: 10px;
-  min-block-size: 44px;
+  gap: 8px;
+  min-block-size: 32px;
   padding: 0 4px;
   border: 0;
   background: transparent;
@@ -150,12 +150,16 @@
   white-space: nowrap;
   cursor: pointer;
 }
+@media (pointer: coarse) {
+  .device-toggle-switch { min-block-size: 44px; }
+}
 .device-toggle-track {
   position: relative;
+  box-sizing: border-box;
   display: inline-flex;
   align-items: center;
-  inline-size: 38px;
-  block-size: 22px;
+  inline-size: 32px;
+  block-size: 18px;
   border-radius: 999px;
   border: 1px solid var(--line);
   background: var(--panel-raised);
@@ -165,8 +169,8 @@
 .device-toggle-thumb {
   position: absolute;
   inset-inline-start: 2px;
-  inline-size: 16px;
-  block-size: 16px;
+  inline-size: 12px;
+  block-size: 12px;
   border-radius: 50%;
   background: var(--muted);
   transition: transform 150ms ease, background-color 150ms ease;
@@ -180,7 +184,7 @@
 }
 .device-toggle-switch[aria-checked="true"] .device-toggle-thumb {
   background: var(--accent-ink);
-  transform: translateX(16px);
+  transform: translateX(14px);
 }
 @media (prefers-reduced-motion: reduce) {
   .device-toggle-track,
