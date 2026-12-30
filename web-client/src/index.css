@@ -1408,7 +1408,8 @@ dialog.modal.browser-connection-modal[open] { width:min(520px,calc(100% - 32px))
 .emulator-stage .emulator-action:hover:not(:disabled) { border-color: var(--accent); }
 .emulator-stage .emulator-action:active:not(:disabled) { box-shadow: inset 0 2px 5px var(--line); }
 .emulator-stage .emulator-action:disabled { opacity: .78; }
-.emulator-switch {
+.emulator-switch,
+.assistant .emulator-switch {
   inline-size: auto;
   block-size: auto;
   display: inline-flex;
@@ -1426,7 +1427,8 @@ dialog.modal.browser-connection-modal[open] { width:min(520px,calc(100% - 32px))
   line-height: 1;
   cursor: pointer;
 }
-.emulator-switch:hover:not(:disabled) { background: transparent; }
+.emulator-switch:hover:not(:disabled),
+.assistant .emulator-switch:hover:not(:disabled) { background: transparent; }
 .assistant .emulator-audio-controls {
   display: flex;
   justify-content: center;
