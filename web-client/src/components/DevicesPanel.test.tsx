@@ -60,12 +60,12 @@ beforeEach(() => {
 });
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 function panel(extra = {}) { return render(<DevicesPanel wsUrl="ws://localhost" token="" wsState="connected" addLog={vi.fn()} {...extra}/>); }
-async function open() { await userEvent.click(await screen.findByRole("button",{name:/Living Room.*idle/})); await screen.findByRole("checkbox",{name:"Ada"}); }
+async function open() { await userEvent.click(await screen.findByRole("button",{name:/Living Room.*Idle/})); await screen.findByRole("checkbox",{name:"Ada"}); }
 it("shows disconnected and empty states", async () => {
   const view=panel({wsState:"disconnected"}); expect(screen.getByText(/Connect to a server/)).toBeVisible(); view.unmount(); devices=[]; panel(); expect(await screen.findByText("No devices yet")).toBeVisible();
 });
 it("selects complete rows, opens one device at a time and keeps administration independent of voice", async () => {
-  panel(); await open(); expect(screen.getByRole("heading",{name:"Device features"})).toBeVisible(); await userEvent.click(screen.getByRole("button",{name:/Kitchen.*offline/})); expect(screen.getAllByRole("region",{name:"Available agents"})).toHaveLength(1);
+  panel(); await open(); expect(screen.getByRole("heading",{name:"Device features"})).toBeVisible(); await userEvent.click(screen.getByRole("button",{name:/Kitchen.*Offline/})); expect(screen.getAllByRole("region",{name:"Available agents"})).toHaveLength(1);
 });
 it("autosaves agent assignment, names the default, and hides overrides until requested", async () => {
   panel(); await open(); expect(screen.getByText("Using server default (Nova).")).toBeVisible(); expect(screen.queryByRole("combobox",{name:"STT backend"})).toBeNull(); expect(screen.queryByRole("button",{name:"Save agent assignment"})).toBeNull();
@@ -156,7 +156,7 @@ it("shares the saved message between Settings and the device editor, even after 
   expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   await user.click(testButton());
   expect(announce).toHaveBeenLastCalledWith("d1", "From device");
-  await user.click(screen.getByRole("button", {name:/Kitchen.*offline/}));
+  await user.click(screen.getByRole("button", {name:/Kitchen.*Offline/}));
   await user.click(testButton());
   expect(announce).toHaveBeenLastCalledWith("d2", "From device");
   view.unmount();
@@ -193,11 +193,11 @@ it("exposes all diagnostics simultaneously in a separate modal and sends validat
 it("scopes session logs by exact device ID", async () => {
   panel({logs:[{id:1,time:new Date(),dir:"sys",text:"Only d1",deviceId:"d1"},{id:2,time:new Date(),dir:"sys",text:"Misleading d1 mention",deviceId:"d2"}]}); await open(); await userEvent.click(screen.getByText("Session activity log")); expect(screen.getByText("Only d1")).toBeVisible(); expect(screen.queryByText("Misleading d1 mention")).toBeNull();
 });
-it("shows refresh failures and retries", async () => { fail="/api/devices"; panel(); expect(await screen.findByRole("alert")).toHaveTextContent("Cannot save now"); fail=""; await userEvent.click(screen.getByRole("button",{name:"Refresh",exact:true})); await screen.findByRole("button",{name:/Living Room.*idle/}); });
+it("shows refresh failures and retries", async () => { fail="/api/devices"; panel(); expect(await screen.findByRole("alert")).toHaveTextContent("Cannot save now"); fail=""; await userEvent.click(screen.getByRole("button",{name:"Refresh",exact:true})); await screen.findByRole("button",{name:/Living Room.*Idle/}); });
 it("toggles offline and retired devices inline and exposes credential-only controls when expanded", async () => {
   const user = userEvent.setup();
   panel();
-  await screen.findByRole("button", { name: /Living Room.*idle/ });
+  await screen.findByRole("button", { name: /Living Room.*Idle/ });
   const toggle = screen.getByRole("switch", { name: "Show offline devices" });
   expect(toggle).not.toBeChecked();
   expect(screen.queryByRole("button", { name: /Study Speaker/ })).not.toBeInTheDocument();

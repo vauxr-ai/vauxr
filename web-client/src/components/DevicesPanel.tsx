@@ -108,6 +108,12 @@ const inputClass =
 
 const labelClass = "flex flex-col gap-1.5 text-xs font-medium text-zinc-400";
 
+function formatDeviceStateLabel(state: string): string {
+  const trimmed = state.trim();
+  if (!trimmed) return "Offline";
+  return trimmed.charAt(0).toUpperCase() + trimmed.slice(1).toLowerCase();
+}
+
 function formatLastSeen(iso: string): string {
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return iso;
@@ -393,7 +399,11 @@ function DeviceCard({
     : isOfflineOnly
       ? "device-dot-offline"
       : (STATE_DOT[device.state] ?? STATE_DOT.offline);
-  const badgeLabel = isRetired ? "Retired" : isOfflineOnly ? "Offline" : device.state;
+  const badgeLabel = isRetired
+    ? "Retired"
+    : isOfflineOnly
+      ? "Offline"
+      : formatDeviceStateLabel(device.state);
   const mode: FollowUpMode = device.config?.follow_up_mode ?? "auto";
   const voiceMode = device.config?.voice_mode ?? "webrtc";
   const bargeIn = device.config?.barge_in !== false;
