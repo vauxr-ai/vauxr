@@ -1,0 +1,113 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 660" width="1120" height="660" role="img" aria-labelledby="title desc">
+  <title id="title">Vauxr Support Client-Declared Action Turn Sequence (ui.navigate)</title>
+  <desc id="desc">Sequence diagram showing web-client declaring ui.navigate with its JSON Schema during the /device WS hello handshake, Vauxr Support inspecting turn.capabilities.client.list_actions() and invoking turn.capabilities.client.invoke('ui.navigate', {'view': 'webhooks'}), Vauxr Core validating the schema and client.actions grant, relaying client.action.request over Device WS to web-client, web-client navigating and returning client.action.result, and Vauxr Support speaking the confirmation.</desc>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M0 0L10 5L0 10Z" fill="#3656a3"/>
+    </marker>
+    <marker id="arrow-muted" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M0 0L10 5L0 10Z" fill="#5e6f99"/>
+    </marker>
+  </defs>
+
+  <!-- Outer Canvas (matches docs/diagrams/plugin-architecture.svg) -->
+  <rect width="1120" height="660" rx="16" fill="#f3f5fc"/>
+
+  <!-- Header -->
+  <g font-family="system-ui, -apple-system, sans-serif" text-anchor="middle" fill="#172342">
+    <text x="560" y="38" font-size="22" font-weight="700">Sequence: Client-Declared Action Turn (web-client → ui.navigate)</text>
+    <text x="560" y="60" font-size="13.5" fill="#42557d">Declared in /device WS hello · Validated against client JSON Schema · Relayed strictly to turn.device_id</text>
+  </g>
+
+  <!-- Lifelines (vertical dashed lines) -->
+  <g stroke="#9aa8c7" stroke-width="1.6" stroke-dasharray="6 5">
+    <line x1="112" y1="132" x2="112" y2="600"/>
+    <line x1="336" y1="132" x2="336" y2="600"/>
+    <line x1="560" y1="132" x2="560" y2="600"/>
+    <line x1="784" y1="132" x2="784" y2="600"/>
+    <line x1="1008" y1="132" x2="1008" y2="600"/>
+  </g>
+
+  <!-- Participant Boxes -->
+  <g font-family="system-ui, -apple-system, sans-serif" text-anchor="middle" fill="#172342">
+    <!-- 1: User -->
+    <rect x="34" y="80" width="156" height="52" rx="10" fill="#ffffff" stroke="#7787ac"/>
+    <text x="112" y="103" font-size="14" font-weight="700">User</text>
+    <text x="112" y="121" font-size="11.5" fill="#42557d">Voice / Chat turn</text>
+
+    <!-- 2: Vauxr Support -->
+    <rect x="252" y="80" width="168" height="52" rx="10" fill="#ffffff" stroke="#7787ac"/>
+    <text x="336" y="103" font-size="14" font-weight="700">Vauxr Support</text>
+    <text x="336" y="121" font-size="11.5" fill="#42557d">LangChain Agent</text>
+
+    <!-- 3: Vauxr Core Gate -->
+    <rect x="466" y="80" width="188" height="52" rx="10" fill="#e7efff" stroke="#3656a3" stroke-width="1.5"/>
+    <text x="560" y="103" font-size="14" font-weight="700">Vauxr Core Gate</text>
+    <text x="560" y="121" font-family="monospace" font-size="11" fill="#2c4478">turn.capabilities.client</text>
+
+    <!-- 4: Device WS -->
+    <rect x="702" y="80" width="164" height="52" rx="10" fill="#ffffff" stroke="#7787ac"/>
+    <text x="784" y="103" font-size="14" font-weight="700">Device WS</text>
+    <text x="784" y="121" font-family="monospace" font-size="11" fill="#2c4478">src/vauxr/server.py</text>
+
+    <!-- 5: web-client -->
+    <rect x="920" y="80" width="176" height="52" rx="10" fill="#e7efff" stroke="#7787ac"/>
+    <text x="1008" y="103" font-size="14" font-weight="700">web-client</text>
+    <text x="1008" y="121" font-family="monospace" font-size="11" fill="#2c4478">@vauxr/sdk + Router</text>
+  </g>
+
+  <!-- Step 0: Connection handshake (hello declaring ui.navigate) -->
+  <path d="M1008 168 H566" fill="none" stroke="#5e6f99" stroke-width="2" stroke-dasharray="6 4" marker-end="url(#arrow-muted)"/>
+  <rect x="598" y="146" width="380" height="18" rx="4" fill="#f3f5fc"/>
+  <text x="788" y="159" font-family="monospace" font-size="10.5" font-weight="700" text-anchor="middle" fill="#2c4478">WS hello: actions=[{name:"ui.navigate", params_schema}]</text>
+
+  <!-- Step 1: User -> Vauxr Support -->
+  <path d="M112 208 H330" fill="none" stroke="#3656a3" stroke-width="2" marker-end="url(#arrow)"/>
+  <text x="224" y="200" font-family="system-ui, -apple-system, sans-serif" font-size="12" font-weight="600" text-anchor="middle" fill="#172342">"Take me to where I add a webhook"</text>
+
+  <!-- Step 2: Vauxr Support -> Core Gate: list_actions() -->
+  <path d="M336 244 H554" fill="none" stroke="#3656a3" stroke-width="1.8" marker-end="url(#arrow)"/>
+  <text x="448" y="236" font-family="monospace" font-size="11" font-weight="700" text-anchor="middle" fill="#2c4478">client.list_actions()</text>
+
+  <path d="M560 272 H342" fill="none" stroke="#5e6f99" stroke-width="1.8" stroke-dasharray="6 4" marker-end="url(#arrow-muted)"/>
+  <rect x="358" y="253" width="184" height="16" rx="4" fill="#f3f5fc"/>
+  <text x="450" y="265" font-family="monospace" font-size="10.5" font-weight="600" text-anchor="middle" fill="#42557d">[ClientActionSummary("ui.navigate")]</text>
+
+  <!-- Step 3: LangChain binds & selects open_vauxr_page -->
+  <rect x="210" y="286" width="252" height="42" rx="8" fill="#ffffff" stroke="#7787ac"/>
+  <text x="336" y="304" font-family="system-ui, -apple-system, sans-serif" font-size="12" font-weight="700" text-anchor="middle" fill="#172342">Exposes &amp; calls open_vauxr_page</text>
+  <text x="336" y="320" font-family="monospace" font-size="11" text-anchor="middle" fill="#2c4478">open_vauxr_page(view="webhooks")</text>
+
+  <!-- Step 4: Vauxr Support -> Core Gate: invoke() -->
+  <path d="M336 356 H554" fill="none" stroke="#3656a3" stroke-width="2" marker-end="url(#arrow)"/>
+  <rect x="322" y="336" width="252" height="17" rx="4" fill="#f3f5fc"/>
+  <text x="448" y="349" font-family="monospace" font-size="10.5" font-weight="700" text-anchor="middle" fill="#2c4478">invoke("ui.navigate", {"view":"webhooks"})</text>
+
+  <!-- Step 5: Core Gate validation box -->
+  <rect x="424" y="370" width="272" height="58" rx="8" fill="#e7efff" stroke="#3656a3" stroke-width="1.4"/>
+  <text x="560" y="389" font-family="system-ui, -apple-system, sans-serif" font-size="12" font-weight="700" text-anchor="middle" fill="#172342">Verify Grant &amp; JSON Schema</text>
+  <text x="560" y="406" font-family="system-ui, -apple-system, sans-serif" font-size="11" text-anchor="middle" fill="#172342">1. client.actions allows "ui.navigate"</text>
+  <text x="560" y="421" font-family="system-ui, -apple-system, sans-serif" font-size="11" text-anchor="middle" fill="#42557d">2. params match hello schema · 3. device_id</text>
+
+  <!-- Step 6: Core Gate -> Device WS -> web-client (client.action.request) -->
+  <path d="M560 456 H1002" fill="none" stroke="#3656a3" stroke-width="2" marker-end="url(#arrow)"/>
+  <rect x="596" y="436" width="376" height="17" rx="4" fill="#f3f5fc"/>
+  <text x="784" y="449" font-family="monospace" font-size="10.5" font-weight="700" text-anchor="middle" fill="#2c4478">client.action.request {"name":"ui.navigate","params":{"view":"webhooks"}}</text>
+
+  <!-- Step 7: web-client router navigates -->
+  <rect x="916" y="470" width="184" height="36" rx="8" fill="#ffffff" stroke="#7787ac"/>
+  <text x="1008" y="492" font-family="system-ui, -apple-system, sans-serif" font-size="12" font-weight="700" text-anchor="middle" fill="#172342">Router opens /webhooks</text>
+
+  <!-- Step 8: web-client -> Device WS -> Core Gate -> Vauxr Support (client.action.result) -->
+  <path d="M1008 534 H342" fill="none" stroke="#5e6f99" stroke-width="1.8" stroke-dasharray="6 4" marker-end="url(#arrow-muted)"/>
+  <rect x="448" y="514" width="444" height="17" rx="4" fill="#f3f5fc"/>
+  <text x="670" y="527" font-family="monospace" font-size="11" font-weight="600" text-anchor="middle" fill="#2c4478">client.action.result → ClientActionResult(status="ok", name="ui.navigate")</text>
+
+  <!-- Step 9: Vauxr Support -> User -->
+  <path d="M336 576 H118" fill="none" stroke="#5e6f99" stroke-width="2" stroke-dasharray="6 4" marker-end="url(#arrow-muted)"/>
+  <text x="224" y="568" font-family="system-ui, -apple-system, sans-serif" font-size="12" font-weight="600" text-anchor="middle" fill="#172342">"I've opened the Webhooks page for you."</text>
+
+  <!-- Footer Note -->
+  <rect x="34" y="612" width="1052" height="32" rx="8" fill="#ffffff" stroke="#7787ac" stroke-dasharray="5 4"/>
+  <text x="560" y="632" font-family="system-ui, -apple-system, sans-serif" font-size="12" text-anchor="middle" fill="#42557d">Headless speaker or client without ui.navigate → list_actions() omits it and invoke() returns status="unavailable" immediately; never guesses another tab.</text>
+</svg>

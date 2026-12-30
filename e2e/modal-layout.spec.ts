@@ -145,10 +145,10 @@ for (const width of (designDir ? [390,768,1366] : [390,1366])) for (const theme 
   await openAgentAction(page,'Voice pipeline for Synthetic realtime integration');
   await expect(voice.locator('.pipeline-graph')).toBeVisible();await voice.getByRole('tab',{name:/Live/}).click();await fits(voice,page);await shot('live');
   await voice.getByRole('button',{name:'Edit Realtime Provider',exact:true}).click();await fits(voice.locator('.pipeline-popover'),page);await page.keyboard.press('Escape');await close(voice);
-  await openAgentAction(page,'Runtime settings for Vauxr Support');
-  const runtime=page.getByRole('dialog',{name:'Agent runtime settings',exact:true});await expect(runtime.getByLabel(/^(Support|Model) provider$/)).toBeEnabled();await runtime.getByLabel(/^(Support|Model) provider$/).selectOption('ollama');await fits(runtime,page);await shot('runtime');
+  await openAgentAction(page,'Agent settings for Vauxr Support');
+  const runtime=page.getByRole('dialog',{name:'Agent settings',exact:true});await expect(runtime.getByLabel(/^(Support|Model) provider$/)).toBeEnabled();await runtime.getByLabel(/^(Support|Model) provider$/).selectOption('ollama');await fits(runtime,page);await shot('runtime');
   const config=runtime.getByRole('tab',{name:'Configuration',exact:true}); await config.focus();await page.keyboard.press('ArrowRight');const diagnostics=runtime.getByRole('tab',{name:'Diagnostics',exact:true});await expect(diagnostics).toBeFocused();await fits(runtime,page);await shot('runtime-diagnostics');await page.keyboard.press('Home');await expect(config).toBeFocused();await close(runtime);
-  await openAgentAction(page,'Runtime settings for Synthetic realtime integration');await runtime.getByRole('tab',{name:'Diagnostics',exact:true}).click();await fits(runtime,page);await close(runtime);
+  await openAgentAction(page,'Agent settings for Synthetic realtime integration');await runtime.getByRole('tab',{name:'Diagnostics',exact:true}).click();await fits(runtime,page);await close(runtime);
   const row=page.locator('main li').filter({has:page.getByRole('heading',{name:'Removable integration',level:3,exact:true})});await row.locator('summary').click();await row.getByRole('button',{name:'Delete agent',exact:true}).click();const remove=page.getByRole('dialog',{name:'Delete agent',exact:true});await fits(remove,page);
   const cancel=remove.getByRole('button',{name:'Cancel',exact:true});
   const confirm=remove.getByRole('button',{name:'Delete agent',exact:true});
@@ -169,6 +169,9 @@ for (const width of (designDir ? [390,768,1366] : [390,1366])) for (const theme 
   if(designDir) await designAudit(page,`${width}/${theme}/Wake word`);
   await close(wake);
   await page.getByRole('button',{name:'Devices',exact:true}).click();
+  await page.getByRole('button',{name:'+ Add Device',exact:true}).click();
+  const addDevice=page.getByRole('dialog',{name:'Add Device',exact:true});
+  await fits(addDevice,page);await shot('add-device');await close(addDevice);
   const card=page.locator('main li').first();
   await card.getByRole('button').first().click();
   const availability = card.getByRole('region',{name:'Available agents'});

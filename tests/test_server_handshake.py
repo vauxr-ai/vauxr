@@ -277,7 +277,7 @@ def _browser_abort_message() -> dict[str, str]:
     from pathlib import Path
     from vauxr.auth.policy import WS_OPERATIONS
 
-    source = (Path(__file__).parents[1] / "web-client/src/hooks/voiceProtocol.ts").read_text()
+    source = (Path(__file__).parents[1] / "packages/sdk/src/voiceProtocol.ts").read_text()
     match = re.search(r'export const ABORT_MESSAGE = \{ type: "([^"]+)" \}', source)
     assert match is not None
     message = {"type": match.group(1)}
@@ -382,3 +382,38 @@ async def test_unknown_abort_event_is_rejected_on_authenticated_socket(client: T
         await ws.send_json({"type": "voice.abort"})
         assert (await _recv_json(ws))["code"] == "FORBIDDEN"
         assert (await ws.receive(timeout=2)).type in (WSMsgType.CLOSE, WSMsgType.CLOSED)
+
+
+async def test_ws_turn_returns_to_idle_even_when_follow_up_is_true(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Passive follow-up waiting must not strand device.state in 'listening'."""
+    import asyncio
+    import vauxr.server as server
+    import vauxr.devices.registry as registry
+
+    turn_done = asyncio.Event()
+
+    async def run(device_id, chunks, ws, oc, ag, abort, rate, **_kw):
+        del device_id, chunks, oc, ag, abort, rate
+        await ws.send_str(json.dumps({"type": "audio.start", "sample_rate": 24000}))
+        await ws.send_str(json.dumps({"type": "audio.end", "follow_up": True}))
+        turn_done.set()
+
+    monkeypatch.setattr(server, "run_voice_turn", run)
+    async with client.ws_connect("/ws") as ws:
+        await ws.send_json({"type": "hello", "device_id": "dev1", "token": "ws-test-token"})
+        assert (await _recv_json(ws))["type"] == "hello"
+        await ws.send_json({"type": "voice.start"})
+        assert await _recv_json(ws) == {"type": "ready"}
+        assert registry.get("dev1").state == "listening"
+        await ws.send_bytes(b"\x01\x00\x00pcm")
+        await ws.send_json({"type": "voice.end"})
+        assert (await _recv_json(ws))["type"] == "audio.start"
+        assert await _recv_json(ws) == {"type": "audio.end", "follow_up": True}
+        await asyncio.wait_for(turn_done.wait(), 2)
+        # Allow _voice_end finally block to run.
+        await ws.send_str("{")
+        assert (await _recv_json(ws))["code"] == "INVALID_MESSAGE"
+        assert registry.get("dev1").state == "idle"
+        assert registry.get("dev1").abort_event is None

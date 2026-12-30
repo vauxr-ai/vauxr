@@ -27,12 +27,12 @@ for (const width of [390,768,1366]) for (const theme of ['light','dark']) {
     const menu=row.locator('.agent-actions-list');
     await expect(menu).toBeVisible();
     await expect(menu).toHaveJSProperty('inert',false);
-    for (const name of ['Voice pipeline for Vauxr Support','Wake word for Vauxr Support','Runtime settings for Vauxr Support','Delete agent']) {
+    for (const name of ['Voice pipeline for Vauxr Support','Wake word for Vauxr Support','Agent settings for Vauxr Support','Delete agent']) {
       const item=menu.getByRole('button',{name,exact:true});
       expect((await item.boundingBox())!.height).toBeGreaterThanOrEqual(44);
       await expect(item.locator('svg')).toHaveCount(1);
     }
-    for (const name of ['Voice pipeline for Vauxr Support','Wake word for Vauxr Support','Runtime settings for Vauxr Support']) {
+    for (const name of ['Voice pipeline for Vauxr Support','Wake word for Vauxr Support','Agent settings for Vauxr Support']) {
       const item=menu.getByRole('button',{name,exact:true});
       await item.hover();
       await expect(item).not.toHaveCSS('background-color','rgba(0, 0, 0, 0)');
@@ -65,7 +65,7 @@ for (const width of [390,768,1366]) for (const theme of ['light','dark']) {
     await page.keyboard.press('Tab');
     await expect(menu.getByRole('button',{name:'Wake word for Vauxr Support',exact:true})).toBeFocused();
     await page.keyboard.press('Tab');
-    await expect(menu.getByRole('button',{name:'Runtime settings for Vauxr Support',exact:true})).toBeFocused();
+    await expect(menu.getByRole('button',{name:'Agent settings for Vauxr Support',exact:true})).toBeFocused();
     await page.keyboard.press('Tab');
     if (theme==='dark') {
       await expect(menu.getByRole('button',{name:'Delete agent',exact:true})).toBeEnabled();
@@ -149,8 +149,8 @@ for (const width of [390,768,1366]) for (const theme of ['light','dark']) {
     await expect(dialog).toHaveCount(0);
     await expect(primary).toBeFocused();
     await summary.click();
-    await menu.getByRole('button',{name:'Runtime settings for Vauxr Support',exact:true}).click();
-    const runtime=page.getByRole('dialog',{name:'Agent runtime settings',exact:true});
+    await menu.getByRole('button',{name:'Agent settings for Vauxr Support',exact:true}).click();
+    const runtime=page.getByRole('dialog',{name:'Agent settings',exact:true});
     await expect(runtime).toBeVisible();
     await expect(row.locator('details')).not.toHaveAttribute('open','');
     await page.keyboard.press('Escape');

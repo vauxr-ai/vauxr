@@ -1,8 +1,20 @@
-import type { RefObject } from "react";
+import { type RefObject } from "react";
 import Appearance, { useAppearance } from "./Appearance";
 import { useOwnerActions } from "../auth/OwnerGate";
 import Icon, { type IconName } from "./Icon";
 import type { ConnectionState } from "../hooks/useWebSocket";
+
+const WORDMARK_GLYPHS = [
+  "M0 0 H8 L14 21 L20 0 H28 L18 32 H10 Z",
+  "M36 32 L46 0 H55 L65 32 H57 L55 25 H46 L44 32 Z M48 19 H53 L50.5 10 Z",
+  "M72 0 H80 V22 C80 24.5 81.5 25.5 84.5 25.5 C87.5 25.5 89 24.5 89 22 V0 H97 V23 C97 29.5 92.5 32.5 84.5 32.5 C76.5 32.5 72 29.5 72 23 Z",
+  "M104 0 H113 L118.5 11 L124 0 H133 L123.5 15.5 L133.5 32 H124.5 L118.5 20.5 L112.5 32 H103.5 L113.5 15.5 Z",
+  "M140 0 H156 C163 0 166.5 3.5 166.5 9.5 C166.5 14 164.2 17.2 160 18.4 L167 32 H158 L152 19.5 H148 V32 H140 Z M148 6.5 V13.5 H155 C157.5 13.5 158.5 12.2 158.5 10 C158.5 7.8 157.5 6.5 155 6.5 Z",
+] as const;
+
+const WORDMARK_MASK_URI = `url("data:image/svg+xml,${encodeURIComponent(
+  `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 172 37"><g fill="#000" fill-rule="evenodd">${WORDMARK_GLYPHS.map((d) => `<path d="${d}"/>`).join("")}</g></svg>`,
+)}")`;
 
 export type SectionId = "agents" | "humans" | "devices" | "settings";
 
@@ -51,18 +63,31 @@ export default function Sidebar({
 
   return (
     <aside aria-label="Primary navigation" className="app-sidebar">
-      <div className="mb-8 flex items-center gap-3 px-2">
-        <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-indigo-500/15 text-indigo-300 shadow-inner-border">
-          <Icon name="logo" size={22} />
-        </span>
-        <div className="leading-tight">
-          <h1 className="text-sm font-bold uppercase tracking-[0.18em] text-white">
-            Vauxr
-          </h1>
-          <p className="text-[10px] uppercase tracking-[0.2em] text-zinc-500">
-            Voice & devices
-          </p>
-        </div>
+      <div className="sidebar-brand">
+        <h1 className="sidebar-brand-heading" aria-label="Vauxr">
+          <span className="sidebar-wordmark-wrap" aria-hidden="true">
+            <svg
+              viewBox="0 0 172 37"
+              className="sidebar-wordmark"
+              aria-hidden="true"
+              focusable="false"
+            >
+              <g className="sidebar-wordmark-shadow" transform="translate(3, 3)">
+                {WORDMARK_GLYPHS.map((d) => (
+                  <path key={`shadow-${d}`} d={d} />
+                ))}
+              </g>
+            </svg>
+            <span
+              className="sidebar-wordmark-face"
+              style={{
+                maskImage: WORDMARK_MASK_URI,
+                WebkitMaskImage: WORDMARK_MASK_URI,
+              }}
+            />
+          </span>
+        </h1>
+        <p className="sidebar-brand-tagline">open-source voice gateway</p>
       </div>
 
       <nav aria-label="Sections" className="flex-1 space-y-1">

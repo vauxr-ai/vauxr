@@ -168,12 +168,73 @@ def _device_dict(d: registry.DeviceEntry) -> dict[str, Any]:
     return out
 
 
+def _offline_device_dict(
+    subject: str, *, retired: bool, display_name: str | None = None
+) -> dict[str, Any]:
+    from vauxr.speech.store import get_store as voice_store
+
+    cfg = registry.get_config_for(subject)
+    chat_only = voice_store().chat_only(subject)
+    configured_name = cfg.get("name")
+    name = (
+        configured_name
+        if isinstance(configured_name, str) and configured_name
+        else (display_name or subject)
+    )
+    return {
+        "id": subject,
+        "name": name,
+        **({"chat_only": True} if chat_only else {}),
+        "state": "retired" if retired else "offline",
+        "connected": False,
+        "credential_state": "retired" if retired else "active",
+        "volume": None,
+        "lastSeen": None,
+        "config": {
+            "pipeline_mode": None if chat_only else pipeline_mode(cfg),
+            "voice_mode": None if chat_only else voice_mode(cfg),
+            **{
+                k: v
+                for k, v in cfg.items()
+                if k in {"name", "voice", "follow_up_mode", "barge_in", "output_sample_rate",
+                         "button_actions"}
+            },
+        },
+    }
+
+
 # --- /api/devices ---
 
 
 @_require_auth
-async def list_devices(_request: web.Request) -> web.Response:
-    devices = [_device_dict(d) for d in registry.get_all()]
+async def list_devices(request: web.Request) -> web.Response:
+    connected = registry.get_all()
+    devices = [_device_dict(d) for d in connected]
+    include_offline = request.query.get("include_offline", "").lower() in ("1", "true", "yes")
+    if include_offline:
+        from vauxr.auth.service import get_store as auth_store
+
+        connected_ids = {d.id for d in connected}
+        store = auth_store()
+        enrollment_names: dict[str, str] = {}
+        for row in store.enrollment.get("requests", {}).values():
+            dev_id = row.get("device_id")
+            disp = row.get("display_name")
+            if isinstance(dev_id, str) and isinstance(disp, str) and disp:
+                enrollment_names[dev_id] = disp
+        by_subject: dict[str, list[Any]] = {}
+        for record in store.records:
+            if record.role == Role.DEVICE and record.subject not in connected_ids:
+                by_subject.setdefault(record.subject, []).append(record)
+        for subject in sorted(by_subject):
+            retired = not any(store.usable(r) for r in by_subject[subject])
+            devices.append(
+                _offline_device_dict(
+                    subject,
+                    retired=retired,
+                    display_name=enrollment_names.get(subject),
+                )
+            )
     log.debug("200 devices listed: %d", len(devices))
     return web.json_response(devices)
 
@@ -361,25 +422,45 @@ async def device_command(request: web.Request) -> web.Response:
 
 @_require_auth
 async def list_agents(_request: web.Request) -> web.Response:
+    from dataclasses import asdict
+
     from vauxr.agents.avatars import metadata
-    from vauxr.agents.integration_metadata import public_metadata
+    from vauxr.agents.integration_metadata import public_metadata, type_label
+    from vauxr.plugins.host import get_default_host
     from vauxr.speech.store import get_store as voice_store
 
-    agents = [
-        {
+    host = get_default_host()
+
+    def _instance_schema(agent_type: str) -> tuple[str | None, list[dict[str, object]]]:
+        resolved = host.resolve_agent_plugin(agent_type)
+        if resolved is None or resolved[0] != "agent":
+            return None, []
+        plugin_id = resolved[1]
+        record = host.plugins.get(plugin_id)
+        if record is None or record.manifest is None or not record.manifest.instance_settings_fields:
+            return plugin_id, []
+        return plugin_id, [asdict(f) for f in record.manifest.instance_settings_fields]
+
+    agents = []
+    for c in agent_registry.get_all():
+        plugin_id, instance_schema = _instance_schema(c.type)
+        row: dict[str, object] = {
             "id": c.id,
             "definition_id": c.definition_id,
             "name": c.name,
             "chat_only": voice_store().chat_only_agent(c.id),
             "integration_metadata": public_metadata(c),
             "type": c.type,
+            "type_label": type_label(c),
+            "removable": agent_registry.is_agent_removable(c),
             "active": c.active,
             "createdAt": c.createdAt,
             **metadata(c.id),
             **({"builtin": c.builtin} if c.builtin is not None else {}),
+            **({"plugin_id": plugin_id} if plugin_id else {}),
+            **({"instance_settings_schema": instance_schema} if instance_schema else {}),
         }
-        for c in agent_registry.get_all()
-    ]
+        agents.append(row)
     log.debug("200 agents listed: %d", len(agents))
     return web.json_response(agents)
 
@@ -413,12 +494,6 @@ async def agent_avatar(request: web.Request) -> web.Response:
         return web.json_response({"error": "Invalid image; use PNG, JPEG or WebP up to 2 MiB and 2048 by 2048"}, status=400)
     except (OSError, ImportError):
         return web.json_response({"error": "Avatar storage unavailable"}, status=503)
-
-
-@_require_auth
-async def create_agent(request: web.Request) -> web.Response:
-    # Replaced by the independently scoped enrollment/lifecycle packages.
-    return web.json_response({"error": "operation not implemented"}, status=501)
 
 
 @_require_auth
@@ -683,8 +758,6 @@ def attach_http_routes(app: web.Application) -> None:
     from vauxr.telemetry.http import attach_telemetry
     attach_telemetry(app, transport_boundary)
     attach_owner(app)
-    from vauxr.agents.support import attach_support
-    attach_support(app, transport_boundary)
     from vauxr.plugins import attach_plugins
     attach_plugins(app, transport_boundary)
     from vauxr.agents.local import attach_local_agents
@@ -707,7 +780,6 @@ def attach_http_routes(app: web.Application) -> None:
     app.router.add_get("/api/agents", list_agents)
     app.router.add_get("/api/agents/{agent_id}/avatar", agent_avatar)
     app.router.add_post("/api/agents/{agent_id}/avatar", agent_avatar)
-    app.router.add_post("/api/agents", create_agent)
     app.router.add_delete("/api/agents/{agent_id}", delete_agent)
     app.router.add_post("/api/agents/{agent_id}/activate", activate_agent)
     app.router.add_patch("/api/agents/{agent_id}", rename_agent)

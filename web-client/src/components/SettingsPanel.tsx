@@ -2,18 +2,24 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { ComponentProps } from "react";
 import TelemetrySettings from "./TelemetrySettings";
 import PluginsPanel from "./PluginsPanel";
-import PluginSettings from "./PluginSettings";
-import AccessPanel from "./AccessPanel";
-import IntegrationEnrollment from "./IntegrationEnrollment";
+import GeneralSettingsPanel from "./GeneralSettingsPanel";
+import AppsIntegrationsPanel from "./AppsIntegrationsPanel";
 import WebhooksPanel from "./WebhooksPanel";
 import { ModelProviders, VoiceProviders } from "./ProviderSettings";
 import Icon, { type IconName } from "./Icon";
+import { DEFAULT_SETTINGS_SCREEN, type SettingsScreenId } from "../navigation";
 const screens: {
-  id: string;
+  id: SettingsScreenId;
   label: string;
   description: string;
   icon: IconName;
 }[] = [
+  {
+    id: "general",
+    label: "General",
+    description: "Pairing messages & preferences",
+    icon: "settings",
+  },
   {
     id: "stt",
     label: "Speech to text",
@@ -57,12 +63,6 @@ const screens: {
     icon: "api",
   },
   {
-    id: "security",
-    label: "Access & security",
-    description: "Identity lifecycle & recovery",
-    icon: "rotate-key",
-  },
-  {
     id: "privacy",
     label: "Privacy & telemetry",
     description: "Usage data & controls",
@@ -70,9 +70,33 @@ const screens: {
   },
 ];
 export default function SettingsPanel(
-  props: ComponentProps<typeof WebhooksPanel>,
+  props: ComponentProps<typeof WebhooksPanel> & {
+    activeScreen?: SettingsScreenId;
+    onSelectScreen?: (screen: SettingsScreenId) => void;
+    requestedScreen?: { id: string; nonce: number } | null;
+  },
 ) {
-  const [screen, setScreen] = useState("stt");
+  const { activeScreen, onSelectScreen, requestedScreen, ...webhooksProps } = props;
+  const [uncontrolledScreen, setUncontrolledScreen] = useState<SettingsScreenId>(
+    activeScreen ?? DEFAULT_SETTINGS_SCREEN,
+  );
+  const screen: SettingsScreenId = activeScreen ?? uncontrolledScreen;
+  const selectScreen = (next: SettingsScreenId) => {
+    if (onSelectScreen) {
+      onSelectScreen(next);
+    } else {
+      setUncontrolledScreen(next);
+    }
+  };
+  useEffect(() => {
+    if (requestedScreen) {
+      const matched = screens.find((s) => s.id === requestedScreen.id);
+      if (matched) {
+        setDirty(false);
+        selectScreen(matched.id);
+      }
+    }
+  }, [requestedScreen]);
   const [dirty, setDirty] = useState(false);
   const heading = useRef<HTMLHeadingElement>(null);
   const content = useRef<HTMLDivElement>(null);
@@ -80,6 +104,7 @@ export default function SettingsPanel(
   useLayoutEffect(() => {
     if (previousScreen.current !== screen) {
       previousScreen.current = screen;
+      setDirty(false);
       heading.current?.focus();
       if (screen === "privacy") content.current?.scrollIntoView({ block: "start" });
     }
@@ -94,7 +119,15 @@ export default function SettingsPanel(
     window.addEventListener("beforeunload", warn);
     return () => window.removeEventListener("beforeunload", warn);
   }, [dirty]);
-  const current = screens.find((s) => s.id === screen)!;
+  const current = screens.find((s) => s.id === screen) ?? screens[0];
+  const navigateScreen = (nextScreen: string) => {
+    if (nextScreen === screen) return;
+    const target = screens.find((s) => s.id === nextScreen);
+    if (!target) return;
+    if (dirty && !confirm("Discard unsaved Settings edits?")) return;
+    setDirty(false);
+    selectScreen(target.id);
+  };
   return (
     <div className="settings-layout administration">
       <nav className="settings-nav" aria-label="Settings sections">
@@ -102,12 +135,7 @@ export default function SettingsPanel(
           <button
             key={s.id}
             aria-current={screen === s.id ? "page" : undefined}
-            onClick={() => {
-              if (s.id === screen) return;
-              if (dirty && !confirm("Discard unsaved Settings edits?")) return;
-              setDirty(false);
-              setScreen(s.id);
-            }}
+            onClick={() => navigateScreen(s.id)}
           >
             <Icon name={s.icon} />
             <span>
@@ -122,6 +150,7 @@ export default function SettingsPanel(
         <h2 ref={heading} tabIndex={-1} className="sr-only">
           {current.label} settings
         </h2>
+        {screen === "general" && <GeneralSettingsPanel />}
         {(["stt", "tts", "realtime"] as const).map(
           (kind) =>
             screen === kind && (
@@ -131,31 +160,16 @@ export default function SettingsPanel(
         {screen === "privacy" && <TelemetrySettings />}
         {screen === "models" && <ModelProviders onDirtyChange={setDirty} />}
         {screen === "plugins" && (
-          <>
-            <PluginSettings onDirtyChange={setDirty} />
-            <PluginsPanel />
-          </>
+          <PluginsPanel
+            onDirtyChange={setDirty}
+            onNavigate={navigateScreen}
+          />
         )}
         {screen === "apps" && (
-          <section className="card settings-form">
-            <span className="eyebrow">Apps & Integrations</span>
-            <h2>Connect an agent</h2>
-            <p>
-              Start enrollment from the Vauxr plugin in your OpenClaw runtime,
-              then approve its matching request here. Approval connects that
-              runtime without changing your selected agent.
-            </p>
-            <p>
-              Integration credential rotation and revocation are available in
-              Access &amp; security. Device pairing is in Devices → + Add
-              Device.
-            </p>
-            <IntegrationEnrollment />
-          </section>
+          <AppsIntegrationsPanel onNavigate={navigateScreen} />
         )}
-        {screen === "security" && <AccessPanel mode="security" />}
         {screen === "webhooks" && (
-          <WebhooksPanel {...props} onDirtyChange={setDirty} />
+          <WebhooksPanel {...webhooksProps} onDirtyChange={setDirty} />
         )}
       </div>
     </div>

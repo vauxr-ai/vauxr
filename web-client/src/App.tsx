@@ -1,18 +1,23 @@
 import type { ApiAgent } from "./hooks/useAgents";
-import { VauxrClient, VauxrState } from "@vauxr/sdk";
-import { loadWakePhrase, localWakeWord } from "./hooks/localWakeWord";
+import {
+  ABORT_MESSAGE,
+  SpeechSegmenter,
+  VauxrClient,
+  VauxrState,
+  createFollowUpWindow,
+  loadWakePhrase,
+  createLocalWakeWord,
+} from "@vauxr/sdk";
 import { useBrowserWake } from "./hooks/useBrowserWake";
 import "./hooks/realtimeDiagnostics";
-import { ABORT_MESSAGE } from "./hooks/voiceProtocol";
 import { jsonResponse, ownerFetch } from "./auth/api";
-import { SpeechSegmenter } from "./hooks/speechSegmenter";
 import { useMicHistory } from "./hooks/micHistory";
 import { useMicCalibration } from "./hooks/useMicCalibration";
 import { useRealtime } from "./hooks/useRealtime";
 import OwnerGate from "./auth/OwnerGate";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import Layout from "./components/Layout";
-import Sidebar, { type SectionId } from "./components/Sidebar";
+import Sidebar from "./components/Sidebar";
 import TalkPanel from "./components/TalkPanel";
 import {
   DEFAULT_VOICE, changeBrowserVoice, fromSpeechMode, readBrowserVoice, toSpeechMode,
@@ -32,6 +37,13 @@ import AddHuman from "./components/AddHuman";
 import { useIdentifiedHuman } from "./hooks/useIdentifiedHuman";
 import DevicesPanel from "./components/DevicesPanel";
 import SettingsPanel from "./components/SettingsPanel";
+import {
+  buildNavUrl,
+  formatNavHash,
+  parseNavHash,
+  type NavRoute,
+  type SettingsScreenId,
+} from "./navigation";
 import { useWebSocket } from "./hooks/useWebSocket";
 import { browserAudio, useAudio } from "./hooks/useAudio";
 import { loadSoundEffects, loadStartupChime, saveSoundEffects, withSoundEffects } from "./hooks/soundEffects";
@@ -77,10 +89,95 @@ function subscribeMobileWorkspace(notify: () => void) {
 
 function OwnerApp() {
   const [agentsRefreshVersion, setAgentsRefreshVersion] = useState(0);
+  const [pendingAgentSettingsId, setPendingAgentSettingsId] = useState("");
   const [humansRefreshVersion, setHumansRefreshVersion] = useState(0);
   const humanControlRef = useRef<(message: { type: string; human?: unknown }) => boolean>(() => false);
   const [settingsDirty, setSettingsDirty] = useState(false);
-  const [activeSection, setActiveSection] = useState<SectionId>("agents");
+  const settingsDirtyRef = useRef(settingsDirty);
+  settingsDirtyRef.current = settingsDirty;
+  const [navRoute, setNavRoute] = useState<NavRoute>(() =>
+    parseNavHash(window.location.hash),
+  );
+  const navRouteRef = useRef(navRoute);
+  navRouteRef.current = navRoute;
+  const activeSection = navRoute.section;
+  const activeSettingsScreen = navRoute.settingsScreen;
+
+  const commitNavRoute = useCallback(
+    (next: NavRoute, historyMode: "push" | "replace" = "push") => {
+      const current = navRouteRef.current;
+      const sameRoute =
+        current.section === next.section &&
+        (next.section !== "settings" ||
+          current.settingsScreen === next.settingsScreen);
+      navRouteRef.current = next;
+      setNavRoute(next);
+      const targetHash = formatNavHash(next);
+      if (window.location.hash !== targetHash) {
+        const url = buildNavUrl(next, window.location);
+        if (historyMode === "replace" || sameRoute) {
+          window.history.replaceState(null, "", url);
+        } else {
+          window.history.pushState(null, "", url);
+        }
+      }
+    },
+    [],
+  );
+
+  // Sync browser Back/Forward and manual hash edits back into React state.
+  useEffect(() => {
+    const syncFromHash = () => {
+      const parsed = parseNavHash(window.location.hash);
+      const current = navRouteRef.current;
+      const changed =
+        parsed.section !== current.section ||
+        (parsed.section === "settings" &&
+          parsed.settingsScreen !== current.settingsScreen);
+      if (!changed) return;
+      if (
+        settingsDirtyRef.current &&
+        !window.confirm("Discard unsaved Settings edits?")
+      ) {
+        // Restore the previous hash so URL and UI stay consistent when the user cancels.
+        window.history.replaceState(null, "", buildNavUrl(current, window.location));
+        return;
+      }
+      navRouteRef.current = parsed;
+      setNavRoute(parsed);
+    };
+    window.addEventListener("hashchange", syncFromHash);
+    window.addEventListener("popstate", syncFromHash);
+    return () => {
+      window.removeEventListener("hashchange", syncFromHash);
+      window.removeEventListener("popstate", syncFromHash);
+    };
+  }, []);
+
+  const navigateActionRef = useRef<(view: string) => boolean>(() => false);
+  navigateActionRef.current = (view: string) => {
+    if (view === "home" || view === "agents") {
+      commitNavRoute({ section: "agents", settingsScreen: navRouteRef.current.settingsScreen });
+      return true;
+    }
+    if (view === "humans") {
+      commitNavRoute({ section: "humans", settingsScreen: navRouteRef.current.settingsScreen });
+      return true;
+    }
+    if (view === "devices") {
+      commitNavRoute({ section: "devices", settingsScreen: navRouteRef.current.settingsScreen });
+      return true;
+    }
+    if (view === "settings") {
+      commitNavRoute({ section: "settings", settingsScreen: navRouteRef.current.settingsScreen });
+      return true;
+    }
+    if (view === "plugins" || view === "webhooks") {
+      commitNavRoute({ section: "settings", settingsScreen: view });
+      return true;
+    }
+    return false;
+  };
   const [assistantOpen, setAssistantOpen] = useState(false);
   const [connectionModalOpen, setConnectionModalOpen] = useState(false);
   const [browserConnectionError, setBrowserConnectionError] = useState("");
@@ -152,10 +249,10 @@ function OwnerApp() {
   const captureReadyRef = useRef(false);
   const captureGeneration = useRef(0);
   const replyTimer = useRef<ReturnType<typeof setTimeout>>();
-  const followUpTimer = useRef<ReturnType<typeof setTimeout>>();
+  const followUpWindow = useRef(createFollowUpWindow());
   const clearVoiceTimers = () => {
     if (replyTimer.current !== undefined) { clearTimeout(replyTimer.current); replyTimer.current = undefined; }
-    if (followUpTimer.current !== undefined) { clearTimeout(followUpTimer.current); followUpTimer.current = undefined; }
+    followUpWindow.current.cancel();
   };
   const stopCapture = () => {
     captureGeneration.current++;
@@ -237,7 +334,31 @@ function OwnerApp() {
 
   const [client] = useState(() => new VauxrClient({
     audio: withSoundEffects(browserAudio(), () => soundEffectsRef.current),
-    wakeWord: localWakeWord(() => wakePhraseRef.current),
+    wakeWord: createLocalWakeWord(() => wakePhraseRef.current),
+    clientActions: [
+      {
+        name: "ui.navigate",
+        description: "Open a view in the Vauxr web portal.",
+        params_schema: {
+          type: "object",
+          properties: {
+            view: {
+              type: "string",
+              enum: ["home", "devices", "agents", "plugins", "webhooks", "settings"],
+            },
+          },
+          required: ["view"],
+          additionalProperties: false,
+        },
+        handler: (params) => {
+          const view = typeof params.view === "string" ? params.view : "";
+          if (!navigateActionRef.current(view)) {
+            return { status: "failed", detail: `Unsupported view: ${view}` };
+          }
+          return { status: "ok", data: { view } };
+        },
+      },
+    ],
     transportEvents: wsOpts,
   }));
   const ws = useWebSocket(wsOpts, client.socket);
@@ -251,6 +372,7 @@ function OwnerApp() {
       (pcm: Int16Array) => {
         if (micMutedRef.current || !talkingRef.current || !captureReadyRef.current) return;
         if (socketHandsFree) {
+          if (responseExpected.current && !acceptPlayback.current) return;
           segmenter.current.push(
             pcm,
             () => {
@@ -378,14 +500,17 @@ function OwnerApp() {
   };
   wsOpts.onPushAudio = (pcm, rate) => {
     // Push audio is a separate wire frame; it must not open the turn-response gate.
+    // Allow push/announcement audio during passive follow-up when the user is not
+    // actively speaking, cleanly stopping passive capture first.
     if (
       chatOnly ||
-      talkingRef.current ||
+      (talkingRef.current && (pushToTalk || segmenter.current.active)) ||
       responseExpected.current ||
       (realtime.state !== "stopped" && realtime.state !== "standby")
     )
       return;
     clearVoiceTimers();
+    if (talkingRef.current) stopCapture();
     client.disarmWake();
     acceptPush.current = true;
     audio.setPlaybackRate(rate);
@@ -422,10 +547,10 @@ function OwnerApp() {
       setFollowUpListening(followUp && socketHandsFree && talkingRef.current);
       if (followUp && socketHandsFree && talkingRef.current) {
         // Follow-up is an opportunity, not permission to retain the mic forever.
-        followUpTimer.current = setTimeout(() => {
+        followUpWindow.current.arm(() => {
           stopCapture();
           if (playbackEnabled.current) audio.cue("goodbye");
-        }, 12000);
+        });
       }
     };
     const queued = audio.playbackRemainingMs?.() ?? 0;
@@ -902,7 +1027,7 @@ function OwnerApp() {
           active={activeSection}
           onSelect={(section) => {
             if (section !== activeSection && settingsDirty && !window.confirm("Discard unsaved Settings edits?")) return;
-            setActiveSection(section);
+            commitNavRoute({ section, settingsScreen: activeSettingsScreen });
           }}
           connectionState={ws.state}
           deviceId={deviceId}
@@ -917,7 +1042,10 @@ function OwnerApp() {
           <header className="page-heading">
             <div className="page-title-row">
               <h1>{pageTitle}</h1>
-              {activeSection === "agents" && <div className="agents-toolbar"><AddAgent onCreated={async () => { setAgentsRefreshVersion(value => value + 1); }} /></div>}
+              {activeSection === "agents" && <div className="agents-toolbar"><AddAgent onCreated={async (created) => {
+                if (created.has_instance_settings) setPendingAgentSettingsId(created.id);
+                setAgentsRefreshVersion(value => value + 1);
+              }} /></div>}
               {activeSection === "humans" && <div className="agents-toolbar"><AddHuman onCreated={() => { setHumansRefreshVersion(value => value + 1); }} /></div>}
             </div>
             <p>{pageDescription}</p>
@@ -935,6 +1063,10 @@ function OwnerApp() {
           ) : activeSection === "settings" ? (
             <>
               <SettingsPanel
+                activeScreen={activeSettingsScreen}
+                onSelectScreen={(screen: SettingsScreenId) =>
+                  commitNavRoute({ section: "settings", settingsScreen: screen })
+                }
                 onDirtyChange={setSettingsDirty}
                 wsUrl={wsUrl}
                 token=""
@@ -943,7 +1075,7 @@ function OwnerApp() {
               />
             </>
           ) : (
-            <AgentsPanel refreshVersion={agentsRefreshVersion} browserDeviceId={deviceId} browserConnected={isConnected} browserCredential={browserCredential}
+            <AgentsPanel refreshVersion={agentsRefreshVersion} openSettingsForAgentId={pendingAgentSettingsId} onOpenedSettings={() => setPendingAgentSettingsId("")} browserDeviceId={deviceId} browserConnected={isConnected} browserCredential={browserCredential}
               talkBusy={talkBusy} onTalk={agent => {
                 setTalkError("");
                 setTalkTarget(agent);

@@ -15,7 +15,7 @@ from aiohttp import WSMsgType, web
 
 import vauxr.config as cfg_mod
 import vauxr.devices.identity as ident
-from vauxr.agents.openclaw import OpenClawClient
+from vauxr.plugins.connectors.openclaw.client import OpenClawClient
 
 
 # --- Fake gateway plumbing ---

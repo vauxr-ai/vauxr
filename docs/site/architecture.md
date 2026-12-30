@@ -139,7 +139,7 @@ delivery and deduplication to that enrolled connection. A busy device can hold
 a reply briefly; a lost route, replacement connection or new prompt during a
 listening hold does not move the reply to another speaker.
 
-![Server follow-up flow: one addressed device, two playback paths](https://raw.githubusercontent.com/vauxr-ai/vauxr/develop/docs/diagrams/agent-followup.svg)
+![Voice follow-up reaches one addressed device](https://raw.githubusercontent.com/vauxr-ai/vauxr/develop/docs/diagrams/agent-followup.svg)
 
 Pipeline and older Realtime devices receive WebSocket PCM. The server paces
 against a rolling estimate of buffered audio and waits for its estimated drain
@@ -172,13 +172,14 @@ active-idle and 180000 ms warm-quiet. These are not currently per-device overrid
 
 Two transports are distinct:
 
-- **Direct:** `agents/openclaw.py` connects outbound to the native OpenClaw gateway
+- **Direct:** `plugins/connectors/openclaw/client.py` connects outbound to the native OpenClaw gateway
   (`chat.send` / chat events), with gateway credentials and device session mapping.
 - **Plugin:** `vauxr-openclaw` connects inbound to **`/agent`**, sends `agent.auth`,
-  and waits for `agent.ready`. Pipeline traffic uses `agent.transcript` and
-  `agent.response.delta/end/error` with device/run correlation. Realtime operations
-  use `agent.realtime.request/result` with `requestId`. The server binds admission
-  to the authenticated peer and routing identity, not just a client-provided ID.
+  and waits for `agent.ready`. Standard connector turns use `agent.transcript` and
+  `agent.response.delta/end/error` with device/run correlation. Backend conversation
+  scopes use [`agent.realtime.request/result`](api-transports.md#realtime-backend-exchange-internal-integration-contract).
+  The server binds admission to the authenticated peer and routing identity, not
+  just a client-provided ID.
 
 Local cancellation of a waiting realtime operation removes its waiter; it does
 not send backend cancellation (`AgentServer.realtime_request`). Do not assume

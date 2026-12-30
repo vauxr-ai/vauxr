@@ -13,7 +13,7 @@ from aiohttp import web
 
 from vauxr.config import get_config
 from vauxr.config_files import invalid, read_json, update_json
-from vauxr.speech.wyoming_tts import synthesize
+from vauxr.speech.tts import synthesize
 
 MEDIA_TYPE = "application/vnd.vauxr.pairing-audio"
 MAX_INTRO_BYTES = 16000 * 2 * 40

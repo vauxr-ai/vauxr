@@ -10,11 +10,12 @@ type Definition = {
   name: string;
   framework: string;
   supported_modes: string[];
+  has_instance_settings?: boolean;
 };
 export default function AddAgent({
   onCreated,
 }: {
-  onCreated: (agent: { id: string; name: string }) => Promise<void>;
+  onCreated: (agent: { id: string; name: string; type?: string; has_instance_settings?: boolean }) => Promise<void>;
 }) {
   const trigger = useRef<HTMLButtonElement>(null);
   const [definitions, setDefinitions] = useState<Definition[] | null>(null);
@@ -26,7 +27,7 @@ export default function AddAgent({
   async function load() {
     setError("");
     try {
-      const result = await jsonResponse(await ownerFetch("/api/local-agents"));
+      const result = await jsonResponse(await ownerFetch("/api/agents/definitions"));
       if (!Array.isArray(result.definitions)) throw new Error();
       setDefinitions(result.definitions.map((row: Definition) => ({
         ...row, supported_modes: row.supported_modes.flatMap(mode => fromSpeechMode(mode) ?? []),
@@ -95,7 +96,7 @@ export default function AddAgent({
                 setError("");
                 try {
                   const created = await jsonResponse(
-                    await ownerFetch("/api/local-agents", {
+                    await ownerFetch("/api/agents", {
                       method: "POST",
                       body: JSON.stringify({
                         definition_id: selected,
@@ -103,7 +104,11 @@ export default function AddAgent({
                       }),
                     }),
                   );
-                  await onCreated(created);
+                  const selectedDef = definitions?.find((d) => d.id === selected);
+                  await onCreated({
+                    ...created,
+                    ...(selectedDef?.has_instance_settings ? { has_instance_settings: true } : {}),
+                  });
                   setName("");
                   setOpen(false);
                 } catch (err) {

@@ -99,12 +99,11 @@ test("owner approves integration; scoped pairing, speech, activation, rotation a
     await speech.getByRole("button", {name:"Close dialog"}).click();
     // Owner lifecycle is public metadata only; native client alone delivers and saves the replacement.
     await page.getByRole("button", { name: "Settings", exact: true }).click();
-    await openSettings(page,"Access & security");
-    await page.getByRole("button", { name: "Refresh identities", exact: true }).click();
-    const access = page.locator("div").filter({ hasText: `Synthetic OpenClaw — ${request.agent_id}` })
-      .filter({ has: page.getByRole("button", { name: "rotate integration", exact: true }) }).last();
-    await access.getByText("rotate integration", { exact: true }).click();
-    await expect(page.getByText("Queued; may be offline. No replacement saved.")).toBeVisible();
+    await openSettings(page, "Apps & Integrations");
+    await page.getByRole("button", { name: "Refresh integrations", exact: true }).click();
+    const access = page.locator("li.integration-connected-item").filter({ hasText: request.agent_id }).last();
+    await access.getByRole("button", { name: "Rotate key", exact: true }).click();
+    await expect(page.getByText(/Queued; client may be offline\. No replacement saved yet\./)).toBeVisible();
     const retained = await page.evaluate(() => JSON.parse(sessionStorage.getItem("vauxr-operations") || "[]"));
     const operation = retained.find((r: { subject: string; action: string }) => r.subject === request.agent_id && r.action === "rotate");
     expect(operation.state).toBe("queued");
@@ -127,7 +126,7 @@ test("owner approves integration; scoped pairing, speech, activation, rotation a
     const replacementAgent = await socket(server, "/agent", { type: "agent.auth", token: rotated });
     expect(replacementAgent.messages[0].type).toBe("agent.ready");
     try {
-      await access.getByText("revoke integration", { exact: true }).click();
+      await access.getByRole("button", { name: "Revoke access", exact: true }).click();
       await expect.poll(() => replacementAgent.ws.readyState).toBe(WebSocket.CLOSED);
       expect((await native(server, "/api/devices", undefined, rotated)).status).toBe(401);
       expect(speaker.ws.readyState).toBe(WebSocket.OPEN);

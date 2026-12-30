@@ -1,14 +1,29 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import CloseButton from "./CloseButton";
 import { createPortal } from "react-dom";
-import AgentPipeline from "./AgentPipeline";
+import AgentPipeline, { type PipelineTargetNode } from "./AgentPipeline";
 import RefreshButton from "./RefreshButton";
 import { ownerFetch, jsonResponse } from "../auth/api";
+import type { AgentTargetOption, SettingField } from "./PluginSchemaForm";
 import type { Backend, Defaults, Policy } from "./SpeechSettings";
 
-type EntityKind = "stt" | "tts" | "realtime" | "agent";
+type EntityKind = "stt" | "tts" | "realtime" | "agent" | "target";
 type Profile = {id: string; name: string; provider: string; model?: string};
+type Spec = {id: string; protocol: string};
 type Runtime = {profile_id?: string; provider?: string; model?: string};
+type InstanceSettingsData = {
+  fields?: SettingField[];
+  values?: Record<string, string | number | boolean>;
+  options?: {
+    agent_targets?: AgentTargetOption[];
+  };
+};
+const COMPATIBLE_PROTOCOLS = new Set(["ollama", "openai"]);
+const COMPATIBLE_PROVIDERS = new Set(["ollama", "openai", "openrouter", "openai-compatible"]);
+const isCompatibleProvider = (provider: string, specs: Spec[]) => {
+  const spec = specs.find(item => item.id === provider);
+  return spec ? COMPATIBLE_PROTOCOLS.has(spec.protocol) : COMPATIBLE_PROVIDERS.has(provider);
+};
 
 function Choices({label, value, options, onChange}: {label: string; value: string; options: {value: string; label: string; detail?: string; disabled?: boolean}[]; onChange: (value: string) => void}) {
   const name = useId();
@@ -64,36 +79,97 @@ function EntityPopover({anchor, title, children, onClose}: {anchor: HTMLButtonEl
   </div>, anchor.closest("dialog") || document.body);
 }
 
-export default function AgentPipelineEditor({agentId, agentType, agentName, policy, defaults, backends, busy, mode, onModeChange, onDraft, onSave, onRefresh, preview, hasProviderDraft, saved, onSaved}: {
+export default function AgentPipelineEditor({agentId, agentType, pluginId, instanceSettingsSchema, agentName, policy, defaults, backends, busy, mode, onModeChange, onDraft, onSave, onRefresh, preview, hasProviderDraft, saved, onSaved}: {
   onSaved?: () => void;
   hasProviderDraft: boolean; saved: string;
-  agentId: string; agentType?: string; agentName: string; policy: Policy; defaults: Defaults; backends: Backend[]; busy: boolean; mode: string;
+  agentId: string; agentType?: string; pluginId?: string; instanceSettingsSchema?: SettingField[]; agentName: string; policy: Policy; defaults: Defaults; backends: Backend[]; busy: boolean; mode: string;
   onModeChange: (mode: string) => void; onDraft: (patch: Partial<Defaults>) => void; onSave: (patch: object) => Promise<boolean | undefined>; onRefresh: () => void; preview: ReactNode;
 }) {
   const id = useId();
   const [enabled, setEnabled] = useState(policy.enabled_modes);
   const [defaultMode, setDefaultMode] = useState(policy.default_mode);
-  const [open, setOpen] = useState<{kind: EntityKind; anchor: HTMLButtonElement} | null>(null);
+  const [open, setOpen] = useState<{kind: EntityKind; anchor: HTMLButtonElement; fieldKey?: string} | null>(null);
   const [profiles, setProfiles] = useState<Profile[]>([]);
+  const [providerSpecs, setProviderSpecs] = useState<Spec[]>([]);
   const [runtime, setRuntime] = useState<Runtime | null>(null);
   const [profileDraft, setProfileDraft] = useState<string | null>(null);
   const [runtimeError, setRuntimeError] = useState("");
   const [runtimeLoading, setRuntimeLoading] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [instanceSettings, setInstanceSettings] = useState<InstanceSettingsData | null>(null);
+  const [targetSaving, setTargetSaving] = useState(false);
+  const [targetError, setTargetError] = useState("");
+  const effectivePluginId = pluginId || agentType || "";
+  const targetFields = (instanceSettings?.fields ?? instanceSettingsSchema ?? []).filter(
+    field => field.type === "agent_target",
+  );
+  const hasTargetFields = targetFields.length > 0 && Boolean(effectivePluginId);
+  const instanceSettingsPath = effectivePluginId
+    ? `/api/plugins/${encodeURIComponent(effectivePluginId)}/instances/${encodeURIComponent(agentId)}/settings`
+    : "";
   const dirty = hasProviderDraft || profileDraft !== null || JSON.stringify(enabled) !== JSON.stringify(policy.enabled_modes) || defaultMode !== policy.default_mode;
-  const local = ["support", "langgraph", "langchain"].includes(agentType || "");
-  const runtimePath = agentType === "support" ? "/api/support" : `/api/local-agents/${encodeURIComponent(agentId)}/runtime`;
+  const local = Boolean(agentType) && !["openclaw", "openclaw-direct"].includes(agentType || "");
+  const runtimePath = `/api/agents/${encodeURIComponent(agentId)}/runtime`;
   useEffect(() => { setEnabled(policy.enabled_modes); setDefaultMode(policy.default_mode); }, [policy]);
+  useEffect(() => {
+    if (!hasTargetFields || !instanceSettingsPath) {
+      setInstanceSettings(null);
+      return;
+    }
+    const control = new AbortController();
+    setTargetError("");
+    ownerFetch(instanceSettingsPath, {signal: control.signal})
+      .then(jsonResponse)
+      .then((data: InstanceSettingsData) => {
+        if (!control.signal.aborted) setInstanceSettings(data);
+      })
+      .catch(err => {
+        if (!control.signal.aborted) setTargetError(err instanceof Error ? err.message : "Target agent settings unavailable.");
+      });
+    return () => control.abort();
+  }, [hasTargetFields, instanceSettingsPath]);
   useEffect(() => {
     if (open?.kind !== "agent" || !local) return;
     const control = new AbortController();
     setRuntimeLoading(true); setRuntimeError("");
     Promise.all([ownerFetch("/api/settings/providers", {signal: control.signal}).then(jsonResponse), ownerFetch(runtimePath, {signal: control.signal}).then(jsonResponse)])
-      .then(([settings, current]) => { if (!control.signal.aborted) { setProfiles(settings.profiles || []); setRuntime(current); } })
+      .then(([settings, current]) => { if (!control.signal.aborted) { setProfiles(settings.profiles || []); setProviderSpecs(settings.provider_specs || []); setRuntime(current); } })
       .catch(err => { if (!control.signal.aborted) setRuntimeError(err instanceof Error ? err.message : "Model choices unavailable."); })
       .finally(() => { if (!control.signal.aborted) setRuntimeLoading(false); });
     return () => control.abort();
   }, [open?.kind, local, runtimePath]);
+  const availableTargets = (instanceSettings?.options?.agent_targets ?? []).filter(target => target.id !== agentId);
+  const targetNodes: PipelineTargetNode[] = targetFields.map(field => {
+    const rawValue = instanceSettings?.values?.[field.key];
+    const targetId = typeof rawValue === "string" ? rawValue.trim() : "";
+    const resolvedName = targetId
+      ? availableTargets.find(t => t.id === targetId)?.name || targetId
+      : "Not configured";
+    return {
+      fieldKey: field.key,
+      fieldLabel: field.label,
+      targetName: resolvedName,
+    };
+  });
+  async function saveTargetSelection(fieldKey: string, value: string) {
+    if (!instanceSettingsPath) return;
+    setTargetSaving(true);
+    setTargetError("");
+    try {
+      const updated = (await jsonResponse(
+        await ownerFetch(instanceSettingsPath, {
+          method: "PUT",
+          headers: {"Content-Type": "application/json"},
+          body: JSON.stringify({values: {[fieldKey]: value}, secrets: {}, clear_secrets: []}),
+        }),
+      )) as InstanceSettingsData;
+      setInstanceSettings(updated);
+    } catch (err) {
+      setTargetError(err instanceof Error ? err.message : "Unable to save target agent.");
+    } finally {
+      setTargetSaving(false);
+    }
+  }
   const toggleEnabled = () => {
     const next = enabled.includes(mode) ? enabled.filter(item => item !== mode) : [...enabled, mode];
     setEnabled(next);
@@ -103,9 +179,14 @@ export default function AgentPipelineEditor({agentId, agentType, agentName, poli
     const backend = backends.find(item => item.id === value);
     onDraft(kind === "realtime" ? {realtime_backend: value, realtime_voice: backend?.voices[0] || ""} : {[`${kind}_backend`]: value});
   };
-  const selected = open?.kind === "agent" ? undefined : backends.find(item => item.id === (open?.kind === "realtime" ? defaults.realtime_backend : open?.kind === "tts" ? defaults.tts_backend : defaults.stt_backend));
+  const selected = open?.kind === "agent" || open?.kind === "target" ? undefined : backends.find(item => item.id === (open?.kind === "realtime" ? defaults.realtime_backend : open?.kind === "tts" ? defaults.tts_backend : defaults.stt_backend));
   const voice = open?.kind === "realtime" ? defaults.realtime_voice || "" : selected ? defaults.voices[selected.id] || selected.voices[0] || "" : "";
-  const titles = {stt: "Speech To Text", tts: "Text To Speech", realtime: "Realtime Provider", agent: agentName};
+  const activeTargetField = open?.kind === "target" ? targetFields.find(f => f.key === open.fieldKey) : undefined;
+  const popoverTitle = open?.kind === "target"
+    ? `${activeTargetField?.label || "Target agent"} settings`
+    : open
+      ? `${({stt: "Speech To Text", tts: "Text To Speech", realtime: "Realtime Provider", agent: agentName})[open.kind]} settings`
+      : "";
   async function save() {
     setSaving(true); setRuntimeError(""); setOpen(null);
     let runtimeSaved = false;
@@ -130,21 +211,44 @@ export default function AgentPipelineEditor({agentId, agentType, agentName, poli
     </div><RefreshButton label="Discard pipeline edits and refresh" busy={busy || saving} onClick={() => { setProfileDraft(null); setOpen(null); onRefresh(); }}/></div>
     <fieldset disabled={busy || saving} className="pipeline-editor-content" role="tabpanel" id={`${id}-panel`} aria-labelledby={`${id}-${mode}`}>
       <AgentPipeline ttsIcon={preview} mode={mode} agentName={agentName} stt={defaults.stt_backend} tts={defaults.tts_backend} realtime={defaults.realtime_backend}
+        targetNodes={hasTargetFields ? targetNodes : undefined}
         enabled={enabled.includes(mode)} isDefault={defaultMode === mode} onToggleEnabled={toggleEnabled} onSetDefault={() => setDefaultMode(mode)}
-        onEdit={(kind, anchor) => setOpen({kind, anchor})} onEditAgent={event => setOpen({kind: "agent", anchor: event.currentTarget})}/>
+        onEdit={(kind, anchor) => setOpen({kind, anchor})} onEditAgent={event => setOpen({kind: "agent", anchor: event.currentTarget})}
+        onEditTarget={hasTargetFields ? (fieldKey, anchor) => setOpen({kind: "target", fieldKey, anchor}) : undefined}/>
     </fieldset>
     {!enabled.length && <p role="status">Chat-only · No voice modes enabled.</p>}
     {runtimeError && <p role="alert">{runtimeError}</p>}
+    {targetError && <p role="alert">{targetError}</p>}
     {dirty ? <p role="status">Unsaved pipeline changes.</p> : saved && <p role="status">{saved}</p>}
     {saving && <p role="status">Saving pipeline configuration…</p>}
     <footer className="pipeline-save modal-actions"><button type="button" className="button-primary" disabled={busy || saving || !!enabled.length && !enabled.includes(defaultMode || "")} onClick={() => void save()}>{saving ? "Saving…" : "Save pipeline configuration"}</button></footer>
-    {open && <EntityPopover anchor={open.anchor} title={`${titles[open.kind]} settings`} onClose={() => setOpen(null)}>
-      {open.kind === "agent" ? !local ? <p>This agent’s model is managed by its enrolled integration. Model choices are configured there.</p> : <>
+    {open && <EntityPopover anchor={open.anchor} title={popoverTitle} onClose={() => setOpen(null)}>
+      {open.kind === "target" && activeTargetField ? <>
+        {targetSaving && <p role="status">Saving target agent…</p>}
+        {targetError && <p role="alert">{targetError}</p>}
+        <Choices
+          label={activeTargetField.label}
+          value={String(instanceSettings?.values?.[activeTargetField.key] ?? "")}
+          options={[
+            ...(!activeTargetField.required ? [{value: "", label: "Not configured", detail: "Clear target agent", disabled: targetSaving}] : []),
+            ...availableTargets.map(target => ({
+              value: target.id,
+              label: target.name,
+              detail: target.kind === "connector" ? "Connector" : "Agent",
+              disabled: targetSaving,
+            })),
+          ]}
+          onChange={value => void saveTargetSelection(activeTargetField.key, value)}
+        />
+      </> : open.kind === "agent" ? !local ? <p>This agent’s model is managed by its enrolled integration. Model choices are configured there.</p> : <>
         {runtimeLoading && <p role="status">Loading model profiles…</p>}
         {runtimeError && <p role="alert">{runtimeError}</p>}
         {!runtimeLoading && runtime && <Choices label="Agent model profile" value={profileDraft ?? runtime.profile_id ?? ""} options={[
           ...(!runtime.profile_id ? [{value: "", label: runtime.model || "Current runtime", detail: "Keep current runtime configuration"}] : []),
-          ...profiles.map(profile => ({value: profile.id, label: profile.name, detail: `${profile.provider} · ${profile.model || "Model configured in Settings"}${profile.provider === "openai" ? " · Unsupported for this agent" : ""}`, disabled: profile.provider !== "ollama"})),
+          ...profiles.map(profile => {
+            const compatible = isCompatibleProvider(profile.provider, providerSpecs);
+            return {value: profile.id, label: profile.name, detail: `${profile.provider} · ${profile.model || "Model configured in Settings"}${compatible ? "" : " · Unsupported for this agent"}`, disabled: !compatible};
+          }),
         ]} onChange={value => setProfileDraft(value || null)}/>}
       </> : <>
         <Choices label={open.kind === "realtime" ? "Realtime provider / model" : `${open.kind.toUpperCase()} backend`} value={selected?.id || ""} options={backends.filter(item => item.kind === open.kind).map(item => ({value: item.id, label: item.id, detail: `${item.model} · ${item.readiness}`}))} onChange={value => chooseBackend(open.kind as Backend["kind"], value)}/>

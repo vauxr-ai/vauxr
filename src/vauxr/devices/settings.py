@@ -1,8 +1,8 @@
 """Per-device feature settings.
 
 These shared runtime defaults are separate from persisted device configuration
-in ``vauxr.devices.config``. Lookup signatures accept ``device_id`` but currently
-ignore it; they do not implement per-device overrides or credential policy.
+in ``vauxr.devices.config``. Lookup signatures apply ``config.json``
+``realtime`` overrides and fall back to the module defaults below.
 """
 
 from __future__ import annotations
@@ -15,21 +15,20 @@ from typing import Any
 _DEFAULT_IDLE_PAUSE_MS = 1000
 
 # Warm-idle taper timers handed to the device in the hello realtime policy.
-# T_idle1: Active open-mic with no new turn -> Warm-quiet (pause mic, keep peer).
-# T_idle2: Warm-quiet inactivity -> Drop (tear down WebRTC, back to WS wake-wait).
-_DEFAULT_T_IDLE1_MS = 8_000
-_DEFAULT_T_IDLE2_MS = 180_000
+# standby_timeout_ms: Active open-mic with no new turn -> Standby (pause mic, keep peer).
+# disconnect_timeout_ms: Standby inactivity -> Drop (tear down WebRTC, back to WS wake-wait).
+_DEFAULT_STANDBY_TIMEOUT_MS = 8_000
+_DEFAULT_DISCONNECT_TIMEOUT_MS = 180_000
 
 # Server-side Silero VAD defaults (Pipecat realtime path). Shared with the
 # device via hello so firmware-side tuning stays aligned where applicable.
 _DEFAULT_VAD_CONFIDENCE = 0.6
 _DEFAULT_VAD_START_SECS = 0.4
-# stop_secs is the silence-after-speech that ends a turn. At 0.6–1.0 a normal
-# mid-sentence breath/pause ended the turn early ("Sorry, I only caught 'I'"),
-# so the LLM started processing while the user was still talking. 2.0 holds
-# through thinking pauses; onset (start_secs) is unchanged so barge-in stays
-# responsive once they actually start.
-_DEFAULT_VAD_STOP_SECS = 2.0
+# stop_secs is the silence-after-speech that ends a turn. 0.7 s matches the
+# WebSocket SpeechSegmenter (700 ms = 11,200 quiet samples at 16 kHz) for
+# responsive end-of-speech across all WebRTC Pipeline devices; overridable via
+# config.json ``realtime.vad.stop_secs``.
+_DEFAULT_VAD_STOP_SECS = 0.7
 # This device's post-AEC speech arrives quietly (peak ~0.15, room noise ~0.05),
 # so even a 0.2 floor clipped normal-volume utterances. Keep min_volume just
 # above the noise floor and let Silero's neural confidence do the real
@@ -69,8 +68,8 @@ class SegmentationSettings:
 class TaperSettings:
     """Device-owned warm-idle taper timers (server is source of truth)."""
 
-    t_idle1_ms: int
-    t_idle2_ms: int
+    standby_timeout_ms: int
+    disconnect_timeout_ms: int
 
 
 @dataclass(frozen=True)
@@ -101,8 +100,8 @@ _DEFAULT_SEGMENTATION = SegmentationSettings(
 )
 
 _DEFAULT_TAPER = TaperSettings(
-    t_idle1_ms=_DEFAULT_T_IDLE1_MS,
-    t_idle2_ms=_DEFAULT_T_IDLE2_MS,
+    standby_timeout_ms=_DEFAULT_STANDBY_TIMEOUT_MS,
+    disconnect_timeout_ms=_DEFAULT_DISCONNECT_TIMEOUT_MS,
 )
 
 _DEFAULT_VAD = RealtimeVadSettings(
@@ -128,10 +127,7 @@ _DEFAULT_REALTIME = RealtimeDeviceSettings(
 
 
 def get_segmentation(device_id: str) -> SegmentationSettings:
-    """Resolve a device's TTS segmentation settings.
-
-    Every device currently gets the shared defaults; authentication is separate.
-    """
+    """Resolve a device's TTS segmentation settings."""
     return get_realtime_settings(device_id).segmentation
 
 
@@ -153,10 +149,42 @@ def get_realtime_vad_barge_in(device_id: str) -> RealtimeVadSettings:
 def get_realtime_settings(device_id: str) -> RealtimeDeviceSettings:
     """Resolve all per-device realtime settings.
 
-    Every device currently gets the same immutable bundle.
+    Applies ``config.json`` ``realtime`` overrides (falling back to module
+    defaults).
     """
-    _ = device_id
-    return _DEFAULT_REALTIME
+    del device_id
+    from vauxr.config import get_config
+
+    rt_cfg = get_config().realtime
+
+    taper = TaperSettings(
+        standby_timeout_ms=rt_cfg.taper.standby_timeout_ms,
+        disconnect_timeout_ms=rt_cfg.taper.disconnect_timeout_ms,
+    )
+    idle_stop = rt_cfg.vad.stop_secs
+    vad = RealtimeVadSettings(
+        confidence=rt_cfg.vad.confidence,
+        start_secs=rt_cfg.vad.start_secs,
+        stop_secs=idle_stop,
+        min_volume=rt_cfg.vad.min_volume,
+    )
+    barge_in_stop = (
+        rt_cfg.vad_barge_in.stop_secs
+        if rt_cfg.vad_barge_in.stop_secs is not None
+        else idle_stop
+    )
+    vad_barge_in = RealtimeVadSettings(
+        confidence=rt_cfg.vad_barge_in.confidence,
+        start_secs=rt_cfg.vad_barge_in.start_secs,
+        stop_secs=barge_in_stop,
+        min_volume=rt_cfg.vad_barge_in.min_volume,
+    )
+    return RealtimeDeviceSettings(
+        segmentation=_DEFAULT_SEGMENTATION,
+        taper=taper,
+        vad=vad,
+        vad_barge_in=vad_barge_in,
+    )
 
 
 def realtime_policy_extras(device_id: str) -> dict[str, Any]:
@@ -164,8 +192,8 @@ def realtime_policy_extras(device_id: str) -> dict[str, Any]:
     rt = get_realtime_settings(device_id)
     return {
         "taper": {
-            "t_idle1_ms": rt.taper.t_idle1_ms,
-            "t_idle2_ms": rt.taper.t_idle2_ms,
+            "standby_timeout_ms": rt.taper.standby_timeout_ms,
+            "disconnect_timeout_ms": rt.taper.disconnect_timeout_ms,
         },
         "vad": {
             "confidence": rt.vad.confidence,

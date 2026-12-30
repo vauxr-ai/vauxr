@@ -15,10 +15,12 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Awaitable, Callable
+from dataclasses import dataclass
 from typing import Any
 
 from loguru import logger
 from pipecat.frames.frames import (
+    DataFrame,
     Frame,
     LLMContextFrame,
     LLMFullResponseEndFrame,
@@ -29,6 +31,7 @@ from pipecat.processors.frame_processor import FrameDirection, FrameProcessor
 from pipecat.services.llm_service import LLMService
 from pipecat.services.settings import LLMSettings
 
+from vauxr.agents.reply_origin import Current, ReplyOrigin, bind_reply_origin
 from vauxr.agents.server import AgentServer
 from vauxr.devices.settings import get_segmentation
 from vauxr.idle_segmenter import IdleSegmenter
@@ -85,6 +88,15 @@ def _count_user_messages(context: Any) -> int:
     return sum(1 for m in messages if m.get("role") == "user")
 
 
+@dataclass
+class PipelineResultFrame(DataFrame):
+    """A backend result for native TTS, not another user/LLM turn."""
+
+    text: str
+    is_current: Current
+    finish: Callable[[bool], Awaitable[None]]
+
+
 class OutputDrainTap(FrameProcessor):
     """Observe ends after TTS serialization and the transport's audio queue.
 
@@ -116,6 +128,7 @@ class AgentLLMService(LLMService):
         on_turn_complete: TurnCompleteCb | None = None,
         turn_complete_factory: Callable[[], TurnCompleteCb | Awaitable[TurnCompleteCb | None]] | None = None,
         on_turn_skipped: TurnSkippedCb | None = None,
+        reply_origin: Callable[[], ReplyOrigin] | None = None,
         **kwargs,
     ) -> None:
         # The agent owns model/prompt/sampling configuration. None means
@@ -141,6 +154,7 @@ class AgentLLMService(LLMService):
         self._on_turn_complete = on_turn_complete
         self._turn_complete_factory = turn_complete_factory
         self._on_turn_skipped = on_turn_skipped
+        self._reply_origin = reply_origin
         # User-message count at the last turn we routed. VADStopUserTurnStopStrategy
         # can finalize a turn on its silence fallback without a new transcript; in
         # that case the count is unchanged and we skip re-sending the prior
@@ -152,6 +166,15 @@ class AgentLLMService(LLMService):
         await super().process_frame(frame, direction)
         if isinstance(frame, LLMContextFrame):
             await self._run_turn(frame.context)
+        elif isinstance(frame, PipelineResultFrame):
+            if not frame.is_current():
+                await frame.finish(False)
+                return
+            await self.push_frame(LLMFullResponseStartFrame())
+            await self.push_frame(LLMTextFrame(frame.text))
+            end = LLMFullResponseEndFrame()
+            end.metadata["vauxr_output_drained"] = lambda: frame.finish(True)
+            await self.push_frame(end)
         else:
             await self.push_frame(frame, direction)
 
@@ -251,7 +274,8 @@ class AgentLLMService(LLMService):
         # Realtime routes only through the agent plugin. send_transcript returns
         # false for openclaw-direct (operator) mode, which realtime does not yet
         # support — the turn-based WS pipeline handles that case instead.
-        sent = self._agent_server.send_transcript(self._device_id, text)
+        with bind_reply_origin(self._reply_origin() if self._reply_origin is not None else None):
+            sent = self._agent_server.send_transcript(self._device_id, text)
         accumulated = ""
         error: str | None = None
         cancelled = False

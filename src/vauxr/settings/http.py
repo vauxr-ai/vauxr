@@ -11,13 +11,21 @@ import aiohttp
 from aiohttp import web
 
 from vauxr.config_files import update_json
-from vauxr.settings.providers import ID, ProviderStore, resolve_profile
-from vauxr.speech.catalog import parse_backends
+from vauxr.settings.providers import ID, ProviderStore, provider_specs, resolve_profile
+from vauxr.speech.catalog import parse_backends, resolve_adapter, supported_adapters, visible_backends
 from vauxr.speech.store import SpeechStore, VoiceConflict, get_store
 
 
 def speech_registry() -> dict:
-    return {"version": 1, "providers": [asdict(b) for b in get_store().backends.values()]}
+    return {
+        "version": 1,
+        "providers": [asdict(b) for b in visible_backends(get_store().backends.values())],
+        "adapters": {
+            "stt": sorted(supported_adapters("stt")),
+            "tts": sorted(supported_adapters("tts")),
+            "realtime": sorted(supported_adapters("realtime")),
+        },
+    }
 
 
 def save_backend(identity: str, body: object) -> dict:
@@ -41,9 +49,7 @@ def save_backend(identity: str, body: object) -> dict:
         or any(len(v) > 200 or any(ord(c) < 32 for c in v) for v in parsed.voices)
     ):
         raise ValueError("Invalid deployment host, model or voice")
-    # The OpenAI adapter transmits credentials only to its fixed verified origin.
-    if parsed.adapter == "openai" and (parsed.host != "api.openai.com" or parsed.port != 443):
-        raise ValueError("OpenAI credentials require api.openai.com:443")
+
 
     def change(data: dict) -> dict:
         result = {**data, "providers": [body if b["id"] == identity else b for b in data["providers"]]}
@@ -66,15 +72,62 @@ def save_backend(identity: str, body: object) -> dict:
     return speech_registry()
 
 
+def _extract_model_ids(rows: object, key: str, *, strip_prefix: str = "") -> list[str]:
+    if not isinstance(rows, list):
+        return []
+    discovered: set[str] = set()
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        raw_value = row.get(key)
+        if not isinstance(raw_value, str):
+            continue
+        value = raw_value.removeprefix(strip_prefix) if strip_prefix else raw_value
+        if 0 < len(value) <= 200 and not any(ord(c) < 32 for c in value):
+            discovered.add(value)
+    return sorted(discovered)[:256]
+
+
 async def discover_profile(identity: str) -> dict:
     resolved = resolve_profile(identity)
-    suffix = "/api/tags" if resolved["provider"] == "ollama" else "/v1/models"
-    headers = {"Authorization": "Bearer " + resolved["api_key"]} if resolved["api_key"] else {}
+    spec = provider_specs(include_disabled=True).get(resolved["provider"])
+    if spec is None:
+        raise ValueError("Model discovery unavailable for this provider; enter the model ID manually")
+    protocol = spec.protocol
+    base = resolved["endpoint"].rstrip("/")
+    api_key = resolved["api_key"]
+    headers: dict[str, str] = {}
+    params: dict[str, str] = {}
+
+    if protocol == "ollama":
+        url = base + "/api/tags"
+        if api_key:
+            headers["Authorization"] = "Bearer " + api_key
+        rows_key, item_key, strip_prefix, source = "models", "name", "", "ollama-tags"
+    elif protocol == "anthropic":
+        url = (base + "/models") if base.endswith("/v1") else (base + "/v1/models")
+        headers["anthropic-version"] = "2023-06-01"
+        if api_key:
+            headers["x-api-key"] = api_key
+        rows_key, item_key, strip_prefix, source = "data", "id", "", "anthropic-models"
+    elif protocol == "google":
+        url = (base + "/models") if base.endswith("/v1beta") else (base + "/v1beta/models")
+        if api_key:
+            params["key"] = api_key
+        rows_key, item_key, strip_prefix, source = "models", "name", "models/", "google-models"
+    elif protocol == "openai":
+        url = (base + "/models") if base.endswith("/v1") else (base + "/v1/models")
+        if api_key:
+            headers["Authorization"] = "Bearer " + api_key
+        rows_key, item_key, strip_prefix, source = "data", "id", "", "openai-models"
+    else:
+        raise ValueError("Model discovery unavailable for this provider; enter the model ID manually")
+
     try:
         async with (
             asyncio.timeout(5),
             aiohttp.ClientSession(headers=headers) as client,
-            client.get(resolved["endpoint"].rstrip("/") + suffix, allow_redirects=False) as response,
+            client.get(url, params=params or None, allow_redirects=False) as response,
         ):
             if response.status != 200:
                 raise ValueError("Model discovery unavailable; enter the model ID manually")
@@ -82,73 +135,38 @@ async def discover_profile(identity: str) -> dict:
             if len(raw) > 262144:
                 raise ValueError("Model discovery response too large")
             data = json.loads(raw)
-            rows = data.get("models" if resolved["provider"] == "ollama" else "data", [])
-            key = "name" if resolved["provider"] == "ollama" else "id"
-            models = sorted(
-                {
-                    r[key]
-                    for r in rows
-                    if isinstance(r, dict)
-                    and isinstance(r.get(key), str)
-                    and 0 < len(r[key]) <= 200
-                    and not any(ord(c) < 32 for c in r[key])
-                }
-            )[:256]
-            return {"models": models, "source": "ollama-tags" if suffix == "/api/tags" else "openai-models"}
+            models = _extract_model_ids(
+                data.get(rows_key, []),
+                item_key,
+                strip_prefix=strip_prefix,
+            )
+            return {"models": models, "source": source}
     except (aiohttp.ClientError, OSError, TimeoutError, TypeError, AttributeError, json.JSONDecodeError):
         raise ValueError("Model discovery unavailable; enter the model ID manually") from None
 
 
 async def discover_speech(identity: str) -> dict:
-    """Wyoming describe metadata; never synthesizes or starts voice."""
-    from vauxr.speech.wyoming_protocol import WyomingEvent, encode_event, parse_wyoming_events
-
+    """Discover speech models/voices through the owning PluginHost adapter."""
     backend = get_store().backends.get(identity)
     if backend is None:
         raise ValueError("Deployment unavailable")
-    if backend.adapter in ("openai", "openai-live"):
-        return {
-            "models": [],
-            "voices": list(backend.voices),
-            "source": "configured",
-            "message": "No built-in voice discovery endpoint; configured voice IDs are retained. Enter model IDs manually.",
-        }
-    writer = None
-    try:
-        async with asyncio.timeout(3):
-            reader, writer = await asyncio.open_connection(backend.host, backend.port)
-            writer.write(encode_event(WyomingEvent("describe")))
-            await writer.drain()
-            buffer = b""
-            received = 0
-            while received < 262144:
-                chunk = await reader.read(8192)
-                if not chunk:
-                    break
-                received += len(chunk)
-                events, buffer = parse_wyoming_events(buffer + chunk)
-                for event in events:
-                    if event.type == "info":
-                        programs = event.data.get("asr" if backend.kind == "stt" else "tts", [])
-                        models, voices = set(), set()
-                        for program in programs:
-                            for model in program.get("models", []):
-                                if isinstance(model.get("name"), str):
-                                    models.add(model["name"])
-                            for voice in program.get("voices", []):
-                                if isinstance(voice.get("name"), str):
-                                    voices.add(voice["name"])
-                        return {
-                            "models": sorted(models)[:256],
-                            "voices": sorted(voices)[:256],
-                            "source": "wyoming-describe",
-                        }
-    except (OSError, TimeoutError, ValueError, TypeError, AttributeError):
-        pass
-    finally:
-        if writer is not None:
-            writer.close()
-    raise ValueError("Discovery unavailable; retained configuration can be edited manually")
+    resolved = resolve_adapter(backend.kind, backend.adapter)
+    if resolved is None:
+        raise ValueError("Deployment plugin is disabled or unavailable")
+    adapter = resolved[1]
+    discover_fn = getattr(adapter, "discover_backend", None)
+    if callable(discover_fn):
+        return await discover_fn(backend)
+    list_voices_fn = getattr(adapter, "list_voices", None)
+    if backend.kind in ("tts", "realtime") and callable(list_voices_fn):
+        voices = [v.id for v in await list_voices_fn()]
+        return {"models": [], "voices": voices or list(backend.voices), "source": "plugin"}
+    return {
+        "models": [],
+        "voices": list(backend.voices),
+        "source": "configured",
+        "message": "No built-in discovery endpoint; configured values are retained.",
+    }
 
 
 Handler = Callable[[web.Request], Awaitable[web.StreamResponse]]

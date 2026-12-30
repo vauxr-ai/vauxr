@@ -8,18 +8,18 @@ for (const width of [390,1366]) {
     await login(page,server);
     await page.getByLabel('Appearance').selectOption(width===390?'dark':'light');
     const row=(name:string)=>page.locator('.agent-list > li').filter({has:page.getByRole('heading',{name,exact:true,level:3})});
-    const runtime=page.getByRole('dialog',{name:'Agent runtime settings',exact:true});
+    const runtime=page.getByRole('dialog',{name:'Agent settings',exact:true});
     const assertDefault=async(surface:ReturnType<typeof row>)=>{
       await expect(surface.locator('.pill').getByText('Default',{exact:true})).toHaveCount(1);
       await expect(surface.getByRole('button',{name:/^(Default|Set as default)$/})).toHaveCount(0);
     };
     await assertDefault(row('Synthetic realtime integration'));
-    await openAgentAction(page,'Runtime settings for Synthetic realtime integration');
+    await openAgentAction(page,'Agent settings for Synthetic realtime integration');
     await assertDefault(runtime);
     await runtime.getByRole('tab',{name:'Diagnostics',exact:true}).click();
     await expect(runtime.getByText('Default',{exact:true})).toHaveCount(1);
     await page.keyboard.press('Escape');
-    await openAgentAction(page,'Runtime settings for Vauxr Support');
+    await openAgentAction(page,'Agent settings for Vauxr Support');
     await expect(runtime.getByText('Not default',{exact:true})).toHaveCount(0);
     const action=runtime.getByRole('button',{name:'Set as default',exact:true});
     await expect(action).toBeEnabled();
@@ -68,7 +68,7 @@ for (const width of [390,1366]) {
     expect(activationRequests).toBe(1);expect(nativeDialogs).toBe(0);
     await page.reload();
     await assertDefault(row('Vauxr Support'));
-    await openAgentAction(page,'Runtime settings for Vauxr Support');
+    await openAgentAction(page,'Agent settings for Vauxr Support');
     await assertDefault(runtime);
     await runtime.getByRole('tab',{name:'Diagnostics',exact:true}).click();
     await expect(runtime.getByText('Default',{exact:true})).toHaveCount(1);

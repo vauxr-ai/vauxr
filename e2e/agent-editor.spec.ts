@@ -53,9 +53,9 @@ for (const width of [390, 1366]) for (const theme of ['light', 'dark']) {
       seedRealtimeAgent(server);
       writeFileSync(resolve(server.data, 'speech.json'), JSON.stringify({version:1,
         providers: [
-          {id:'fixture_stt',kind:'stt',adapter:'whisper',model:'fixture',host:'127.0.0.1',port:peer.port},
-          {id:'fixture_tts',kind:'tts',adapter:'piper',model:'fixture',host:'127.0.0.1',port:peer.port,voices:['fixture_a','fixture_b']},
-          {id:'fixture_live',kind:'realtime',adapter:'openai-live',model:'gpt-realtime',host:'api.openai.com',port:443,voices:['ash']},
+          {id:'fixture_stt',kind:'stt',adapter:'wyoming',model:'fixture',host:'127.0.0.1',port:peer.port},
+          {id:'fixture_tts',kind:'tts',adapter:'wyoming',model:'fixture',host:'127.0.0.1',port:peer.port,voices:['fixture_a','fixture_b']},
+          {id:'fixture_live',kind:'realtime',adapter:'openai',model:'gpt-realtime',host:'api.openai.com',port:443,voices:['ash']},
         ], defaults:{mode:'standard',stt_backend:'fixture_stt',tts_backend:'fixture_tts',voices:{fixture_tts:'fixture_a'},realtime_backend:'fixture_live',realtime_voice:'ash'},devices:{}}));
       await server.restart();
       await page.addInitScript(() => {
@@ -214,8 +214,8 @@ for (const width of [390, 1366]) for (const theme of ['light', 'dark']) {
       await expect(voice).toBeVisible();
       await page.keyboard.press('Escape');
       const diagnosticsTrigger = page.getByLabel(`Actions for ${renamed}`,{exact:true});
-      await openAgentAction(page, `Runtime settings for ${renamed}`);
-      const diagnostics = page.getByRole('dialog',{name:'Agent runtime settings',exact:true});
+      await openAgentAction(page, `Agent settings for ${renamed}`);
+      const diagnostics = page.getByRole('dialog',{name:'Agent settings',exact:true});
       for (let n = 0; n < 6; n++) {
         await page.keyboard.press('Tab');
         expect(await diagnostics.evaluate(el => el.contains(document.activeElement))).toBe(true);

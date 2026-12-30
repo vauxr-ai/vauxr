@@ -21,7 +21,8 @@ from pipecat.workers.runner import WorkerRunner
 from pipecat.transports.base_transport import TransportParams
 from pipecat.transports.smallwebrtc.transport import RawAudioTrack, SmallWebRTCClient, SmallWebRTCOutputTransport
 
-from vauxr.realtime.live import BackendWorker, LiveService
+from vauxr.plugins.speech.openai.live import LiveService
+from vauxr.realtime.live import BackendWorker
 
 
 @pytest.mark.parametrize('physical,yielded', [(False, False), (True, False), (True, True)])
@@ -509,7 +510,9 @@ async def test_device_startup_retains_history_without_unsolicited_opening(monkey
         assert completed[-1]["role"] == "developer"  # Do not mutate backend records.
         # Before media acknowledgement the pinned service receives no microphone PCM.
         parent_process = AsyncMock()
-        monkeypatch.setattr(realtime_live.OpenAILiveLLMService, "process_frame", parent_process)
+        import vauxr.plugins.speech.openai.live as openai_live
+
+        monkeypatch.setattr(openai_live.OpenAILiveLLMService, "process_frame", parent_process)
         from pipecat.processors.frame_processor import FrameDirection
         frame = InputAudioRawFrame(bytes(960), 24000, 1)
         await service.process_frame(frame, FrameDirection.DOWNSTREAM)
@@ -563,7 +566,7 @@ async def test_browser_live_followup_uses_production_track_without_opening_mic(
     monkeypatch.setenv("OPENAI_API_KEY", "local-test-only")
     monkeypatch.setenv("no_proxy", "127.0.0.1")
     monkeypatch.setattr(agent_registry, "get_active", lambda: SimpleNamespace(id="selected", type="openclaw"))
-    monkeypatch.setattr(device_activity, "get_taper", lambda _: SimpleNamespace(t_idle1_ms=0))
+    monkeypatch.setattr(device_activity, "get_taper", lambda _: SimpleNamespace(standby_timeout_ms=0))
     manager = realtime_session.RealtimeManager()
     monkeypatch.setattr(realtime_session, "_manager", manager)
     manager.configure(SimpleNamespace(realtime_request=AsyncMock(return_value={"instructions": "", "messages": []})))
@@ -638,8 +641,8 @@ async def test_browser_live_followup_uses_production_track_without_opening_mic(
     playing: asyncio.Task[str] | None = None
     initialize = LiveService.__init__
     async with serve(provider, "127.0.0.1", 0) as server:
-        def local_provider(service: LiveService, *args: object) -> None:
-            initialize(service, *args)
+        def local_provider(service: LiveService, *args: object, **kwargs: object) -> None:
+            initialize(service, *args, **kwargs)
             service.base_url = f"ws://127.0.0.1:{server.sockets[0].getsockname()[1]}"
 
         monkeypatch.setattr(LiveService, "__init__", local_provider)

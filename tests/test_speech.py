@@ -28,15 +28,15 @@ def store(tmp_path, monkeypatch):
     seed("speech-test", Role.DEVICE, "a")
     seed("integration-test", Role.INTEGRATION, "agent")
     backends = (
-        Backend("whisper", "stt", "whisper", "small", "127.0.0.1", 10300),
-        Backend("parakeet", "stt", "parakeet-v3", "v3", "127.0.0.1", 10301),
-        Backend("piper", "tts", "piper", "piper-model", "127.0.0.1", 10200, ("amy", "sam")),
-        Backend("kokoro", "tts", "kokoro", "kokoro-model", "127.0.0.1", 10201, ("af", "bf")),
+        Backend("whisper", "stt", "wyoming", "small", "127.0.0.1", 10300),
+        Backend("parakeet", "stt", "wyoming", "v3", "127.0.0.1", 10301),
+        Backend("piper", "tts", "wyoming", "piper-model", "127.0.0.1", 10200, ("amy", "sam")),
+        Backend("kokoro", "tts", "wyoming", "kokoro-model", "127.0.0.1", 10201, ("af", "bf")),
     )
     store = SpeechStore(tmp_path, backends)
-    monkeypatch.setattr(speech, "get_store", lambda: store)
     import vauxr.web.speech as speech_http
 
+    monkeypatch.setattr(speech, "get_store", lambda: store)
     monkeypatch.setattr(speech_http, "get_store", lambda: store)
     yield store
     auth._store = None
@@ -212,8 +212,9 @@ async def test_cold_realtime_fallback_uses_wake_snapshot(store, monkeypatch):
 
 @pytest.mark.parametrize("generic", [False, True])
 async def test_wyoming_adapter_wire_voice_and_readiness(store, generic):
-    from vauxr.speech.wyoming_stt import WyomingEvent, encode_event, parse_wyoming_events, transcribe
-    from vauxr.speech.wyoming_tts import synthesize
+    from vauxr.plugins.speech.wyoming.protocol import WyomingEvent, encode_event, parse_wyoming_events
+    from vauxr.speech.stt import transcribe
+    from vauxr.speech.tts import synthesize
 
     requests = []
 
@@ -281,7 +282,7 @@ async def test_wyoming_adapter_wire_voice_and_readiness(store, generic):
 
 
 async def test_cold_realtime_seed_preserves_complete_selection(store, monkeypatch):
-    import vauxr.speech.wyoming_stt as wyoming_stt
+    import vauxr.speech.stt as speech_stt
     from vauxr.realtime.session import RealtimeSession
 
     session = RealtimeSession("a", None)
@@ -295,7 +296,7 @@ async def test_cold_realtime_seed_preserves_complete_selection(store, monkeypatc
         store.update({"tts_backend": "kokoro"})
         return "hello"
 
-    monkeypatch.setattr(wyoming_stt, "transcribe", stt)
+    monkeypatch.setattr(speech_stt, "transcribe", stt)
     await session.seed_buffered_turn(b"\0\0", before)
     assert session._speech_selection == before
     session._seed_user_text.assert_awaited_once_with("hello")
@@ -305,9 +306,9 @@ async def test_realtime_adapter_reply_snapshot(store, monkeypatch):
     pytest.importorskip("pipecat")
     from pipecat.frames.frames import Frame
 
-    import vauxr.realtime.wyoming as realtime_wyoming
+    import vauxr.realtime.speech as realtime_speech
 
-    service = realtime_wyoming.WyomingTTSService(selection=lambda: store.resolve("a"))
+    service = realtime_speech.SpeechTTSService(selection=lambda: store.resolve("a"))
     captured = []
 
     async def synthesize(text, *, selection, **kwargs):
@@ -318,7 +319,7 @@ async def test_realtime_adapter_reply_snapshot(store, monkeypatch):
         async for _ in iterator:
             yield Frame()
 
-    monkeypatch.setattr(realtime_wyoming, "synthesize", synthesize)
+    monkeypatch.setattr(realtime_speech, "synthesize", synthesize)
     monkeypatch.setattr(service, "_stream_audio_frames_from_iterator", frames)
     await service.on_turn_context_created("reply-1")
     for segment in ("first", "second"):
@@ -370,7 +371,7 @@ def test_legacy_environment_and_operator_registry_restart(tmp_path, monkeypatch)
     monkeypatch.setenv("PIPER_VOICE", "legacy-voice")
     config.reset_config()
     try:
-        extra = Backend("extra", "tts", "kokoro", "model", "127.0.0.1", 12003, ("af",))
+        extra = Backend("extra", "tts", "wyoming", "model", "127.0.0.1", 12003, ("af",))
         initialized = speech.get_store()
         data = json.loads(initialized.path.read_text())
         data["providers"].append(asdict(extra))
@@ -422,7 +423,7 @@ async def test_realtime_rejected_turn_cannot_retry_resolution(store, monkeypatch
     from pipecat.transports.smallwebrtc.connection import SmallWebRTCConnection
 
     import vauxr.realtime.session as realtime_session
-    import vauxr.realtime.wyoming as realtime_wyoming
+    import vauxr.realtime.speech as realtime_speech
 
     # Capture the actual session wiring before any transport tasks start.
     processors = []
@@ -444,8 +445,8 @@ async def test_realtime_rejected_turn_cannot_retry_resolution(store, monkeypatch
             await session.start(connection)
     finally:
         await connection._pc.close()
-    stt = next(p for p in processors if isinstance(p, realtime_wyoming.WyomingSTTService))
-    tts = next(p for p in processors if isinstance(p, realtime_wyoming.WyomingTTSService))
+    stt = next(p for p in processors if isinstance(p, realtime_speech.SpeechSTTService))
+    tts = next(p for p in processors if isinstance(p, realtime_speech.SpeechTTSService))
     session._send_audio_end = AsyncMock()
     session._speech_selection = store.resolve("a")  # previous successful turn
     session._turn_active = True
@@ -463,7 +464,7 @@ async def test_realtime_rejected_turn_cannot_retry_resolution(store, monkeypatch
     resolver = Mock(side_effect=store.resolve)
     monkeypatch.setattr(realtime_session, "resolve", resolver)
     transcribe = AsyncMock(return_value="normal turn")
-    monkeypatch.setattr(realtime_wyoming, "transcribe", transcribe)
+    monkeypatch.setattr(realtime_speech, "transcribe", transcribe)
     await AIService.start(stt, StartFrame())
     audio = b"\x01\x00" * 16000
     frames = [frame async for frame in stt.run_stt(audio)]
@@ -578,19 +579,20 @@ async def test_enrolled_browser_webrtc_routes_rtp_to_pipeline(
     from pipecat.audio.vad.silero import SileroVADAnalyzer
 
     from tests.auth_helpers import TRANSPORT_HEADERS
-    from vauxr.agents import langchain
+    from vauxr.plugins.agents.vauxr_support.plugin import VauxrSupportAgent
+    from vauxr.plugins.sdk import AgentDelta
     from vauxr.agents import registry as agents
     from vauxr.devices import registry
     from vauxr.provisioning.lifecycle_schema import empty_state
     from vauxr.realtime import app as realtime_app
     from vauxr.realtime import session as realtime_session
-    from vauxr.realtime import wyoming
+    from vauxr.realtime import speech as realtime_speech
     from vauxr.server import make_app
 
     registry.reset()
     manager = realtime_session.RealtimeManager()
     monkeypatch.setattr(realtime_session, "_manager", manager)
-    agent = SimpleNamespace(id="agent", type="langchain")
+    agent = SimpleNamespace(id="agent", type="vauxr-support")
     monkeypatch.setattr(agents, "get_for_device", lambda _: agent)
     monkeypatch.setattr(agents, "get_active", lambda: agent)
     monkeypatch.setattr(agents, "get_by_id", lambda _: agent)
@@ -623,11 +625,11 @@ async def test_enrolled_browser_webrtc_routes_rtp_to_pipeline(
         calls.append("STT")
         return "Browser question"
 
-    async def answer(agent_id: str, device_id: str, text: str, *, is_current: Callable[[], bool]) -> str:
-        assert (agent_id, device_id, text) == ("agent", "a", "Browser question")
-        assert is_current()
+    async def answer(self, turn_ctx):
+        assert (turn_ctx.agent_id, turn_ctx.device_id, turn_ctx.text) == ("agent", "a", "Browser question")
+        assert turn_ctx.is_current()
         calls.append("Agent")
-        return "Browser reply."
+        yield AgentDelta(text="Browser reply.", is_final=True, run_id="vauxr-support")
 
     async def synthesize(text: str, *, selection: speech.Selection, **kwargs: object) -> AsyncIterator[bytes]:
         assert text == "Browser reply." and selection.tts.id == "piper"
@@ -639,9 +641,9 @@ async def test_enrolled_browser_webrtc_routes_rtp_to_pipeline(
             int(9000 * math.sin(2 * math.pi * 440 * i / rate)) for i in range(count)
         ))
 
-    monkeypatch.setattr(langchain, "answer", answer)
-    monkeypatch.setattr(wyoming, "transcribe", transcribe)
-    monkeypatch.setattr(wyoming, "synthesize", synthesize)
+    monkeypatch.setattr(VauxrSupportAgent, "answer", answer)
+    monkeypatch.setattr(realtime_speech, "transcribe", transcribe)
+    monkeypatch.setattr(realtime_speech, "synthesize", synthesize)
     remote = RTCPeerConnection(RTCConfiguration(iceServers=[]))
     heard = asyncio.Event()
     receiver: asyncio.Task[None] | None = None
@@ -750,7 +752,7 @@ async def test_pipeline_webrtc_speech_start_uses_device_wire_contract(store, mon
 
     import vauxr.devices.registry as registry
     import vauxr.realtime.session as realtime_session
-    from vauxr.realtime.wyoming import WyomingSTTService
+    from vauxr.realtime.speech import SpeechSTTService
 
     processors = []
 
@@ -772,7 +774,7 @@ async def test_pipeline_webrtc_speech_start_uses_device_wire_contract(store, mon
     try:
         with pytest.raises(Captured):
             await session.start(connection)
-        stt = next(p for p in processors if isinstance(p, WyomingSTTService))
+        stt = next(p for p in processors if isinstance(p, SpeechSTTService))
         stt.push_frame = AsyncMock()
         await stt.process_frame(VADUserStartedSpeakingFrame(), FrameDirection.DOWNSTREAM)
         messages = [json.loads(call.args[0]) for call in ws.send_str.call_args_list]
@@ -808,7 +810,7 @@ async def test_pipeline_webrtc_audio_gate_precedes_snapshot_interrupt_and_transc
 
     import vauxr.devices.registry as registry
     import vauxr.realtime.session as realtime_session
-    from vauxr.realtime import wyoming
+    from vauxr.realtime import speech as realtime_speech
     from vauxr.realtime.llm import AgentLLMService
 
     assert version("pipecat-ai") == "1.9.0"
@@ -832,7 +834,7 @@ async def test_pipeline_webrtc_audio_gate_precedes_snapshot_interrupt_and_transc
         return heard
 
     monkeypatch.setattr(realtime_session, "resolve", resolve)
-    monkeypatch.setattr(wyoming, "transcribe", transcribe)
+    monkeypatch.setattr(realtime_speech, "transcribe", transcribe)
 
     class Captured(Exception):
         pass
@@ -865,7 +867,7 @@ async def test_pipeline_webrtc_audio_gate_precedes_snapshot_interrupt_and_transc
                 await session.start(connection)
         analyzer = session._vad_analyzer
         assert analyzer.params.model_dump() == {
-            "confidence": 0.6, "start_secs": 0.4, "stop_secs": 2.0, "min_volume": 0.1,
+            "confidence": 0.6, "start_secs": 0.4, "stop_secs": 0.7, "min_volume": 0.1,
         }
         # Substitute only acoustic scores. Pipecat still counts actual PCM
         # windows, emits boundaries, buffers audio and dispatches batch STT.
@@ -917,9 +919,9 @@ async def test_pipeline_webrtc_audio_gate_precedes_snapshot_interrupt_and_transc
                 await probe.push_frame(BotStartedSpeakingFrame(), FrameDirection.UPSTREAM)
                 await asyncio.wait_for(playback.wait(), 2)
                 assert analyzer.params.model_dump() == (
-                    {"confidence": 0.85, "start_secs": 0.6, "stop_secs": 2.0, "min_volume": 0.45}
+                    {"confidence": 0.85, "start_secs": 0.6, "stop_secs": 0.7, "min_volume": 0.45}
                     if mode == "playing" else
-                    {"confidence": 0.6, "start_secs": 0.4, "stop_secs": 2.0, "min_volume": 0.1}
+                    {"confidence": 0.6, "start_secs": 0.4, "stop_secs": 0.7, "min_volume": 0.1}
                 )
                 assert events == ["audio.start"]
                 events.clear()
@@ -940,7 +942,7 @@ async def test_pipeline_webrtc_audio_gate_precedes_snapshot_interrupt_and_transc
                 assert not interrupted.is_set()
                 # A queued onset can reach the controller after a pause or
                 # PROCESSING transition. Exercise the production strategy too.
-                stt = next(p for p in processors if isinstance(p, wyoming.WyomingSTTService))
+                stt = next(p for p in processors if isinstance(p, realtime_speech.SpeechSTTService))
                 await stt.push_frame(VADUserStartedSpeakingFrame())
                 await send_pcm()
                 assert not interrupted.is_set()

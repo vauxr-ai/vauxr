@@ -24,7 +24,7 @@ from websockets.asyncio.server import ServerConnection, serve
 
 import vauxr.devices.registry as device_registry
 import vauxr.realtime.session as realtime_session
-from vauxr.realtime.live import LiveService
+from vauxr.plugins.speech.openai.live import LiveService
 from vauxr.realtime.session import RealtimeManager, RealtimeSession
 
 

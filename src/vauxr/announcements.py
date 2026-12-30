@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING, Any
 import vauxr.devices.registry as registry
 from vauxr.protocol import encode_text_message
 from vauxr.speech.store import resolve
-from vauxr.speech.wyoming_tts import synthesize
+from vauxr.speech.tts import synthesize
 from vauxr.utils import make_binary_frame
 
 if TYPE_CHECKING:
@@ -49,6 +49,7 @@ class SpeechItem:
     group: object | None = None
     deadline: float | None = None
     check: Callable[[registry.DeviceEntry, float], tuple[str, str] | None] | None = None
+    can_play: Callable[[registry.DeviceEntry], bool] | None = None
     on_wait: Callable[[registry.ConnectionState], Awaitable[None]] | None = None
     on_done: Callable[[str, str], Awaitable[None]] | None = None
 
@@ -82,13 +83,15 @@ def _can_announce(device: registry.DeviceEntry) -> bool:
             and device.id not in manager.followup_wakes and manager.followup_state(device) == "idle")
 
 
-def can_play_immediately(device: registry.DeviceEntry) -> bool:
-    """Return True if device is idle and has no active or queued push audio."""
+def can_play_immediately(
+    device: registry.DeviceEntry, *, ready: bool | None = None,
+) -> bool:
+    """Return True if device is ready and has no active or queued push audio."""
     queue = _announcement_queues.get(device.id)
     if queue is not None and not queue.disconnected and queue.matches(device):
         if queue.active is not None or queue.waiting:
             return False
-    return _can_announce(device)
+    return _can_announce(device) if ready is None else ready
 
 
 def enqueue_speech(
@@ -125,11 +128,15 @@ def enqueue_speech(
 
 async def submit_announcement(
     device: registry.DeviceEntry, text: str, agent_server: AgentServer | None = None,
+    *, is_current: Callable[[], bool] | None = None,
+    on_done: Callable[[str, str], Awaitable[None]] | None = None,
 ) -> AnnouncementResult:
     """Stream on an idle device or enqueue without waiting for the current turn."""
     from vauxr.speech.store import get_store
 
     _ = agent_server
+    if is_current is not None and not is_current():
+        return AnnouncementResult.UNAVAILABLE
     if registry.get(device.id) is not device or device.ws.closed or device.state == "offline":
         return AnnouncementResult.OFFLINE
     if get_store().chat_only(device.id):
@@ -138,19 +145,23 @@ async def submit_announcement(
         return AnnouncementResult.UNAVAILABLE
 
     if can_play_immediately(device):
-        return await _play_announcement(device, text)
+        return await _play_announcement(device, text, is_current=is_current)
 
     async def play_item(live: registry.DeviceEntry) -> str:
-        return (await _play_announcement(live, text)).value
+        if is_current is not None and not is_current():
+            return AnnouncementResult.UNAVAILABLE.value
+        return (await _play_announcement(live, text, is_current=is_current)).value
 
     def check_item(live: registry.DeviceEntry, _now: float) -> tuple[str, str] | None:
+        if is_current is not None and not is_current():
+            return ("unavailable", "route_changed")
         if get_store().chat_only(live.id):
             return ("unavailable", "chat_only")
         return None
 
     return enqueue_speech(
         device,
-        SpeechItem(play=play_item, check=check_item),
+        SpeechItem(play=play_item, check=check_item, on_done=on_done),
         limit=ANNOUNCEMENT_LIMIT,
     )
 
@@ -252,7 +263,9 @@ async def _drain_announcements(queue: _AnnouncementQueue) -> None:
                 if not queue.waiting:
                     return
 
-                if _can_announce(live):
+                head = queue.waiting[0]
+                ready = head.can_play(live) if head.can_play is not None else _can_announce(live)
+                if ready:
                     item = queue.waiting.popleft()
                     queue.active = item
                     play_task = asyncio.create_task(item.play(live))
@@ -281,8 +294,11 @@ async def _drain_announcements(queue: _AnnouncementQueue) -> None:
                 live_after = registry.get(device_id)
                 if queue.disconnected or not queue.matches(live_after):
                     continue
-                if live_after is not None and _can_announce(live_after):
-                    continue
+                if live_after is not None and queue.waiting:
+                    next_head = queue.waiting[0]
+                    if (next_head.can_play(live_after) if next_head.can_play is not None
+                            else _can_announce(live_after)):
+                        continue
                 deadlines = [p.deadline for p in queue.waiting if p.deadline is not None]
                 wait_for = _ANNOUNCEMENT_CHECK
                 if deadlines:
@@ -315,7 +331,9 @@ async def _drain_announcements(queue: _AnnouncementQueue) -> None:
             registry.notify_state_change(device_id)
 
 
-async def _play_announcement(device: registry.DeviceEntry, text: str) -> AnnouncementResult:
+async def _play_announcement(
+    device: registry.DeviceEntry, text: str, *, is_current: Callable[[], bool] | None = None,
+) -> AnnouncementResult:
     # Reserve before yielding; follow-ups already use the same playback state
     # and user wake/disconnect paths abort it without waiting for the provider.
     abort = asyncio.Event()
@@ -324,7 +342,8 @@ async def _play_announcement(device: registry.DeviceEntry, text: str) -> Announc
 
     def owns() -> bool:
         return (registry.get(device.id) is device and device.abort_event is abort
-                and device.state == "speaking" and not device.ws.closed and not abort.is_set())
+                and device.state == "speaking" and not device.ws.closed and not abort.is_set()
+                and (is_current is None or is_current()))
 
     async def wait_for_loss() -> None:
         while owns():

@@ -224,8 +224,8 @@ async def test_ws_pipeline_records_turn_into_log(monkeypatch: pytest.MonkeyPatch
     import vauxr.agents.registry as agent_registry
     import vauxr.pipeline as pipeline
     import vauxr.realtime.session as realtime_session
-    import vauxr.speech.wyoming_stt as wyoming_stt
-    import vauxr.speech.wyoming_tts as wyoming_tts
+    import vauxr.speech.stt as speech_stt
+    import vauxr.speech.tts as speech_tts
     from vauxr.agents.server import AgentServer
     from vauxr.pipeline import run_voice_turn
 
@@ -244,13 +244,13 @@ async def test_ws_pipeline_records_turn_into_log(monkeypatch: pytest.MonkeyPatch
     async def fake_stt(*_a, **_k):
         return "what's the weather"
 
-    monkeypatch.setattr(wyoming_stt, "transcribe", fake_stt)
+    monkeypatch.setattr(speech_stt, "transcribe", fake_stt)
     monkeypatch.setattr(pipeline, "transcribe", fake_stt)
 
     async def fake_tts(text: str, **_k):
         yield b"audio"
 
-    monkeypatch.setattr(wyoming_tts, "synthesize", fake_tts)
+    monkeypatch.setattr(speech_tts, "synthesize", fake_tts)
     monkeypatch.setattr(pipeline, "synthesize", fake_tts)
 
     class _Ws:
@@ -349,9 +349,10 @@ async def test_hello_realtime_policy_includes_taper_and_vad(client: TestClient) 
         assert policy["enabled"] is True
         assert policy["transport"] == "webrtc"
         assert "taper" in policy and "vad" in policy
-        assert policy["taper"]["t_idle1_ms"] > 0
+        assert policy["taper"]["standby_timeout_ms"] == 8000
+        assert policy["taper"]["disconnect_timeout_ms"] == 180000
         assert "confidence" in policy["vad"]
-        assert policy["vad"]["stop_secs"] == 2.0
+        assert policy["vad"]["stop_secs"] == 0.7
 
 
 async def test_hello_offer_url_uses_trusted_owner_origin_not_realtime_host(client: TestClient) -> None:
@@ -646,7 +647,7 @@ async def test_physical_pipeline_followup_deadline_is_owner_scoped(monkeypatch, 
 
     manager = realtime_session.RealtimeManager()
     monkeypatch.setattr(realtime_session, "get_manager", lambda: manager)
-    monkeypatch.setattr(realtime_session, "get_taper", lambda _: SimpleNamespace(t_idle1_ms=10))
+    monkeypatch.setattr(realtime_session, "get_taper", lambda _: SimpleNamespace(standby_timeout_ms=10))
     ws = _FakeWs()
     device = "dev-followup-timeout"
     dev_reg.register(device, ws=ws)

@@ -14,6 +14,17 @@ from typing import TypeVar, cast
 from urllib.parse import urlsplit
 
 from vauxr.config_files import invalid, read_json
+from vauxr.devices.settings import (
+    _BARGE_IN_VAD_CONFIDENCE,
+    _BARGE_IN_VAD_MIN_VOLUME,
+    _BARGE_IN_VAD_START_SECS,
+    _DEFAULT_DISCONNECT_TIMEOUT_MS,
+    _DEFAULT_STANDBY_TIMEOUT_MS,
+    _DEFAULT_VAD_CONFIDENCE,
+    _DEFAULT_VAD_MIN_VOLUME,
+    _DEFAULT_VAD_START_SECS,
+    _DEFAULT_VAD_STOP_SECS,
+)
 from vauxr.tls import TLSConfig
 
 
@@ -120,6 +131,28 @@ class StreamingTtsConfig:
 
 
 @dataclass(frozen=True)
+class RealtimeTaperConfig:
+    standby_timeout_ms: int = _DEFAULT_STANDBY_TIMEOUT_MS
+    disconnect_timeout_ms: int = _DEFAULT_DISCONNECT_TIMEOUT_MS
+
+
+@dataclass(frozen=True)
+class RealtimeVadConfig:
+    confidence: float = _DEFAULT_VAD_CONFIDENCE
+    start_secs: float = _DEFAULT_VAD_START_SECS
+    stop_secs: float = _DEFAULT_VAD_STOP_SECS
+    min_volume: float = _DEFAULT_VAD_MIN_VOLUME
+
+
+@dataclass(frozen=True)
+class RealtimeVadBargeInConfig:
+    confidence: float = _BARGE_IN_VAD_CONFIDENCE
+    start_secs: float = _BARGE_IN_VAD_START_SECS
+    stop_secs: float | None = None
+    min_volume: float = _BARGE_IN_VAD_MIN_VOLUME
+
+
+@dataclass(frozen=True)
 class RealtimeConfig:
     """WebRTC realtime (Pipecat) transport settings.
 
@@ -136,6 +169,9 @@ class RealtimeConfig:
     output_gain_db: float
     audio_diagnostics: bool = False
     record_dir: str = ""
+    taper: RealtimeTaperConfig = field(default_factory=RealtimeTaperConfig)
+    vad: RealtimeVadConfig = field(default_factory=RealtimeVadConfig)
+    vad_barge_in: RealtimeVadBargeInConfig = field(default_factory=RealtimeVadBargeInConfig)
 
 
 @dataclass(frozen=True)
@@ -315,6 +351,108 @@ def _wyoming(path: Path, key: str, raw: str) -> WyomingEndpoint:
     raise invalid(path, "speech." + key, "expected tcp://host:port without credentials")
 
 
+def _realtime_subtable(
+    path: Path, realtime_section: dict[str, object], name: str, keys: str,
+) -> dict[str, object]:
+    sub = realtime_section.get(name, {})
+    if not isinstance(sub, dict):
+        raise invalid(path, f"realtime.{name}", "expected an object")
+    if sub.keys() - set(keys.split()):
+        raise invalid(path, f"realtime.{name}", "unknown setting; see docs/configuration.md")
+    return sub
+
+
+def _float_in_range(
+    path: Path, dotted: str, values: dict[str, object], key: str, default: float,
+    *, min_val: float, max_val: float | None = None, min_inclusive: bool = True,
+) -> float:
+    if key not in values:
+        return default
+    raw = values[key]
+    if type(raw) not in (int, float):
+        raise invalid(path, f"{dotted}.{key}", "expected float")
+    val = float(raw)
+    too_low = val < min_val if min_inclusive else val <= min_val
+    too_high = max_val is not None and val > max_val
+    if not _finite(val) or too_low or too_high:
+        bound = f"{'[' if min_inclusive else '('}{min_val}, {max_val if max_val is not None else 'inf'}]"
+        raise invalid(path, f"{dotted}.{key}", f"expected a finite number in {bound}")
+    return val
+
+
+def _positive_int(
+    path: Path, dotted: str, values: dict[str, object], key: str, default: int,
+) -> int:
+    if key not in values:
+        return default
+    raw = values[key]
+    if type(raw) is not int or raw <= 0:
+        raise invalid(path, f"{dotted}.{key}", "expected a positive integer")
+    return raw
+
+
+def _realtime_tuning(
+    path: Path, realtime_section: dict[str, object],
+) -> tuple[RealtimeTaperConfig, RealtimeVadConfig, RealtimeVadBargeInConfig]:
+    taper_raw = _realtime_subtable(
+        path, realtime_section, "taper", "standby_timeout_ms disconnect_timeout_ms",
+    )
+    taper = RealtimeTaperConfig(
+        standby_timeout_ms=_positive_int(
+            path, "realtime.taper", taper_raw, "standby_timeout_ms", _DEFAULT_STANDBY_TIMEOUT_MS),
+        disconnect_timeout_ms=_positive_int(
+            path, "realtime.taper", taper_raw, "disconnect_timeout_ms", _DEFAULT_DISCONNECT_TIMEOUT_MS),
+    )
+
+    vad_raw = _realtime_subtable(
+        path, realtime_section, "vad", "confidence start_secs stop_secs min_volume",
+    )
+    vad = RealtimeVadConfig(
+        confidence=_float_in_range(
+            path, "realtime.vad", vad_raw, "confidence", _DEFAULT_VAD_CONFIDENCE,
+            min_val=0.0, max_val=1.0, min_inclusive=False,
+        ),
+        start_secs=_float_in_range(
+            path, "realtime.vad", vad_raw, "start_secs", _DEFAULT_VAD_START_SECS,
+            min_val=0.0, min_inclusive=False,
+        ),
+        stop_secs=_float_in_range(
+            path, "realtime.vad", vad_raw, "stop_secs", _DEFAULT_VAD_STOP_SECS,
+            min_val=0.0, min_inclusive=False,
+        ),
+        min_volume=_float_in_range(
+            path, "realtime.vad", vad_raw, "min_volume", _DEFAULT_VAD_MIN_VOLUME,
+            min_val=0.0, max_val=1.0, min_inclusive=True,
+        ),
+    )
+
+    bi_raw = _realtime_subtable(
+        path, realtime_section, "vad_barge_in", "confidence start_secs stop_secs min_volume",
+    )
+    bi_stop: float | None = None
+    if "stop_secs" in bi_raw:
+        bi_stop = _float_in_range(
+            path, "realtime.vad_barge_in", bi_raw, "stop_secs", _DEFAULT_VAD_STOP_SECS,
+            min_val=0.0, min_inclusive=False,
+        )
+    vad_barge_in = RealtimeVadBargeInConfig(
+        confidence=_float_in_range(
+            path, "realtime.vad_barge_in", bi_raw, "confidence", _BARGE_IN_VAD_CONFIDENCE,
+            min_val=0.0, max_val=1.0, min_inclusive=False,
+        ),
+        start_secs=_float_in_range(
+            path, "realtime.vad_barge_in", bi_raw, "start_secs", _BARGE_IN_VAD_START_SECS,
+            min_val=0.0, min_inclusive=False,
+        ),
+        stop_secs=bi_stop,
+        min_volume=_float_in_range(
+            path, "realtime.vad_barge_in", bi_raw, "min_volume", _BARGE_IN_VAD_MIN_VOLUME,
+            min_val=0.0, max_val=1.0, min_inclusive=True,
+        ),
+    )
+    return taper, vad, vad_barge_in
+
+
 def load_config(data_dir: str | None = None, *, config_dir: str | None = None) -> Config:
     if data_dir is None:
         data_dir = EnvVars.VAUXR_DATA_DIR.fallback("./data")
@@ -330,8 +468,12 @@ def load_config(data_dir: str | None = None, *, config_dir: str | None = None) -
     path, env, value = settings.path, EnvVars, settings.value
     settings.section("server", "ws_port http_port log_level streaming_tts_idle_pause_ms device_id_length")
     settings.section("openclaw", "url")
-    settings.section("realtime", "enabled esp32_mode host stun_url offer_path output_gain_db "
-                     "audio_diagnostics record_dir")
+    realtime_section = settings.section(
+        "realtime",
+        "enabled esp32_mode host stun_url offer_path output_gain_db "
+        "audio_diagnostics record_dir taper vad vad_barge_in",
+    )
+    rt_taper, rt_vad, rt_vad_barge_in = _realtime_tuning(path, realtime_section)
     settings.section("speech", "stt_url tts_url tts_voice")
     telemetry = settings.section("telemetry", "enabled")
     telemetry_enabled = telemetry.get("enabled", True)
@@ -403,6 +545,9 @@ def load_config(data_dir: str | None = None, *, config_dir: str | None = None) -
             audio_diagnostics=value("realtime", "audio_diagnostics", env.REALTIME_AUDIO_DIAGNOSTICS, False,
                                     lambda raw: raw == "1"),
             record_dir=value("realtime", "record_dir", env.VAUXR_RECORD_DIR, "", str),
+            taper=rt_taper,
+            vad=rt_vad,
+            vad_barge_in=rt_vad_barge_in,
         ),
         log_level=resolved_log_level,
         device_id_length=length,

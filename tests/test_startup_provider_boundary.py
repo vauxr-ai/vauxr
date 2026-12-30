@@ -18,7 +18,7 @@ from websockets.asyncio.server import serve
 import vauxr.agents.registry as agent_registry
 import vauxr.config as config
 import vauxr.devices.registry as registry
-import vauxr.realtime.live as realtime_live
+import vauxr.plugins.speech.openai.live as openai_live
 import vauxr.realtime.session as realtime_session
 import vauxr.server as server
 from vauxr.auth.policy import Role
@@ -121,14 +121,14 @@ async def test_cold_and_later_wake_exact_ws_then_rtp_provider_order(env, monkeyp
                 appended.append(base64.b64decode(event["audio"]))
 
     original_connect = OpenAILiveLLMService._connect
-    original_frame = realtime_live.LiveService.process_frame
+    original_frame = openai_live.LiveService.process_frame
 
     async def observe(service, frame, direction):
         if isinstance(frame, InputAudioRawFrame):
             rtp.append(frame.audio)
         await original_frame(service, frame, direction)
 
-    monkeypatch.setattr(realtime_live.LiveService, "process_frame", observe)
+    monkeypatch.setattr(openai_live.LiveService, "process_frame", observe)
     async with serve(provider, "127.0.0.1", 0) as peer:
         async def connect(service):
             service.base_url = f"ws://127.0.0.1:{peer.sockets[0].getsockname()[1]}"

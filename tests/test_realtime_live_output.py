@@ -38,7 +38,7 @@ from pipecat.transports.smallwebrtc.transport import (
 )
 from pipecat.workers.runner import WorkerRunner
 
-from vauxr.realtime.live import LiveService
+from vauxr.plugins.speech.openai.live import LiveService
 from vauxr.realtime.output_buffer import OutputJitterBuffer
 
 

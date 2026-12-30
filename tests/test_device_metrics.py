@@ -64,9 +64,9 @@ async def test_metrics_owner_only_and_validation(tmp_path, monkeypatch):
 
 @pytest.mark.parametrize('failure', [False, True])
 async def test_success_only_provider_counters(tmp_path, failure):
-    from vauxr.speech.wyoming_protocol import WyomingEvent, encode_event
-    from vauxr.speech.wyoming_stt import transcribe
-    from vauxr.speech.wyoming_tts import synthesize
+    from vauxr.plugins.speech.wyoming.protocol import WyomingEvent, encode_event
+    from vauxr.speech.stt import transcribe
+    from vauxr.speech.tts import synthesize
     from vauxr.speech.store import resolve
     from vauxr.devices.metrics import get_store
 
@@ -106,8 +106,8 @@ async def test_success_only_provider_counters(tmp_path, failure):
 
 
 async def test_cancelled_tts_not_counted(tmp_path):
-    from vauxr.speech.wyoming_protocol import WyomingEvent, encode_event
-    from vauxr.speech.wyoming_tts import synthesize
+    from vauxr.plugins.speech.wyoming.protocol import WyomingEvent, encode_event
+    from vauxr.speech.tts import synthesize
     from vauxr.speech.store import resolve
     from vauxr.devices.metrics import get_store
 

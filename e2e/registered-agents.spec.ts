@@ -21,7 +21,7 @@ for (const width of [390, 1366])
       .click();
     const create = page.getByRole("dialog", { name: "Add Agent", exact: true });
     await create
-      .getByRole("button", {name:"Choose Household assistant",exact:true})
+      .getByRole("button", {name:"Choose Vauxr Support",exact:true})
       .click();
     await create.getByLabel("Agent name").fill("Household assistant");
     await create
@@ -38,8 +38,8 @@ for (const width of [390, 1366])
     await expect(detail.getByRole("region", { name: "Agent model runtime", exact: true })).toHaveCount(0);
     await expect(detail.getByRole("button", { name: "Remove agent", exact: true })).toHaveCount(0);
     await closeAgentDetail(page);
-    await openAgentAction(page, "Runtime settings for Household assistant");
-    const diagnostics = page.getByRole("dialog", { name: "Agent runtime settings", exact: true });
+    await openAgentAction(page, "Agent settings for Household assistant");
+    const diagnostics = page.getByRole("dialog", { name: "Agent settings", exact: true });
     await expect(diagnostics.getByRole("region", { name: "Agent model runtime", exact: true })).toContainText("Setup needed");
     console.log(
       `Registered agent ${width}: Pipeline enabled, Live unavailable`,
@@ -71,7 +71,7 @@ for (const width of [390, 1366])
     await assistant
       .getByRole("button", { name: "Collapse Voice Assistant", exact: true })
       .click();
-    const menu=page.locator('details.agent-actions').filter({hasText:'Voice pipeline'}).filter({has:page.getByRole('button',{name:'Runtime settings for Household assistant',includeHidden:true})});
+    const menu=page.locator('details.agent-actions').filter({hasText:'Voice pipeline'}).filter({has:page.getByRole('button',{name:'Agent settings for Household assistant',includeHidden:true})});
     if(!await menu.evaluate(el=>(el as HTMLDetailsElement).open)) await menu.locator('summary').click();
     await menu.getByRole('button',{name:'Delete agent',exact:true}).click();
     const confirmation=page.getByRole('dialog',{name:'Delete agent',exact:true});

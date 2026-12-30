@@ -29,6 +29,13 @@ it("keeps cookie and bearer authority separate, blocks redirects and cross-origi
   await expect(
     ownerFetch("https://other.example/api/devices"),
   ).rejects.toThrow();
+  await expect(
+    ownerFetch("/api/devices?token=forbidden"),
+  ).rejects.toThrow();
+  await ownerFetch("/api/devices?include_offline=true");
+  const withQuery = fetcher.mock.calls[2] as unknown as [string, RequestInit];
+  expect(withQuery[0]).toBe("/api/devices?include_offline=true");
+  expect(withQuery[1].credentials).toBe("same-origin");
 });
 
 it("ignores an old request's 401 after a newer login, but expires current authority", async () => {

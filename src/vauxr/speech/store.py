@@ -15,7 +15,14 @@ from typing import TypedDict
 
 from vauxr.config import Config, EnvVars, get_config
 from vauxr.config_files import invalid, read_json, update_json
-from vauxr.speech.catalog import load_backends, parse_backends, validate_backend
+from vauxr.speech.catalog import (
+    is_backend_enabled,
+    load_backends,
+    parse_backends,
+    resolve_adapter,
+    validate_backend,
+    visible_backends,
+)
 from vauxr.speech.modes import canonical_mode, legacy_mode, translate_mode_fields, translate_speech_document
 from vauxr.speech.models import Backend, Selection
 
@@ -82,7 +89,7 @@ class SpeechStore:
         ):
             raise invalid(self.path, "$", "expected version 1 or 2, providers, defaults and devices")
         data = translate_speech_document(data, canonical_mode)
-        self.backends = {b.id: b for b in parse_backends(data["providers"], self.path)}
+        self.backends = {b.id: b for b in parse_backends(data["providers"], self.path, allow_disabled=True)}
         self.defaults, self.devices = data["defaults"], data["devices"]
         self.agents = data.get("agents", {})
         self.assignments = data.get("assignments", {})
@@ -240,9 +247,20 @@ class SpeechStore:
 
     def integration_modes(self, agent_id: str) -> list[str]:
         from vauxr.agents import registry
+        from vauxr.plugins.host import get_default_host
 
         agent = registry.get_by_id(agent_id)
-        return ["pipeline", "live"] if agent and agent.type == "openclaw" else ["pipeline"]
+        if agent is None:
+            return ["pipeline"]
+        owner = get_default_host().agent_type_owner(agent.type)
+        modes_fn = getattr(owner, "supported_modes_for", None)
+        if callable(modes_fn):
+            return list(modes_fn(agent))
+        if owner is not None and hasattr(owner, "capabilities"):
+            return list(owner.capabilities.supported_modes)
+        if owner is not None and getattr(owner, "supports_live_consult", False):
+            return ["pipeline", "live"]
+        return ["pipeline"]
 
     def chat_only_agent(self, agent_id: str) -> bool:
         return self.agents.get(agent_id, {}).get("enabled_modes") == []
@@ -257,8 +275,16 @@ class SpeechStore:
     @staticmethod
     def _local_pipeline(agent_id: str) -> bool:
         from vauxr.agents import registry
+        from vauxr.plugins.host import get_default_host
+
         agent = registry.get_by_id(agent_id)
-        return agent is not None and agent.type == "langchain"
+        if agent is None:
+            return False
+        owner = get_default_host().agent_type_owner(agent.type)
+        local_fn = getattr(owner, "is_local_pipeline", None)
+        if callable(local_fn):
+            return bool(local_fn(agent))
+        return False
 
     def agent_defaults(self, agent_id: str) -> dict:
         policy = self.agents.get(agent_id)
@@ -716,8 +742,7 @@ class SpeechStore:
                 )
                 if self.voice_settings(device_id or "", agent_id)["realtime_backend"]
                 else [],
-                "configured": bool(get_config().realtime.enabled and EnvVars.OPENAI_API_KEY.read()
-                                   and not self.policy_view(device_id, agent_id)["chat_only"]),
+                "configured": self._realtime_configured(device_id, agent_id),
             },
             "defaults": self.agent_defaults(agent_id) if agent_id else self.inherited(device_id or ""),
             "overrides": self.devices.get(device_id, {}),
@@ -726,9 +751,23 @@ class SpeechStore:
             "error": error,
             "backends": [
                 {k: v for k, v in asdict(b).items() if k not in {"host", "port"}}
-                for b in self.backends.values()
+                for b in visible_backends(self.backends.values())
             ],
         }
+
+
+    def _realtime_configured(self, device_id: str | None, agent_id: str | None) -> bool:
+        if not get_config().realtime.enabled or self.policy_view(device_id, agent_id)["chat_only"]:
+            return False
+        rt_id = self.voice_settings(device_id or "", agent_id).get("realtime_backend") or ""
+        rt_backend = self.backends.get(rt_id) if rt_id else None
+        if rt_backend is None:
+            return False
+        resolved = resolve_adapter("realtime", rt_backend.adapter)
+        if resolved is None:
+            return False
+        check = getattr(resolved[1], "is_realtime_configured", None)
+        return bool(check(rt_backend)) if callable(check) else True
 
 
 _store: SpeechStore | None = None
@@ -750,43 +789,13 @@ def resolve(device_id: str = "") -> Selection:
 
 
 async def readiness(backend: Backend) -> str:
-    """Bounded provider probe; not an inference or hardware benchmark."""
-    if backend.adapter == "openai-live":
-        return (
-            "configured"
-            if get_config().realtime.enabled and EnvVars.OPENAI_API_KEY.read()
-            else "unavailable"
-        )
-    if backend.adapter == "openai":
-        import vauxr.speech.openai as openai_tts
-
-        return await openai_tts.readiness(backend)
-    from vauxr.speech.wyoming_protocol import WyomingEvent, encode_event, parse_wyoming_events
-
-    writer = None
-    try:
-        async with asyncio.timeout(2):
-            reader, writer = await asyncio.open_connection(backend.host, backend.port)
-            writer.write(encode_event(WyomingEvent("describe")))
-            await writer.drain()
-            buf = b""
-            received = 0
-            while received < 262144:
-                data = await reader.read(8192)
-                if not data:
-                    break
-                received += len(data)
-                events, buf = parse_wyoming_events(buf + data)
-                for event in events:
-                    if event.type == "info":
-                        return (
-                            "ready"
-                            if event.data.get("asr" if backend.kind == "stt" else "tts")
-                            else "unavailable"
-                        )
+    """Bounded provider probe routed through PluginHost; not an inference benchmark."""
+    resolved = resolve_adapter(backend.kind, backend.adapter)
+    if resolved is None:
         return "unavailable"
-    except (OSError, TimeoutError, ValueError, TypeError):
-        return "unavailable"
-    finally:
-        if writer is not None:
-            writer.close()
+    adapter = resolved[1]
+    backend_probe = getattr(adapter, "readiness_for_backend", None)
+    if callable(backend_probe):
+        return str(await backend_probe(backend))
+    status = await adapter.readiness()
+    return str(getattr(status, "state", "unavailable"))

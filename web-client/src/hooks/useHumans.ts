@@ -1,5 +1,8 @@
 import { useCallback, useMemo } from "react";
+import type { IdentifiedHuman } from "@vauxr/sdk";
 import { jsonResponse, ownerFetch } from "../auth/api";
+
+export type { IdentifiedHuman };
 
 export interface ApiHuman {
   id: string;
@@ -7,15 +10,6 @@ export interface ApiHuman {
   created_at: string;
   has_voiceprint: boolean;
   sample_count: number;
-  avatar_url?: string;
-  avatar_revision?: string;
-}
-
-export interface IdentifiedHuman {
-  id: string;
-  name: string;
-  confidence: number;
-  sticky: boolean;
   avatar_url?: string;
   avatar_revision?: string;
 }

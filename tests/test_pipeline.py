@@ -15,8 +15,8 @@ import vauxr.agents.registry as agent_registry
 import vauxr.config as cfg_mod
 import vauxr.devices.registry as dev_reg
 import vauxr.pipeline as pipeline
-import vauxr.speech.wyoming_stt as wyoming_stt
-import vauxr.speech.wyoming_tts as wyoming_tts
+import vauxr.speech.stt as speech_stt
+import vauxr.speech.tts as speech_tts
 from vauxr.agents.server import AgentServer
 from vauxr.pipeline import resolve_follow_up, run_text_turn, run_voice_turn
 from vauxr.server import _VoiceTurnOutput
@@ -113,7 +113,7 @@ def _patch_stt(monkeypatch: pytest.MonkeyPatch, result: str | Exception):
             raise result
         return result
 
-    monkeypatch.setattr(wyoming_stt, "transcribe", fake)
+    monkeypatch.setattr(speech_stt, "transcribe", fake)
     monkeypatch.setattr(pipeline, "transcribe", fake)
 
 
@@ -123,7 +123,7 @@ def _patch_tts(monkeypatch: pytest.MonkeyPatch, calls: list[str] | None = None):
             calls.append(text)
         yield b"fake-audio"
 
-    monkeypatch.setattr(wyoming_tts, "synthesize", fake)
+    monkeypatch.setattr(speech_tts, "synthesize", fake)
     monkeypatch.setattr(pipeline, "synthesize", fake)
 
 
@@ -401,17 +401,22 @@ async def test_run_text_turn_skips_stt(monkeypatch: pytest.MonkeyPatch) -> None:
     assert oc.calls and oc.calls[0][1] == "turn off the lights"
 
 
-async def test_registered_langchain_pipeline_dispatch_owns_listener(monkeypatch):
-    """Pipeline must admit the local runtime after binding its response owner."""
-    from vauxr.agents import langchain
+async def test_registered_agent_plugin_pipeline_dispatch_owns_listener(monkeypatch):
+    """Pipeline must admit the Agent plugin after binding its response owner and capabilities."""
+    from vauxr.plugins.agents.vauxr_support.plugin import VauxrSupportAgent
+    from vauxr.plugins.sdk import AgentDelta
+
     agent_registry.register(agent_registry.Agent(
-        "registered", "Registered", "langchain", False, "created", definition_id="household"))
+        "registered", "Registered", "vauxr-support", False, "created"))
     agent_registry.activate("registered")
     observed = []
-    async def answer(agent_id, device_id, text, **_kwargs):
-        observed.append((agent_id, device_id, text))
-        return "The requested action was delivered."
-    monkeypatch.setattr(langchain, "answer", answer)
+
+    async def answer(self, turn_ctx):
+        assert turn_ctx.capabilities is not None
+        observed.append((turn_ctx.agent_id, turn_ctx.device_id, turn_ctx.text))
+        yield AgentDelta(text="The requested action was delivered.", is_final=True, run_id="vauxr-support")
+
+    monkeypatch.setattr(VauxrSupportAgent, "answer", answer)
     _patch_stt(monkeypatch, "Run my action")
     tts_calls = []
     _patch_tts(monkeypatch, calls=tts_calls)

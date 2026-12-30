@@ -9,9 +9,20 @@ export function setCsrf(value: string) {
  * Ignore an old request's 401 after authority changes, so it cannot expire a
  * replacement session. Network failure does not imply a mutation rolled back.
  */
+const BLOCKED_QUERY_KEYS = /^(?:token|secret|key|password|code|auth|authorization|csrf)$/i;
+
 export async function ownerFetch(path: string, init: RequestInit = {}) {
-  if (!path.startsWith("/api/") || path.includes("?") || path.includes("#"))
+  if (!path.startsWith("/api/") || path.includes("#"))
     throw new Error("Invalid API path");
+  const queryIndex = path.indexOf("?");
+  if (queryIndex !== -1) {
+    const params = new URLSearchParams(path.slice(queryIndex + 1));
+    for (const key of params.keys()) {
+      if (BLOCKED_QUERY_KEYS.test(key)) {
+        throw new Error("Invalid API path");
+      }
+    }
+  }
   const headers = new Headers(init.headers);
   headers.delete("Authorization");
   if (!headers.has("Content-Type")) headers.set("Content-Type", "application/json");

@@ -157,3 +157,98 @@ async def test_load_save_roundtrip() -> None:
     restored = cr.get_by_id(ch.id)
     assert restored is not None and restored.id == metadata.id
     assert not hasattr(restored, "tokenHash")
+def test_load_migrates_legacy_langchain_support_and_drops_retired_household(tmp_path):
+    """Upgrading an existing agents.json migrates Vauxr Support and drops retired household."""
+    agents_file = tmp_path / "agents.json"
+    agents_file.write_text(
+        json.dumps(
+            {
+                "version": 1,
+                "active_agent": "legacy-household-id",
+                "agents": [
+                    {
+                        "id": "openclaw-existing-id",
+                        "name": "Primary Assistant",
+                        "type": "openclaw",
+                        "createdAt": "2026-01-01T00:00:00Z",
+                        "integration": False,
+                        "builtin": None,
+                    },
+                    {
+                        "id": "4f7176a0eea23b535ebce6313003f872",
+                        "name": "Vauxr Support",
+                        "type": "langchain",
+                        "createdAt": "2026-01-01T00:00:01Z",
+                        "integration": False,
+                        "builtin": None,
+                    },
+                    {
+                        "id": "legacy-household-id",
+                        "name": "Household assistant",
+                        "type": "langchain",
+                        "definition_id": "household",
+                        "createdAt": "2026-01-01T00:00:02Z",
+                        "integration": False,
+                    },
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    cr._reset_for_tests()
+    cr.load()
+
+    agents = {a.id: a for a in cr.get_all()}
+    assert "openclaw-existing-id" in agents
+    assert agents["4f7176a0eea23b535ebce6313003f872"].type == "vauxr-support"
+    assert "legacy-household-id" not in agents
+    assert cr.get_active() is None or cr.get_active().id != "legacy-household-id"
+
+    persisted = json.loads(agents_file.read_text(encoding="utf-8"))
+    by_id = {row["id"]: row for row in persisted["agents"]}
+    assert by_id["4f7176a0eea23b535ebce6313003f872"]["type"] == "vauxr-support"
+    assert "legacy-household-id" not in by_id
+    assert persisted["active_agent"] == ""
+def test_retire_invalid_migrates_legacy_agents_json_before_load(tmp_path):
+    """retire_invalid() during enrollment startup migrates legacy agents.json before load()."""
+    from vauxr.auth.store import CredentialStore
+
+    agents_file = tmp_path / "agents.json"
+    agents_file.write_text(
+        json.dumps(
+            {
+                "version": 1,
+                "active_agent": "legacy-household-id",
+                "agents": [
+                    {
+                        "id": "4f7176a0eea23b535ebce6313003f872",
+                        "name": "Vauxr Support",
+                        "type": "langchain",
+                        "createdAt": "2026-01-01T00:00:01Z",
+                        "integration": False,
+                        "builtin": None,
+                    },
+                    {
+                        "id": "legacy-household-id",
+                        "name": "Household assistant",
+                        "type": "langchain",
+                        "definition_id": "household",
+                        "createdAt": "2026-01-01T00:00:02Z",
+                        "integration": False,
+                    },
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    cr._reset_for_tests()
+    store = CredentialStore(tmp_path / "authz.json")
+    cr.retire_invalid(store)
+
+    persisted = json.loads(agents_file.read_text(encoding="utf-8"))
+    by_id = {row["id"]: row for row in persisted["agents"]}
+    assert by_id["4f7176a0eea23b535ebce6313003f872"]["type"] == "vauxr-support"
+    assert "legacy-household-id" not in by_id
+    assert persisted["active_agent"] == ""

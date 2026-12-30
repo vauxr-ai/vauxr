@@ -209,3 +209,65 @@ async def test_routine_get_list_polling_logs_at_debug_not_info(client, caplog):
         r.levelno == logging.DEBUG and "200 devices listed:" in r.getMessage()
         for r in http_records
     )
+
+
+async def test_devices_include_offline_excludes_by_default_and_deduplicates(
+    client: TestClient,
+) -> None:
+    from vauxr.auth.policy import Role
+    from vauxr.auth.service import get_store
+    from vauxr.auth.store import Credential, verifier
+
+    # Seed connected device, offline paired device (with rotated old + active creds),
+    # retired/revoked device, and an integration credential (must never appear).
+    store = get_store()
+    with store.transaction():
+        store.replace((
+            *store.records,
+            Credential("cred-kitchen", Role.DEVICE, "kitchen", verifier("tok-kitchen"), enabled=True),
+            Credential("cred-study-old", Role.DEVICE, "study", verifier("tok-study-old"), enabled=False),
+            Credential("cred-study-new", Role.DEVICE, "study", verifier("tok-study-new"), enabled=True),
+            Credential("cred-patio-revoked", Role.DEVICE, "patio", verifier("tok-patio"), enabled=False),
+            Credential("cred-int-1", Role.INTEGRATION, "agent-ext", verifier("tok-int-1"), enabled=True),
+        ))
+
+    registry.update_config("study", {"name": "Study Speaker"})
+    entry = registry.register("kitchen", ws=object(), name="Kitchen")
+    entry.last_seen = datetime(2026, 5, 17, 12, 0, 0, tzinfo=UTC)
+    entry.state = "idle"
+
+    # Default GET /api/devices returns connected devices only.
+    default_res = await client.get("/api/devices", headers=owner_headers(client))
+    assert default_res.status == 200
+    default_body = await default_res.json()
+    assert [d["id"] for d in default_body] == ["kitchen"]
+    assert "connected" not in default_body[0]
+
+    # Explicit include_offline=false matches default behavior.
+    false_res = await client.get(
+        "/api/devices?include_offline=false", headers=owner_headers(client)
+    )
+    assert false_res.status == 200
+    assert [d["id"] for d in await false_res.json()] == ["kitchen"]
+
+    # include_offline=true appends offline/retired devices, deduplicates connected & multi-cred subjects.
+    full_res = await client.get(
+        "/api/devices?include_offline=true", headers=owner_headers(client)
+    )
+    assert full_res.status == 200
+    full_body = await full_res.json()
+    assert [d["id"] for d in full_body] == ["kitchen", "patio", "study"]
+
+    by_id = {d["id"]: d for d in full_body}
+    assert by_id["kitchen"]["state"] == "idle"
+    assert by_id["study"]["name"] == "Study Speaker"
+    assert by_id["study"]["state"] == "offline"
+    assert by_id["study"]["connected"] is False
+    assert by_id["study"]["credential_state"] == "active"
+    assert by_id["study"]["lastSeen"] is None
+
+    assert by_id["patio"]["name"] == "patio"
+    assert by_id["patio"]["state"] == "retired"
+    assert by_id["patio"]["connected"] is False
+    assert by_id["patio"]["credential_state"] == "retired"
+    assert by_id["patio"]["lastSeen"] is None

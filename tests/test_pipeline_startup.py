@@ -93,7 +93,7 @@ async def test_pipeline_pipeline_receives_startup_and_mic_during_playback(monkey
     import vauxr.config as config
     import vauxr.devices.registry as registry
     import vauxr.realtime.live as live
-    import vauxr.realtime.wyoming as wyoming
+    import vauxr.realtime.speech as realtime_speech
     import pipecat.transports.smallwebrtc.transport as transport_module
 
     monkeypatch.setenv("REALTIME_ESP32", "0")
@@ -136,8 +136,8 @@ async def test_pipeline_pipeline_receives_startup_and_mic_during_playback(monkey
             return lambda fn: fn
 
     monkeypatch.setattr(transport_module, "SmallWebRTCTransport", Transport)
-    monkeypatch.setattr(wyoming, "WyomingSTTService", STT)
-    monkeypatch.setattr(wyoming, "WyomingTTSService", Pass)
+    monkeypatch.setattr(realtime_speech, "SpeechSTTService", STT)
+    monkeypatch.setattr(realtime_speech, "SpeechTTSService", Pass)
     ws = SimpleNamespace(closed=False, send_str=AsyncMock())
     registry.register("pipeline-peer", ws=ws)
     startup = StartupAudio(1, AsyncMock(), input_rate=16000)
@@ -179,7 +179,7 @@ async def test_cold_pipeline_routes_ordered_pcm_and_consumes_reply_before_end(mo
     from pipecat.transports.smallwebrtc import transport as webrtc
 
     from vauxr.devices import registry
-    from vauxr.realtime import wyoming
+    from vauxr.realtime import speech as realtime_speech
     from vauxr.speech.store import resolve
 
     class DeterministicVAD:
@@ -291,8 +291,8 @@ async def test_cold_pipeline_routes_ordered_pcm_and_consumes_reply_before_end(mo
         messages.append(json.loads(payload))
 
     monkeypatch.setattr(webrtc, "SmallWebRTCTransport", Transport)
-    monkeypatch.setattr(wyoming, "transcribe", transcribe)
-    monkeypatch.setattr(wyoming, "synthesize", synthesize)
+    monkeypatch.setattr(realtime_speech, "transcribe", transcribe)
+    monkeypatch.setattr(realtime_speech, "synthesize", synthesize)
     ws = SimpleNamespace(closed=False, send_str=send_str)
     registry.register("pipeline-cold", ws=ws)
     startup = StartupAudio(1, AsyncMock(), input_rate=16000)

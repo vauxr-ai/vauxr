@@ -1,5 +1,5 @@
 import { useId, useState } from "react";
-import { normalizeWakePhrase, wakePhraseLimit } from "../hooks/localWakeWord";
+import { normalizeWakePhrase, wakePhraseLimit } from "@vauxr/sdk";
 
 export interface EmulatorWakeProps {
   wakePack?: { downloading: boolean; installing: boolean; error: string; install: () => void };

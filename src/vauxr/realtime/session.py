@@ -22,12 +22,13 @@ import wave
 from collections import deque
 from collections.abc import Awaitable, Callable
 from functools import partial
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from aiohttp import web
 
 import vauxr.auth.connections as auth_connections
 import vauxr.devices.registry as registry
+from vauxr.agents.reply_origin import Current, Delivery, ReplyOrigin
 from vauxr.auth.service import get_store as auth_store
 from vauxr.config import get_config
 from vauxr.devices.config import barge_in_enabled
@@ -37,6 +38,9 @@ from vauxr.realtime.dtls import physical_device_offer
 from vauxr.realtime.followup import DEVICE_REJECTION_REASONS, FollowupWake
 from vauxr.realtime.human_identifier_tap import make_pipeline_human_identifier_tap
 from vauxr.speech.store import Selection, resolve
+
+if TYPE_CHECKING:
+    from vauxr.realtime.transport import AudioConsumption
 
 log = logging.getLogger("vauxr.realtime")
 
@@ -56,8 +60,8 @@ _BOT_IDLE_DEBOUNCE_S = 1.0
 # (turn, user speech, or seed) — NOT a fixed wall clock from session start —
 # so an actively-used warm session (device re-waking within its taper window) is
 # never reaped mid-conversation. Must exceed the device's taper drop timer
-# (T_idle1 + T_idle2): a healthy idle device drops its peer (closing the session
-# via on_client_disconnected) long before this fires.
+# (standby_timeout_ms + disconnect_timeout_ms): a healthy idle device drops its
+# peer (closing the session via on_client_disconnected) long before this fires.
 _SAFETY_BACKSTOP_S = 600.0
 # How often the backstop wakes to check the inactivity deadline.
 _SAFETY_BACKSTOP_POLL_S = 30.0
@@ -168,7 +172,7 @@ class RealtimeSession:
         self._interrupted_media: set[asyncio.Event] = set()
         self._listen_timer: asyncio.Task | None = None
         self._bot_stop_credits = 0
-        # Bot-speaking bookkeeping. Wyoming TTS speaks one sentence per run_tts,
+        # Bot-speaking bookkeeping. Segmented TTS speaks one sentence per run_tts,
         # so a single reply produces several BotStarted/BotStoppedSpeaking pairs.
         self._bot_speaking = 0
         self._drain_timer: asyncio.Task | None = None
@@ -177,6 +181,10 @@ class RealtimeSession:
         # Gate new segments while generating a reply, before playback makes
         # barge-in meaningful. The first bot-speaking frame clears this.
         self._awaiting_reply = False
+        self._delegated_gap = asyncio.Lock()
+        self._delegated_output: asyncio.Future[Delivery] | None = None
+        self._pipeline_consumption: AudioConsumption | None = None
+        self._sending_turn_ends = 0
         # Set when the user barges in over the bot (an InterruptionFrame). The
         # interrupted turn may have already completed with follow_up=false and had
         # its audio.end *deferred* until the bot finished speaking; the barge-in is
@@ -204,6 +212,7 @@ class RealtimeSession:
         # device's residual echo doesn't self-interrupt the reply. Populated when
         # the pipeline is built; _vad_active_params tracks which is live to avoid
         # redundant set_params() churn across inter-sentence gaps.
+        self._vad_in_speech = False
         self._vad_analyzer: Any = None
         self._vad_normal_params: Any = None
         self._vad_barge_in_params: Any = None
@@ -239,6 +248,8 @@ class RealtimeSession:
             InterruptionFrame,
             TranscriptionFrame,
             UserStoppedSpeakingFrame,
+            VADUserStartedSpeakingFrame,
+            VADUserStoppedSpeakingFrame,
         )
         from pipecat.pipeline.pipeline import Pipeline
         from pipecat.pipeline.runner import PipelineRunner
@@ -257,12 +268,12 @@ class RealtimeSession:
 
         from vauxr.devices.settings import get_segmentation
         from vauxr.realtime.llm import AgentLLMService, OutputDrainTap
+        from vauxr.realtime.speech import SpeechSTTService, SpeechTTSService
         from vauxr.realtime.startup_input import StartupInput
         from vauxr.realtime.turn import (
             SuppressibleVADUserTurnStartStrategy,
             VADStopUserTurnStopStrategy,
         )
-        from vauxr.realtime.wyoming import WyomingSTTService, WyomingTTSService
 
         self._connection = connection
         if get_config().realtime.esp32_mode:
@@ -276,11 +287,24 @@ class RealtimeSession:
 
         from vauxr.realtime.transport import AudioConsumption
 
-        consumption = AudioConsumption(transport.output())
+        consumption = self._pipeline_consumption = AudioConsumption(transport.output())
         from vauxr.realtime.output_buffer import OutputJitterBuffer
 
         output_buffer = OutputJitterBuffer(smooth_onset=True)
-        stt = WyomingSTTService(
+        from vauxr.plugins.host import get_default_host
+
+        plugin_host = get_default_host()
+        stt_adapter = next(iter(plugin_host.stt_registry.values()), None)
+        stt_factory = getattr(stt_adapter, "create_pipecat_stt", None) if stt_adapter else None
+        stt = (
+            stt_factory(
+                selection=self._require_speech_selection,
+                device_id=self.device_id,
+                admit_segment=self._begin_speech_segment,
+            )
+            if callable(stt_factory)
+            else None
+        ) or SpeechSTTService(
             device_id=self.device_id, selection=self._require_speech_selection,
             admit_segment=self._begin_speech_segment,
         )
@@ -288,18 +312,28 @@ class RealtimeSession:
         # on sentence boundaries; otherwise TOKEN mode and the upstream
         # IdleSegmenter (in AgentLLMService) owns segmentation.
         seg = get_segmentation(self.device_id)
-        tts = WyomingTTSService(
+        agg_mode = TextAggregationMode.SENTENCE if seg.sentence else TextAggregationMode.TOKEN
+        tts_adapter = next(iter(plugin_host.tts_registry.values()), None)
+        tts_factory = getattr(tts_adapter, "create_pipecat_tts", None) if tts_adapter else None
+        tts = (
+            tts_factory(
+                selection=self._require_speech_selection,
+                device_id=self.device_id,
+                text_aggregation_mode=agg_mode,
+            )
+            if callable(tts_factory)
+            else None
+        ) or SpeechTTSService(
             device_id=self.device_id,
             selection=self._require_speech_selection,
-            text_aggregation_mode=(
-                TextAggregationMode.SENTENCE if seg.sentence else TextAggregationMode.TOKEN
-            )
+            text_aggregation_mode=agg_mode,
         )
         llm = AgentLLMService(
             device_id=self.device_id,
             agent_server=self._agent_server,
             turn_complete_factory=self._agent_turn_complete_callback,
             on_turn_skipped=self._on_turn_skipped,
+            reply_origin=self._pipeline_reply_origin,
         )
 
         vad = get_realtime_vad(self.device_id)
@@ -343,7 +377,7 @@ class RealtimeSession:
             context,
             user_params=LLMUserAggregatorParams(
                 user_turn_strategies=UserTurnStrategies(
-                    # Wyoming only returns text after the segment ends, so a
+                    # Segmented STT only returns text after the segment ends, so a
                     # word-count gate would not interrupt until after STT.
                     start=[SuppressibleVADUserTurnStartStrategy(is_suppressed=self._turns_suppressed)],
                     stop=[VADStopUserTurnStopStrategy()],
@@ -352,6 +386,15 @@ class RealtimeSession:
         )
 
         session = self
+
+        class _SpeechTrackingVADProcessor(VADProcessor):
+            async def broadcast_frame(self, frame_cls: type[Frame], **kwargs: object) -> None:
+                if frame_cls is VADUserStartedSpeakingFrame:
+                    session._vad_in_speech = True
+                await super().broadcast_frame(frame_cls, **kwargs)
+                if frame_cls is VADUserStoppedSpeakingFrame:
+                    session._vad_in_speech = False
+                    session._apply_vad_profile()
 
         class _AudioMeter(FrameProcessor):
             """Log inbound WebRTC audio level ~1×/s so VAD min_volume can be tuned.
@@ -487,7 +530,7 @@ class RealtimeSession:
                     text = frame.text.strip()
                     log.info("realtime[%s]: transcript %r", session.device_id, text)
                     # A pause or empty-turn timeout can retire the turn while
-                    # Wyoming is still working. Do not route a late transcript.
+                    # STT is still working. Do not route a late transcript.
                     if not session._turn_active:
                         log.info(
                             "realtime[%s]: dropping orphaned transcript "
@@ -518,7 +561,7 @@ class RealtimeSession:
                 _MicGate(),
                 _AudioMeter(),
                 # Keep raw VAD boundaries in the same ordered stream as replayed PCM.
-                VADProcessor(vad_analyzer=self._vad_analyzer),
+                _SpeechTrackingVADProcessor(vad_analyzer=self._vad_analyzer),
                 make_pipeline_human_identifier_tap(self.device_id, self._send_control),
                 stt,
                 _ControlTap(),
@@ -657,7 +700,7 @@ class RealtimeSession:
             return
 
         try:
-            from vauxr.speech.wyoming_stt import transcribe
+            from vauxr.speech.stt import transcribe
 
             self._speech_selection = selection or resolve(self.device_id)
             text = await transcribe([pcm], backend=self._speech_selection.stt, device_id=self.device_id)
@@ -725,6 +768,135 @@ class RealtimeSession:
         if self._task is not None:
             await self._task.queue_frames([LLMRunFrame()])
 
+    def _pipeline_gap_ready(self) -> bool:
+        """Whether this open WebRTC Pipeline peer is at a safe speech gap.
+
+        Registry "listening" includes a passive mic; only an admitted speech
+        segment or pending output owns this gap. Warm-quiet peers have paused
+        WebRTC playback (`_mic_paused`) and belong to WS push audio instead.
+        """
+        return (
+            self._live_service is None
+            and self.is_peer_live()
+            and self._owns_control()
+            and self._task is not None
+            and not self._ended_notified
+            and not self._mic_paused
+            and not self._turn_active
+            and not self._awaiting_reply
+            and not self._reply_active()
+            and not self._pending_ends
+            and not self._sending_turn_ends
+            and not (self._agent_media.keys() - self._interrupted_media)
+            and self._delegated_output is None
+        )
+
+    async def speak_pipeline_result(
+        self,
+        text: str,
+        follow_up: bool,
+        is_current: Current,
+        *,
+        same_connection: Current | None = None,
+    ) -> Delivery:
+        """Queue one PipelineResultFrame into an already-verified safe gap."""
+        from vauxr.realtime.llm import PipelineResultFrame
+        from vauxr.speech.store import get_store
+
+        receipt: asyncio.Future[Delivery] = asyncio.get_running_loop().create_future()
+        self._delegated_output = receipt
+        self._awaiting_reply = True  # Reserve before yielding to a racing VAD onset.
+        self._cancel_listen_timer()
+        self._touch_activity()
+        live = registry.get(self.device_id)
+        keep_listening = follow_up or (live is not None and live.state == "listening")
+        consumption = self._pipeline_consumption
+        audio_writes = consumption.audio_writes if consumption is not None else 0
+        generation = self._turn_generation
+
+        def valid() -> bool:
+            return (
+                (same_connection is None or same_connection())
+                and is_current()
+                and self._owns_control()
+                and not self._closed
+                and not receipt.done()
+                and not get_store().chat_only(self.device_id)
+            )
+
+        async def finish(drained: bool) -> None:
+            if receipt.done():
+                return
+            if not valid():
+                receipt.set_result("retired")
+                return
+            if self._turn_generation == generation:
+                self._awaiting_reply = False
+            if drained:
+                if self._context is not None:
+                    self._context.add_message({"role": "assistant", "content": text})
+                self._sending_turn_ends += 1
+                try:
+                    await self._send_audio_end(keep_listening)
+                finally:
+                    self._sending_turn_ends -= 1
+            if not receipt.done():
+                emitted = consumption is not None and consumption.audio_writes > audio_writes
+                receipt.set_result("output_drained" if drained and emitted else "not_sent")
+
+        try:
+            await self._task.queue_frames([PipelineResultFrame(text, valid, finish)])
+            return await receipt
+        finally:
+            if self._delegated_output is receipt:
+                self._delegated_output = None
+            if self._turn_generation == generation:
+                self._awaiting_reply = False
+
+    def _pipeline_reply_origin(self) -> ReplyOrigin:
+        entry = registry.get(self.device_id)
+        revision = entry.binding.realtime_revision if entry is not None else -1
+        fallback_prompt: int | None = None
+
+        def same_connection() -> bool:
+            live = registry.get(self.device_id)
+            return (
+                entry is not None and live is not None and live.binding is entry.binding
+                and live.ws is entry.ws and not live.ws.closed and live.state != "offline"
+                and live.binding.realtime_revision == revision
+            )
+
+        def can_fallback() -> bool:
+            return (
+                fallback_prompt is not None and entry is not None and same_connection()
+                and entry.binding.prompt_revision == fallback_prompt
+                and get_manager()._sessions.get(self.device_id) is None
+            )
+
+        async def speak(text: str, follow_up: bool, is_current: Current) -> Delivery:
+            nonlocal fallback_prompt
+            from vauxr.speech.store import get_store
+
+            async with asyncio.timeout(300), self._delegated_gap:
+                while True:
+                    if not same_connection() or not is_current() or get_store().chat_only(self.device_id):
+                        return "retired"
+                    session = get_manager()._sessions.get(self.device_id)
+                    if session is None and self._closed and entry is not None:
+                        fallback_prompt = entry.binding.prompt_revision
+                        return "closed"
+                    if session is not self:
+                        return "retired"
+                    if self._pipeline_gap_ready():
+                        break
+                    await asyncio.sleep(0.05)
+
+                return await self.speak_pipeline_result(
+                    text, follow_up, is_current, same_connection=same_connection,
+                )
+
+        return ReplyOrigin(speak, can_fallback)
+
     def _on_interruption(self) -> None:
         """Pipecat broadcasts InterruptionFrame on every user-turn start.
 
@@ -732,7 +904,10 @@ class RealtimeSession:
         The legacy bot-idle fallback only sets its one-shot override while
         a reply is still playing or in the post-TTS drain window.
         """
-        if self._reply_active():
+        if self._delegated_output is not None and not self._delegated_output.done():
+            # Native delegated speech has no user-turn end to override.
+            self._delegated_output.set_result("interrupted")
+        elif self._reply_active():
             self._user_barged_in = True
         interrupted = self._agent_media.keys() - self._interrupted_media
         if interrupted:
@@ -883,7 +1058,7 @@ class RealtimeSession:
         A reply is considered "in progress" while any bot-speaking frame is
         active *or* the post-reply drain timer is pending — the latter keeps the
         stricter barge-in profile latched across the brief inter-sentence gaps
-        that Wyoming TTS produces (one BotStarted/Stopped pair per sentence), so
+        that segmented TTS produces (one BotStarted/Stopped pair per sentence), so
         we don't thrash set_params() back to the snappy profile mid-reply and let
         echo slip through. Restored to the idle profile once the reply drains.
 
@@ -893,7 +1068,10 @@ class RealtimeSession:
         barge_in is disabled for this device, stay on the idle profile and
         suppress turn starts for the whole reply window instead.
         """
-        if self._vad_analyzer is None:
+        # Pipecat set_params() resets the analyzer to QUIET. If playback
+        # drains during a barge-in, defer the swap until the real VAD stop so
+        # the reset cannot cut the user's utterance short.
+        if self._vad_analyzer is None or self._vad_in_speech:
             return
         use_barge_in = self._barge_in_enabled() and self._reply_active()
         desired = self._vad_barge_in_params if use_barge_in else self._vad_normal_params
@@ -961,7 +1139,11 @@ class RealtimeSession:
                         self.device_id,
                     )
                     follow_up = True
-            await self._send_audio_end(follow_up)
+            self._sending_turn_ends += 1
+            try:
+                await self._send_audio_end(follow_up)
+            finally:
+                self._sending_turn_ends -= 1
 
     @property
     def is_physical_live(self) -> bool:
@@ -1036,7 +1218,7 @@ class RealtimeSession:
 
     async def _expire_listening(self) -> None:
         try:
-            await asyncio.sleep(get_taper(self.device_id).t_idle1_ms / 1000)
+            await asyncio.sleep(get_taper(self.device_id).standby_timeout_ms / 1000)
             if await self._send_audio_end(False):
                 log.info("realtime[%s]: state=quiet reason=listen_timeout", self.device_id)
         finally:
@@ -1084,6 +1266,8 @@ class RealtimeSession:
             finish(self._telemetry_marker, 'live' if self._live_service is not None else 'pipeline',
                    'success' if self._pipeline_ready.is_set() else 'failure')
             self._closed = True
+            if self._delegated_output is not None and not self._delegated_output.done():
+                self._delegated_output.set_result("interrupted")
             from vauxr.humans.identifier import cleared_control_event, get_human_identifier
 
             had_human = get_human_identifier().reset_device(self.device_id)
@@ -1152,7 +1336,7 @@ class RealtimeManager:
         self._max_preroll_bytes = 16000 * 2 * 10  # 10s @ 16kHz mono
         # Sanity: server backstop must outlive the device taper drop timer.
         taper = get_taper("")
-        drop_ms = taper.t_idle1_ms + taper.t_idle2_ms
+        drop_ms = taper.standby_timeout_ms + taper.disconnect_timeout_ms
         if _SAFETY_BACKSTOP_S * 1000 <= drop_ms:
             log.warning(
                 "realtime safety backstop (%.0fs) is shorter than device taper drop (%dms)",
@@ -1220,6 +1404,13 @@ class RealtimeManager:
         """Whether a warm Pipecat session with a live peer exists."""
         session = self._sessions.get(device_id)
         return session is not None and session.is_peer_live()
+
+    def pipeline_session_ready(self, device_id: str) -> RealtimeSession | None:
+        """Return the active WebRTC Pipeline session if it is at a safe speech gap."""
+        session = self._sessions.get(device_id)
+        if isinstance(session, RealtimeSession) and session._pipeline_gap_ready():
+            return session
+        return None
 
     def followup_state(self, entry: registry.DeviceEntry) -> registry.ConnectionState:
         """A retained peer can have work in flight even when WS state is idle."""
@@ -1567,6 +1758,9 @@ class RealtimeManager:
                 # Keep the cold wake generation for ownership, but a browser
                 # follow-up runs the receive-only browser policy, not ESP32.
                 session._receive_only_followup = binding.get("kind") == "browser"
+            entry = registry.get(device_id)
+            if entry is not None:
+                entry.binding.realtime_revision += 1
             self._sessions[device_id] = session
             try:
                 await session.start(connection)

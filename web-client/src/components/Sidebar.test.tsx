@@ -18,6 +18,18 @@ describe("Sidebar", () => {
     return { onSelect };
   }
 
+  it("renders the chiseled Vauxr wordmark heading and monospace tagline", () => {
+    renderSidebar();
+    const heading = screen.getByRole("heading", { level: 1, name: "Vauxr" });
+    expect(heading).toBeInTheDocument();
+    const svg = heading.querySelector("svg.sidebar-wordmark");
+    expect(svg).toBeInTheDocument();
+    expect(svg).toHaveAttribute("aria-hidden", "true");
+    expect(svg?.querySelectorAll(".sidebar-wordmark-shadow path")).toHaveLength(5);
+    expect(heading.querySelector(".sidebar-wordmark-face")).toBeInTheDocument();
+    expect(screen.getByText("open-source voice gateway")).toBeInTheDocument();
+  });
+
   it("renders the four management destinations with Humans below Agents", () => {
     renderSidebar();
     expect(

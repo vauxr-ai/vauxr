@@ -1,4 +1,10 @@
-import { createSocket, type ChatReply, type SendTextOptions, type UseWebSocketOpts } from "./createSocket.js";
+import {
+  createSocket,
+  type ChatReply,
+  type ClientActionDefinition,
+  type SendTextOptions,
+  type SocketOptions,
+} from "./createSocket.js";
 import { createRealtime, type Control } from "./createRealtime.js";
 import { createWebAudioAdapter } from "./createWebAudioAdapter.js";
 import type { AudioAdapter, WakeWordAdapter } from "./adapters.js";
@@ -29,8 +35,12 @@ export interface VauxrClientOptions {
   onTranscript?: (text: string) => void;
   onControl?: (message: Control) => void;
   onError?: (error: Error) => void;
+  /** Invoked when the server closes the device WebSocket with terminal close code 4003 (authorization revoked). */
+  onRevoked?: (event: { code: number; reason: string }) => void;
+  /** Client-declared actions advertised on /device WS hello and handled on client.action.request. */
+  clientActions?: ClientActionDefinition[];
   /** Host-owned turn scheduling (e.g. local VAD and policy). */
-  transportEvents?: Partial<UseWebSocketOpts>;
+  transportEvents?: Partial<SocketOptions>;
 }
 
 /** Owns device authentication and turn policy; transport and media lifetimes stay in their adapters. */
@@ -76,6 +86,11 @@ export class VauxrClient {
     const events = options.transportEvents;
     this.socket = createSocket({
       reconnect: options.reconnect ?? true,
+      clientActions: options.clientActions ?? events?.clientActions,
+      onRevoked: event => {
+        options.onRevoked?.(event);
+        events?.onRevoked?.(event);
+      },
       onTransportLost: () => {
         this.authenticated = false;
         const wake = this.wakeRequest ?? this.resumeWake;
@@ -97,7 +112,7 @@ export class VauxrClient {
       },
       onControl: message => {
         if (message.type === "hello" && !this.authenticated) {
-          this.realtime.setStandbyDuration(message.realtime?.taper?.t_idle2_ms);
+          this.realtime.setStandbyDuration(message.realtime?.taper?.disconnect_timeout_ms);
           this.realtime.setVadStopSeconds(message.realtime?.vad?.stop_secs);
           this.authenticated = true;
           this.reportVolume();

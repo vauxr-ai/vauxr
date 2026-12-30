@@ -1,8 +1,11 @@
 import { ownerFetch } from "../auth/api";
 import { useCallback } from "react";
 
+import type { SettingField } from "../components/PluginSchemaForm";
+
 export interface IntegrationMetadata {
-  framework: "openclaw" | "support" | "langgraph" | "langchain";
+  framework: string;
+  framework_label?: string;
   configuration: "enrolled" | "operator-managed" | "registered" | "builtin" | "local";
 }
 
@@ -10,7 +13,9 @@ export interface ApiAgent {
   definition_id?: string;
   id: string;
   name: string;
-  type: "openclaw" | "openclaw-direct" | "support" | "langgraph" | "langchain";
+  type: string;
+  type_label?: string;
+  removable?: boolean;
   active: boolean;
   createdAt: string;
   builtin?: boolean;
@@ -18,6 +23,8 @@ export interface ApiAgent {
   avatar_revision?: string;
   chat_only?: boolean;
   integration_metadata?: IntegrationMetadata;
+  plugin_id?: string;
+  instance_settings_schema?: SettingField[];
 }
 
 export function useAgents(_baseUrl = "", _token = "") {

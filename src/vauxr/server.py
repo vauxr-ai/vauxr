@@ -10,6 +10,7 @@ import asyncio
 import logging
 import re
 import signal
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from enum import Enum
 from typing import Any
@@ -19,14 +20,14 @@ from aiohttp import WSMsgType, web
 import vauxr.agents.registry as agent_registry
 import vauxr.auth.connections as auth_connections
 import vauxr.devices.registry as registry
-from vauxr.agents.openclaw import OpenClawClient
 from vauxr.agents.server import AgentServer
 from vauxr.auth.policy import WS_OPERATIONS, Operation, Principal, Role, allowed, audit_denial
 from vauxr.auth.service import authenticate, current, diagnose_token, get_store
 from vauxr.config import EnvVars, get_config
 from vauxr.devices.config import pipeline_mode, transport_mode
 from vauxr.devices.settings import realtime_policy_extras
-from vauxr.pipeline import run_voice_turn
+from vauxr.pipeline import is_awaiting_agent_response, run_voice_turn
+from vauxr.plugins.connectors.openclaw.client import OpenClawClient
 from vauxr.protocol import encode_text_message, parse_text_message
 from vauxr.speech.modes import canonical_mode, legacy_mode
 from vauxr.speech.store import Selection, resolve
@@ -70,6 +71,7 @@ class ConnectionCtx:
 class AppState:
     openclaw_client: OpenClawClient | None = None
     agent_server: AgentServer = field(default_factory=AgentServer)
+    plugin_host: Any = None
 
 
 APP_STATE: web.AppKey[AppState] = web.AppKey("state", AppState)
@@ -153,6 +155,9 @@ async def handle_text(
         await _device_button(state, ctx, msg)
     elif msg_type == "text.input":
         await _text_input(state, ws, ctx, msg)
+    elif msg_type == "client.action.result":
+        if ctx.device_id is not None:
+            registry.resolve_client_action_result(ctx.device_id, ws, msg)
     else:
         await send_json(
             ws,
@@ -163,8 +168,8 @@ async def handle_text(
 async def _authorize_message(ws: web.WebSocketResponse, ctx: ConnectionCtx, msg: dict[str, Any]) -> bool:
     operation = WS_OPERATIONS.get(msg.get("type"))
     principal = authenticate(msg.get("token")) if "token" in msg else ctx.principal
-    # Status is telemetry for this socket only, never routed by payload ID.
-    is_status = msg.get("type") == "device.status"
+    # Status and client.action.result belong strictly to this authenticated socket.
+    is_status = msg.get("type") in {"device.status", "client.action.result"}
     resource = ctx.device_id if is_status else msg.get("device_id", ctx.device_id)
     authenticated = current(principal)
     valid = (authenticated and allowed(principal, operation, resource=resource)
@@ -276,6 +281,8 @@ async def _hello(ws: web.WebSocketResponse, ctx: ConnectionCtx, msg: dict[str, A
         ctx.hello_received = True
         entry.report_volume(msg.get("volume"))
         entry.binding.capabilities = frozenset(caps_list)
+        raw_actions = msg.get("actions") if "actions" in msg else msg.get("client_actions")
+        registry.set_client_actions(device_key, raw_actions)
         platform = msg.get("platform") if isinstance(msg.get("platform"), str) else None
         fw_version = msg.get("fw_version") if isinstance(msg.get("fw_version"), str) else None
         registry.set_hello_info(device_key, platform=platform, fw_version=fw_version)
@@ -425,7 +432,16 @@ async def _voice_start(
         if conflict:
             await send_json(ws, {"type": "error", "code": "VOICE_CONFLICT", "message": conflict})
             return
-    if ctx.device_id:
+    existing = registry.get(device_id) if device_id else None
+    keep_in_flight = (
+        existing is not None
+        and existing.ws is ws
+        and existing.binding.principal == ctx.principal
+        and existing.abort_event is not None
+        and not existing.abort_event.is_set()
+        and is_awaiting_agent_response(device_id, state.agent_server)
+    )
+    if not keep_in_flight and ctx.device_id:
         registry.abort_active_turn(ctx.device_id)
 
     ctx.device_id = device_id
@@ -436,15 +452,18 @@ async def _voice_start(
     except (KeyError, ValueError):
         await send_json(ws, {"type": "error", "code": "SPEECH_UNAVAILABLE",
                              "message": "Selected speech provider is not configured"})
-        ctx.state = ConnectionState.IDLE
+        if not keep_in_flight:
+            ctx.state = ConnectionState.IDLE
         return
     ctx.state = ConnectionState.LISTENING
-    registry.register(device_id, ws=ws, name=msg.get("name"), principal=ctx.principal)
+    if not keep_in_flight:
+        registry.register(device_id, ws=ws, name=msg.get("name"), principal=ctx.principal)
     rate = registry.apply_output_sample_rate(device_id, msg)
     if rate is not None:
         ctx.output_sample_rate = rate
 
-    registry.set_state(device_id, "listening")
+    if not keep_in_flight:
+        registry.set_state(device_id, "listening")
     await send_json(ws, {"type": "ready"})
 
 
@@ -463,6 +482,7 @@ class _VoiceTurnOutput:
     completed: bool = False
     failed: bool = False
     follow_up: bool = False
+    turn_current: Callable[[], bool] | None = None
 
     async def turn_completed(self, reply: str) -> None:
         self.completed = True
@@ -501,28 +521,55 @@ async def _voice_end(state: AppState, ws: web.WebSocketResponse, ctx: Connection
         )
         return
 
-    registry.note_user_prompt(ctx.device_id)
-    ctx.state = ConnectionState.PROCESSING
-    registry.set_state(ctx.device_id, "processing")
     device_id = ctx.device_id
     selection = ctx.speech_selection
     chunks = ctx.audio_chunks
     total = sum(len(c) for c in chunks)
     log.info("voice.end from %s: %d chunks, %d bytes", device_id, len(chunks), total)
     ctx.audio_chunks = []
+    ctx.state = ConnectionState.PROCESSING
 
-    abort = asyncio.Event()
     entry = registry.get(device_id)
-    if entry is not None:
-        entry.abort_event = abort
+    defer_claim = (
+        entry is not None
+        and entry.ws is ws
+        and entry.abort_event is not None
+        and not entry.abort_event.is_set()
+        and is_awaiting_agent_response(device_id, state.agent_server)
+    )
+    abort = asyncio.Event()
+    if not defer_claim:
+        registry.note_user_prompt(device_id)
+        registry.set_state(device_id, "processing")
+        if entry is not None:
+            entry.abort_event = abort
+
+    def claim_turn(_text: str) -> None:
+        live = registry.get(device_id)
+        if live is None or live.ws is not ws:
+            abort.set()
+            return
+        if live.abort_event is not None and live.abort_event is not abort:
+            live.abort_event.set()
+        live.abort_event = abort
+        registry.note_user_prompt(device_id)
+        registry.set_state(device_id, "processing")
+
+    turn_id = ctx.turn_id
 
     async def _run() -> None:
         browser_chat = get_store().lifecycle.get("bindings", {}).get(device_id, {}).get("kind") == "browser"
-        output = _VoiceTurnOutput(ws, abort, device_id, browser_chat=browser_chat)
+        output = _VoiceTurnOutput(
+            ws, abort, device_id, browser_chat=browser_chat,
+            turn_current=lambda: ctx.turn_id == turn_id,
+        )
         from vauxr.telemetry import begin, finish
 
         marker = begin()
         try:
+            kwargs: dict[str, Any] = {"selection": selection}
+            if defer_claim:
+                kwargs["on_transcript"] = claim_turn
             await run_voice_turn(
                 device_id,
                 chunks,
@@ -531,7 +578,7 @@ async def _voice_end(state: AppState, ws: web.WebSocketResponse, ctx: Connection
                 state.agent_server,
                 abort,
                 ctx.output_sample_rate,
-                selection=selection,
+                **kwargs,
             )
         except Exception:  # noqa: BLE001
             log.error("Pipeline error")
@@ -549,10 +596,12 @@ async def _voice_end(state: AppState, ws: web.WebSocketResponse, ctx: Connection
                     and backend.port == 443 else '')
             # Only the turn that still owns this connection may clear it.
             # An aborted turn can finish after a replacement has started.
+            # Passive follow-up waiting is not active user speech; voice.start
+            # transitions the device back to "listening" when speech begins.
             e = registry.get(device_id)
             if e is entry and e is not None and e.abort_event is abort:
                 ctx.state = ConnectionState.IDLE
-                registry.set_state(device_id, "listening" if output.follow_up else "idle")
+                registry.set_state(device_id, "idle")
                 e.abort_event = None
 
     asyncio.create_task(_run())
@@ -745,8 +794,8 @@ def _realtime_pause(ctx: ConnectionCtx) -> None:
     """Device entered warm-quiet — ignore inbound mic until the next wake."""
     if not ctx.device_id:
         return
-    from vauxr.realtime.session import get_manager
     from vauxr.humans.identifier import cleared_control_event, get_human_identifier
+    from vauxr.realtime.session import get_manager
 
     had_human = get_human_identifier().reset_device(ctx.device_id)
 
@@ -904,9 +953,19 @@ async def agent_ws_handler(request: web.Request) -> web.WebSocketResponse:
 
 
 def make_app() -> web.Application:
+    from pathlib import Path
+
+    from vauxr.plugins.host import PluginHost
+    from vauxr.plugins.http import PLUGIN_HOST
+
     app = web.Application(middlewares=[owner_middleware, cors_middleware, policy_middleware])
-    app[APP_STATE] = AppState()
     cfg = get_config()
+    plugin_host = PluginHost(
+        data_dir=Path(cfg.data_dir),
+        usage_checker=_plugin_usage_checker,
+    )
+    app[PLUGIN_HOST] = plugin_host
+    app[APP_STATE] = AppState(plugin_host=plugin_host)
     app.router.add_get(cfg.agent.ws_path, agent_ws_handler)
     app.router.add_get("/device", device_ws_handler)
     # Keep the old endpoint available while devices migrate.
@@ -925,10 +984,59 @@ def make_app() -> web.Application:
     return app
 
 
+def _plugin_usage_checker(plugin_id: str, instance_id: str | None) -> list[dict[str, str]]:
+    """Inspect live in-flight device turns for active references to a plugin."""
+    active_devices = [d for d in registry.get_all() if d.state in ("LISTENING", "PROCESSING")]
+    if not active_devices:
+        return []
+    from vauxr.plugins.host import get_default_host
+
+    host = get_default_host()
+    owned = host.owned_adapter_names(plugin_id)
+    target_ids = set(owned)
+    if instance_id:
+        target_ids.add(instance_id)
+    conflicts: list[dict[str, str]] = []
+    try:
+        store = get_speech_store()
+    except Exception:  # noqa: BLE001
+        store = None
+    for device in active_devices:
+            in_use = False
+            try:
+                selection = resolve(device.id)
+                if (
+                    selection.stt.id in target_ids
+                    or selection.stt.adapter in owned
+                    or selection.tts.id in target_ids
+                    or selection.tts.adapter in owned
+                ):
+                    in_use = True
+            except (KeyError, ValueError):
+                pass
+            if not in_use and store is not None:
+                voice = store.voice_settings(device.id)
+                rt_id = voice.get("realtime_backend") or ""
+                rt_backend = store.backends.get(rt_id) if rt_id else None
+                if rt_id in target_ids or (rt_backend is not None and rt_backend.adapter in owned):
+                    in_use = True
+            if in_use:
+                conflicts.append({"kind": "active_turn", "device_id": device.id})
+                continue
+            assigned = agent_registry.get_for_device(device.id)
+            if assigned is not None and (assigned.id in target_ids or assigned.type in target_ids):
+                conflicts.append({"kind": "active_turn", "device_id": device.id})
+    return conflicts
+
+
 async def _startup(app: web.Application) -> None:
     state: AppState = app[APP_STATE]
     cfg = get_config()
+    from pathlib import Path
+
     from vauxr.config import initialize_config
+    from vauxr.plugins.host import PluginHost
+    from vauxr.plugins.http import PLUGIN_HOST
     from vauxr.provisioning.pairing_audio import load_prompts
 
     initialize_config()
@@ -940,7 +1048,6 @@ async def _startup(app: web.Application) -> None:
     agent_registry.ensure_support()
     agent_registry.validate_authority()
     registry.load_configs(strict=True)
-    from pathlib import Path
 
     from vauxr.config_files import remove_obsolete_files
 
@@ -950,6 +1057,14 @@ async def _startup(app: web.Application) -> None:
 
     webhooks.load()
     log.info("webhooks loaded")
+
+    from vauxr.plugins.host import set_active_host
+
+    plugin_host = app[PLUGIN_HOST]
+    await plugin_host.start()
+    set_active_host(plugin_host)
+    state.plugin_host = plugin_host
+    log.info("plugin host started (%d plugins)", len(plugin_host.plugins))
 
     # A configured Direct agent can be assigned independently of the fallback,
     # including after startup. Own its client for the whole application lifetime.
@@ -964,11 +1079,22 @@ async def _startup(app: web.Application) -> None:
             log.error("Server will start but openclaw-direct will fail until OpenClaw reconnects")
             state.openclaw_client = client
 
+    for connector in plugin_host.connector_registry.values():
+        bind_fn = getattr(connector, "set_runtime_transports", None)
+        if callable(bind_fn):
+            bind_fn(agent_server=state.agent_server, direct_client=state.openclaw_client)
+
 
 async def _cleanup(app: web.Application) -> None:
     from vauxr import announcements
 
     state: AppState = app[APP_STATE]
+    if state.plugin_host is not None:
+        from vauxr.plugins.host import get_active_host, set_active_host
+
+        await state.plugin_host.stop()
+        if get_active_host() is state.plugin_host:
+            set_active_host(None)
     await state.agent_server.close()
     await announcements.shutdown()
     if state.openclaw_client is not None:

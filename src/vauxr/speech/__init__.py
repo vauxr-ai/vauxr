@@ -1,2 +1,2 @@
-"""Speech backends, selection, and Wyoming protocol clients."""
+"""Speech backends, selection, and provider-agnostic STT/TTS dispatchers."""
 
