@@ -1426,24 +1426,6 @@ dialog.modal.browser-connection-modal[open] { width:min(520px,calc(100% - 32px))
   line-height: 1;
 }
 .assistant .emulator-switch:hover:not(:disabled) { background: transparent; }
-.assistant .emulator-switch {
-  inline-size: auto;
-  block-size: auto;
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  min-block-size: 44px;
-  padding: 0 4px;
-  border: 0;
-  background: transparent;
-  box-shadow: none;
-  color: var(--text);
-  white-space: nowrap;
-  font-size: 12px;
-  font-weight: 650;
-  line-height: 1;
-}
-.assistant .emulator-switch:hover:not(:disabled) { background: transparent; }
 .assistant .emulator-audio-controls {
   display: flex;
   justify-content: center;

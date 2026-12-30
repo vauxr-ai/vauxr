@@ -168,12 +168,73 @@ def _device_dict(d: registry.DeviceEntry) -> dict[str, Any]:
     return out
 
 
+def _offline_device_dict(
+    subject: str, *, retired: bool, display_name: str | None = None
+) -> dict[str, Any]:
+    from vauxr.speech.store import get_store as voice_store
+
+    cfg = registry.get_config_for(subject)
+    chat_only = voice_store().chat_only(subject)
+    configured_name = cfg.get("name")
+    name = (
+        configured_name
+        if isinstance(configured_name, str) and configured_name
+        else (display_name or subject)
+    )
+    return {
+        "id": subject,
+        "name": name,
+        **({"chat_only": True} if chat_only else {}),
+        "state": "retired" if retired else "offline",
+        "connected": False,
+        "credential_state": "retired" if retired else "active",
+        "volume": None,
+        "lastSeen": None,
+        "config": {
+            "pipeline_mode": None if chat_only else pipeline_mode(cfg),
+            "voice_mode": None if chat_only else voice_mode(cfg),
+            **{
+                k: v
+                for k, v in cfg.items()
+                if k in {"name", "voice", "follow_up_mode", "barge_in", "output_sample_rate",
+                         "button_actions"}
+            },
+        },
+    }
+
+
 # --- /api/devices ---
 
 
 @_require_auth
-async def list_devices(_request: web.Request) -> web.Response:
-    devices = [_device_dict(d) for d in registry.get_all()]
+async def list_devices(request: web.Request) -> web.Response:
+    connected = registry.get_all()
+    devices = [_device_dict(d) for d in connected]
+    include_offline = request.query.get("include_offline", "").lower() in ("1", "true", "yes")
+    if include_offline:
+        from vauxr.auth.service import get_store as auth_store
+
+        connected_ids = {d.id for d in connected}
+        store = auth_store()
+        enrollment_names: dict[str, str] = {}
+        for row in store.enrollment.get("requests", {}).values():
+            dev_id = row.get("device_id")
+            disp = row.get("display_name")
+            if isinstance(dev_id, str) and isinstance(disp, str) and disp:
+                enrollment_names[dev_id] = disp
+        by_subject: dict[str, list[Any]] = {}
+        for record in store.records:
+            if record.role == Role.DEVICE and record.subject not in connected_ids:
+                by_subject.setdefault(record.subject, []).append(record)
+        for subject in sorted(by_subject):
+            retired = not any(store.usable(r) for r in by_subject[subject])
+            devices.append(
+                _offline_device_dict(
+                    subject,
+                    retired=retired,
+                    display_name=enrollment_names.get(subject),
+                )
+            )
     log.debug("200 devices listed: %d", len(devices))
     return web.json_response(devices)
 

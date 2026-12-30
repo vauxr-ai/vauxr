@@ -440,7 +440,7 @@ export default function AppsIntegrationsPanel({
                           Last {lastOp.action}:{" "}
                           {lastOp.state || "outcome unknown"} —{" "}
                           {LIFECYCLE_STATE_HELP[lastOp.state || ""] ||
-                            "Check Access & security to refresh status."}
+                            "Check retained operations in Devices to refresh status."}
                         </small>
                       )}
                     </div>
@@ -515,24 +515,13 @@ export default function AppsIntegrationsPanel({
                   —{" "}
                   {LIFECYCLE_STATE_HELP[
                     latestOpBySubject.get(offlineSubject.trim())!.state || ""
-                  ] || "Check Access & security to refresh status."}
+                  ] || "Check retained operations in Devices to refresh status."}
                 </small>
               )}
           </details>
           <p className="integration-footnote">
-            Need full retained lifecycle operation history?{" "}
-            {onNavigate ? (
-              <button
-                type="button"
-                className="inline-nav-link"
-                onClick={() => onNavigate("security")}
-              >
-                Open Access &amp; security
-              </button>
-            ) : (
-              "Open Settings → Access & security."
-            )}{" "}
-            Device pairing lives in Devices → + Add Device.
+            Physical speaker pairing and full retained lifecycle operation
+            history live in Devices.
           </p>
         </section>
       </section>

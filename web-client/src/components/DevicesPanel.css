@@ -96,3 +96,93 @@
 }
 .device-agent-tile button.neutral-action { padding:3px 8px; border:1px solid var(--line); border-radius:var(--radius-control); }
 .device-pipeline-modal .device-field { gap:4px; }
+
+/* Guided Add Device modal */
+.add-device-modal { width:min(540px, calc(100vw - 24px)); }
+.add-device-modal .modal-heading { padding:16px 20px; }
+.add-device-modal .modal-body { padding:16px 20px; gap:12px; }
+.add-device-steps { display:grid; grid-template-columns:repeat(3, minmax(0, 1fr)); gap:8px; list-style:none; margin:0; padding:0; }
+.add-device-steps li { display:flex; align-items:center; gap:8px; padding:8px 10px; border:1px solid var(--line); border-radius:var(--radius-control); background:var(--panel-raised); color:var(--muted); font-size:12px; font-weight:550; min-width:0; }
+.add-device-steps li[data-state="current"] { border-color:var(--accent); color:var(--text); }
+.add-device-steps li[data-state="done"] { color:var(--text); }
+.add-device-step-badge { display:inline-grid; place-items:center; width:22px; height:22px; flex-shrink:0; border-radius:999px; border:1px solid var(--line); background:var(--panel); font-size:11px; font-weight:650; }
+.add-device-steps li[data-state="current"] .add-device-step-badge { background:var(--accent); border-color:var(--accent); color:var(--accent-ink); }
+.add-device-step-panel { display:grid; gap:12px; min-width:0; }
+.add-device-step-panel > p { margin:0; font-size:13px; line-height:1.45; }
+.add-device-toolbar { display:flex; flex-wrap:wrap; align-items:center; gap:10px; }
+.add-device-select-label { display:grid; gap:4px; flex:1; min-width:160px; font-size:12px; color:var(--muted); }
+.add-device-request-list { display:grid; gap:8px; list-style:none; margin:0; padding:0; }
+.add-device-request-choice { display:grid; gap:4px; width:100%; padding:10px 12px; text-align:left; border:1px solid var(--line); border-radius:var(--radius-control); background:var(--panel-raised); color:var(--text); min-width:0; }
+.add-device-request-choice[data-selected="true"] { border-color:var(--accent); }
+.add-device-request-choice strong,
+.add-device-request-choice small,
+.add-device-selected-title,
+.add-device-selected-card small { overflow-wrap:anywhere; }
+.add-device-request-choice small,
+.add-device-selected-card small { color:var(--muted); font-size:12px; }
+.add-device-selected-card { display:grid; gap:10px; padding:12px; border:1px solid var(--line); border-radius:var(--radius-control); background:var(--panel-raised); min-width:0; }
+.add-device-selected-title { margin:0; font-weight:600; font-size:14px; }
+.add-device-verify-fields { display:grid; gap:10px; }
+.add-device-confirm-check { display:flex !important; align-items:flex-start; gap:8px; font-size:13px; font-weight:400 !important; line-height:1.4; }
+.add-device-confirm-check input { width:auto; margin-top:2px; flex-shrink:0; }
+.add-device-error { display:grid; gap:4px; padding:10px 12px; border:1px solid rgb(var(--status-error)); border-radius:var(--radius-control); background:var(--panel-raised); }
+.add-device-error p { margin:0; }
+@media(max-width:600px) {
+  .add-device-modal .modal-heading { padding:14px 16px; }
+  .add-device-modal .modal-body { padding:14px 16px; gap:10px; }
+  .add-device-steps li { padding:6px 8px; gap:6px; font-size:11px; }
+}
+
+/* Devices toolbar, offline/retired badges & top Credential updates infobox */
+.devices-panel-stack { display:grid; gap:16px; min-width:0; }
+.device-toggle-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-block-size: 32px;
+  padding: 0 4px;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.2;
+  white-space: nowrap;
+  cursor: pointer;
+}
+@media (pointer: coarse) {
+  .device-toggle-switch { min-block-size: 44px; }
+}
+.device-toggle-switch:hover:not(:disabled) .segmented-control {
+  border-color: var(--accent);
+}
+.device-toggle-switch .segmented-control--compact {
+  border-radius: var(--radius-control);
+}
+.device-toggle-switch .segmented-control--compact > .device-toggle-slot {
+  display: block;
+  min-inline-size: 28px;
+  block-size: 22px;
+  padding: 0;
+}
+.pill.device-badge-offline { border-color:var(--line); background:var(--panel-raised); color:var(--muted); }
+.pill.device-badge-retired { border-color:rgb(var(--status-error) / .55); background:rgb(var(--status-error) / .12); color:var(--text); }
+.device-dot-offline { background:var(--muted); }
+.device-dot-retired { background:rgb(var(--status-error)); }
+.device-credential-actions { display:flex; flex-wrap:wrap; gap:8px; }
+.device-credential-actions .neutral-action,
+.device-operation-actions .neutral-action { display:inline-flex; align-items:center; justify-content:center; min-height:38px; padding:6px 12px; border:1px solid var(--line); border-radius:var(--radius-control); background:var(--panel); color:var(--text); font-size:13px; }
+.device-credential-actions .neutral-action:disabled,
+.device-operation-actions .neutral-action:disabled { opacity:.6; cursor:not-allowed; }
+.device-credential-infobox { display:grid; gap:10px; padding:16px 20px; border:1px solid var(--line); border-left:3px solid var(--accent); border-radius:16px; background:var(--panel); color:var(--text); min-width:0; }
+.device-credential-infobox-header { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px; }
+.device-credential-infobox-header h3 { margin:0; font-size:15px; font-weight:650; color:var(--text); }
+.device-operations-list { display:grid; gap:10px; list-style:none; margin:0; padding:0; }
+.device-operation-row { display:grid; gap:6px; padding-top:10px; border-top:1px solid var(--line); min-width:0; overflow-wrap:anywhere; }
+.device-operation-row p { margin:0; font-size:13px; }
+.device-operation-actions { display:flex; flex-wrap:wrap; align-items:center; gap:8px; }
+.device-lifecycle-error { display:grid; gap:4px; padding:10px 12px; border:1px solid rgb(var(--status-error)); border-radius:var(--radius-control); background:var(--panel-raised); }
+.device-lifecycle-error p { margin:0; font-size:13px; }
+@media(max-width:600px) {
+  .device-credential-infobox { padding:14px; }
+}

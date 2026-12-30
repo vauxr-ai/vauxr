@@ -204,23 +204,35 @@ for (const width of [320, 390, 1440])
       .getByRole("heading", { name: "Webhooks", exact: true })
       .scrollIntoViewIfNeeded();
     await capture("webhooks");
-    await select("Access & security");
+    await select("General");
     await expect(
-      page.getByRole("heading", { name: "Access & security", exact: true }),
+      page.getByRole("heading", { name: "General", exact: true }),
     ).toBeVisible();
-    await expect(page.getByText("Spoken four-digit code")).toHaveCount(0);
+    await expect(
+      page.getByRole("button", { name: "Edit pairing messages", exact: true }),
+    ).toBeVisible();
+    await expect(
+      page
+        .getByRole("navigation", { name: "Settings sections" })
+        .getByRole("button", { name: /^Access & security/ }),
+    ).toHaveCount(0);
     await page
-      .getByRole("heading", { name: "Access & security", exact: true })
+      .getByRole("heading", { name: "General", exact: true })
       .scrollIntoViewIfNeeded();
-    await capture("access-security");
+    await capture("general");
     await page.getByRole("button", { name: "Devices", exact: true }).click();
     await page
       .getByRole("button", { name: "+ Add Device", exact: true })
       .click();
-    await expect(
-      page.getByRole("heading", { name: "Add Device", exact: true }),
-    ).toBeVisible();
+    const addDeviceDialog = page.getByRole("dialog", {
+      name: "Add Device",
+      exact: true,
+    });
+    await expect(addDeviceDialog).toBeVisible();
     await capture("add-device");
+    await addDeviceDialog
+      .getByRole("button", { name: "Close dialog", exact: true })
+      .click();
     await page
       .getByRole("button", { name: "Expand Voice Assistant" })
       .click();

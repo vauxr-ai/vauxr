@@ -451,14 +451,34 @@ managing external connector runtimes (such as OpenClaw):
    flow (`IntegrationEnrollment`).
 3. **Connected integrations:** List paired external agents with status pills,
    inline **Rotate key** / **Revoke access** lifecycle actions, and an expandable
-   **Manage offline integration by ID** disclosure for offline rotate/revoke, plus
-   a direct navigation link to **Access & security** for full retained operation
-   history.
+   **Manage offline integration by ID** disclosure for offline rotate/revoke.
 
 **Settings → Plugins** stays focused on runtime plugin discovery, enable/disable,
 capabilities, and plugin settings, with a direct **Pair in Apps & Integrations**
-action on connector plugins. **Settings → Access & security** stays focused on
-device credentials, owner session, and retained operation audit.
+action on connector plugins. **Settings → General** hosts custom spoken pairing
+messages (`PairingMessages`).
+
+### Devices pairing and credential lifecycle
+
+**Devices** hosts physical speaker onboarding and device credential lifecycle:
+
+- **+ Add Device** opens a guided 3-step `<dialog>` modal (**Prepare** →
+  **Verify code** → **Paired**) that fits without inner scrolling at 390px,
+  768px, and 1366px in both themes, reconciles `/api/enrollment/v1/initiate`
+  and `/api/enrollment/v1/approve` / `deny`, and returns focus to the trigger
+  on close.
+- A compact **Show offline devices** segmented toggle switch (reusing
+  `.segmented-control--compact` geometry with `--radius-control` and two
+  `28×22` rounded-rect slots, without `Off` / `On` text labels, off by
+  default) toggles `GET /api/devices?include_offline=true` and renders
+  paired-offline and retired devices inline in the main devices list with
+  **Offline** and **Retired** status badges.
+- Each expanded device card includes per-device **Device credentials** actions
+  (**rotate**, **revoke**, **recover**); offline and retired device cards omit
+  live-only audio, pipeline, and diagnostic controls.
+- A **Credential updates** infobox renders at the top of the Devices screen
+  when active or recent credential operations exist (with **Refresh status**
+  and **Retry same operation** controls) and stays hidden when empty.
 
 ### Privacy and telemetry
 
@@ -484,6 +504,15 @@ Use explicit selected/enabled/default states with text/icons as well as color.
 Tabs support arrow-key navigation and Home/End; switches expose checked state and
 keyboard activation. Keep at least one voice mode enabled and exactly one valid,
 enabled default. Mark the default Pipeline/Live tab with a checkmark.
+
+All toggle switches across the app use the canonical **compact segmented-control
+switch** (`.segmented-control.segmented-control--compact`, `--radius-control`
+rounded-rectangle track with `padding: 2px`, `gap: 2px`, `1px solid var(--line)`,
+and two `28 × 22` rounded-rectangle `.segmented-option` slots whose active half
+uses the accent selected state) rendered as a single `button[role="switch"]`
+with `aria-checked` and `.focus-ring`. Omit `Off` / `On` text labels inside
+the slots by default unless explicitly requested (such as Assistant Power).
+Never use generic round/iOS-style pill checkboxes.
 
 Small entity-local popovers contain labeled radio groups for provider, voice, or
 model selection. Anchor to the activating label, fit the viewport, support keyboard

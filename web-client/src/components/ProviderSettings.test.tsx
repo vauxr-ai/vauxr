@@ -153,7 +153,7 @@ it("opens dedicated settings screens while voice is disconnected", async () => {
   expect(screen.queryByText("Global STT default")).not.toBeInTheDocument();
 });
 
-it("navigates between Plugins, Apps & Integrations, and Access & security via inline links", async () => {
+it("navigates from Plugins to Apps & Integrations via inline link and exposes General settings", async () => {
   const user = userEvent.setup();
   const fetcher = vi.fn(async (path: string) =>
     response(
@@ -187,16 +187,21 @@ it("navigates between Plugins, Apps & Integrations, and Access & security via in
   );
   await screen.findByText("Global STT default");
 
+  expect(
+    screen.queryByRole("button", { name: /^Access & security/ }),
+  ).not.toBeInTheDocument();
+
   await user.click(screen.getByRole("button", { name: /^Plugins/ }));
   await user.click(
     await screen.findByRole("button", { name: "Pair in Apps & Integrations" }),
   );
   await screen.findByRole("heading", { name: "Connect an agent", exact: true });
 
-  await user.click(
-    screen.getByRole("button", { name: "Open Access & security" }),
-  );
-  await screen.findByRole("heading", { name: "Access & security", exact: true });
+  await user.click(screen.getByRole("button", { name: /^General/ }));
+  await screen.findByRole("heading", { name: "General", exact: true });
+  expect(
+    screen.getByRole("button", { name: "Edit pairing messages" }),
+  ).toBeVisible();
 });
 
 it("focuses the committed Settings screen without stealing the next keyboard action", async () => {

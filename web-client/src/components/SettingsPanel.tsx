@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { ComponentProps } from "react";
 import TelemetrySettings from "./TelemetrySettings";
 import PluginsPanel from "./PluginsPanel";
-import AccessPanel from "./AccessPanel";
+import GeneralSettingsPanel from "./GeneralSettingsPanel";
 import AppsIntegrationsPanel from "./AppsIntegrationsPanel";
 import WebhooksPanel from "./WebhooksPanel";
 import { ModelProviders, VoiceProviders } from "./ProviderSettings";
@@ -14,6 +14,12 @@ const screens: {
   description: string;
   icon: IconName;
 }[] = [
+  {
+    id: "general",
+    label: "General",
+    description: "Pairing messages & preferences",
+    icon: "settings",
+  },
   {
     id: "stt",
     label: "Speech to text",
@@ -55,12 +61,6 @@ const screens: {
     label: "Webhooks",
     description: "Device gesture actions",
     icon: "api",
-  },
-  {
-    id: "security",
-    label: "Access & security",
-    description: "Identity lifecycle & recovery",
-    icon: "rotate-key",
   },
   {
     id: "privacy",
@@ -150,6 +150,7 @@ export default function SettingsPanel(
         <h2 ref={heading} tabIndex={-1} className="sr-only">
           {current.label} settings
         </h2>
+        {screen === "general" && <GeneralSettingsPanel />}
         {(["stt", "tts", "realtime"] as const).map(
           (kind) =>
             screen === kind && (
@@ -167,7 +168,6 @@ export default function SettingsPanel(
         {screen === "apps" && (
           <AppsIntegrationsPanel onNavigate={navigateScreen} />
         )}
-        {screen === "security" && <AccessPanel mode="security" />}
         {screen === "webhooks" && (
           <WebhooksPanel {...webhooksProps} onDirtyChange={setDirty} />
         )}
