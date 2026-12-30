@@ -2,6 +2,7 @@ import { loadStartupChime, saveStartupChime } from "../hooks/soundEffects";
 import type { BrowserVoiceProps } from "./VoiceSample";
 import RefreshButton from "./RefreshButton";
 import AddDeviceModal from "./AddDeviceModal";
+import EmulatorSwitch from "./EmulatorSwitch";
 import {
   CredentialUpdatesBox,
   DeviceCredentialControls,
@@ -278,15 +279,11 @@ export default function DevicesPanel({
       />
       <div className="card overflow-hidden">
         <div className="devices-toolbar flex flex-wrap items-center justify-between gap-3 border-b border-white/5 px-5 py-3">
-          <label className="device-switch device-offline-toggle">
-            <input
-              type="checkbox"
-              role="switch"
-              checked={showOffline}
-              onChange={(event) => setShowOffline(event.target.checked)}
-            />
-            Show offline devices
-          </label>
+          <EmulatorSwitch
+            label="Show offline devices"
+            checked={showOffline}
+            onToggle={() => setShowOffline((prev) => !prev)}
+          />
           <div className="flex items-center gap-3">
             <button
               ref={addDeviceTrigger}

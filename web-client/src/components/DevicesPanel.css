@@ -135,7 +135,6 @@
 
 /* Devices toolbar, offline/retired badges & top Credential updates infobox */
 .devices-panel-stack { display:grid; gap:16px; min-width:0; }
-.device-offline-toggle { font-size:13px; color:var(--text); cursor:pointer; }
 .pill.device-badge-offline { border-color:var(--line); background:var(--panel-raised); color:var(--muted); }
 .pill.device-badge-retired { border-color:rgb(var(--status-error) / .55); background:rgb(var(--status-error) / .12); color:var(--text); }
 .device-dot-offline { background:var(--muted); }

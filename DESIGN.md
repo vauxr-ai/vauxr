@@ -467,10 +467,11 @@ messages (`PairingMessages`).
   768px, and 1366px in both themes, reconciles `/api/enrollment/v1/initiate`
   and `/api/enrollment/v1/approve` / `deny`, and returns focus to the trigger
   on close.
-- A compact **Show offline devices** switch (off by default) toggles
-  `GET /api/devices?include_offline=true` and renders paired-offline and retired
-  devices inline in the main devices list with **Offline** and **Retired**
-  status badges.
+- A compact **Show offline devices** `Off | On` segmented switch (off by
+  default, reusing the shared compact segmented switch pattern rather than a
+  pill checkbox) toggles `GET /api/devices?include_offline=true` and renders
+  paired-offline and retired devices inline in the main devices list with
+  **Offline** and **Retired** status badges.
 - Each expanded device card includes per-device **Device credentials** actions
   (**rotate**, **revoke**, **recover**); offline and retired device cards omit
   live-only audio, pipeline, and diagnostic controls.
