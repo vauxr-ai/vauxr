@@ -126,12 +126,26 @@ export function useDeviceLifecycle(options?: { onSettled?: () => void }) {
     [onSettled, retain, run],
   );
 
+  const dismissOperation = useCallback(
+    (operationId: string) => {
+      const next = readOperations().filter(
+        (row) => row.operation_id !== operationId,
+      );
+      retain(next);
+      if (next.length === 0) {
+        setError("");
+      }
+    },
+    [retain],
+  );
+
   return {
     operations,
     busy,
     error,
     operate,
     refreshOperationStatus,
+    dismissOperation,
   };
 }
 
@@ -178,6 +192,7 @@ export function CredentialUpdatesBox({
   error,
   onOperate,
   onRefreshStatus,
+  onDismiss,
 }: {
   operations: LifecycleOperation[];
   busy: boolean;
@@ -189,6 +204,7 @@ export function CredentialUpdatesBox({
     retry?: LifecycleOperation,
   ) => void;
   onRefreshStatus: (operationId: string) => void;
+  onDismiss?: (operationId: string) => void;
 }) {
   if (operations.length === 0 && !busy && !error) {
     return null;
@@ -263,6 +279,16 @@ export function CredentialUpdatesBox({
                   >
                     Retry same operation
                   </button>
+                  {onDismiss && (
+                    <button
+                      type="button"
+                      className="neutral-action"
+                      disabled={busy}
+                      onClick={() => onDismiss(op.operation_id)}
+                    >
+                      Dismiss
+                    </button>
+                  )}
                 </div>
               </li>
             ))}

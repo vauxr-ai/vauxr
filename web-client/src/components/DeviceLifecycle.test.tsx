@@ -25,6 +25,7 @@ function LifecycleHarness({ deviceId = "device-1" }: { deviceId?: string }) {
         error={lifecycle.error}
         onOperate={lifecycle.operate}
         onRefreshStatus={lifecycle.refreshOperationStatus}
+        onDismiss={lifecycle.dismissOperation}
       />
       <DeviceCredentialControls
         deviceId={deviceId}
@@ -155,6 +156,26 @@ it("hides the Credential updates infobox when empty and shows it with heading on
     "/api/lifecycle/v1/rotate",
     expect.objectContaining({ role: "device", subject: "device_offline_99" }),
   );
+});
+
+it("dismisses a retained credential operation from sessionStorage and hides the infobox when empty", async () => {
+  vi.mocked(ownerPost).mockImplementation(async (path, body = {}) => {
+    if (path.endsWith("/rotate")) {
+      return { ...body, action: "rotate", state: "queued" };
+    }
+    throw new Error("Unexpected endpoint");
+  });
+  const user = userEvent.setup();
+  render(<LifecycleHarness deviceId="device_stale_1" />);
+  await user.click(screen.getByRole("button", { name: "rotate device" }));
+  await screen.findByRole("region", { name: "Credential updates" });
+  expect(JSON.parse(sessionStorage.getItem("vauxr-operations") || "[]")).toHaveLength(1);
+
+  await user.click(screen.getByRole("button", { name: "Dismiss" }));
+  expect(
+    screen.queryByRole("region", { name: "Credential updates" }),
+  ).not.toBeInTheDocument();
+  expect(JSON.parse(sessionStorage.getItem("vauxr-operations") || "[]")).toEqual([]);
 });
 
 it("shows expired pairing as terminal in the guided Add Device modal and never infers consent from its name", async () => {
