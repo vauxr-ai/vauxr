@@ -817,7 +817,6 @@ export function VoiceProviders({
                 value={draft.host}
                 required
                 maxLength={253}
-                readOnly={kind === "realtime" && draft.adapter === "openai"}
                 onChange={(e) => setDraft({ ...draft, host: e.target.value })}
               />
             </label>
@@ -829,7 +828,6 @@ export function VoiceProviders({
                 max={65535}
                 required
                 value={draft.port}
-                readOnly={kind === "realtime" && draft.adapter === "openai"}
                 onChange={(e) =>
                   setDraft({ ...draft, port: Number(e.target.value) })
                 }
@@ -851,7 +849,7 @@ export function VoiceProviders({
                 </small>
               </label>
             )}
-            {draft.adapter === "openai" && kind !== "realtime" && (
+            {draft.adapter === "openai" && (
               <label>
                 Credential profile
                 <select
@@ -889,12 +887,13 @@ export function VoiceProviders({
           </fieldset>
           {kind === "realtime" && (
             <p>
-              Authentication: server OPENAI_API_KEY ·{" "}
-              {profiles?.capabilities.openai_environment_configured
-                ? "configured"
-                : "not configured"}
-              . Realtime uses environment authentication; saved profiles
-              currently apply to Pipeline TTS and model connections.
+              {auth
+                ? "Authentication: using selected shared credential profile."
+                : `Authentication: server OPENAI_API_KEY · ${
+                    profiles?.capabilities.openai_environment_configured
+                      ? "configured"
+                      : "not configured"
+                  } (api.openai.com only; custom hosts require a credential profile).`}
             </p>
           )}
           {dirty && <p role="status">Unsaved voice provider edits</p>}

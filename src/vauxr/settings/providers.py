@@ -381,7 +381,7 @@ class ProviderStore:
                 "speech_profile_adapters": sorted(
                     {adapter for spec in active_specs.values() for adapter in spec.speech_profile_adapters}
                 ),
-                "realtime_auth": "environment",
+                "realtime_auth": "profile_or_environment",
                 "discovery": "models only; metadata, no inference",
                 "environment_configured": env_configured,
                 **{
@@ -444,7 +444,7 @@ class ProviderStore:
         speech_adapters = {
             adapter for spec in active_specs.values() for adapter in spec.speech_profile_adapters
         }
-        if backend is None or backend.kind == "realtime" or backend.adapter not in speech_adapters:
+        if backend is None or backend.adapter not in speech_adapters:
             raise ValueError("Shared authentication is not supported for this speech backend")
         if profile_id is not None and not isinstance(profile_id, str):
             raise ValueError("Choose a profile or null for environment authentication")
@@ -455,6 +455,28 @@ class ProviderStore:
             if profile_id is None:
                 data["speech_auth"].pop(backend_id, None)
             else:
+                profile = next((p for p in data["profiles"] if p["id"] == profile_id), None)
+                spec = (
+                    provider_specs(include_disabled=True).get(profile["provider"])
+                    if profile is not None
+                    else None
+                )
+                if (
+                    profile is not None
+                    and profile.get("auth") == "environment"
+                    and spec is not None
+                    and spec.restrict_env_auth_to_default_endpoint
+                    and spec.default_endpoint
+                ):
+                    parsed_default = urlsplit(spec.default_endpoint)
+                    default_host = parsed_default.hostname
+                    default_port = parsed_default.port or (
+                        443 if parsed_default.scheme == "https" else 80
+                    )
+                    if backend.host != default_host or backend.port != default_port:
+                        raise ValueError(
+                            "Environment authentication cannot be bound to a custom speech host"
+                        )
                 data["speech_auth"][backend_id] = profile_id
             self.validate(data)
             return data

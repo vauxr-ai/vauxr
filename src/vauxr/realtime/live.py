@@ -8,6 +8,7 @@ backend consultation, and WebRTC transport lifecycle in core.
 from __future__ import annotations
 
 import asyncio
+import inspect
 from typing import Any
 
 from pipecat.bus import BusJobRequestMessage
@@ -117,15 +118,24 @@ async def start_live(session: Any, connection: Any) -> None:
         raise ValueError("Realtime plugin is disabled or unavailable")
     _plugin_id, adapter = resolved
     session.agent_id = active.id
-    llm = adapter.create_pipecat_live_service(
-        session=session,
-        host=getattr(adapter, "_host", None),
-        voice_id=voice_cfg["realtime_voice"],
-        model=voice_cfg["realtime_model"],
-        instructions="",
-        messages=(),
-        output_gain_db=gain_db,
-    )
+    live_kwargs: dict[str, Any] = {
+        "session": session,
+        "host": getattr(adapter, "_host", None),
+        "voice_id": voice_cfg["realtime_voice"],
+        "model": voice_cfg["realtime_model"],
+        "instructions": "",
+        "messages": (),
+        "output_gain_db": gain_db,
+    }
+    try:
+        sig = inspect.signature(adapter.create_pipecat_live_service)
+        if "backend" in sig.parameters or any(
+            param.kind == inspect.Parameter.VAR_KEYWORD for param in sig.parameters.values()
+        ):
+            live_kwargs["backend"] = rt_backend
+    except (TypeError, ValueError):
+        pass
+    llm = adapter.create_pipecat_live_service(**live_kwargs)
     # Bootstrap may create remote scope even when its reply fails or is invalid.
     # Give session teardown ownership before the first remote request.
     session._live_service = llm

@@ -59,6 +59,27 @@ def speech_credential(backend_id: str) -> str | None:
     return resolve_openai_api_key(instance_id=backend_id)
 
 
+_LOOPBACK_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
+
+
+def is_custom_openai_host(backend: object | None) -> bool:
+    """Return True when a backend targets a host or port other than api.openai.com:443."""
+    return backend is not None and (
+        getattr(backend, "host", "api.openai.com") != "api.openai.com"
+        or getattr(backend, "port", 443) != 443
+    )
+
+
+def _profile_uses_restricted_env_auth(store: ProviderStore, profile_id: str) -> bool:
+    profile = next((p for p in store.read()["profiles"] if p["id"] == profile_id), None)
+    if profile is None or profile.get("auth") != "environment":
+        return False
+    from vauxr.settings.providers import provider_specs
+
+    spec = provider_specs(include_disabled=True).get(profile["provider"])
+    return bool(spec is not None and spec.restrict_env_auth_to_default_endpoint)
+
+
 def speech_auth_headers(
     backend: object | None = None,
     *,
@@ -67,9 +88,12 @@ def speech_auth_headers(
     if api_key_override:
         return {"Authorization": f"Bearer {api_key_override}"}
     backend_id = getattr(backend, "id", "openai-tts") if backend is not None else "openai-tts"
+    custom_host = is_custom_openai_host(backend)
     store = ProviderStore()
     identity = store.read()["speech_auth"].get(backend_id)
     if identity:
+        if custom_host and _profile_uses_restricted_env_auth(store, identity):
+            raise ValueError("Environment authentication cannot be used with a custom host")
         try:
             resolved = resolve_profile(identity)
         except ValueError:
@@ -77,20 +101,24 @@ def speech_auth_headers(
         key = resolved["api_key"]
         return {"Authorization": f"Bearer {key}"} if key else {}
 
-    custom_host = (
-        backend is not None
-        and (
-            getattr(backend, "host", "api.openai.com") != "api.openai.com"
-            or getattr(backend, "port", 443) != 443
-        )
-    )
     secrets = SecretStore(directory()).read()
     instance_secret = secrets.get(f"plugin:openai:instance:{backend_id}:api_key") or None
-    key = (
-        instance_secret
-        or (os.environ.get("HUSH_API_KEY") if custom_host else None)
-        or resolve_openai_api_key()
-    )
+    if custom_host:
+        if instance_secret:
+            return {"Authorization": f"Bearer {instance_secret}"}
+        backend_kind = getattr(backend, "kind", None)
+        backend_host = getattr(backend, "host", "")
+        if backend_kind != "realtime":
+            hush_key = os.environ.get("HUSH_API_KEY") or None
+            if hush_key:
+                return {"Authorization": f"Bearer {hush_key}"}
+            if backend_host in _LOOPBACK_HOSTS:
+                key = resolve_openai_api_key()
+                if key:
+                    return {"Authorization": f"Bearer {key}"}
+        raise ValueError("Provider credential is not configured for custom host")
+
+    key = instance_secret or resolve_openai_api_key()
     if not key:
         raise ValueError("OPENAI_API_KEY is not configured")
     return {"Authorization": f"Bearer {key}"}
