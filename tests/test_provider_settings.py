@@ -142,6 +142,14 @@ async def test_owner_csrf_masking_and_real_tts_resolution(settings_client, caplo
             json={"backend_id": "openai-live", "profile_id": "shared"},
             headers=headers,
         )
+    ).status == 200
+    assert _headers(get_store().backends["openai-live"])["Authorization"] == "Bearer hidden"
+    assert (
+        await client.put(
+            "/api/settings/providers/speech-auth",
+            json={"backend_id": "piper", "profile_id": "shared"},
+            headers=headers,
+        )
     ).status == 400
     assert "hidden" not in caplog.text
 

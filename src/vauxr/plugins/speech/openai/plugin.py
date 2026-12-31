@@ -141,8 +141,8 @@ class OpenAIPluginAdapter:
                 "realtime",
                 openai_speech.ADAPTER,
                 model,
-                "api.openai.com",
-                443,
+                host,
+                port,
                 voices,
             )
         model = instance_model or str(cfg.settings.get("tts_model") or openai_speech.MODEL)
@@ -181,7 +181,15 @@ class OpenAIPluginAdapter:
         )
 
     def validate_backend(self, backend: Backend) -> None:
-        if backend.kind == "realtime" and (backend.host != "api.openai.com" or backend.port != 443):
+        if (
+            not isinstance(backend.host, str)
+            or not backend.host
+            or len(backend.host) > 253
+            or any(c in backend.host for c in " /@?#\\")
+            or any(ord(c) < 33 for c in backend.host)
+            or type(backend.port) is not int
+            or not 1 <= backend.port <= 65535
+        ):
             raise ValueError("Invalid speech backend")
 
     # --- STTAdapter ---
@@ -331,10 +339,22 @@ class OpenAIPluginAdapter:
         instructions: str,
         messages: Sequence[dict[str, object]],
         output_gain_db: float,
+        backend: Backend | None = None,
     ) -> FrameProcessor:
         del host, instructions, messages, output_gain_db
+        from vauxr.plugins.speech.openai.auth import speech_auth_headers
         from vauxr.plugins.speech.openai.live import OpenAILiveService
 
+        if backend is not None:
+            headers = speech_auth_headers(backend)
+            return OpenAILiveService(
+                session,
+                getattr(session, "agent_id", ""),
+                {"realtime_model": model, "realtime_voice": voice_id},
+                backend=backend,
+                base_url=openai_speech.realtime_base_url(backend),
+                auth_headers=headers,
+            )
         api_key = self._effective_api_key()
         return OpenAILiveService(
             session,
@@ -344,7 +364,15 @@ class OpenAIPluginAdapter:
         )
 
     def is_realtime_configured(self, backend: Backend | None = None) -> bool:
-        return bool(self._effective_api_key(instance_id=backend.id if backend else None))
+        if backend is not None:
+            from vauxr.plugins.speech.openai.auth import speech_auth_headers
+
+            try:
+                speech_auth_headers(backend)
+                return True
+            except ValueError:
+                return False
+        return bool(self._effective_api_key())
 
     async def speak_followup(
         self,
@@ -372,7 +400,7 @@ class OpenAIPluginAdapter:
         if backend.kind == "realtime":
             return (
                 "configured"
-                if get_config().realtime.enabled and self._effective_api_key()
+                if get_config().realtime.enabled and self.is_realtime_configured(backend)
                 else "unavailable"
             )
         return await openai_speech.readiness(backend)
