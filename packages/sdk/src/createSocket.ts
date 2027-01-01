@@ -101,6 +101,12 @@ export function formatServerMessageLog(msg: Record<string, unknown>): string {
     }
     return "Server message: human.identified (unknown)";
   }
+  if (type === "voice.status") {
+    const status = sanitizeLogText(msg.status, 32);
+    const detail = sanitizeLogText(msg.message, 80);
+    const summary = [status, detail].filter(Boolean).join(": ");
+    return summary ? `Server message: voice.status (${summary})` : "Server message: voice.status";
+  }
   if (type === "error") {
     const code = sanitizeLogText(msg.code, 48);
     const detail = sanitizeLogText(msg.message, 120);

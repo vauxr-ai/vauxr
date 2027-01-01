@@ -20,9 +20,32 @@ from pipecat.services.tts_service import TextAggregationMode, TTSService
 from pipecat.transcriptions.language import Language
 from pipecat.utils.time import time_now_iso8601
 
+import json
+
 from vauxr.speech.store import Selection, resolve
 from vauxr.speech.stt import transcribe
 from vauxr.speech.tts import synthesize
+from vauxr.speech.waking import (
+    VOICE_ENGINE_WAKING_TIMEOUT_MESSAGE,
+    bind_waking_context,
+    ready_status_event,
+    waking_status_event,
+)
+
+
+async def _send_device_status(device_id: str | None, payload: dict[str, object]) -> None:
+    if not device_id:
+        return
+    from vauxr.devices import registry as device_registry
+
+    entry = device_registry.get(device_id)
+    ws = entry.ws if entry is not None else None
+    if ws is None or getattr(ws, "closed", True):
+        return
+    try:
+        await ws.send_str(json.dumps(payload, separators=(",", ":")))
+    except (ConnectionResetError, RuntimeError):
+        return
 
 
 class SpeechSTTService(SegmentedSTTService):
@@ -67,12 +90,25 @@ class SpeechSTTService(SegmentedSTTService):
         queued = self._queued_selections.popleft() if self._queued_selections else None
         if len(audio) < int(0.4 * self.sample_rate * 2):
             return
+        woke = False
+
+        async def on_waking(retry_after: float) -> None:
+            nonlocal woke
+            woke = True
+            await _send_device_status(self._device_id, waking_status_event(retry_after=retry_after))
+
         try:
             selected = queued[1] if queued else self._selection()
-            text = await transcribe([audio], sample_rate=self.sample_rate, backend=selected.stt, device_id=self._device_id)
+            with bind_waking_context(on_waking):
+                text = await transcribe([audio], sample_rate=self.sample_rate, backend=selected.stt, device_id=self._device_id)
+            if woke:
+                await _send_device_status(self._device_id, ready_status_event())
             if text.strip() and (queued is None or queued[0] == self._segment_id):
                 yield TranscriptionFrame(text.strip(), self._user_id, time_now_iso8601(), Language.EN)
-        except Exception:  # noqa: BLE001
+        except Exception as err:  # noqa: BLE001
+            if getattr(err, "code", None) == "gpu_waking":
+                yield ErrorFrame(VOICE_ENGINE_WAKING_TIMEOUT_MESSAGE)
+                return
             yield ErrorFrame("Speech STT provider unavailable")
 
 
@@ -120,10 +156,20 @@ class SpeechTTSService(TTSService):
             nonlocal rate
             rate = value
 
+        woke = False
+
+        async def on_waking(retry_after: float) -> None:
+            nonlocal woke
+            woke = True
+            await _send_device_status(self._device_id, waking_status_event(retry_after=retry_after))
+
         try:
             if selected is None:
                 raise RuntimeError("Speech reply has no selection snapshot")
-            parts = [part async for part in synthesize(text, device_id=self._device_id, selection=selected, on_sample_rate=on_rate)]
+            with bind_waking_context(on_waking):
+                parts = [part async for part in synthesize(text, device_id=self._device_id, selection=selected, on_sample_rate=on_rate)]
+            if woke:
+                await _send_device_status(self._device_id, ready_status_event())
 
             async def pcm_stream() -> AsyncIterator[bytes]:
                 for part in parts:
@@ -135,5 +181,8 @@ class SpeechTTSService(TTSService):
                 context_id=context_id,
             ):
                 yield frame
-        except Exception:  # noqa: BLE001
+        except Exception as err:  # noqa: BLE001
+            if getattr(err, "code", None) == "gpu_waking":
+                yield ErrorFrame(VOICE_ENGINE_WAKING_TIMEOUT_MESSAGE)
+                return
             yield ErrorFrame("Speech TTS provider unavailable")

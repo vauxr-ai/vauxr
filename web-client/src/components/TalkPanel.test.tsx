@@ -256,3 +256,51 @@ it("offers cancellation while a Realtime microphone request is pending", async (
   await userEvent.click(screen.getByRole("button", { name: "Cancel microphone request" }));
   expect(handlers.onTalkStart).toHaveBeenCalledOnce();
 });
+
+it("renders Waking voice engine... with operable cancellation and clears when ready", async () => {
+  const onAction = vi.fn();
+  const baseProps: React.ComponentProps<typeof TalkPanel> = {
+    emulator: true,
+    deviceState: VauxrState.IDLE,
+    rtcStarting: true,
+    waking: true,
+    connectionState: "connected",
+    isConnected: true,
+    micUnavailable: false,
+    talking: true,
+    followUpListening: false,
+    inputLevel: 0,
+    outputVolume: 0.5,
+    outputMuted: false,
+    voice: { transport: "webrtc", mode: "live", interaction: "toggle" },
+    latencyMs: null,
+    onAction,
+    onTalkStart: vi.fn(),
+    onTalkEnd: vi.fn(),
+    onSetVolume: vi.fn(),
+    onToggleMute: vi.fn(),
+    onVoiceChange: vi.fn(),
+    onInterrupt: vi.fn(),
+  };
+  const { rerender } = render(<TalkPanel {...baseProps} />);
+  expect(screen.getByRole("status")).toHaveTextContent("Waking voice engine...");
+  const cancelBtn = screen.getByRole("button", { name: "Action: Cancel startup" });
+  expect(cancelBtn).toBeEnabled();
+  await userEvent.click(cancelBtn);
+  expect(onAction).toHaveBeenCalledOnce();
+
+  rerender(
+    <TalkPanel
+      {...baseProps}
+      waking={false}
+      rtcStarting={false}
+      deviceState={VauxrState.LISTENING}
+    />,
+  );
+  expect(screen.getByRole("status")).toHaveTextContent("Live listening");
+});
+
+it("shows Waking voice engine... in non-emulator TalkPanel helper", () => {
+  renderPanel({ waking: true, connectionState: "processing" });
+  expect(screen.getByTestId("talk-helper")).toHaveTextContent("Waking voice engine...");
+});

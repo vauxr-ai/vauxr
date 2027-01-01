@@ -2,7 +2,7 @@ import { ref, observable } from "./observable.js";
 import { createLivePreroll, type MicTelemetry } from "./livePreroll.js";
 import { observePlayback } from "./realtimeDiagnostics.js";
 
-export type Control = { type: string; startup_id?: unknown; code?: string; message?: string; role?: string; text?: string; turn_id?: string; final?: boolean;
+export type Control = { type: string; startup_id?: unknown; code?: string; message?: string; status?: string; reason?: string; retry_after?: number; role?: string; text?: string; turn_id?: string; final?: boolean;
   request_id?: unknown; path?: unknown; expect_user?: unknown; follow_up?: unknown; command?: string; params?: { volume?: number }; human?: unknown; active_humans?: unknown; realtime?: { offer_url?: unknown; taper?: { disconnect_timeout_ms?: unknown }; vad?: { stop_secs?: unknown } } };
 export type Wake = { id: string; path: "cold" | "warm"; ready: boolean; ended?: boolean; deviceId: string; token: string; offerUrl?: string };
 type TranscriptTurn = { id: string; role: string; text: string; final: boolean };
@@ -19,6 +19,8 @@ export function createRealtime(send: (message: Record<string, unknown>) => void)
   const [state, setState] = stateCell<"stopped" | "connecting" | "listening" | "playback" | "mic-permission" | "standby" | "speaking" | "follow-up" | "processing">("stopped");
   const [receiveOnly, setReceiveOnly] = stateCell(false);
   const [captureReady, setCaptureReady] = stateCell(false);
+  const [waking, setWaking] = stateCell(false);
+  const [wakingMessage, setWakingMessage] = stateCell("");
   const [error, setError] = stateCell("");
   const [transcript, setTranscript] = stateCell("");
   const turns = ref<TranscriptTurn[]>([]);
@@ -85,6 +87,7 @@ export function createRealtime(send: (message: Record<string, unknown>) => void)
     if (output.current) { output.current.pause(); output.current.srcObject = null; }
     output.current = undefined;
     if (wasActive) sendRef.current({ type: "realtime.stop" });
+    setWaking(false); setWakingMessage("");
     setCaptureReady(false); setReceiveOnly(false); setState("stopped");
   };
   const safeOfferPath = (url: string) => {
@@ -110,12 +113,14 @@ export function createRealtime(send: (message: Record<string, unknown>) => void)
       // Pipeline's realtime.ready is Pipecat's input-ready signal, not
       // Live reply playback readiness. Both send their capture over RTP.
       preroll.current?.release();
+      setWaking(false); setWakingMessage("");
       setState("listening");
     }
     // A negotiated offer alone does not prove a follow-up is ready to play.
     if (!pending || pending.ready || !negotiated.current || !playbackReady.current || !readyPeer.current) return;
     pending.ready = true;
     if (readyTimer.current !== undefined) clearTimeout(readyTimer.current);
+    setWaking(false); setWakingMessage("");
     if (!mic.current && state() === "connecting") setState("playback");
     sendRef.current({ type: "realtime.followup.ready", request_id: pending.id });
   };
@@ -332,8 +337,32 @@ export function createRealtime(send: (message: Record<string, unknown>) => void)
     }
     // The server sends readiness only for its current session. Ignore untagged
     // readiness before this peer offers, but allow it to arrive before the SDP answer.
+    if (message.type === "voice.status" && peer.current) {
+      if (message.status === "waking" || (message.reason === "voice_engine_waking" && message.status !== "ready")) {
+        setWaking(true);
+        setWakingMessage(
+          typeof message.message === "string" && message.message.trim()
+            ? message.message.trim()
+            : "Waking voice engine...",
+        );
+        setError("");
+        if (readyTimer.current !== undefined) clearTimeout(readyTimer.current);
+        const retrySec =
+          typeof message.retry_after === "number" && Number.isFinite(message.retry_after)
+            ? Math.min(Math.max(message.retry_after, 1), 30)
+            : 5;
+        readyTimer.current = setTimeout(() => {
+          fail("Voice engine did not finish waking in time. Please try again.", "startup_failed");
+        }, Math.max(45000, (retrySec + 25) * 1000));
+      } else if (message.status === "ready" || message.status === "idle") {
+        setWaking(false);
+        setWakingMessage("");
+      }
+    }
     if (message.type === "realtime.ready" && peer.current && offeredPeer.current === peer.current) {
       readyPeer.current = true;
+      setWaking(false);
+      setWakingMessage("");
       maybeReady();
     }
     const pending = wake.current;
@@ -440,6 +469,7 @@ export function createRealtime(send: (message: Record<string, unknown>) => void)
     if (output.current) { output.current.volume = value; output.current.muted = muted; }
   };
   return { get state() { return state(); }, get captureReady() { return captureReady(); }, get receiveOnly() { return receiveOnly(); },
+    get waking() { return waking(); }, get wakingMessage() { return wakingMessage(); },
     get error() { return error(); }, get transcript() { return transcript(); }, get transcriptTurns() { return turns.current.slice(); }, subscribe, stop, control, followup, volume, resume,
     start(deviceId: string, token: string, mode: "live" | "pipeline" | "standard" = "live", offerUrl?: string) {
       return startPeer(deviceId, token, undefined, undefined, offerUrl, mode === "standard" ? "pipeline" : mode);

@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import time
 from typing import Any
 
@@ -39,6 +40,18 @@ from vauxr.realtime.audio_diagnostics import LiveAudioDiagnostics
 from vauxr.realtime.live import BackendWorker
 from vauxr.realtime.transcript import TranscriptRelay
 from vauxr.speech.models import Backend
+from vauxr.speech.waking import (
+    GPU_WAKING_CODE,
+    MAX_GPU_WAKING_ATTEMPTS,
+    MAX_GPU_WAKING_WAIT_S,
+    VOICE_ENGINE_WAKING_TIMEOUT_MESSAGE,
+    is_gpu_waking_payload,
+    parse_retry_after,
+    sleep_or_abort,
+    waking_status_event,
+)
+
+log = logging.getLogger("vauxr.openai_live")
 
 
 class OpenAILiveService(OpenAILiveLLMService, ConversationBuffer):
@@ -93,6 +106,12 @@ class OpenAILiveService(OpenAILiveLLMService, ConversationBuffer):
         self.user_turn_done.set()
         self.finishing = False
         self.flush_task: asyncio.Task | None = None
+        self._waking_attempts = 0
+        self._waking_started_at: float | None = None
+        self._waking_retry_in_progress = False
+        self._waking_retry_task: asyncio.Task[None] | None = None
+        self._max_waking_attempts = MAX_GPU_WAKING_ATTEMPTS
+        self._max_waking_wait = MAX_GPU_WAKING_WAIT_S
         from vauxr.realtime.human_identifier_tap import LiveHumanIdentifierTap
 
         self.human_identifier_tap = LiveHumanIdentifierTap(
@@ -132,28 +151,153 @@ class OpenAILiveService(OpenAILiveLLMService, ConversationBuffer):
         if self.startup is not None:
             self.startup.bind(self._consume_startup_audio)
 
+    @staticmethod
+    def _extract_ws_handshake_gpu_waking(exc: Exception) -> float | None:
+        """Detect HTTP 503 `gpu_waking` on a WebSocket upgrade rejection."""
+        response = getattr(exc, "response", None)
+        status_code = getattr(response, "status_code", None)
+        if status_code != 503:
+            return None
+        body = getattr(response, "body", b"")
+        if isinstance(body, (bytes, bytearray)) and len(body) <= 16384:
+            try:
+                payload = json.loads(body)
+            except (UnicodeDecodeError, json.JSONDecodeError):
+                return None
+        else:
+            return None
+        waking, raw_retry = is_gpu_waking_payload(payload)
+        if not waking:
+            return None
+        headers = getattr(response, "headers", None)
+        header_val = headers.get("Retry-After") if headers is not None else None
+        return parse_retry_after(header_val, raw_retry)
+
+    @staticmethod
+    def _extract_live_error_gpu_waking(evt: live_events.ErrorEvent) -> float | None:
+        """Detect WS `error` event with `code == "gpu_waking"`."""
+        error = evt.error
+        if error.code != GPU_WAKING_CODE:
+            return None
+        raw_retry = getattr(error, "retry_after", None)
+        if raw_retry is None and isinstance(getattr(error, "model_extra", None), dict):
+            raw_retry = error.model_extra.get("retry_after")
+        return parse_retry_after(payload_value=raw_retry)
+
     async def _connect(self) -> None:
-        if self._auth_headers:
-            await super()._connect()
-            return
         try:
             if self._websocket:
                 return
             from websockets.asyncio.client import connect as websocket_connect
 
-            self._websocket = await websocket_connect(uri=self.base_url)
+            connect_kwargs: dict[str, Any] = {"uri": self.base_url}
+            if self._auth_headers:
+                connect_kwargs["additional_headers"] = dict(self._auth_headers)
+            self._websocket = await websocket_connect(**connect_kwargs)
             self._receive_task = self.create_task(self._receive_task_handler())
         except Exception as e:  # noqa: BLE001
             self._websocket = None
+            retry_after = self._extract_ws_handshake_gpu_waking(e)
+            if retry_after is not None:
+                await self._schedule_waking_retry(retry_after)
+                return
             await self.push_error(
                 error_msg=f"Error connecting: {e}", exception=e, force_treat_as_permanent=True
             )
+
+    async def _receive_task_handler(self) -> None:
+        from websockets.exceptions import ConnectionClosed
+
+        assert self._websocket is not None
+        try:
+            async for message in self._websocket:
+                try:
+                    evt = live_events.parse_server_event(message)
+                except ValueError as e:
+                    log.warning("%s: ignoring unparseable server event: %s", self, e)
+                    continue
+                await self._handle_server_event(evt)
+        except ConnectionClosed as e:
+            if not self._disconnecting and not self._waking_retry_in_progress:
+                await self.push_error(
+                    error_msg=f"Connection closed: {e}",
+                    exception=e,
+                    force_treat_as_permanent=True,
+                )
+
+    async def _schedule_waking_retry(self, retry_after: float) -> None:
+        """Emit waking status and schedule a bounded reconnect unless stopped."""
+        if self.finishing or self.session._closed:
+            return
+        self._waking_attempts += 1
+        if self._waking_started_at is None:
+            self._waking_started_at = time.monotonic()
+        log.info(
+            "Live voice engine waking for %s; retrying in %.1fs (attempt %d/%d)",
+            getattr(self.session, "device_id", ""),
+            retry_after,
+            self._waking_attempts,
+            self._max_waking_attempts,
+        )
+        await self.session._send_control(waking_status_event(retry_after=retry_after))
+        elapsed = time.monotonic() - self._waking_started_at
+        if (
+            self._waking_attempts > self._max_waking_attempts
+            or elapsed + retry_after > self._max_waking_wait
+        ):
+            self._waking_retry_in_progress = False
+            await self.push_error(
+                error_msg=VOICE_ENGINE_WAKING_TIMEOUT_MESSAGE,
+                force_treat_as_permanent=True,
+            )
+            return
+        self._waking_retry_in_progress = True
+        if self._waking_retry_task is None or self._waking_retry_task.done():
+            self._waking_retry_task = asyncio.create_task(self._waking_retry_once(retry_after))
+
+    async def _waking_retry_once(self, retry_after: float) -> None:
+        ws = self._websocket
+        self._websocket = None
+        self._session_started_on_connection = False
+        if ws is not None:
+            try:
+                await ws.close()
+            except Exception:  # noqa: BLE001
+                pass
+        recv = self._receive_task
+        self._receive_task = None
+        if recv is not None and recv is not asyncio.current_task():
+            try:
+                await self.cancel_task(recv, timeout=1.0)
+            except Exception:  # noqa: BLE001
+                pass
+        try:
+            await sleep_or_abort(retry_after)
+        except asyncio.CancelledError:
+            self._waking_retry_in_progress = False
+            raise
+        if self.finishing or self.session._closed:
+            self._waking_retry_in_progress = False
+            return
+        self._waking_retry_in_progress = False
+        await self._connect()
+        if self._websocket is not None and not self.finishing and not self.session._closed:
+            await self._send_session_config()
 
     async def _consume_startup_audio(self, frame: InputAudioRawFrame) -> None:
         if not self.session._closed and self.session._owns_control():
             await self._process_live_frame(frame, FrameDirection.DOWNSTREAM)
 
     async def _handle_server_event(self, evt: live_events.ServerEvent) -> None:
+        if isinstance(evt, live_events.ErrorEvent):
+            retry_after = self._extract_live_error_gpu_waking(evt)
+            if retry_after is not None:
+                await self._schedule_waking_retry(retry_after)
+                return
+        if evt.type == "session.started":
+            self._waking_attempts = 0
+            self._waking_started_at = None
+            self._waking_retry_in_progress = False
         activity = self.device_activity
         if activity:
             if evt.type == "session.started":
@@ -396,6 +540,14 @@ class OpenAILiveService(OpenAILiveLLMService, ConversationBuffer):
                 await self.device_activity.delegation(delegation.id, False)
 
     async def cleanup(self) -> None:
+        self._waking_retry_in_progress = False
+        if self._waking_retry_task is not None and not self._waking_retry_task.done():
+            self._waking_retry_task.cancel()
+            try:
+                await self._waking_retry_task
+            except asyncio.CancelledError:
+                pass
+        self._waking_retry_task = None
         self.human_identifier_tap.close()
         if self.device_activity:
             self.device_activity.close()

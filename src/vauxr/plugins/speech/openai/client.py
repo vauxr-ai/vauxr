@@ -11,6 +11,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import time
 import urllib.parse
 from collections.abc import AsyncIterator, Callable, Sequence
 
@@ -18,6 +19,20 @@ import aiohttp
 
 from vauxr.speech.audio import pcm_to_wav
 from vauxr.speech.models import Backend, Selection
+from vauxr.speech.waking import (
+    GPU_WAKING_CODE,
+    MAX_GPU_WAKING_ATTEMPTS,
+    MAX_GPU_WAKING_WAIT_S,
+    VOICE_ENGINE_WAKING_MESSAGE,
+    VOICE_ENGINE_WAKING_REASON,
+    WakingNotifier,
+    current_waking_abort,
+    current_waking_notifier,
+    is_gpu_waking_payload,
+    notify_waking,
+    parse_retry_after,
+    sleep_or_abort,
+)
 
 log = logging.getLogger("vauxr.openai_tts")
 
@@ -44,6 +59,36 @@ class OpenAITTSError(OpenAISpeechError):
 
 class OpenAISTTError(OpenAISpeechError):
     """Provider rejected or failed transcription; message never includes the body."""
+
+
+class VoiceEngineWakingError(OpenAISpeechError):
+    """Voice engine reported `gpu_waking` beyond bounded retry limits."""
+
+    def __init__(self, retry_after: float | None = None) -> None:
+        super().__init__(VOICE_ENGINE_WAKING_MESSAGE)
+        self.retry_after = retry_after
+        self.code = GPU_WAKING_CODE
+        self.reason = VOICE_ENGINE_WAKING_REASON
+
+
+async def _extract_http_gpu_waking(response: aiohttp.ClientResponse) -> float | None:
+    """Return bounded retry_after seconds when a 503 response reports `gpu_waking`."""
+    if response.status != 503:
+        return None
+    try:
+        raw = await response.content.read(16385)
+    except (aiohttp.ClientError, OSError, TimeoutError):
+        return None
+    if len(raw) > 16384:
+        return None
+    try:
+        payload = json.loads(raw)
+    except (UnicodeDecodeError, json.JSONDecodeError):
+        return None
+    waking, raw_retry = is_gpu_waking_payload(payload)
+    if not waking:
+        return None
+    return parse_retry_after(response.headers.get("Retry-After"), raw_retry)
 
 
 def normalize_base_url(url: str) -> str:
@@ -253,46 +298,75 @@ async def transcribe(
     backend: Backend,
     url_override: str | None = None,
     api_key_override: str | None = None,
+    abort_event: asyncio.Event | None = None,
+    on_waking: WakingNotifier | None = None,
+    max_waking_attempts: int = MAX_GPU_WAKING_ATTEMPTS,
+    max_waking_wait: float = MAX_GPU_WAKING_WAIT_S,
 ) -> str:
     """Submit in-memory WAV audio to ``POST /v1/audio/transcriptions`` and return transcript text."""
     wav_bytes = pcm_to_wav(chunks, sample_rate=sample_rate)
     if not wav_bytes:
         return ""
     headers = _headers(backend, error_cls=OpenAISTTError, api_key_override=api_key_override)
-    form = aiohttp.FormData()
-    form.add_field("file", wav_bytes, filename="audio.wav", content_type="audio/wav")
-    form.add_field("model", backend.model)
-    form.add_field("response_format", "json")
+    effective_abort = abort_event or current_waking_abort()
+    effective_notifier = on_waking or current_waking_notifier()
     client_timeout = aiohttp.ClientTimeout(
         total=timeout,
         sock_connect=min(10.0, timeout),
         sock_read=timeout,
     )
-    async with (
-        aiohttp.ClientSession(headers=headers, timeout=client_timeout) as http,
-        http.post(
-            f"{base_url(backend, url_override=url_override)}/v1/audio/transcriptions",
-            data=form,
-            allow_redirects=False,
-        ) as response,
-    ):
-        if response.status != 200:
-            raise OpenAISTTError(
-                f"OpenAI transcription request failed with status {response.status}"
-            )
-        raw = bytearray()
-        async for chunk in response.content.iter_chunked(8192):
-            raw.extend(chunk)
-            if len(raw) > 262144:
-                raise OpenAISTTError("OpenAI transcription response exceeded size limit")
-        try:
-            payload = json.loads(raw)
-        except (UnicodeDecodeError, json.JSONDecodeError):
-            raise OpenAISTTError("Malformed transcription response") from None
-        if not isinstance(payload, dict):
-            raise OpenAISTTError("Malformed transcription response")
-        text = payload.get("text", "")
-        return text if isinstance(text, str) else ""
+    endpoint = f"{base_url(backend, url_override=url_override)}/v1/audio/transcriptions"
+    waking_attempts = 0
+    waking_started: float | None = None
+
+    async with aiohttp.ClientSession(headers=headers, timeout=client_timeout) as http:
+        while True:
+            if effective_abort is not None and effective_abort.is_set():
+                return ""
+            form = aiohttp.FormData()
+            form.add_field("file", wav_bytes, filename="audio.wav", content_type="audio/wav")
+            form.add_field("model", backend.model)
+            form.add_field("response_format", "json")
+            async with http.post(endpoint, data=form, allow_redirects=False) as response:
+                if response.status == 503:
+                    retry_after = await _extract_http_gpu_waking(response)
+                    if retry_after is not None:
+                        waking_attempts += 1
+                        if waking_started is None:
+                            waking_started = time.monotonic()
+                        log.info(
+                            "OpenAI STT voice engine waking; retrying in %.1fs (attempt %d/%d)",
+                            retry_after,
+                            waking_attempts,
+                            max_waking_attempts,
+                        )
+                        await notify_waking(retry_after, effective_notifier)
+                        elapsed = time.monotonic() - waking_started
+                        if (
+                            waking_attempts >= max_waking_attempts
+                            or elapsed + retry_after > max_waking_wait
+                        ):
+                            raise VoiceEngineWakingError(retry_after=retry_after)
+                        if not await sleep_or_abort(retry_after, effective_abort):
+                            return ""
+                        continue
+                if response.status != 200:
+                    raise OpenAISTTError(
+                        f"OpenAI transcription request failed with status {response.status}"
+                    )
+                raw = bytearray()
+                async for chunk in response.content.iter_chunked(8192):
+                    raw.extend(chunk)
+                    if len(raw) > 262144:
+                        raise OpenAISTTError("OpenAI transcription response exceeded size limit")
+                try:
+                    payload = json.loads(raw)
+                except (UnicodeDecodeError, json.JSONDecodeError):
+                    raise OpenAISTTError("Malformed transcription response") from None
+                if not isinstance(payload, dict):
+                    raise OpenAISTTError("Malformed transcription response")
+                text = payload.get("text", "")
+                return text if isinstance(text, str) else ""
 
 
 async def synthesize(
@@ -304,6 +378,9 @@ async def synthesize(
     on_sample_rate: Callable[[int], None] | None = None,
     url_override: str | None = None,
     api_key_override: str | None = None,
+    on_waking: WakingNotifier | None = None,
+    max_waking_attempts: int = MAX_GPU_WAKING_ATTEMPTS,
+    max_waking_wait: float = MAX_GPU_WAKING_WAIT_S,
 ) -> AsyncIterator[bytes]:
     from vauxr.speech.tts import _make_resampler
 
@@ -314,41 +391,67 @@ async def synthesize(
         "input": text,
         "response_format": "pcm",
     }
+    effective_abort = abort_event or current_waking_abort()
+    effective_notifier = on_waking or current_waking_notifier()
     timeout = aiohttp.ClientTimeout(sock_connect=10, sock_read=30)
-    async with (
-        aiohttp.ClientSession(
-            headers=_headers(backend, api_key_override=api_key_override),
-            timeout=timeout,
-        ) as http,
-        http.post(
-            f"{base_url(backend, url_override=url_override)}/v1/audio/speech",
-            json=body,
-            allow_redirects=False,
-        ) as response,
-    ):
-        if response.status != 200:
-            raise OpenAITTSError(f"OpenAI speech request failed with status {response.status}")
-        raw_rate = response.headers.get("X-Audio-Sample-Rate", "")
-        try:
-            parsed_rate = int(raw_rate.strip())
-            source_rate = parsed_rate if 8000 <= parsed_rate <= 96000 else SOURCE_RATE
-        except ValueError:
-            source_rate = SOURCE_RATE
-        effective = target_rate if target_rate and target_rate != source_rate else source_rate
-        resample = _make_resampler(source_rate, effective) if effective != source_rate else None
-        fired = False
-        carry = b""
-        async for chunk in response.content.iter_chunked(4096):
-            if abort_event is not None and abort_event.is_set():
+    endpoint = f"{base_url(backend, url_override=url_override)}/v1/audio/speech"
+    waking_attempts = 0
+    waking_started: float | None = None
+
+    async with aiohttp.ClientSession(
+        headers=_headers(backend, api_key_override=api_key_override),
+        timeout=timeout,
+    ) as http:
+        while True:
+            if effective_abort is not None and effective_abort.is_set():
                 return
-            data = carry + chunk
-            if len(data) % 2:
-                data, carry = data[:-1], data[-1:]
-            else:
+            async with http.post(endpoint, json=body, allow_redirects=False) as response:
+                if response.status == 503:
+                    retry_after = await _extract_http_gpu_waking(response)
+                    if retry_after is not None:
+                        waking_attempts += 1
+                        if waking_started is None:
+                            waking_started = time.monotonic()
+                        log.info(
+                            "OpenAI TTS voice engine waking; retrying in %.1fs (attempt %d/%d)",
+                            retry_after,
+                            waking_attempts,
+                            max_waking_attempts,
+                        )
+                        await notify_waking(retry_after, effective_notifier)
+                        elapsed = time.monotonic() - waking_started
+                        if (
+                            waking_attempts >= max_waking_attempts
+                            or elapsed + retry_after > max_waking_wait
+                        ):
+                            raise VoiceEngineWakingError(retry_after=retry_after)
+                        if not await sleep_or_abort(retry_after, effective_abort):
+                            return
+                        continue
+                if response.status != 200:
+                    raise OpenAITTSError(f"OpenAI speech request failed with status {response.status}")
+                raw_rate = response.headers.get("X-Audio-Sample-Rate", "")
+                try:
+                    parsed_rate = int(raw_rate.strip())
+                    source_rate = parsed_rate if 8000 <= parsed_rate <= 96000 else SOURCE_RATE
+                except ValueError:
+                    source_rate = SOURCE_RATE
+                effective = target_rate if target_rate and target_rate != source_rate else source_rate
+                resample = _make_resampler(source_rate, effective) if effective != source_rate else None
+                fired = False
                 carry = b""
-            if not data:
-                continue
-            if not fired and on_sample_rate is not None:
-                on_sample_rate(effective)
-                fired = True
-            yield resample(data) if resample else data
+                async for chunk in response.content.iter_chunked(4096):
+                    if effective_abort is not None and effective_abort.is_set():
+                        return
+                    data = carry + chunk
+                    if len(data) % 2:
+                        data, carry = data[:-1], data[-1:]
+                    else:
+                        carry = b""
+                    if not data:
+                        continue
+                    if not fired and on_sample_rate is not None:
+                        on_sample_rate(effective)
+                        fired = True
+                    yield resample(data) if resample else data
+                return

@@ -203,6 +203,7 @@ function OwnerApp() {
   const [modeLoaded, setModeLoaded] = useState(false);
   const [modeBusy, setModeBusy] = useState(false);
   const [modeError, setModeError] = useState("");
+  const [voiceWaking, setVoiceWaking] = useState(false);
   const [voiceConflict, setVoiceConflict] = useState("");
   const [chatOnly, setChatOnly] = useState(false);
   const [availableVoiceModes, setAvailableVoiceModes] = useState<BrowserVoice["mode"][]>(["pipeline", "live"]);
@@ -306,6 +307,7 @@ function OwnerApp() {
       onPushAudio: (_pcm: ArrayBuffer, _rate: number) => {},
       onControl: (_message: Parameters<ReturnType<typeof useRealtime>["control"]>[0]) => {},
       onTranscript: (text: string) => {
+        setVoiceWaking(false);
         setTranscript(text);
         if (voiceRef.current.mode === "pipeline") appendPipelineChat("user", text);
       },
@@ -427,6 +429,7 @@ function OwnerApp() {
   }, []);
   useEffect(() => {
     if (ws.state === "disconnected") {
+      setVoiceWaking(false);
       clearVoiceTimers();
       realtime.stop();
       responseExpected.current = false;
@@ -449,6 +452,17 @@ function OwnerApp() {
       bootHello.current = true;
     } else if (humanControlRef.current(message)) {
       // Handled by useIdentifiedHuman
+    } else if (message.type === "voice.status") {
+      if (message.status === "waking" || (message.reason === "voice_engine_waking" && message.status !== "ready")) {
+        setModeError("");
+        setVoiceWaking(true);
+      } else if (message.status === "ready" || message.status === "idle") {
+        setVoiceWaking(false);
+      }
+      realtime.control(message);
+    } else if (message.type === "realtime.ready") {
+      setVoiceWaking(false);
+      realtime.control(message);
     } else if (message.type === "transcript.reply") {
       if (!isLive && typeof message.text === "string") appendPipelineChat("assistant", message.text);
     } else if (message.type === "realtime.followup") {
@@ -474,10 +488,12 @@ function OwnerApp() {
   wsOpts.onError = (_code: string, message: string) => {
     // Failed Pipeline turns cannot retain capture or accept a late response.
     // Realtime owns its own error teardown through onControl.
+    setVoiceWaking(false);
     if (!usesRtc) stopVoice();
     setModeError(message);
   };
   wsOpts.onAudioStart = (rate: number) => {
+    setVoiceWaking(false);
     if (!responseExpected.current || awaitingReady.current) return;
     // A response can only begin after our utterance has ended. Ignore late
     // response frames while recording the replacement utterance.
@@ -579,6 +595,7 @@ function OwnerApp() {
   );
 
   const stopVoice = useCallback(() => {
+    setVoiceWaking(false);
     clearVoiceTimers();
     client.disarmWake();
     captureGeneration.current++;
@@ -934,7 +951,8 @@ function OwnerApp() {
     if (muted) { stopCalibration(); stopVoice(); }
   };
   const handleAction = () => {
-    if ((!usesRtc && (ws.state === "processing" || ws.state === "speaking")) ||
+    if (voiceWaking || realtime.waking ||
+        (!usesRtc && (ws.state === "processing" || ws.state === "speaking")) ||
         (realtime.state !== "stopped" && realtime.state !== "standby") ||
         talkingRef.current || followUpListening || acceptPush.current) {
       stopVoice();
@@ -945,7 +963,7 @@ function OwnerApp() {
     void handleTalkStart();
   };
   const canArmWake = isConnected && !talkTarget && modeLoaded && !modeBusy && !chatOnly && !voiceConflict &&
-    !micMuted && ws.state === "connected" && !talking && !followUpListening && !acceptPush.current &&
+    !micMuted && !voiceWaking && !realtime.waking && ws.state === "connected" && !talking && !followUpListening && !acceptPush.current &&
     !pushToTalk &&
     (realtime.state === "stopped" || realtime.state === "standby");
   const wake = useBrowserWake(client, canArmWake, wakePhrase, () => {
@@ -986,10 +1004,12 @@ function OwnerApp() {
               : pipelineTurn && ws.state === "processing" ? VauxrState.PROCESSING
                 : pipelineTurn && talking ? VauxrState.LISTENING
                   : isConnected ? VauxrState.IDLE : client.state;
+  const waking = isConnected && !deviceError && (realtime.waking || voiceWaking);
   const voiceStatus = assistantStatus({
     connected: isConnected,
     capturing,
     enrolling: enrollingBrowser,
+    waking,
     state: !pipelineTurn && isConnected ? "connected" : ws.state,
     realtime: liveState,
     error: ws.connectionError,
@@ -1113,6 +1133,7 @@ function OwnerApp() {
               onErrorChange={setBrowserConnectionError}
               onPowerChange={(on) => {
                 if (!on) {
+                  setVoiceWaking(false);
                   stopCalibration();
                   bootPending.current = false;
                   bootAttempt.current?.abort();
@@ -1197,6 +1218,7 @@ function OwnerApp() {
             playbackOnly={usesRtc && realtime.state === "playback"}
             receiveOnly={usesRtc && realtime.receiveOnly}
             rtcStarting={rtcStarting}
+            waking={waking}
             microphonePending={rtcStarting && liveState === "mic-permission"}
             followUpListening={followUpListening}
             inputLevel={inputLevel}

@@ -648,3 +648,44 @@ it.each([
   expect(t.result.current.captureReady).toBe(false);
   expect(t.micTrack.stop).toHaveBeenCalledOnce();
 });
+
+it("tracks voice.status waking state, clears on ready, and cancels cleanly on stop", () => {
+  const { result, send } = setup();
+  expect(result.current.waking).toBe(false);
+  act(() =>
+    result.current.control({
+      type: "voice.status",
+      status: "waking",
+      reason: "voice_engine_waking",
+      message: "Waking voice engine...",
+      retry_after: 5,
+    }),
+  );
+  expect(result.current.waking).toBe(true);
+  expect(result.current.wakingMessage).toBe("Waking voice engine...");
+  expect(result.current.error).toBe("");
+
+  act(() =>
+    result.current.control({
+      type: "voice.status",
+      status: "ready",
+      reason: "voice_engine_waking",
+    }),
+  );
+  expect(result.current.waking).toBe(false);
+
+  act(() =>
+    result.current.control({
+      type: "voice.status",
+      status: "waking",
+      reason: "voice_engine_waking",
+      message: "Waking voice engine...",
+      retry_after: 5,
+    }),
+  );
+  expect(result.current.waking).toBe(true);
+  act(() => result.current.stop());
+  expect(result.current.waking).toBe(false);
+  expect(result.current.state).toBe("stopped");
+  expect(send).toHaveBeenCalledWith({ type: "realtime.stop" });
+});
