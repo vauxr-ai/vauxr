@@ -184,16 +184,37 @@ class OpenAILiveService(OpenAILiveLLMService, ConversationBuffer):
             raw_retry = error.model_extra.get("retry_after")
         return parse_retry_after(payload_value=raw_retry)
 
+    async def push_error(
+        self,
+        error_msg: str,
+        exception: Exception | None = None,
+        fatal: bool = False,
+        category: Any = None,
+        force_treat_as_permanent: bool = False,
+    ) -> None:
+        if exception is not None:
+            retry_after = self._extract_ws_handshake_gpu_waking(exception)
+            if retry_after is not None:
+                await self._schedule_waking_retry(retry_after)
+                return
+        await super().push_error(
+            error_msg=error_msg,
+            exception=exception,
+            fatal=fatal,
+            category=category,
+            force_treat_as_permanent=force_treat_as_permanent,
+        )
+
     async def _connect(self) -> None:
+        if self._auth_headers:
+            await super()._connect()
+            return
         try:
             if self._websocket:
                 return
             from websockets.asyncio.client import connect as websocket_connect
 
-            connect_kwargs: dict[str, Any] = {"uri": self.base_url}
-            if self._auth_headers:
-                connect_kwargs["additional_headers"] = dict(self._auth_headers)
-            self._websocket = await websocket_connect(**connect_kwargs)
+            self._websocket = await websocket_connect(uri=self.base_url)
             self._receive_task = self.create_task(self._receive_task_handler())
         except Exception as e:  # noqa: BLE001
             self._websocket = None
