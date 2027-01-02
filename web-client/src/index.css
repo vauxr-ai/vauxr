@@ -52,6 +52,10 @@
   --accent-800: 72 41 129;
   --accent-900: 49 31 83;
   --accent-950: 30 20 48;
+  --motion-overlay-ease-in: cubic-bezier(0.16, 1, 0.3, 1);
+  --motion-overlay-ease-out: cubic-bezier(0.4, 0, 1, 1);
+  --motion-overlay-enter-ms: 200ms;
+  --motion-overlay-exit-ms: 140ms;
 }
 :root[data-theme="light"] {
   color-scheme: light;
@@ -744,6 +748,47 @@
   display: flex;
   flex-wrap: wrap;
   gap: 12px;
+}
+.agent-toggle-row {
+  display: grid;
+  gap: 6px;
+  justify-items: start;
+  min-width: 0;
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
+}
+.agent-toggle-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  min-block-size: 32px;
+  padding: 0 2px;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.2;
+  cursor: pointer;
+}
+@media (pointer: coarse) {
+  .agent-toggle-switch { min-block-size: 44px; }
+}
+.agent-toggle-switch:hover:not(:disabled) .segmented-control {
+  border-color: var(--accent);
+}
+.agent-toggle-switch .segmented-control--compact {
+  border-radius: var(--radius-control);
+}
+.agent-toggle-switch .segmented-control--compact > .agent-toggle-slot {
+  display: block;
+  min-inline-size: 28px;
+  block-size: 22px;
+  padding: 0;
+}
+.agent-toggle-help {
+  margin: 0;
+  color: var(--muted);
 }
 
 .speech-settings .speech-check {

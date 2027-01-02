@@ -281,6 +281,7 @@ export default function DevicesPanel({
         error={lifecycle.error}
         onOperate={lifecycle.operate}
         onRefreshStatus={lifecycle.refreshOperationStatus}
+        onDismiss={lifecycle.dismissOperation}
       />
       <div className="card overflow-hidden">
         <div className="devices-toolbar flex flex-wrap items-center justify-between gap-3 border-b border-white/5 px-5 py-3">

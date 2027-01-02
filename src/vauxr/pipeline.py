@@ -26,6 +26,13 @@ from vauxr.segment_queue import SegmentQueue
 from vauxr.speech.store import Selection, get_store, resolve
 from vauxr.speech.stt import transcribe
 from vauxr.speech.tts import synthesize
+from vauxr.speech.waking import (
+    VOICE_ENGINE_WAKING_TIMEOUT_MESSAGE,
+    VoiceEngineWakingError,
+    bind_waking_context,
+    ready_status_event,
+    waking_status_event,
+)
 from vauxr.utils import make_binary_frame
 
 if TYPE_CHECKING:
@@ -155,14 +162,36 @@ async def _synthesize_and_send(
             asyncio.create_task(_send_json(ws, {"type": "audio.start", "sample_rate": rate}))
             state["sent_start"] = True
 
+    woke = False
+
+    async def on_waking(retry_after: float) -> None:
+        nonlocal woke
+        woke = True
+        await _send_json(ws, waking_status_event(retry_after=retry_after))
+
     try:
-        async for chunk in synthesize(
-            text, device_id=device_id, selection=selection, target_rate=target_rate, abort_event=abort, on_sample_rate=on_rate,
-        ):
-            if abort.is_set():
-                return
-            await _send_binary(ws, device_id, 0x02, chunk)
+        with bind_waking_context(on_waking, abort):
+            async for chunk in synthesize(
+                text, device_id=device_id, selection=selection, target_rate=target_rate, abort_event=abort, on_sample_rate=on_rate,
+            ):
+                if woke:
+                    woke = False
+                    await _send_json(ws, ready_status_event())
+                if abort.is_set():
+                    return
+                await _send_binary(ws, device_id, 0x02, chunk)
     except Exception as e:  # noqa: BLE001
+        if isinstance(e, VoiceEngineWakingError):
+            log.warning("TTS voice engine waking timed out for %s", device_id)
+            await _send_json(
+                ws,
+                {
+                    "type": "error",
+                    "code": "VOICE_ENGINE_WAKING_TIMEOUT",
+                    "message": VOICE_ENGINE_WAKING_TIMEOUT_MESSAGE,
+                },
+            )
+            return
         log.error("TTS error: %s", e)
         await _send_json(ws, {"type": "error", "code": "TTS_ERROR",
                               "message": "Selected speech provider unavailable"})
@@ -594,14 +623,35 @@ async def run_voice_turn(
     if abort.is_set():
         return
 
+    woke = False
+
+    async def on_waking(retry_after: float) -> None:
+        nonlocal woke
+        woke = True
+        await _send_json(ws, waking_status_event(retry_after=retry_after))
+
     try:
         selection = selection or resolve(device_id)
-        stt_task = asyncio.create_task(
-            transcribe(audio_chunks, backend=selection.stt, device_id=device_id)
-        )
+        with bind_waking_context(on_waking, abort):
+            stt_task = asyncio.create_task(
+                transcribe(audio_chunks, backend=selection.stt, device_id=device_id)
+            )
         human_task = asyncio.create_task(_identify_turn_human(device_id, audio_chunks))
         transcript_text, human_event = await asyncio.gather(stt_task, human_task)
+        if woke and not abort.is_set():
+            await _send_json(ws, ready_status_event())
     except Exception as err:  # noqa: BLE001
+        if isinstance(err, VoiceEngineWakingError):
+            log.warning("STT voice engine waking timed out for %s", device_id)
+            await _send_json(
+                ws,
+                {
+                    "type": "error",
+                    "code": "VOICE_ENGINE_WAKING_TIMEOUT",
+                    "message": VOICE_ENGINE_WAKING_TIMEOUT_MESSAGE,
+                },
+            )
+            return
         log.error("STT error for %s: %s", device_id, err)
         await _send_json(ws, {"type": "error", "code": "STT_ERROR", "message": str(err)})
         return

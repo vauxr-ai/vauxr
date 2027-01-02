@@ -20,7 +20,7 @@ export function samplePixel(state: VauxrState, i: number, t: number,
   if (reduced) {
     const hues: Partial<Record<VauxrState, number>> = {
       connecting: 0, listening: mode === "live" ? 165 : 199, processing: 280,
-      speaking: 211, follow_up: 28.235, standby: 224, announcing: 319, error: 0,
+      speaking: 211, follow_up: 28.235, standby: 224, announcing: 319, waking: 44, error: 0,
     };
     return [hues[state] ?? 0, state === VauxrState.IDLE ? 0 : .42];
   }
@@ -40,6 +40,11 @@ export function samplePixel(state: VauxrState, i: number, t: number,
     case VauxrState.SPEAKING: return [211, .25 + .75 * pulse(t, 1)];
     case VauxrState.FOLLOW_UP: return [28.235, .30 + .70 * pulse(t, 2)];
     case VauxrState.ANNOUNCING: return [319, .22 + .46 * pulse(t, 3)];
+    case VauxrState.WAKING: {
+      const d = distance(i * 2, t * 4.8) / 2;
+      const breath = .35 + .65 * pulse(t, 3.6);
+      return [44, (.22 + .56 * Math.exp(-d * d / 2.6)) * breath];
+    }
     case VauxrState.ERROR: return [0, t < 1.2 && Math.floor(t / .2) % 2 === 0 ? .85 : 0];
     default: return [0, 0];
   }

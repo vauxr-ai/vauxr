@@ -19,6 +19,7 @@ export enum VauxrState {
   FOLLOW_UP = "follow_up",
   STANDBY = "standby",
   ANNOUNCING = "announcing",
+  WAKING = "waking",
   ERROR = "error",
 }
 
@@ -210,6 +211,7 @@ export class VauxrClient {
     const socket = this.socket.state;
     if (socket === "disconnected") return this.socket.connectionError ? VauxrState.ERROR : VauxrState.DISCONNECTED;
     if (this.socket.connectionError || this.realtime.error) return VauxrState.ERROR;
+    if (this.realtime.waking) return VauxrState.WAKING;
     if (socket === "connecting") return VauxrState.CONNECTING;
     // Device WebSocket controls still arrive during Live; peer state wins while media is active.
     switch (this.realtime.state) {
@@ -247,6 +249,8 @@ export class VauxrClient {
       `${endpoint.protocol === "wss:" ? "https:" : "http:"}//${endpoint.host}/device/webrtc/offer`;
     this.authenticated = false;
     this.identity = { id: deviceId, token };
+    this.realtime.clearError();
+    this.realtime.clearTranscript();
     this.socket.connect(endpoint.href, deviceId, token);
   }
 
@@ -255,6 +259,8 @@ export class VauxrClient {
     this.identity = undefined;
     this.resumeWake = undefined;
     this.clearMedia();
+    this.realtime.clearError();
+    this.realtime.clearTranscript();
     this.socket.disconnect();
   }
 
@@ -335,7 +341,8 @@ export class VauxrClient {
   setMicrophoneMuted(muted: boolean) {
     if (muted === this.micMuted) return;
     this.micMuted = muted;
-    if (muted) this.cancel();
+    if (muted) this.disarmWake();
+    this.realtime.setMicMuted(muted);
   }
 
   async armWake(onWake: () => void = () => { void this.action(); }, onError = this.options.onError) {

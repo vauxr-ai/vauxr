@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import RefreshButton from "./RefreshButton";
-import { ownerPost, randomId } from "../auth/api";
+import { ApiError, ownerPost, randomId } from "../auth/api";
 
 export interface LifecycleOperation {
   operation_id: string;
@@ -112,18 +112,43 @@ export function useDeviceLifecycle(options?: { onSettled?: () => void }) {
   const refreshOperationStatus = useCallback(
     (operationId: string) =>
       run(async () => {
-        const result = await ownerPost("/api/lifecycle/v1/status", {
-          operation_id: operationId,
-        });
-        const current = readOperations();
-        retain(
-          current.map((row) =>
-            row.operation_id === operationId ? { ...row, ...result } : row,
-          ),
-        );
-        onSettled?.();
+        try {
+          const result = await ownerPost("/api/lifecycle/v1/status", {
+            operation_id: operationId,
+          });
+          const current = readOperations();
+          retain(
+            current.map((row) =>
+              row.operation_id === operationId ? { ...row, ...result } : row,
+            ),
+          );
+          onSettled?.();
+        } catch (err) {
+          if (err instanceof ApiError && err.status === 404) {
+            const next = readOperations().filter(
+              (row) => row.operation_id !== operationId,
+            );
+            retain(next);
+            setError("");
+            return;
+          }
+          throw err;
+        }
       }),
     [onSettled, retain, run],
+  );
+
+  const dismissOperation = useCallback(
+    (operationId: string) => {
+      const next = readOperations().filter(
+        (row) => row.operation_id !== operationId,
+      );
+      retain(next);
+      if (next.length === 0) {
+        setError("");
+      }
+    },
+    [retain],
   );
 
   return {
@@ -132,6 +157,7 @@ export function useDeviceLifecycle(options?: { onSettled?: () => void }) {
     error,
     operate,
     refreshOperationStatus,
+    dismissOperation,
   };
 }
 
@@ -178,6 +204,7 @@ export function CredentialUpdatesBox({
   error,
   onOperate,
   onRefreshStatus,
+  onDismiss,
 }: {
   operations: LifecycleOperation[];
   busy: boolean;
@@ -189,6 +216,7 @@ export function CredentialUpdatesBox({
     retry?: LifecycleOperation,
   ) => void;
   onRefreshStatus: (operationId: string) => void;
+  onDismiss?: (operationId: string) => void;
 }) {
   if (operations.length === 0 && !busy && !error) {
     return null;
@@ -213,30 +241,24 @@ export function CredentialUpdatesBox({
       {error && (
         <div className="device-lifecycle-error" role="alert">
           <p>{error}</p>
-          <p className="device-muted">
-            Refresh status before retrying; a lost response does not prove
-            failure.
-          </p>
         </div>
       )}
       {operations.length > 0 && (
         <>
           <p className="device-muted">
-            Refresh status after errors or lost replies; retry uses the same
-            operation ID. Recovery grants last five minutes; offline rotations
-            expire after 24 hours, and delivery starts a five-minute save
-            deadline.
+            Pending device credential updates. Check status, retry, or dismiss
+            expired ones.
           </p>
           <ul className="device-operations-list">
             {operations.map((op) => (
               <li key={op.operation_id} className="device-operation-row">
                 <p>
                   {op.role} <code>{op.subject}</code>: {op.action} —{" "}
-                  {op.state || "outcome unknown"}
+                  {op.state || "status unknown"}
                 </p>
                 <p className="device-muted">
                   {LIFECYCLE_STATE_HELP[op.state || ""] ||
-                    "Outcome unknown. Refresh status using this operation ID; no save acknowledgement has been confirmed."}
+                    "Status unknown — check status, retry, or dismiss."}
                 </p>
                 <small className="device-muted">
                   {op.operation_id}
@@ -263,6 +285,16 @@ export function CredentialUpdatesBox({
                   >
                     Retry same operation
                   </button>
+                  {onDismiss && (
+                    <button
+                      type="button"
+                      className="neutral-action"
+                      disabled={busy}
+                      onClick={() => onDismiss(op.operation_id)}
+                    >
+                      Dismiss
+                    </button>
+                  )}
                 </div>
               </li>
             ))}

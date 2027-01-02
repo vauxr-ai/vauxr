@@ -22,7 +22,14 @@ export async function pipelineVoice(card: Locator, kind: "tts" | "realtime", voi
   await card.getByRole("button", {name: kind === "tts" ? "Edit Text To Speech" : "Edit Realtime Provider", exact: true}).click();
   const popover = card.page().getByRole("dialog", {name: kind === "tts" ? "Text To Speech settings" : "Realtime Provider settings", exact: true});
   const radio = popover.getByRole("radio", {name: voice, exact: true});
-  if (select) await radio.check();
+  if (select) {
+    const wasChecked = await radio.isChecked();
+    await radio.check();
+    if (!wasChecked) {
+      await expect(popover).toHaveCount(0);
+      return;
+    }
+  }
   await expect(radio).toBeChecked();
   await popover.getByRole("button", {name: "Close entity settings"}).click();
 }

@@ -455,6 +455,7 @@ async def list_agents(_request: web.Request) -> web.Response:
             "removable": agent_registry.is_agent_removable(c),
             "active": c.active,
             "createdAt": c.createdAt,
+            "share_human_identity_with_live": c.share_human_identity_with_live,
             **metadata(c.id),
             **({"builtin": c.builtin} if c.builtin is not None else {}),
             **({"plugin_id": plugin_id} if plugin_id else {}),
@@ -524,19 +525,56 @@ async def rename_agent(request: web.Request) -> web.Response:
         body = await request.json()
     except (json.JSONDecodeError, ValueError):
         return web.json_response({"error": "invalid JSON"}, status=400)
-    if not isinstance(body, dict) or set(body) != {"name"}:
-        return web.json_response({"error": "provide only the agent name"}, status=400)
+    allowed_fields = {"name", "share_human_identity_with_live"}
+    if not isinstance(body, dict) or not body or set(body) - allowed_fields:
+        return web.json_response(
+            {"error": "provide only allowed agent fields"}, status=400
+        )
+    if "share_human_identity_with_live" in body and type(body["share_human_identity_with_live"]) is not bool:
+        return web.json_response(
+            {"error": "share_human_identity_with_live must be a boolean"}, status=400
+        )
+    if "name" in body:
+        name_val = body["name"]
+        if not isinstance(name_val, str) or not 1 <= len(name_val.strip()) <= 200:
+            return web.json_response(
+                {"error": "name must contain 1 to 200 characters"}, status=400
+            )
+        if any(ord(ch) < 32 or ord(ch) == 127 for ch in name_val.strip()):
+            return web.json_response(
+                {"error": "name must not contain control characters"}, status=400
+            )
+    agent_id = request.match_info["agent_id"]
     try:
-        renamed = agent_registry.rename(request.match_info["agent_id"], body["name"])
+        if "name" in body:
+            if not agent_registry.rename(agent_id, body["name"]):
+                return web.json_response({"error": "agent not found"}, status=404)
+        if "share_human_identity_with_live" in body:
+            if not agent_registry.set_share_human_identity_with_live(
+                agent_id, body["share_human_identity_with_live"]
+            ):
+                return web.json_response({"error": "agent not found"}, status=404)
     except ValueError as error:
         return web.json_response({"error": str(error)}, status=400)
     except OSError:
-        return web.json_response(
-            {"error": "Unable to save the agent name. Refresh before retrying."}, status=503
+        message = (
+            "Unable to save the agent name. Refresh before retrying."
+            if set(body) == {"name"}
+            else "Unable to save agent settings. Refresh before retrying."
         )
-    if not renamed:
+        return web.json_response({"error": message}, status=503)
+    updated = agent_registry.get_by_id(agent_id)
+    if updated is None:
         return web.json_response({"error": "agent not found"}, status=404)
-    return web.json_response({"id": request.match_info["agent_id"], "name": body["name"].strip()})
+    if set(body) == {"name"}:
+        return web.json_response({"id": agent_id, "name": updated.name})
+    return web.json_response(
+        {
+            "id": agent_id,
+            "name": updated.name,
+            "share_human_identity_with_live": updated.share_human_identity_with_live,
+        }
+    )
 
 
 @_require_auth

@@ -19,12 +19,14 @@ from typing import Any
 from vauxr.humans.identifier import (
     MAX_TAP_DURATION_S,
     MIN_LATCH_DURATION_S,
+    IdentificationResult,
     get_human_identifier,
 )
 
 log = logging.getLogger("vauxr.realtime.human_identifier_tap")
 
 SendControlFn = Callable[[dict[str, Any]], Awaitable[bool]]
+OnResultFn = Callable[[IdentificationResult], Awaitable[Any]]
 
 # Threshold used ONLY to detect onset of speech (trim leading silence).
 # Once speech starts, all subsequent frames are buffered contiguously.
@@ -56,10 +58,18 @@ def _pcm16_rms(pcm: bytes) -> float:
 class _ContiguousSpeechTap:
     """Shared contiguous-PCM buffer + early (~1.0s), refinement (~2.5s), and extended (~5.0s / end) passes."""
 
-    def __init__(self, device_id: str, send_control: SendControlFn, *, trim_leading_silence: bool) -> None:
+    def __init__(
+        self,
+        device_id: str,
+        send_control: SendControlFn,
+        *,
+        trim_leading_silence: bool,
+        on_result: OnResultFn | None = None,
+    ) -> None:
         self._device_id = device_id
         self._send_control = send_control
         self._trim_leading_silence = trim_leading_silence
+        self._on_result = on_result
         self._speech_started = not trim_leading_silence
         self._buffer = bytearray()
         self._sample_rate = 16000
@@ -137,6 +147,8 @@ class _ContiguousSpeechTap:
                     identifier.identify_pcm, self._device_id, pcm, sample_rate
                 )
                 await self._send_control(result.control_event())
+                if self._on_result is not None:
+                    await self._on_result(result)
             except asyncio.CancelledError:
                 raise
             except Exception as err:  # noqa: BLE001
@@ -151,8 +163,19 @@ class _ContiguousSpeechTap:
 class LiveHumanIdentifierTap(_ContiguousSpeechTap):
     """Tap contiguous user speech PCM in Live WebRTC mode in parallel."""
 
-    def __init__(self, device_id: str, send_control: SendControlFn) -> None:
-        super().__init__(device_id, send_control, trim_leading_silence=True)
+    def __init__(
+        self,
+        device_id: str,
+        send_control: SendControlFn,
+        *,
+        on_result: OnResultFn | None = None,
+    ) -> None:
+        super().__init__(
+            device_id,
+            send_control,
+            trim_leading_silence=True,
+            on_result=on_result,
+        )
 
 
 def make_pipeline_human_identifier_tap(device_id: str, send_control: SendControlFn) -> Any:

@@ -4,6 +4,7 @@ export function assistantStatus({
   connected,
   capturing,
   enrolling,
+  waking = false,
   state,
   realtime,
   error,
@@ -13,6 +14,7 @@ export function assistantStatus({
   connected: boolean;
   capturing: boolean;
   enrolling: boolean;
+  waking?: boolean;
   state: ConnectionState;
   realtime: "stopped" | "connecting" | "mic-permission" | "listening" | "playback" | "standby" | "follow-up" | "speaking" | "processing";
   error?: string;
@@ -26,6 +28,7 @@ export function assistantStatus({
   else if (enrolling || state === "connecting")
     label = `Connecting · Mic ${capturing ? "active" : "off"}`;
   else if (!connected) return "";
+  else if (waking) label = "Waking voice engine...";
   else if (realtime === "mic-permission") return "";
   else if (realtime === "connecting") {
     if (!capturing && !receiveOnly) return "";
