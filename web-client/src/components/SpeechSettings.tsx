@@ -6,6 +6,8 @@ import RefreshButton from "./RefreshButton";
 import { ownerFetch } from "../auth/api";
 import type { SettingField } from "./PluginSchemaForm";
 import { useCallback, useEffect, useId, useState } from "react";
+import LocalityPill from "./LocalityPill";
+import { localityLabel, type EndpointLocality } from "../locality";
 
 export type Backend = {
   id: string;
@@ -13,6 +15,7 @@ export type Backend = {
   model: string;
   voices: string[];
   readiness: string;
+  locality?: EndpointLocality | null;
 };
 export type Defaults = {
   mode?: "pipeline" | "live" | null;
@@ -56,7 +59,7 @@ type View = {
   error: string | null;
 };
 
-type SpeechOption = { value: string; label: string };
+type SpeechOption = { value: string; label: string; locality?: EndpointLocality | null };
 
 function SpeechSelect({
   label,
@@ -97,7 +100,8 @@ function SpeechSelect({
           id={descriptionId}
           className="speech-selection text-xs text-zinc-400"
         >
-          Selected: {selected.label}
+          <span>Selected: {selected.label}</span>
+          <LocalityPill locality={selected.locality} />
         </p>
       )}
     </div>
@@ -270,10 +274,16 @@ export default function SpeechSettings({
   const backendOptions = (kind: Backend["kind"]): SpeechOption[] =>
     (data?.backends || [])
       .filter((backend) => backend.kind === kind)
-      .map((backend) => ({
-        value: backend.id,
-        label: `${backend.id} · ${backend.model} · ${backend.readiness}`,
-      }));
+      .map((backend) => {
+        const loc = localityLabel(backend.locality);
+        return {
+          value: backend.id,
+          label: loc
+            ? `${backend.id} · ${backend.model} · ${loc} · ${backend.readiness}`
+            : `${backend.id} · ${backend.model} · ${backend.readiness}`,
+          locality: backend.locality,
+        };
+      });
   if (agentId) return <section aria-label="Agent voice" className="speech-settings agent-pipeline-settings">
     {!data && !error && <LoadingIndicator label="Loading voice configuration"/>}
     {error && <p role="alert">{error}</p>}

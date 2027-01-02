@@ -6,9 +6,11 @@ import RefreshButton from "./RefreshButton";
 import { ownerFetch, jsonResponse } from "../auth/api";
 import type { AgentTargetOption, SettingField } from "./PluginSchemaForm";
 import type { Backend, Defaults, Policy } from "./SpeechSettings";
+import LocalityPill from "./LocalityPill";
+import { resolveLocality, type EndpointLocality } from "../locality";
 
 type EntityKind = "stt" | "tts" | "realtime" | "agent" | "target";
-type Profile = {id: string; name: string; provider: string; model?: string};
+type Profile = {id: string; name: string; provider: string; endpoint?: string; model?: string; locality?: EndpointLocality | null};
 type Spec = {id: string; protocol: string};
 type Runtime = {profile_id?: string; provider?: string; model?: string};
 type InstanceSettingsData = {
@@ -25,7 +27,7 @@ const isCompatibleProvider = (provider: string, specs: Spec[]) => {
   return spec ? COMPATIBLE_PROTOCOLS.has(spec.protocol) : COMPATIBLE_PROVIDERS.has(provider);
 };
 
-function Choices({label, value, options, onChange}: {label: string; value: string; options: {value: string; label: string; detail?: string; disabled?: boolean}[]; onChange: (value: string, viaKeyboard: boolean) => void}) {
+function Choices({label, value, options, onChange}: {label: string; value: string; options: {value: string; label: string; detail?: string; locality?: EndpointLocality | null; disabled?: boolean}[]; onChange: (value: string, viaKeyboard: boolean) => void}) {
   const name = useId();
   const arrowNavRef = useRef(false);
   return <fieldset className="pipeline-choices"><legend>{label}</legend>
@@ -48,7 +50,7 @@ function Choices({label, value, options, onChange}: {label: string; value: strin
           onChange(option.value, viaKeyboard);
         }}
       />
-      <span><strong>{option.label}</strong>{option.detail && <small>{option.detail}</small>}</span>
+      <span><span className="pipeline-choice-head"><strong>{option.label}</strong><LocalityPill locality={option.locality} /></span>{option.detail && <small>{option.detail}</small>}</span>
     </label>)}
   </fieldset>;
 }
@@ -274,6 +276,14 @@ export default function AgentPipelineEditor({agentId, agentType, pluginId, insta
     </div><RefreshButton label="Discard pipeline edits and refresh" busy={busy || saving} onClick={() => { setProfileDraft(null); finishClosePopover(); onRefresh(); }}/></div>
     <fieldset disabled={busy || saving} className="pipeline-editor-content" role="tabpanel" id={`${id}-panel`} aria-labelledby={`${id}-${mode}`}>
       <AgentPipeline ttsIcon={preview} mode={mode} agentName={agentName} stt={defaults.stt_backend} tts={defaults.tts_backend} realtime={defaults.realtime_backend}
+        sttLocality={backends.find(item => item.id === defaults.stt_backend)?.locality}
+        ttsLocality={backends.find(item => item.id === defaults.tts_backend)?.locality}
+        realtimeLocality={backends.find(item => item.id === defaults.realtime_backend)?.locality}
+        agentLocality={(() => {
+          const activeProfileId = profileDraft ?? runtime?.profile_id;
+          const activeProfile = activeProfileId ? profiles.find(p => p.id === activeProfileId) : undefined;
+          return activeProfile ? resolveLocality(activeProfile.locality, activeProfile.endpoint) : undefined;
+        })()}
         targetNodes={hasTargetFields ? targetNodes : undefined}
         enabled={enabled.includes(mode)} isDefault={defaultMode === mode} onToggleEnabled={toggleEnabled} onSetDefault={() => setDefaultMode(mode)}
         onEdit={(kind, anchor) => openPopover({kind, anchor})} onEditAgent={event => openPopover({kind: "agent", anchor: event.currentTarget})}
@@ -314,7 +324,7 @@ export default function AgentPipelineEditor({agentId, agentType, pluginId, insta
           ...(!runtime.profile_id ? [{value: "", label: runtime.model || "Current runtime", detail: "Keep current runtime configuration"}] : []),
           ...profiles.map(profile => {
             const compatible = isCompatibleProvider(profile.provider, providerSpecs);
-            return {value: profile.id, label: profile.name, detail: `${profile.provider} · ${profile.model || "Model configured in Settings"}${compatible ? "" : " · Unsupported for this agent"}`, disabled: !compatible};
+            return {value: profile.id, label: profile.name, locality: resolveLocality(profile.locality, profile.endpoint), detail: `${profile.provider} · ${profile.model || "Model configured in Settings"}${compatible ? "" : " · Unsupported for this agent"}`, disabled: !compatible};
           }),
         ]} onChange={(value, viaKeyboard) => {
           const currentValue = profileDraft ?? runtime.profile_id ?? "";
@@ -322,7 +332,7 @@ export default function AgentPipelineEditor({agentId, agentType, pluginId, insta
           if (!viaKeyboard && value !== currentValue) closePopover(true);
         }}/>}
       </> : <>
-        <Choices label={open.kind === "realtime" ? "Realtime provider / model" : `${open.kind.toUpperCase()} backend`} value={selected?.id || ""} options={backends.filter(item => item.kind === open.kind).map(item => ({value: item.id, label: item.id, detail: `${item.model} · ${item.readiness}`}))} onChange={(value, viaKeyboard) => chooseBackend(open.kind as Backend["kind"], value, viaKeyboard)}/>
+        <Choices label={open.kind === "realtime" ? "Realtime provider / model" : `${open.kind.toUpperCase()} backend`} value={selected?.id || ""} options={backends.filter(item => item.kind === open.kind).map(item => ({value: item.id, label: item.id, locality: item.locality, detail: `${item.model} · ${item.readiness}`}))} onChange={(value, viaKeyboard) => chooseBackend(open.kind as Backend["kind"], value, viaKeyboard)}/>
         {(open.kind === "tts" || open.kind === "realtime") && <Choices label={open.kind === "tts" ? "Voice" : "Realtime voice"} value={voice} options={(selected?.voices || []).map(value => ({value, label: value}))} onChange={(value, viaKeyboard) => {
           onDraft(open.kind === "realtime" ? {realtime_voice: value} : {voices: {[selected!.id]: value}});
           if (!viaKeyboard && value !== voice) closePopover(true);

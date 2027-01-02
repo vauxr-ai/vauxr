@@ -691,3 +691,55 @@ it("auto-closes STT and voice popovers on selection while keeping multi-voice ba
   fireEvent.click(screen.getByRole("radio", {name: "sam", exact: true}));
   expect(screen.queryByRole("dialog", {name: "Text To Speech settings"})).not.toBeInTheDocument();
 });
+
+it("renders automatic Local and Cloud pills on pipeline cards, speech popovers, and model profile choices", async () => {
+  const localityView = {
+    ...view,
+    backends: [
+      {id: "whisper", kind: "stt", model: "small", voices: [], readiness: "ready", locality: "local"},
+      {id: "openai-stt", kind: "stt", model: "gpt-4o-transcribe", voices: [], readiness: "ready", locality: "cloud"},
+      {id: "piper", kind: "tts", model: "piper-model", voices: ["amy"], readiness: "ready", locality: "local"},
+      {id: "openai-tts", kind: "tts", model: "gpt-4o-mini-tts", voices: ["marin"], readiness: "ready", locality: "cloud"},
+    ],
+    policy: previewPolicy,
+  };
+  vi.stubGlobal("fetch", vi.fn().mockImplementation(async (url: string) => {
+    if (url === "/api/settings/providers") {
+      return {
+        ok: true,
+        json: async () => ({
+          provider_specs: [
+            {id: "ollama", protocol: "ollama"},
+            {id: "openai", protocol: "openai"},
+          ],
+          profiles: [
+            {id: "local-llm", name: "Local Ollama", provider: "ollama", endpoint: "http://ollama:11434", model: "llama3.2", locality: "local"},
+            {id: "cloud-llm", name: "Cloud OpenAI", provider: "openai", endpoint: "https://api.openai.com", model: "gpt-4o-mini", locality: "cloud"},
+          ],
+        }),
+      };
+    }
+    if (url.endsWith("/runtime")) {
+      return {ok: true, json: async () => ({profile_id: "local-llm", provider: "ollama", model: "llama3.2"})};
+    }
+    return {ok: true, json: async () => localityView};
+  }));
+
+  render(<SpeechSettings agentId="agent" agentType="builtin" agentName="Assistant" />);
+
+  const sttBtn = await screen.findByRole("button", {name: "Edit Speech To Text"});
+  const sttEntity = sttBtn.closest(".pipeline-entity")!;
+  expect(sttEntity.querySelector('[data-locality="local"]')?.textContent).toBe("Local");
+
+  fireEvent.click(sttBtn);
+  const sttDialog = screen.getByRole("dialog", {name: "Speech To Text settings"});
+  expect(sttDialog.querySelector('[data-locality="local"]')?.textContent).toBe("Local");
+  expect(sttDialog.querySelector('[data-locality="cloud"]')?.textContent).toBe("Cloud");
+  fireEvent.click(screen.getByRole("button", {name: "Close entity settings"}));
+
+  fireEvent.click(screen.getByRole("button", {name: "Edit Assistant"}));
+  const agentDialog = await screen.findByRole("dialog", {name: "Assistant settings"});
+  await waitFor(() => expect(agentDialog.querySelector('[data-locality="cloud"]')).toBeTruthy());
+  expect(agentDialog.querySelector('[data-locality="local"]')?.textContent).toBe("Local");
+  expect(agentDialog.querySelector('[data-locality="cloud"]')?.textContent).toBe("Cloud");
+});

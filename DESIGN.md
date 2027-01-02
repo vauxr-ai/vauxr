@@ -545,6 +545,10 @@ and TTS stacked in the middle. Directed split/join paths are:
 
 Live uses Voice Device ⇄ Realtime Provider ⇄ Agent. Never duplicate endpoint nodes
 on phone. Keep entity icons distinct and cohesive with the violet system.
+Show an automatic **Local** or **Cloud** locality pill (derived from the endpoint
+host/URL, never a manual toggle) on speech and model entries in Voice Pipeline
+cards/popovers and Settings → Model & Voice providers, using the status-ok tint
+for **Local** and the subtle accent tint for **Cloud**.
 Enabled/Default controls live inside the graph box, not in an extra switch strip.
 Only the provider/entity label opens its mini-editor; no clickable card border or
 invisible card-sized hit box.
