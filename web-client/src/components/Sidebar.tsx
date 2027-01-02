@@ -6,14 +6,14 @@ import type { ConnectionState } from "../hooks/useWebSocket";
 
 const WORDMARK_GLYPHS = [
   "M0 0 H8 L14 21 L20 0 H28 L18 32 H10 Z",
-  "M36 32 L46 0 H55 L65 32 H57 L55 25 H46 L44 32 Z M48 19 H53 L50.5 10 Z",
-  "M72 0 H80 V22 C80 24.5 81.5 25.5 84.5 25.5 C87.5 25.5 89 24.5 89 22 V0 H97 V23 C97 29.5 92.5 32.5 84.5 32.5 C76.5 32.5 72 29.5 72 23 Z",
-  "M104 0 H113 L118.5 11 L124 0 H133 L123.5 15.5 L133.5 32 H124.5 L118.5 20.5 L112.5 32 H103.5 L113.5 15.5 Z",
-  "M140 0 H156 C163 0 166.5 3.5 166.5 9.5 C166.5 14 164.2 17.2 160 18.4 L167 32 H158 L152 19.5 H148 V32 H140 Z M148 6.5 V13.5 H155 C157.5 13.5 158.5 12.2 158.5 10 C158.5 7.8 157.5 6.5 155 6.5 Z",
+  "M25 32 L35 0 H44 L54 32 H46 L44 25 H35 L33 32 Z M37 19 H42 L39.5 10 Z",
+  "M58 0 H66 V22 C66 24.5 67.5 25.5 70.5 25.5 C73.5 25.5 75 24.5 75 22 V0 H83 V23 C83 29.5 78.5 32.5 70.5 32.5 C62.5 32.5 58 29.5 58 23 Z",
+  "M90 0 H99 L104.5 11 L110 0 H119 L109.5 15.5 L119.5 32 H110.5 L104.5 20.5 L98.5 32 H89.5 L99.5 15.5 Z",
+  "M126 0 H142 C149 0 152.5 3.5 152.5 9.5 C152.5 14 150.2 17.2 146 18.4 L153 32 H144 L138 19.5 H134 V32 H126 Z M134 6.5 V13.5 H141 C143.5 13.5 144.5 12.2 144.5 10 C144.5 7.8 143.5 6.5 141 6.5 Z",
 ] as const;
 
 const WORDMARK_MASK_URI = `url("data:image/svg+xml,${encodeURIComponent(
-  `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 172 37"><g fill="#000" fill-rule="evenodd">${WORDMARK_GLYPHS.map((d) => `<path d="${d}"/>`).join("")}</g></svg>`,
+  `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 158 37"><g fill="#000" fill-rule="evenodd">${WORDMARK_GLYPHS.map((d) => `<path d="${d}"/>`).join("")}</g></svg>`,
 )}")`;
 
 export type SectionId = "agents" | "humans" | "devices" | "settings";
@@ -67,7 +67,7 @@ export default function Sidebar({
         <h1 className="sidebar-brand-heading" aria-label="Vauxr">
           <span className="sidebar-wordmark-wrap" aria-hidden="true">
             <svg
-              viewBox="0 0 172 37"
+              viewBox="0 0 158 37"
               className="sidebar-wordmark"
               aria-hidden="true"
               focusable="false"
