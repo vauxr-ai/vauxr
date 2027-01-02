@@ -201,7 +201,6 @@ def test_realtime_uses_registry_id_model_and_voice(tmp_path):
         "realtime_backend": "custom-live",
         "realtime_model": "configured-live-model",
         "realtime_voice": "custom-voice",
-        "realtime_share_human_identity": True,
     }
     with pytest.raises(ConfigError, match="realtime_voice"):
         restarted.update({"realtime_voice": "marin"})

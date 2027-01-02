@@ -77,6 +77,9 @@ export default function AgentsPanel({
   const [selectedId, setSelectedId] = useState("");
   const [nameDraft, setNameDraft] = useState("");
   const [saved, setSaved] = useState("");
+  const [identityBusy, setIdentityBusy] = useState(false);
+  const [identityError, setIdentityError] = useState("");
+  const [identitySaved, setIdentitySaved] = useState("");
   const wakeAgent = agents.find(agent => agent.id === wakeId);
   const voiceAgent = agents.find(agent => agent.id === voiceId);
   const diagnostics = agents.find(agent => agent.id === diagnosticsId);
@@ -113,9 +116,13 @@ export default function AgentsPanel({
     if (!openSettingsForAgentId) return;
     const match = agents.find((agent) => agent.id === openSettingsForAgentId);
     if (!match) return;
-    setError("");
-    setRuntimeTab("configuration");
-    setDiagnosticsId(match.id);
+    if (diagnosticsId !== match.id) {
+      setError("");
+      setIdentityError("");
+      setIdentitySaved("");
+      setRuntimeTab("configuration");
+      setDiagnosticsId(match.id);
+    }
     onOpenedSettings?.();
   }, [openSettingsForAgentId, agents, onOpenedSettings]);
 
@@ -280,7 +287,7 @@ export default function AgentsPanel({
                 <button type="button" className="agent-route-action" aria-label={`Wake word for ${agent.name}`}
                   onClick={event => { wakeReturnFocus.current = dismissActionMenu(event.currentTarget); setWakeId(agent.id); }}><Icon name="mic" size={20}/>Wake word</button>
                 <button className="agent-route-action" aria-label={`Agent settings for ${agent.name}`} title="Agent settings"
-                  onClick={event => { (diagnosticsReturnFocus as {current: HTMLElement | null}).current = dismissActionMenu(event.currentTarget); setError(""); setRuntimeTab("configuration"); setDiagnosticsId(agent.id); }}><Icon name="agent-runtime" size={20}/>Agent settings</button>
+                  onClick={event => { (diagnosticsReturnFocus as {current: HTMLElement | null}).current = dismissActionMenu(event.currentTarget); setError(""); setIdentityError(""); setIdentitySaved(""); setRuntimeTab("configuration"); setDiagnosticsId(agent.id); }}><Icon name="agent-runtime" size={20}/>Agent settings</button>
                 <span className="agent-action-tooltip-trigger"
                   tabIndex={deleteBlocked ? 0 : undefined}
                   aria-label={deleteBlocked ? `Delete ${agent.name} unavailable` : undefined}
@@ -389,6 +396,59 @@ export default function AgentsPanel({
           ) : (
             <p>Runtime configuration is managed by this agent’s integration. See Diagnostics for its configuration source and connection guidance.</p>
           )}
+          <div className="agent-toggle-row">
+            <button
+              type="button"
+              role="switch"
+              className="agent-toggle-switch focus-ring"
+              aria-label="Share speaker identity with Live S2S"
+              aria-checked={diagnostics.share_human_identity_with_live ?? true}
+              aria-describedby={`${runtimeTabsId}-share-speaker-help`}
+              disabled={identityBusy}
+              onClick={async () => {
+                const next = !(diagnostics.share_human_identity_with_live ?? true);
+                setIdentityBusy(true);
+                setIdentityError("");
+                setIdentitySaved("");
+                try {
+                  const updated = await api.updateAgentSettings(diagnostics.id, {
+                    share_human_identity_with_live: next,
+                  });
+                  setAgents((current) =>
+                    current.map((item) =>
+                      item.id === updated.id
+                        ? { ...item, share_human_identity_with_live: updated.share_human_identity_with_live }
+                        : item,
+                    ),
+                  );
+                  setIdentitySaved("Live speaker identity setting saved.");
+                } catch (err) {
+                  setIdentityError(
+                    err instanceof Error
+                      ? err.message
+                      : "Unable to save agent settings. Refresh before retrying.",
+                  );
+                } finally {
+                  setIdentityBusy(false);
+                }
+              }}
+            >
+              <span className="segmented-control segmented-control--compact" aria-hidden="true">
+                <span
+                  className={`segmented-option agent-toggle-slot${!(diagnostics.share_human_identity_with_live ?? true) ? " is-selected" : ""}`}
+                />
+                <span
+                  className={`segmented-option agent-toggle-slot${(diagnostics.share_human_identity_with_live ?? true) ? " is-selected" : ""}`}
+                />
+              </span>
+              <span>Share speaker identity with Live S2S</span>
+            </button>
+            <p id={`${runtimeTabsId}-share-speaker-help`} className="agent-toggle-help">
+              Send voice-identified speaker names to the Live S2S backend. Local speaker display stays active when off.
+            </p>
+            {identityError && <p role="alert">{identityError}</p>}
+            {identitySaved && <p role="status">{identitySaved}</p>}
+          </div>
         </section>
         <section className="runtime-panel" role="tabpanel" id={`${runtimeTabsId}-diagnostics-panel`} aria-labelledby={`${runtimeTabsId}-diagnostics`} hidden={runtimeTab !== "diagnostics"}>
         <p>Provider changes apply to new turns. Reconnect WebRTC after changing providers. Readiness checks availability, not model inference; unavailable providers do not fall back automatically.</p>

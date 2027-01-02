@@ -18,7 +18,6 @@ export type Defaults = {
   mode?: "pipeline" | "live" | null;
   realtime_backend?: string;
   realtime_voice?: string;
-  realtime_share_human_identity?: boolean;
   stt_backend: string;
   tts_backend: string;
   voices: Record<string, string>;
@@ -44,7 +43,6 @@ type View = {
     realtime_backend: string;
     realtime_model: string;
     realtime_voice: string;
-    realtime_share_human_identity?: boolean;
   };
   realtime?: { configured: boolean; voices: string[] };
   defaults: Defaults;
@@ -255,11 +253,6 @@ export default function SpeechSettings({
   const liveVoice = agentId
     ? defaults?.realtime_voice
     : data?.voice?.realtime_voice;
-  const shareHumanIdentity = agentId
-    ? defaults?.realtime_share_human_identity ?? true
-    : data?.voice?.realtime_share_human_identity ??
-      defaults?.realtime_share_human_identity ??
-      true;
   const selectedLive = data?.backends.find(
     (backend) => backend.id === liveBackend,
   );
@@ -472,45 +465,10 @@ export default function SpeechSettings({
                   void update({ realtime_voice: realtime_voice || null })
                 }
               />
-              <div className="speech-toggle-row">
-                <button
-                  type="button"
-                  role="switch"
-                  aria-label="Share speaker identity with Live S2S"
-                  aria-checked={shareHumanIdentity}
-                  className="speech-toggle-switch focus-ring"
-                  disabled={busy}
-                  onClick={() =>
-                    void update({
-                      realtime_share_human_identity: !shareHumanIdentity,
-                    })
-                  }
-                >
-                  <span>Share speaker identity with Live S2S</span>
-                  <span
-                    className="segmented-control segmented-control--compact"
-                    aria-hidden="true"
-                  >
-                    <span
-                      className="segmented-option speech-toggle-slot"
-                      data-selected={!shareHumanIdentity}
-                    />
-                    <span
-                      className="segmented-option speech-toggle-slot"
-                      data-selected={shareHumanIdentity}
-                    />
-                  </span>
-                </button>
-                <p className="speech-toggle-help text-xs text-zinc-400">
-                  Send voice-identified speaker names to the configured
-                  OpenAI-compatible Live S2S backend. Local speaker
-                  identification still updates the UI when off.
-                </p>
-              </div>
               {!data.realtime?.configured && (
                 <p className="speech-note">
                   Realtime needs server setup: enable Realtime and configure the
-                  OpenAI-compatible realtime provider credentials on Vauxr.
+                  OpenAI API key on Vauxr.
                 </p>
               )}
             </>

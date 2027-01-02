@@ -442,39 +442,187 @@ async def test_share_human_identity_false_suppresses_prestart_and_append_but_kee
     assert sent == []
 
 
-def test_speech_store_realtime_share_human_identity_default_and_persistence(
+def test_agent_registry_share_human_identity_with_live_default_and_persistence(
     tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """realtime_share_human_identity defaults to True (even in legacy files), persists, and validates."""
-    from vauxr.config import get_config
-    from vauxr.speech.catalog import load_backends
-    from vauxr.speech.store import SpeechStore
+    """share_human_identity_with_live defaults to True (even in legacy agents.json), persists per-agent, and validates."""
+    import vauxr.agents.registry as agents_registry
+    import vauxr.config as config
 
-    backends = load_backends(get_config())
-    store = SpeechStore(tmp_path, backends)
-    assert store.voice_settings()["realtime_share_human_identity"] is True
-    assert store.voice_settings("dev-1")["realtime_share_human_identity"] is True
+    config.reset_config()
+    monkeypatch.setenv("VAUXR_DATA_DIR", str(tmp_path))
+    agents_registry._reset_for_tests()
+    try:
+        agents_registry.register(
+            agents_registry.Agent("agent-a", "Agent A", "openclaw", False, "2026-11-08")
+        )
+        agents_registry.register(
+            agents_registry.Agent("agent-b", "Agent B", "openclaw", False, "2026-11-08")
+        )
+        a = agents_registry.get_by_id("agent-a")
+        b = agents_registry.get_by_id("agent-b")
+        assert a is not None and a.share_human_identity_with_live is True
+        assert b is not None and b.share_human_identity_with_live is True
 
-    # Simulate legacy speech.json missing realtime_share_human_identity.
-    raw = json.loads(store.path.read_text())
-    raw["defaults"].pop("realtime_share_human_identity", None)
-    store.path.write_text(json.dumps(raw))
-    reloaded = SpeechStore(tmp_path, backends)
-    assert reloaded.voice_settings()["realtime_share_human_identity"] is True
-    assert reloaded.voice_settings("dev-1")["realtime_share_human_identity"] is True
+        # Simulate legacy agents.json missing share_human_identity_with_live.
+        agents_path = tmp_path / "agents.json"
+        raw = json.loads(agents_path.read_text())
+        for row in raw["agents"]:
+            row.pop("share_human_identity_with_live", None)
+        agents_path.write_text(json.dumps(raw))
+        agents_registry._reset_for_tests()
+        assert agents_registry.get_by_id("agent-a").share_human_identity_with_live is True
+        assert agents_registry.get_by_id("agent-b").share_human_identity_with_live is True
 
-    # Persist False globally and verify reload.
-    reloaded.update({"realtime_share_human_identity": False})
-    reloaded2 = SpeechStore(tmp_path, backends)
-    assert reloaded2.voice_settings()["realtime_share_human_identity"] is False
-    assert reloaded2.voice_settings("dev-1")["realtime_share_human_identity"] is False
+        # Persist False only for agent-a and verify reload keeps agent-b True.
+        assert agents_registry.set_share_human_identity_with_live("agent-a", False) is True
+        agents_registry._reset_for_tests()
+        assert agents_registry.get_by_id("agent-a").share_human_identity_with_live is False
+        assert agents_registry.get_by_id("agent-b").share_human_identity_with_live is True
 
-    # Device override takes precedence over global default.
-    reloaded2.update({"realtime_share_human_identity": True}, device_id="dev-1")
-    reloaded3 = SpeechStore(tmp_path, backends)
-    assert reloaded3.voice_settings()["realtime_share_human_identity"] is False
-    assert reloaded3.voice_settings("dev-1")["realtime_share_human_identity"] is True
+        # Reject non-boolean values and missing agent IDs.
+        with pytest.raises(ValueError, match="share_human_identity_with_live"):
+            agents_registry.set_share_human_identity_with_live("agent-a", "no")  # type: ignore[arg-type]
+        assert agents_registry.set_share_human_identity_with_live("missing", False) is False
+    finally:
+        agents_registry._reset_for_tests()
+        config.reset_config()
 
-    # Reject non-boolean values.
-    with pytest.raises(ValueError, match="realtime_share_human_identity"):
-        reloaded3.update({"realtime_share_human_identity": "no"})
+
+@pytest.mark.asyncio
+async def test_agent_api_share_human_identity_with_live_patch_and_list(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """GET /api/agents exposes share_human_identity_with_live and PATCH /api/agents/{id} persists it per-agent."""
+    from aiohttp.test_utils import TestClient, TestServer
+
+    import vauxr.agents.registry as agents_registry
+    import vauxr.auth.service as auth
+    import vauxr.config as config
+    from tests.auth_helpers import owner_headers
+    from vauxr.web.server import make_http_app
+
+    config.reset_config()
+    monkeypatch.setenv("VAUXR_DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("OWNER_HTTPS_ORIGIN", "https://owner.example")
+    monkeypatch.setenv("OWNER_TRUSTED_PROXIES", "127.0.0.1/32")
+    monkeypatch.setenv("OPENCLAW_URL", "")
+    monkeypatch.setenv("REALTIME_ENABLED", "0")
+    auth._store = None
+    agents_registry._reset_for_tests()
+    agents_registry.register(
+        agents_registry.Agent("agent-a", "Agent A", "openclaw", False, "2026-11-08")
+    )
+    agents_registry.register(
+        agents_registry.Agent("agent-b", "Agent B", "openclaw", False, "2026-11-08")
+    )
+    agents_registry.activate("agent-a")
+    try:
+        async with TestClient(TestServer(make_http_app())) as client:
+            headers = owner_headers(client)
+            listed = await (await client.get("/api/agents", headers=headers)).json()
+            by_id = {row["id"]: row for row in listed}
+            assert by_id["agent-a"]["share_human_identity_with_live"] is True
+            assert by_id["agent-b"]["share_human_identity_with_live"] is True
+
+            patch_res = await client.patch(
+                "/api/agents/agent-a",
+                headers=headers,
+                json={"share_human_identity_with_live": False},
+            )
+            assert patch_res.status == 200
+            assert await patch_res.json() == {
+                "id": "agent-a",
+                "name": "Agent A",
+                "share_human_identity_with_live": False,
+            }
+
+            # Reload from disk and verify per-agent isolation.
+            agents_registry._reset_for_tests()
+            listed_after = await (await client.get("/api/agents", headers=headers)).json()
+            by_id_after = {row["id"]: row for row in listed_after}
+            assert by_id_after["agent-a"]["share_human_identity_with_live"] is False
+            assert by_id_after["agent-b"]["share_human_identity_with_live"] is True
+
+            # Non-boolean value rejected with 400.
+            bad_res = await client.patch(
+                "/api/agents/agent-a",
+                headers=headers,
+                json={"share_human_identity_with_live": "false"},
+            )
+            assert bad_res.status == 400
+
+            # Unknown agent returns 404.
+            missing_res = await client.patch(
+                "/api/agents/missing",
+                headers=headers,
+                json={"share_human_identity_with_live": False},
+            )
+            assert missing_res.status == 404
+    finally:
+        auth._store = None
+        agents_registry._reset_for_tests()
+        config.reset_config()
+
+
+@pytest.mark.asyncio
+async def test_start_live_forwards_agent_share_human_identity_with_live(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """start_live reads share_human_identity_with_live from the selected agent and passes it to the Live adapter."""
+    import vauxr.agents.registry as agents_registry
+    import vauxr.realtime.live as realtime_live
+
+    captured: dict[str, Any] = {}
+
+    class _FakeAdapter:
+        def create_pipecat_live_service(self, **kwargs: Any) -> Any:
+            captured.update(kwargs)
+            return SimpleNamespace(request=SimpleNamespace())
+
+    class _FakeStore:
+        backends: dict[str, Any] = {}
+
+        def realtime_output_gain_db(self, _device_id: str) -> float:
+            return 0.0
+
+        def voice_settings(self, _device_id: str) -> dict[str, Any]:
+            return {
+                "realtime_backend": "",
+                "realtime_voice": "cedar",
+                "realtime_model": "gpt-live-1",
+            }
+
+    agent = agents_registry.Agent(
+        "agent-private",
+        "Private Agent",
+        "openclaw",
+        True,
+        "2026-11-08",
+        share_human_identity_with_live=False,
+    )
+    monkeypatch.setattr(agents_registry, "get_for_device", lambda _device_id: agent)
+    monkeypatch.setattr(realtime_live, "get_store", lambda: _FakeStore())
+    monkeypatch.setattr(
+        "vauxr.speech.catalog.resolve_adapter",
+        lambda kind, _name: ("openai", _FakeAdapter()) if kind == "realtime" else None,
+    )
+
+    async def _cancel_bootstrap(_request: Any) -> dict[str, Any]:
+        session._closed = True
+        return {"instructions": ""}
+
+    monkeypatch.setattr(realtime_live, "bootstrap_conversation", _cancel_bootstrap)
+
+    session = _make_session(device_id="dev-1")
+    session.is_physical_live = False
+    session._closed = False
+    session._startup = None
+
+    with pytest.raises(ValueError, match="cancelled during bootstrap"):
+        await realtime_live.start_live(session, SimpleNamespace())
+
+    assert captured["share_human_identity"] is False

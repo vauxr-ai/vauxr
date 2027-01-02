@@ -16,7 +16,7 @@ def test_modes_preserve_independent_selections_and_restart(tmp_path: Path) -> No
     store.update({"mode": "standard"}, "browser")
     assert store.resolve("browser") == pipeline
     store = SpeechStore(tmp_path, load_backends(get_config()))
-    assert store.voice_settings("browser") == {"mode": "pipeline", "realtime_backend": "openai-live", "realtime_model": "gpt-live-1", "realtime_voice": "cedar", "realtime_share_human_identity": True}
+    assert store.voice_settings("browser") == {"mode": "pipeline", "realtime_backend": "openai-live", "realtime_model": "gpt-live-1", "realtime_voice": "cedar"}
     store.update({"mode": "live"}, "browser")
     assert store.voice_settings("browser")["realtime_voice"] == "cedar"
     assert store.voice_settings("other")["mode"] == "pipeline"

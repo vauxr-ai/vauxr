@@ -136,7 +136,7 @@ async def start_live(session: Any, connection: Any) -> None:
             live_kwargs["backend"] = rt_backend
         if "share_human_identity" in sig.parameters or has_var_kw:
             live_kwargs["share_human_identity"] = bool(
-                voice_cfg.get("realtime_share_human_identity", True)
+                getattr(active, "share_human_identity_with_live", True)
             )
     except (TypeError, ValueError):
         pass

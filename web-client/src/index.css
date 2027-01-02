@@ -745,14 +745,15 @@
   flex-wrap: wrap;
   gap: 12px;
 }
-.speech-toggle-row {
-  grid-column: 1 / -1;
+.agent-toggle-row {
   display: grid;
-  gap: 4px;
+  gap: 6px;
   justify-items: start;
   min-width: 0;
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
 }
-.speech-toggle-switch {
+.agent-toggle-switch {
   display: inline-flex;
   align-items: center;
   gap: 10px;
@@ -767,22 +768,23 @@
   cursor: pointer;
 }
 @media (pointer: coarse) {
-  .speech-toggle-switch { min-block-size: 44px; }
+  .agent-toggle-switch { min-block-size: 44px; }
 }
-.speech-toggle-switch:hover:not(:disabled) .segmented-control {
+.agent-toggle-switch:hover:not(:disabled) .segmented-control {
   border-color: var(--accent);
 }
-.speech-toggle-switch .segmented-control--compact {
+.agent-toggle-switch .segmented-control--compact {
   border-radius: var(--radius-control);
 }
-.speech-toggle-switch .segmented-control--compact > .speech-toggle-slot {
+.agent-toggle-switch .segmented-control--compact > .agent-toggle-slot {
   display: block;
   min-inline-size: 28px;
   block-size: 22px;
   padding: 0;
 }
-.speech-toggle-help {
+.agent-toggle-help {
   margin: 0;
+  color: var(--text-muted);
 }
 
 .speech-settings .speech-check {
