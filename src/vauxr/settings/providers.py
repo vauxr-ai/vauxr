@@ -201,24 +201,113 @@ def directory() -> Path:
     return Path(get_config().data_dir)
 
 
+MODEL_KINDS = ("llm", "stt", "tts", "live")
+ModelKind = Literal["llm", "stt", "tts", "live"]
+
+_LIVE_HINTS = ("realtime", "-live", "_live", "gpt-live", "s2s")
+_STT_HINTS = ("whisper", "parakeet", "transcribe", "-stt", "_stt", "asr")
+_TTS_HINTS = ("-tts", "_tts", "tts-", "kokoro", "piper", "orpheus", "chatterbox")
+
+
+def infer_model_kind(model_id: str, metadata: Mapping[str, object] | None = None) -> ModelKind:
+    """Infer a model's kind (llm | stt | tts | live) from metadata or model ID."""
+    if isinstance(metadata, Mapping):
+        raw_kind = metadata.get("kind")
+        if isinstance(raw_kind, str):
+            norm = raw_kind.strip().lower()
+            if norm == "realtime":
+                return "live"
+            if norm in MODEL_KINDS:
+                return norm  # type: ignore[return-value]
+        caps = metadata.get("capabilities")
+        if isinstance(caps, (list, tuple, set)):
+            norm_caps = {str(c).strip().lower() for c in caps}
+            if norm_caps & {"live", "realtime", "s2s", "speech_to_speech"}:
+                return "live"
+            if norm_caps & {"stt", "transcription", "transcriptions", "asr"}:
+                return "stt"
+            if norm_caps & {"tts", "speech", "synthesis"}:
+                return "tts"
+            if norm_caps & {"llm", "chat", "completions"}:
+                return "llm"
+    lowered = model_id.strip().lower()
+    if any(hint in lowered for hint in _LIVE_HINTS):
+        return "live"
+    if any(hint in lowered for hint in _STT_HINTS):
+        return "stt"
+    if any(hint in lowered for hint in _TTS_HINTS):
+        return "tts"
+    return "llm"
+
+
 def text(value: object, maximum: int = 200) -> bool:
     return isinstance(value, str) and 0 < len(value) <= maximum and not any(ord(c) < 32 for c in value)
 
 
+def validate_model_entry(entry: object) -> dict:
+    if not isinstance(entry, dict) or not (entry.keys() <= {"id", "kind", "voices"}):
+        raise ValueError("Model entry requires id and kind (and optional voices)")
+    model_id = entry.get("id")
+    kind = entry.get("kind")
+    if not text(model_id, 200):
+        raise ValueError("Model ID must be a nonempty bounded string")
+    if kind not in MODEL_KINDS:
+        raise ValueError("Model kind must be llm, stt, tts, or live")
+    raw_voices = entry.get("voices", [])
+    if not isinstance(raw_voices, list) or len(raw_voices) > 128:
+        raise ValueError("Model voices must be a bounded list of strings")
+    voices: list[str] = []
+    seen_voices: set[str] = set()
+    for voice in raw_voices:
+        if not text(voice, 200):
+            raise ValueError("Voice IDs must be nonempty bounded strings")
+        if voice not in seen_voices:
+            seen_voices.add(voice)
+            voices.append(voice)
+    return {"id": model_id, "kind": kind, "voices": voices}
+
+
+def validate_models(raw: object) -> list[dict]:
+    if not isinstance(raw, list) or len(raw) > 100:
+        raise ValueError("Provider models must be a bounded list")
+    validated: list[dict] = []
+    seen: set[tuple[str, str]] = set()
+    for entry in raw:
+        item = validate_model_entry(entry)
+        key = (item["id"], item["kind"])
+        if key in seen:
+            raise ValueError("Duplicate model entry for provider")
+        seen.add(key)
+        validated.append(item)
+    return validated
+
+
 def validate_profile(profile: object) -> dict:
-    if not isinstance(profile, dict) or set(profile) != {
-        "id",
-        "name",
-        "provider",
-        "endpoint",
-        "model",
-        "auth",
-    }:
-        raise ValueError("Profile requires id, name, provider, endpoint, model and auth")
+    required = {"id", "name", "provider", "endpoint", "auth"}
+    allowed = required | {"model", "models"}
+    if not isinstance(profile, dict) or not (required <= profile.keys() <= allowed):
+        raise ValueError("Profile requires id, name, provider, endpoint, and auth")
     if not isinstance(profile["id"], str) or not ID.fullmatch(profile["id"]):
         raise ValueError("Invalid profile ID")
-    if not all(text(profile[k]) for k in ("name", "model")):
-        raise ValueError("Name and model must be nonempty bounded strings")
+    if not text(profile["name"]):
+        raise ValueError("Name must be a nonempty bounded string")
+    has_models = "models" in profile
+    raw_model = profile.get("model")
+    if has_models:
+        models = validate_models(profile["models"])
+        if raw_model is not None and raw_model != "" and not text(raw_model):
+            raise ValueError("Model must be a bounded string")
+        first_llm = next((m["id"] for m in models if m["kind"] == "llm"), "")
+        effective_model = raw_model if (isinstance(raw_model, str) and raw_model) else first_llm
+    else:
+        if raw_model is None:
+            models = []
+            effective_model = ""
+        else:
+            if not text(raw_model):
+                raise ValueError("Name and model must be nonempty bounded strings")
+            effective_model = raw_model
+            models = [{"id": raw_model, "kind": infer_model_kind(raw_model), "voices": []}]
     specs = provider_specs(include_disabled=True)
     spec = specs.get(profile["provider"]) if isinstance(profile["provider"], str) else None
     if spec is None or profile["auth"] not in ("none", "environment", "inline"):
@@ -257,7 +346,15 @@ def validate_profile(profile: object) -> dict:
         raise ValueError(
             "Use an HTTP(S) endpoint without embedded credentials"
         ) from None
-    return dict(profile)
+    return {
+        "id": profile["id"],
+        "name": profile["name"],
+        "provider": profile["provider"],
+        "endpoint": profile["endpoint"],
+        "model": effective_model,
+        "models": models,
+        "auth": profile["auth"],
+    }
 
 
 class SecretStore:
@@ -304,7 +401,10 @@ class ProviderStore:
             read_json(self.path) if self.path.exists() else {"version": 1, "profiles": [], "speech_auth": {}}
         )
         self.validate(data)
-        return data
+        return {
+            **data,
+            "profiles": [validate_profile(p) for p in data["profiles"]],
+        }
 
     @staticmethod
     def validate(data: object) -> None:
@@ -399,6 +499,7 @@ class ProviderStore:
             "provider",
             "endpoint",
             "model",
+            "models",
             "auth",
             "credential",
             "clear_credential",
@@ -487,25 +588,128 @@ class ProviderStore:
         return self.view()
 
 
-def resolve_profile(profile_id: str, directory: Path | None = None) -> dict:
+def parse_profile_ref(ref: str) -> tuple[str, str | None]:
+    """Split a profile reference ("provider_id" or "provider_id:model_id")."""
+    if ":" in ref:
+        provider_id, model_id = ref.split(":", 1)
+        return provider_id, model_id or None
+    return ref, None
+
+
+def resolve_profile(
+    profile_id: str,
+    directory: Path | None = None,
+    *,
+    model: str | None = None,
+) -> dict:
     """Internal adapter seam. Never serialize this result into an HTTP response."""
+    base_id, ref_model = parse_profile_ref(profile_id)
     store = ProviderStore(directory)
-    profile = next((p for p in store.read()["profiles"] if p["id"] == profile_id), None)
+    profile = next((p for p in store.read()["profiles"] if p["id"] == base_id), None)
     if profile is None:
         raise ValueError("Provider profile unavailable")
     spec = provider_specs(include_disabled=True).get(profile["provider"])
     key = (
         _env_credential(spec)
         if profile["auth"] == "environment"
-        else store.secrets.read().get("provider:" + profile_id)
+        else store.secrets.read().get("provider:" + base_id)
         if profile["auth"] == "inline"
         else None
     )
     if profile["auth"] != "none" and not key:
         raise ValueError("Provider credential is not configured")
+    explicit_model = model if (model is not None and model.strip()) else ref_model
+    if explicit_model is not None and explicit_model.strip():
+        chosen_model = explicit_model.strip()
+    else:
+        first_llm = next(
+            (m["id"] for m in profile.get("models", []) if m.get("kind") == "llm"),
+            "",
+        )
+        chosen_model = first_llm or profile.get("model", "")
     return {
         "provider": profile["provider"],
         "endpoint": profile["endpoint"],
-        "model": profile["model"],
+        "model": chosen_model,
         "api_key": key,
     }
+
+
+def provider_speech_backends(
+    root: Path | None = None,
+    *,
+    existing_backends: Mapping[str, object] | None = None,
+) -> tuple[dict[str, object], dict[str, dict[str, str]]]:
+    """Project typed speech (stt/tts/live) models from configured providers into Backend dicts.
+
+    Returns (backends_by_id, meta_by_id) where backends_by_id maps
+    "{provider_id}:{model_id}" -> Backend and meta_by_id records parent
+    provider display metadata for UI rendering.
+    """
+    from vauxr.plugins.speech.openai.client import LIVE_VOICES, VOICES
+    from vauxr.speech.models import Backend
+
+    try:
+        store = ProviderStore(root)
+        data = store.read()
+    except (OSError, ValueError, TypeError):
+        return {}, {}
+
+    specs = provider_specs(include_disabled=True)
+    speech_auth = data.get("speech_auth", {})
+    legacy_keys: set[tuple[str, str, str]] = set()
+    if existing_backends:
+        for b_id, backend in existing_backends.items():
+            bound_provider = speech_auth.get(b_id)
+            if bound_provider:
+                legacy_keys.add(
+                    (
+                        str(bound_provider),
+                        str(getattr(backend, "kind", "")),
+                        str(getattr(backend, "model", "")),
+                    )
+                )
+
+    projected: dict[str, object] = {}
+    meta: dict[str, dict[str, str]] = {}
+    for profile in data.get("profiles", []):
+        spec = specs.get(profile["provider"])
+        if spec is None or spec.protocol != "openai":
+            continue
+        parsed = urlsplit(profile["endpoint"])
+        host = parsed.hostname or ""
+        if not host:
+            continue
+        port = parsed.port or (443 if parsed.scheme == "https" else 80)
+        for entry in profile.get("models", []):
+            kind_raw = entry.get("kind")
+            if kind_raw not in ("stt", "tts", "live"):
+                continue
+            speech_kind = "realtime" if kind_raw == "live" else kind_raw
+            model_id = str(entry["id"])
+            if (profile["id"], speech_kind, model_id) in legacy_keys:
+                continue
+            backend_id = f"{profile['id']}:{model_id}"
+            if existing_backends and backend_id in existing_backends:
+                continue
+            custom_voices = tuple(entry.get("voices") or ())
+            if speech_kind == "realtime":
+                voices = custom_voices or LIVE_VOICES
+            elif speech_kind == "tts":
+                voices = custom_voices or VOICES
+            else:
+                voices = ()
+            projected[backend_id] = Backend(
+                id=backend_id,
+                kind=speech_kind,
+                adapter="openai",
+                model=model_id,
+                host=host,
+                port=port,
+                voices=voices,
+            )
+            meta[backend_id] = {
+                "provider_id": profile["id"],
+                "provider_name": profile["name"],
+            }
+    return projected, meta

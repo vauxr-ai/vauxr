@@ -90,7 +90,7 @@ class SpeechStore:
         ):
             raise invalid(self.path, "$", "expected version 1 or 2, providers, defaults and devices")
         data = translate_speech_document(data, canonical_mode)
-        self.backends = {b.id: b for b in parse_backends(data["providers"], self.path, allow_disabled=True)}
+        self._file_backends = {b.id: b for b in parse_backends(data["providers"], self.path, allow_disabled=True)}
         self.defaults, self.devices = data["defaults"], data["devices"]
         self.agents = data.get("agents", {})
         self.assignments = data.get("assignments", {})
@@ -754,11 +754,33 @@ class SpeechStore:
                 {
                     **{k: v for k, v in asdict(b).items() if k not in {"host", "port"}},
                     "locality": classify_endpoint_locality(b.host),
+                    **self._provider_meta().get(b.id, {}),
                 }
                 for b in visible_backends(self.backends.values())
             ],
         }
 
+
+    @property
+    def backends(self) -> dict[str, Backend]:
+        from vauxr.settings.providers import provider_speech_backends
+
+        projected, _meta = provider_speech_backends(
+            self.path.parent,
+            existing_backends=self._file_backends,
+        )
+        if not projected:
+            return self._file_backends
+        return {**self._file_backends, **projected}  # type: ignore[dict-item]
+
+    def _provider_meta(self) -> dict[str, dict[str, str]]:
+        from vauxr.settings.providers import provider_speech_backends
+
+        _projected, meta = provider_speech_backends(
+            self.path.parent,
+            existing_backends=self._file_backends,
+        )
+        return meta
 
     def _realtime_configured(self, device_id: str | None, agent_id: str | None) -> bool:
         if not get_config().realtime.enabled or self.policy_view(device_id, agent_id)["chat_only"]:

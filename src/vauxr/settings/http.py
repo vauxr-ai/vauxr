@@ -11,7 +11,7 @@ import aiohttp
 from aiohttp import web
 
 from vauxr.config_files import update_json
-from vauxr.settings.providers import ID, ProviderStore, provider_specs, resolve_profile
+from vauxr.settings.providers import ID, ProviderStore, infer_model_kind, provider_specs, resolve_profile
 from vauxr.speech.catalog import parse_backends, resolve_adapter, supported_adapters, visible_backends
 from vauxr.speech.store import SpeechStore, VoiceConflict, get_store
 
@@ -135,12 +135,37 @@ async def discover_profile(identity: str) -> dict:
             if len(raw) > 262144:
                 raise ValueError("Model discovery response too large")
             data = json.loads(raw)
+            raw_rows = data.get(rows_key, [])
             models = _extract_model_ids(
-                data.get(rows_key, []),
+                raw_rows,
                 item_key,
                 strip_prefix=strip_prefix,
             )
-            return {"models": models, "source": source}
+            discovered: list[dict[str, object]] = []
+            seen_discovered: set[tuple[str, str]] = set()
+            if isinstance(raw_rows, list):
+                for row in raw_rows:
+                    if not isinstance(row, dict):
+                        continue
+                    raw_value = row.get(item_key)
+                    if not isinstance(raw_value, str):
+                        continue
+                    model_id = raw_value.removeprefix(strip_prefix) if strip_prefix else raw_value
+                    if not (0 < len(model_id) <= 200) or any(ord(c) < 32 for c in model_id):
+                        continue
+                    kind = infer_model_kind(model_id, row)
+                    raw_voices = row.get("voices")
+                    voices = (
+                        [v for v in raw_voices if isinstance(v, str) and 0 < len(v) <= 200]
+                        if isinstance(raw_voices, list)
+                        else []
+                    )
+                    key = (model_id, kind)
+                    if key not in seen_discovered:
+                        seen_discovered.add(key)
+                        discovered.append({"id": model_id, "kind": kind, "voices": voices})
+            discovered.sort(key=lambda item: (str(item["kind"]), str(item["id"])))
+            return {"models": models, "discovered": discovered[:256], "source": source}
     except (aiohttp.ClientError, OSError, TimeoutError, TypeError, AttributeError, json.JSONDecodeError):
         raise ValueError("Model discovery unavailable; enter the model ID manually") from None
 

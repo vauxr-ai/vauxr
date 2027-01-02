@@ -1986,8 +1986,11 @@ class PluginHost:
         if not allowed_providers:
             raise ValueError(f"Plugin {plugin_id!r} does not declare compatible_model_providers")
 
+        from vauxr.settings.providers import parse_profile_ref
+
+        base_id, _ref_model = parse_profile_ref(profile_id)
         store = ProviderStore(self.data_dir)
-        profile = next((p for p in store.read()["profiles"] if p["id"] == profile_id), None)
+        profile = next((p for p in store.read()["profiles"] if p["id"] == base_id), None)
         if profile is None:
             raise ValueError("Provider profile unavailable")
         specs = provider_specs(include_disabled=True)

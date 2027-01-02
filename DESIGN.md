@@ -549,6 +549,10 @@ Show an automatic **Local** or **Cloud** locality pill (derived from the endpoin
 host/URL, never a manual toggle) on speech and model entries in Voice Pipeline
 cards/popovers and Settings → Model & Voice providers, using the status-ok tint
 for **Local** and the subtle accent tint for **Cloud**.
+Provider connections in Settings → Model providers own connection + auth once
+and attach zero or more typed models (`LLM`, `STT`, `TTS`, `Live`) via
+**Refresh models** or manual **+ Add model**; Voice Pipeline popovers filter
+strictly by model kind.
 Enabled/Default controls live inside the graph box, not in an extra switch strip.
 Only the provider/entity label opens its mini-editor; no clickable card border or
 invisible card-sized hit box.
