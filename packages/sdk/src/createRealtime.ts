@@ -51,6 +51,12 @@ export function createRealtime(send: (message: Record<string, unknown>) => void)
   let pipelineQuietSeconds = DEFAULT_PIPELINE_VAD_STOP_SECONDS + PIPELINE_CATCHUP_MARGIN_SECONDS;
   const standbyTimer = ref<ReturnType<typeof setTimeout>>();
   const readyTimer = ref<ReturnType<typeof setTimeout>>();
+  const clearReadyTimer = () => {
+    if (readyTimer.current !== undefined) {
+      clearTimeout(readyTimer.current);
+      readyTimer.current = undefined;
+    }
+  };
   const request = ref<AbortController>();
   const capturePending = ref(false);
   const wake = ref<Wake>();
@@ -72,7 +78,7 @@ export function createRealtime(send: (message: Record<string, unknown>) => void)
     playbackReady.current = negotiated.current = readyPeer.current = awaitingReply.current = false;
     armed.current?.reject(new Error("Realtime stopped")); armed.current = undefined;
     if (timer.current !== undefined) clearInterval(timer.current);
-    if (readyTimer.current !== undefined) clearTimeout(readyTimer.current);
+    clearReadyTimer();
     if (standbyTimer.current !== undefined) clearTimeout(standbyTimer.current);
     request.current?.abort();
     offeredPeer.current = undefined;
@@ -109,7 +115,7 @@ export function createRealtime(send: (message: Record<string, unknown>) => void)
     const pending = wake.current;
     if (captureReady() && mic.current && negotiated.current && readyPeer.current &&
         peer.current?.connectionState === "connected" && state() === "connecting") {
-      if (readyTimer.current !== undefined) clearTimeout(readyTimer.current);
+      clearReadyTimer();
       // Pipeline's realtime.ready is Pipecat's input-ready signal, not
       // Live reply playback readiness. Both send their capture over RTP.
       preroll.current?.release();
@@ -120,7 +126,7 @@ export function createRealtime(send: (message: Record<string, unknown>) => void)
     // A negotiated offer alone does not prove a follow-up is ready to play.
     if (!pending || pending.ready || !negotiated.current || !playbackReady.current || !readyPeer.current) return;
     pending.ready = true;
-    if (readyTimer.current !== undefined) clearTimeout(readyTimer.current);
+    clearReadyTimer();
     setWaking(false); setWakingMessage("");
     if (!mic.current && state() === "connecting") setState("playback");
     sendRef.current({ type: "realtime.followup.ready", request_id: pending.id });
@@ -347,15 +353,19 @@ export function createRealtime(send: (message: Record<string, unknown>) => void)
             : "Waking voice engine...",
         );
         setError("");
-        if (readyTimer.current !== undefined) clearTimeout(readyTimer.current);
+        clearReadyTimer();
         const retrySec =
           typeof message.retry_after === "number" && Number.isFinite(message.retry_after)
             ? Math.min(Math.max(message.retry_after, 1), 30)
             : 5;
         readyTimer.current = setTimeout(() => {
-          fail("Voice engine did not finish waking in time. Please try again.", "startup_failed");
+          readyTimer.current = undefined;
+          if (waking() || state() === "connecting") {
+            fail("Voice engine did not finish waking in time. Please try again.", "startup_failed");
+          }
         }, Math.max(45000, (retrySec + 25) * 1000));
       } else if (message.status === "ready" || message.status === "idle") {
+        clearReadyTimer();
         setWaking(false);
         setWakingMessage("");
       }

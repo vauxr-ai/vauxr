@@ -689,3 +689,27 @@ it("tracks voice.status waking state, clears on ready, and cancels cleanly on st
   expect(result.current.state).toBe("stopped");
   expect(send).toHaveBeenCalledWith({ type: "realtime.stop" });
 });
+
+it("clears the 45s waking timer when voice.status ready arrives so listening does not time out", async () => {
+  vi.useFakeTimers();
+  try {
+    const t = nativeSetup();
+    await act(async () => { void t.result.current.start("browser", "scoped-token", "pipeline"); });
+    const [start] = t.send.mock.calls[0];
+    await t.control({ type: "realtime.armed", startup_id: start.startup_id });
+    await t.senderReady();
+    expect(t.result.current.state).toBe("listening");
+
+    await t.control({ type: "voice.status", status: "waking", reason: "voice_engine_waking", retry_after: 5 });
+    expect(t.result.current.waking).toBe(true);
+    await t.control({ type: "voice.status", status: "ready" });
+    expect(t.result.current.waking).toBe(false);
+
+    await act(async () => { vi.advanceTimersByTime(60_000); });
+    expect(t.result.current.state).toBe("listening");
+    expect(t.result.current.error).toBe("");
+    act(() => t.result.current.stop());
+  } finally {
+    vi.useRealTimers();
+  }
+});
