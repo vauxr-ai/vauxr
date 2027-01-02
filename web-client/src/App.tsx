@@ -931,7 +931,12 @@ function OwnerApp() {
     const muted = !micMutedRef.current;
     micMutedRef.current = muted; // Block callbacks before React commits the new UI.
     setMicMuted(muted);
-    if (muted) { stopCalibration(); stopVoice(); }
+    if (muted) {
+      stopCalibration();
+      client.disarmWake();
+      setInputLevel(0);
+    }
+    realtime.setMicMuted?.(muted);
   };
   const handleAction = () => {
     if ((!usesRtc && (ws.state === "processing" || ws.state === "speaking")) ||
