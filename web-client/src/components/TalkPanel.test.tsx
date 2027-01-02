@@ -140,8 +140,9 @@ describe("TalkPanel", () => {
   it("renders a single consolidated status message below the puck across states", () => {
     const cases: Array<[Partial<React.ComponentProps<typeof TalkPanel>>, string]> = [
       [{ deviceState: VauxrState.DISCONNECTED, isConnected: false }, "Powered off"],
-      [{ deviceState: VauxrState.IDLE, outputMuted: true }, "Ready"],
-      [{ deviceState: VauxrState.IDLE, micMuted: true }, "Ready · Mic muted"],
+      [{ deviceState: VauxrState.IDLE, outputMuted: true, micMuted: true }, "Ready"],
+      [{ deviceState: VauxrState.PROCESSING, micMuted: true }, "Thinking"],
+      [{ deviceState: VauxrState.SPEAKING, micMuted: true }, "Speaking"],
       [{ deviceState: VauxrState.LISTENING, outputMuted: true }, "Listening · Output muted"],
       [
         { deviceState: VauxrState.LISTENING, voice: { transport: "webrtc", mode: "live", interaction: "toggle" } },

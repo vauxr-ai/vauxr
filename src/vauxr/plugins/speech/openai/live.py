@@ -1,6 +1,6 @@
-"""OpenAI GPT-Live Pipecat service adapter.
+"""OpenAI-compatible Live S2S Pipecat service adapter.
 
-Keeps OpenAI-specific Pipecat Live imports, sample-rate constants, and API key
+Keeps OpenAI-compatible Pipecat Live imports, sample-rate constants, and auth
 resolution inside the OpenAI plugin package while reusing core realtime
 orchestration and transcript/device primitives.
 """
@@ -34,6 +34,7 @@ from vauxr.agents.conversation import (
 )
 from vauxr.config import get_config
 from vauxr.devices import registry as device_registry
+from vauxr.humans.identifier import IdentificationResult, get_human_identifier
 from vauxr.plugins.speech.openai.auth import resolve_openai_api_key, speech_auth_headers
 from vauxr.plugins.speech.openai.client import realtime_base_url
 from vauxr.realtime.audio_diagnostics import LiveAudioDiagnostics
@@ -69,12 +70,13 @@ class OpenAILiveService(OpenAILiveLLMService, ConversationBuffer):
         self,
         session: Any,
         agent_id: str,
-        settings: dict[str, str],
+        settings: dict[str, Any],
         api_key: str | None = None,
         *,
         backend: Backend | None = None,
         base_url: str | None = None,
         auth_headers: dict[str, str] | None = None,
+        share_human_identity: bool | None = None,
     ) -> None:
         self.session = session
         from vauxr.realtime.device_activity import DeviceActivity
@@ -112,11 +114,29 @@ class OpenAILiveService(OpenAILiveLLMService, ConversationBuffer):
         self._waking_retry_task: asyncio.Task[None] | None = None
         self._max_waking_attempts = MAX_GPU_WAKING_ATTEMPTS
         self._max_waking_wait = MAX_GPU_WAKING_WAIT_S
+        self.share_human_identity = (
+            bool(share_human_identity)
+            if share_human_identity is not None
+            else bool(settings.get("realtime_share_human_identity", True))
+        )
+        self._base_session_instructions: str | None = None
+        self._speaker_identity_key: tuple[str | None, tuple[str, ...]] | None = None
+        self._pushed_speaker_identity_key: tuple[str | None, tuple[str, ...]] | None = None
+        self._pending_start_speaker_key: tuple[str | None, tuple[str, ...]] | None = None
+        self._speaker_sync_lock = asyncio.Lock()
+        device_id = getattr(session, "device_id", "")
+        if device_id and self.share_human_identity:
+            initial_speaker_key = self._speaker_key_from_result(
+                get_human_identifier().get_state(device_id)
+            )
+            if self._has_speaker_context(initial_speaker_key):
+                self._speaker_identity_key = initial_speaker_key
         from vauxr.realtime.human_identifier_tap import LiveHumanIdentifierTap
 
         self.human_identifier_tap = LiveHumanIdentifierTap(
-            getattr(session, "device_id", ""),
+            device_id,
             lambda message: session._send_control(message),
+            on_result=self.update_speaker_identity,
         )
         self.transcript_relay = TranscriptRelay(
             lambda message: session._send_control(message),
@@ -356,6 +376,181 @@ class OpenAILiveService(OpenAILiveLLMService, ConversationBuffer):
                 (time.monotonic() - diagnostic.handler_started) * 1000,
             )
             diagnostic.handler_started = None
+
+    async def _disconnect(self) -> None:
+        self._pushed_speaker_identity_key = None
+        self._pending_start_speaker_key = None
+        await super()._disconnect()
+
+    async def _send_session_config(self) -> None:
+        self._pending_start_speaker_key = (
+            self._speaker_identity_key if self.share_human_identity else None
+        )
+        try:
+            await super()._send_session_config()
+            if self.share_human_identity and self._has_speaker_context(
+                self._pending_start_speaker_key
+            ):
+                self._pushed_speaker_identity_key = self._pending_start_speaker_key
+            else:
+                self._pushed_speaker_identity_key = None
+        finally:
+            self._pending_start_speaker_key = None
+
+    def _invocation_params(self) -> Any:
+        params = super()._invocation_params()
+        base_instructions = params.get("instructions")
+        self._base_session_instructions = base_instructions
+        if self.share_human_identity:
+            composed = self._compose_session_instructions(
+                base_instructions,
+                self._pending_start_speaker_key,
+            )
+            if composed != base_instructions:
+                params = dict(params)
+                params["instructions"] = composed
+        return params
+
+    async def _handle_evt_session_started(
+        self, evt: live_events.SessionStartedEvent
+    ) -> None:
+        await super()._handle_evt_session_started(evt)
+        await self._sync_speaker_identity()
+
+    @staticmethod
+    def _clean_speaker_name(name: str | None) -> str | None:
+        if not name:
+            return None
+        cleaned = " ".join(name.split())
+        return cleaned or None
+
+    @classmethod
+    def _speaker_key_from_result(
+        cls,
+        result: IdentificationResult | None,
+    ) -> tuple[str | None, tuple[str, ...]]:
+        if result is None:
+            return (None, ())
+        human_name = (
+            cls._clean_speaker_name(result.human.name)
+            if result.human is not None
+            else None
+        )
+        seen: set[str] = set()
+        active_names: list[str] = []
+        for active in result.active_humans:
+            cleaned = cls._clean_speaker_name(active.name)
+            if cleaned and cleaned not in seen:
+                seen.add(cleaned)
+                active_names.append(cleaned)
+        return (human_name, tuple(active_names))
+
+    @staticmethod
+    def _has_speaker_context(
+        speaker_key: tuple[str | None, tuple[str, ...]] | None,
+    ) -> bool:
+        return speaker_key is not None and (
+            speaker_key[0] is not None or bool(speaker_key[1])
+        )
+
+    _SPEAKER_METADATA_POLICY = (
+        "[Vauxr Voice ID metadata] Live speaker identification updates arrive as "
+        '"[Vauxr Voice ID metadata] ..." instructions. Whenever a current speaker is '
+        "detected, always address them by name naturally in conversation. If the speaker "
+        "becomes unknown or cleared, stop using any prior speaker's name."
+    )
+
+    @classmethod
+    def _format_speaker_context(
+        cls,
+        speaker_key: tuple[str | None, tuple[str, ...]],
+    ) -> str:
+        human_name, active_names = speaker_key
+        if human_name is not None:
+            others = [name for name in active_names if name != human_name]
+            if others:
+                return (
+                    f"[Vauxr Voice ID metadata] Current speaker: {human_name}. "
+                    f"Always address {human_name} by name naturally in conversation. "
+                    f"Other recently heard speakers in this room: {', '.join(others)}. "
+                    "Treat this as the latest live speaker metadata from Vauxr, "
+                    "superseding any earlier speaker update."
+                )
+            return (
+                f"[Vauxr Voice ID metadata] Current speaker: {human_name}. "
+                f"Always address {human_name} by name naturally in conversation. "
+                "Treat this as the latest live speaker metadata from Vauxr, "
+                "superseding any earlier speaker update."
+            )
+        if active_names:
+            return (
+                "[Vauxr Voice ID metadata] Current speaker: unknown (could not be confirmed). "
+                f"Recently heard in this room: {', '.join(active_names)}. "
+                "Stop using any prior speaker's name and do not assume who is currently speaking; "
+                "this supersedes any earlier speaker update."
+            )
+        return (
+            "[Vauxr Voice ID metadata] Current speaker: unknown. "
+            "Clear any previously assumed speaker identity and stop using any prior speaker's name."
+        )
+
+    @classmethod
+    def _compose_session_instructions(
+        cls,
+        base_instructions: str | None,
+        speaker_key: tuple[str | None, tuple[str, ...]] | None,
+    ) -> str | None:
+        base = (base_instructions or "").strip()
+        has_speaker = cls._has_speaker_context(speaker_key)
+        if not base and not has_speaker:
+            return base_instructions
+        parts: list[str] = []
+        if base:
+            parts.append(base)
+        parts.append(cls._SPEAKER_METADATA_POLICY)
+        if has_speaker:
+            assert speaker_key is not None
+            parts.append(cls._format_speaker_context(speaker_key))
+        return "\n\n".join(parts)
+
+    def _can_send_speaker_update(self) -> bool:
+        return (
+            not self.finishing
+            and not self._disconnecting
+            and self._websocket is not None
+            and self._session_started
+            and self._session_started_on_connection
+        )
+
+    async def update_speaker_identity(
+        self,
+        result: IdentificationResult | None,
+    ) -> bool:
+        """Record voice-identified speaker identity and silently update the Live S2S backend on change."""
+        if not self.share_human_identity:
+            return False
+        self._speaker_identity_key = self._speaker_key_from_result(result)
+        return await self._sync_speaker_identity()
+
+    async def _sync_speaker_identity(self) -> bool:
+        if not self.share_human_identity:
+            return False
+        async with self._speaker_sync_lock:
+            target = self._speaker_identity_key
+            if target is None or target == self._pushed_speaker_identity_key:
+                return False
+            if self._pushed_speaker_identity_key is None and not self._has_speaker_context(target):
+                return False
+            if not self._can_send_speaker_update():
+                return False
+            await self.send_client_event(
+                live_events.SessionInstructionsAppendEvent(
+                    delegation_id=None,
+                    content=self._format_speaker_context(target),
+                )
+            )
+            self._pushed_speaker_identity_key = target
+            return True
 
     async def send_client_event(self, event: live_events.ClientEvent) -> None:
         if self.audio_diagnostics:

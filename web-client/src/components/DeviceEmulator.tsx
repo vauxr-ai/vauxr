@@ -143,14 +143,13 @@ export default function DeviceEmulator(props: Props) {
     (props.state !== VauxrState.IDLE || !!props.waking || !!props.receiveOnly || !!props.playbackOnly);
   const stateText = baseStateText
     ? baseStateText +
-      (props.micMuted ? " · Mic muted" : "") +
       (props.outputMuted && activeVoiceState ? " · Output muted" : "")
     : "";
 
   return (
     <div className="voice-stage emulator-stage" data-state={props.state}>
       <div className="emulator-face">
-        <EmulatorRing controls={ring} state={props.state} mode={props.mode} powered={props.powered} muted={props.micMuted} bootAt={props.bootAt} coldStart={props.coldStart} />
+        <EmulatorRing controls={ring} state={props.state} mode={props.mode} powered={props.powered} muted={false} bootAt={props.bootAt} coldStart={props.coldStart} />
         {props.pushToTalk && !stopping ? (
           <TalkButton emulatorFace disabled={props.disabled} active={false}
             onTalkStart={props.onStart} onTalkEnd={props.onEnd} />

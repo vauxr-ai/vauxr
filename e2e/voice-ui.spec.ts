@@ -292,7 +292,7 @@ test("Pipeline failures release real capture and stale response messages cannot 
   }
 });
 
-test("device Action cancels a turn and microphone mute stops capture without muting output", async ({ page, server }) => {
+test("device Action cancels a turn and microphone mute stays non-destructive without muting output", async ({ page, server }) => {
   const messages: string[] = [];
   await page.routeWebSocket(/\/device$/, ws => {
     ws.onMessage(message => {
@@ -324,11 +324,13 @@ test("device Action cancels a turn and microphone mute stops capture without mut
   await page.getByRole("button", { name: "Expand Voice Assistant" }).click();
   await wake.click();
   await expect.poll(() => page.evaluate(() => (window as any).voiceTest.tracks.length)).toBe(2);
+  const abortCountBeforeMute = messages.filter(m => m === "abort").length;
   await panel.getByRole("button", { name: "Mute microphone", pressed: false }).click();
   await expect(panel.getByRole("button", { name: "Unmute microphone", pressed: true })).toHaveAttribute("aria-pressed", "true");
-  await expect(wake).toBeDisabled();
+  await expect(panel.getByRole("button", { name: "Action: Stop listening" })).toBeVisible();
   await expect(panel.getByRole("button", {name: "Mute output"})).toBeEnabled();
-  await expect.poll(() => page.evaluate(() => (window as any).voiceTest.tracks.every((t: MediaStreamTrack) => t.readyState === "ended"))).toBe(true);
+  expect(messages.filter(m => m === "abort").length).toBe(abortCountBeforeMute);
+  await expect.poll(() => page.evaluate(() => (window as any).voiceTest.tracks.at(-1)?.readyState)).toBe("live");
   for (const width of [1280, 390]) {
     await page.setViewportSize({width, height: 844});
     await expect(panel.getByRole("button", { name: "Unmute microphone", pressed: true })).toBeVisible();
@@ -426,12 +428,15 @@ test("emulator switches and diffused LED channel render on desktop and mobile in
       await expect(mute).toBeFocused();
       await expect(mute).toHaveAttribute("aria-pressed", "true");
       await expect(mute).toHaveAccessibleName("Unmute microphone");
-      await expect.poll(diffuserAlpha).toBe(61);
-      await expect(action).toBeDisabled();
+      await expect.poll(diffuserAlpha).toBe(107);
+      const stopListening = page.getByRole("button", { name: "Action: Stop listening" });
+      await expect(stopListening).toBeVisible();
       if (width === 390 && theme === "dark") await capture(page, "emulator-390-dark-muted");
       await page.keyboard.press("Enter");
       await expect(mute).toHaveAttribute("aria-pressed", "false");
       await expect(mute).toHaveAccessibleName("Mute microphone");
+      await expect(stopListening).toBeEnabled();
+      await stopListening.click();
       await expect(action).toBeEnabled();
     }
   }

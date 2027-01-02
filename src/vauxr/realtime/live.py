@@ -130,10 +130,15 @@ async def start_live(session: Any, connection: Any) -> None:
     }
     try:
         sig = inspect.signature(adapter.create_pipecat_live_service)
-        if "backend" in sig.parameters or any(
+        has_var_kw = any(
             param.kind == inspect.Parameter.VAR_KEYWORD for param in sig.parameters.values()
-        ):
+        )
+        if "backend" in sig.parameters or has_var_kw:
             live_kwargs["backend"] = rt_backend
+        if "share_human_identity" in sig.parameters or has_var_kw:
+            live_kwargs["share_human_identity"] = bool(
+                getattr(active, "share_human_identity_with_live", True)
+            )
     except (TypeError, ValueError):
         pass
     llm = adapter.create_pipecat_live_service(**live_kwargs)

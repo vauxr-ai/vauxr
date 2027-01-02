@@ -113,7 +113,7 @@ All symbols below are exported from `@vauxr/sdk` (enrollment helpers are also ex
     - `setMode("pipeline" | "live")` — select turn behavior; changing mode cancels the current turn.
     - `action()` — start from idle/follow-up, resume from Standby, or cancel an active turn.
     - `endUtterance()` / `cancel()` — finish Pipeline capture or abort an active turn in either mode.
-    - `setMicrophoneMuted(muted)` — block new Action capture and wake arming; cancels active turn when enabled.
+    - `setMicrophoneMuted(muted)` — mute/unmute outbound microphone audio and block new Action capture or wake arming without disconnecting or aborting an active turn.
     - `armWake(onWake?, onError?)` / `disarmWake()` — start or abort an optional `WakeWordAdapter`.
     - `button(gesture)` — report `"double_press"`, `"triple_press"`, or `"long_press"` after authentication.
     - `setVolume(volume, muted?)` — set output volume (`0`–`100`) and optionally output mute.

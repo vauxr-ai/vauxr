@@ -339,7 +339,8 @@ export class VauxrClient {
   setMicrophoneMuted(muted: boolean) {
     if (muted === this.micMuted) return;
     this.micMuted = muted;
-    if (muted) this.cancel();
+    if (muted) this.disarmWake();
+    this.realtime.setMicMuted(muted);
   }
 
   async armWake(onWake: () => void = () => { void this.action(); }, onError = this.options.onError) {
