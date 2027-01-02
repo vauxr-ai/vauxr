@@ -153,6 +153,57 @@ it("opens dedicated settings screens while voice is disconnected", async () => {
   expect(screen.queryByText("Global STT default")).not.toBeInTheDocument();
 });
 
+it("navigates from Plugins to Apps & Integrations via inline link and exposes General settings", async () => {
+  const user = userEvent.setup();
+  const fetcher = vi.fn(async (path: string) =>
+    response(
+      path === "/api/plugins"
+        ? [
+            {
+              id: "openclaw",
+              name: "OpenClaw",
+              version: "1.0.0",
+              capabilities: ["connector"],
+              managed: true,
+              enabled: true,
+              status: "enabled",
+              source: "bundled",
+            },
+          ]
+        : path === "/api/agents"
+          ? []
+          : path === "/api/devices"
+            ? []
+            : path === "/api/settings/speech"
+              ? { providers: [] }
+              : path === "/api/speech"
+                ? { defaults: {} }
+                : { requests: [] },
+    ),
+  );
+  vi.stubGlobal("fetch", fetcher);
+  render(
+    <SettingsPanel wsUrl="" token="" wsState="disconnected" addLog={vi.fn()} />,
+  );
+  await screen.findByText("Global STT default");
+
+  expect(
+    screen.queryByRole("button", { name: /^Access & security/ }),
+  ).not.toBeInTheDocument();
+
+  await user.click(screen.getByRole("button", { name: /^Plugins/ }));
+  await user.click(
+    await screen.findByRole("button", { name: "Pair in Apps & Integrations" }),
+  );
+  await screen.findByRole("heading", { name: "Connect an agent", exact: true });
+
+  await user.click(screen.getByRole("button", { name: /^General/ }));
+  await screen.findByRole("heading", { name: "General", exact: true });
+  expect(
+    screen.getByRole("button", { name: "Edit pairing messages" }),
+  ).toBeVisible();
+});
+
 it("focuses the committed Settings screen without stealing the next keyboard action", async () => {
   const user = userEvent.setup();
   const frames: FrameRequestCallback[] = [];
@@ -289,6 +340,77 @@ it("allows custom host, port, and inline credential profile for openai STT", asy
   expect(calls[1]).toEqual({
     path: "/api/settings/providers/speech-auth",
     body: { backend_id: "custom-stt", profile_id: "custom-gw" },
+  });
+});
+
+it("allows custom host, port, and credential profile for openai realtime", async () => {
+  const user = userEvent.setup();
+  const customProfile = {
+    id: "custom-rt",
+    name: "Custom Realtime Gateway",
+    provider: "openai",
+    endpoint: "https://realtime.example.com",
+    model: "gpt-live-1",
+    auth: "inline",
+    credential_configured: true,
+  };
+  const calls: Array<{ path: string; body: unknown }> = [];
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (path: string, init?: RequestInit) => {
+      if (init?.method === "PUT") {
+        calls.push({ path, body: JSON.parse(String(init.body)) });
+        return response({ providers: [] });
+      }
+      if (path === "/api/settings/providers") {
+        return response({ ...empty, profiles: [customProfile] });
+      }
+      if (path === "/api/settings/speech") {
+        return response({
+          providers: [],
+          adapters: {
+            stt: ["openai", "wyoming"],
+            tts: ["openai", "wyoming"],
+            realtime: ["openai"],
+          },
+        });
+      }
+      return response({ defaults: {} });
+    }),
+  );
+  render(<SettingsPanel wsUrl="" token="" wsState="disconnected" addLog={vi.fn()} />);
+  await screen.findByText("Global STT default");
+  await user.click(screen.getByRole("button", { name: /^Realtime/ }));
+  await screen.findByText("Global REALTIME default");
+  await user.click(screen.getByRole("button", { name: /Add voice provider/ }));
+  await user.type(screen.getByLabelText("Deployment ID"), "custom-live");
+  const hostInput = screen.getByLabelText("Host");
+  const portInput = screen.getByLabelText("Port");
+  expect(hostInput).not.toHaveAttribute("readonly");
+  expect(portInput).not.toHaveAttribute("readonly");
+  await user.clear(hostInput);
+  await user.type(hostInput, "realtime.example.com");
+  await user.clear(portInput);
+  await user.type(portInput, "8443");
+  await user.type(screen.getByLabelText("Model"), "gpt-live-custom");
+  await user.selectOptions(screen.getByLabelText("Credential profile"), "custom-rt");
+  await user.click(screen.getByRole("button", { name: "Save voice provider" }));
+  await waitFor(() => expect(calls).toHaveLength(2));
+  expect(calls[0]).toEqual({
+    path: "/api/settings/speech/custom-live",
+    body: {
+      id: "custom-live",
+      kind: "realtime",
+      adapter: "openai",
+      model: "gpt-live-custom",
+      host: "realtime.example.com",
+      port: 8443,
+      voices: ["marin"],
+    },
+  });
+  expect(calls[1]).toEqual({
+    path: "/api/settings/providers/speech-auth",
+    body: { backend_id: "custom-live", profile_id: "custom-rt" },
   });
 });
 

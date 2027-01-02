@@ -25,6 +25,7 @@ export interface ApiAgent {
   integration_metadata?: IntegrationMetadata;
   plugin_id?: string;
   instance_settings_schema?: SettingField[];
+  share_human_identity_with_live?: boolean;
 }
 
 export function useAgents(_baseUrl = "", _token = "") {
@@ -84,8 +85,22 @@ export function useAgents(_baseUrl = "", _token = "") {
     [request],
   );
 
+  const updateAgentSettings = useCallback(
+    async (
+      id: string,
+      patch: { share_human_identity_with_live: boolean },
+    ): Promise<{ id: string; name: string; share_human_identity_with_live: boolean }> => {
+      const response = await request(`/api/agents/${encodeURIComponent(id)}`, {
+        method: "PATCH",
+        body: JSON.stringify(patch),
+      });
+      return response.json();
+    },
+    [request],
+  );
+
   const deleteAgent = useCallback(async (id:string): Promise<void> => {
     await request(`/api/agents/${encodeURIComponent(id)}`,{method:"DELETE"});
   },[request]);
-  return { listAgents, activateAgent, renameAgent, deleteAgent };
+  return { listAgents, activateAgent, renameAgent, updateAgentSettings, deleteAgent };
 }

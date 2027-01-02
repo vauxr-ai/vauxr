@@ -116,7 +116,7 @@ it("denies administration without an owner session and requires deliberate save 
   expect(screen.queryByRole("dialog", { name: "Browser voice connection" })).not.toBeInTheDocument();
   await user.click(screen.getByRole("button", { name: "Devices", exact: true }));
   await user.click(screen.getByRole("button", { name: "+ Add Device", exact: true }));
-  await screen.findByRole("button", {name:"Refresh pairing and identities"});
+  await screen.findByRole("button", { name: "Refresh pairing requests" });
   const listing = fetcher.mock.calls.find(
     ([p]) => p === "/api/enrollment/v1/list",
   )!;

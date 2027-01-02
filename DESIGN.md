@@ -71,6 +71,14 @@ colors:
   accent-200-light: "rgb(74, 34, 137)"
   accent-300-light: "rgb(95, 44, 171)"
   accent-400-light: "rgb(112, 65, 190)"
+  brand-start-dark: "#a78bfa"
+  brand-end-dark: "#c084fc"
+  brand-shadow-dark: "#22d3ee"
+  brand-tagline-dark: "#22d3ee"
+  brand-start-light: "#7c3aed"
+  brand-end-light: "#a855f7"
+  brand-shadow-light: "#c4b5fd"
+  brand-tagline-light: "#0e7490"
   primary: "#bda0ff"
 typography:
   body:
@@ -182,6 +190,10 @@ for new surfaces and controls; avoid adding near-duplicate colors.
 | `--muted` | `#a6a5b2` | `#656071` | Secondary text |
 | `--accent` | `#bda0ff` | `#6c3bc2` | Violet emphasis and focus |
 | `--accent-ink` | `#21113e` | `#ffffff` | Text on semantic accent fills |
+| `--brand-start` | `#a78bfa` | `#7c3aed` | Sidebar wordmark gradient start |
+| `--brand-end` | `#c084fc` | `#a855f7` | Sidebar wordmark gradient end |
+| `--brand-shadow` | `#22d3ee` | `#c4b5fd` | Sidebar wordmark chiseled offset stroke |
+| `--brand-tagline` | `#22d3ee` | `#0e7490` | Sidebar wordmark monospace tagline (AA contrast) |
 
 CSS also defines RGB ramps `--neutral-50` through `--neutral-950` and
 `--accent-100` through `--accent-950`. Tailwind's legacy `zinc` and `indigo`
@@ -427,6 +439,47 @@ and taglines wrap without horizontal overflow. Selection must not change the
 height of a navigation item. Settings navigation is owner-driven; the
 Voice Assistant does not change the selected section or highlight controls.
 
+### Apps & Integrations pairing flow
+
+**Settings → Apps & Integrations** is the single guided home for onboarding and
+managing external connector runtimes (such as OpenClaw):
+
+1. **Connector readiness:** Show managed connector plugin status inline and allow
+   enabling a disabled connector directly in place without leaving the page.
+2. **Install & approve pairing:** Provide one-click copy controls for the client
+   install command and server origin beside the owner-approved enrollment code
+   flow (`IntegrationEnrollment`).
+3. **Connected integrations:** List paired external agents with status pills,
+   inline **Rotate key** / **Revoke access** lifecycle actions, and an expandable
+   **Manage offline integration by ID** disclosure for offline rotate/revoke.
+
+**Settings → Plugins** stays focused on runtime plugin discovery, enable/disable,
+capabilities, and plugin settings, with a direct **Pair in Apps & Integrations**
+action on connector plugins. **Settings → General** hosts custom spoken pairing
+messages (`PairingMessages`).
+
+### Devices pairing and credential lifecycle
+
+**Devices** hosts physical speaker onboarding and device credential lifecycle:
+
+- **+ Add Device** opens a guided 3-step `<dialog>` modal (**Prepare** →
+  **Verify code** → **Paired**) that fits without inner scrolling at 390px,
+  768px, and 1366px in both themes, reconciles `/api/enrollment/v1/initiate`
+  and `/api/enrollment/v1/approve` / `deny`, and returns focus to the trigger
+  on close.
+- A compact **Show offline devices** segmented toggle switch (reusing
+  `.segmented-control--compact` geometry with `--radius-control` and two
+  `28×22` rounded-rect slots, without `Off` / `On` text labels, off by
+  default) toggles `GET /api/devices?include_offline=true` and renders
+  paired-offline and retired devices inline in the main devices list with
+  **Offline** and **Retired** status badges.
+- Each expanded device card includes per-device **Device credentials** actions
+  (**rotate**, **revoke**, **recover**); offline and retired device cards omit
+  live-only audio, pipeline, and diagnostic controls.
+- A **Credential updates** infobox renders at the top of the Devices screen
+  when active or recent credential operations exist (with **Refresh status**
+  and **Retry same operation** controls) and stays hidden when empty.
+
 ### Privacy and telemetry
 
 Privacy & telemetry is the last section in Settings. Keep the summary “Help improve Vauxr with anonymous usage statistics” and its
@@ -451,6 +504,19 @@ Use explicit selected/enabled/default states with text/icons as well as color.
 Tabs support arrow-key navigation and Home/End; switches expose checked state and
 keyboard activation. Keep at least one voice mode enabled and exactly one valid,
 enabled default. Mark the default Pipeline/Live tab with a checkmark.
+
+All toggle switches across the app use the canonical **compact segmented-control
+switch** (`.segmented-control.segmented-control--compact`, `--radius-control`
+rounded-rectangle track with `padding: 2px`, `gap: 2px`, `1px solid var(--line)`,
+and two `28 × 22` rounded-rectangle `.segmented-option` slots whose active half
+uses the accent selected state) rendered as a single `button[role="switch"]`
+with `aria-checked` and `.focus-ring`. Omit `Off` / `On` text labels inside
+the slots by default unless explicitly requested (such as Assistant Power).
+This includes the **Share speaker identity with Live S2S** toggle in **Agent
+Settings** (per-agent, on by default, controlling whether voice-identified
+speaker names are forwarded to the configured OpenAI-compatible Live S2S
+backend while keeping local speaker identification UI updates active).
+Never use generic round/iOS-style pill checkboxes.
 
 Small entity-local popovers contain labeled radio groups for provider, voice, or
 model selection. Anchor to the activating label, fit the viewport, support keyboard
@@ -580,3 +646,7 @@ The green Talk button on an agent row opens Voice Assistant for that agent witho
 ### Humans and voiceprint enrollment
 
 The **Humans** navigation destination sits directly below **Agents** and reuses the Agents list row language: avatar button opening an upload/remove modal, inline pencil rename, voiceprint status pill, and ⋯ overflow menu (**Enroll voice** / **Re-enroll voice**, **Clear voiceprint** with an accessible disabled-reason tooltip when none is enrolled, and **Delete human**). **+ Add Human** sits beside the page title in the same header row as Agents. The **Enroll voice** modal records guided phrases from the browser microphone with step progress and discards raw audio after saving L2-normalized embeddings.
+
+### Sidebar brand wordmark and favicon
+
+The primary sidebar header renders the inline chiseled block `VAUXR` vector wordmark inside the sidebar `<h1>` (preserving the accessible heading name `Vauxr`), using `--brand-start`/`--brand-end` for the gradient foreground and `--brand-shadow` for the offset chiseled outline (`55%` opacity in dark mode, opaque lavender in light mode), paired with a single-line monospace `open-source voice gateway` subtitle in `--brand-tagline` (WCAG AA compliant in both themes). The browser favicon (`web-client/public/favicon.svg`) uses the matching chiseled `V` emblem on a dark rounded squircle.

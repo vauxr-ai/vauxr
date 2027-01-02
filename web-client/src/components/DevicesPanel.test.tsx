@@ -28,6 +28,31 @@ beforeEach(() => {
     }
     if (path.includes("/metrics")) return response({window:"24h",bucket_seconds:3600,buckets:[],totals:{},metrics:[],observed_since:"2026-01-01T00:00:00Z",retention_days:30});
     if (path.includes("/api/webhooks")) return response([{id:"w1",name:"Lights"}]);
+    if (path.endsWith("/api/devices?include_offline=true")) {
+      return response(
+        structuredClone([
+          ...devices,
+          {
+            id: "dev-offline-1",
+            name: "Study Speaker",
+            state: "offline",
+            connected: false,
+            credential_state: "active",
+            lastSeen: null,
+            config: {},
+          },
+          {
+            id: "dev-retired-1",
+            name: "Patio",
+            state: "retired",
+            connected: false,
+            credential_state: "retired",
+            lastSeen: null,
+            config: {},
+          },
+        ]),
+      );
+    }
     if (path.endsWith("/api/devices")) return response(structuredClone(devices));
     if (body) { const d = devices.find(d => path.endsWith(d.id)); d.config = {...d.config,...body}; if (body.name) d.name=body.name; if (body.transport_mode) d.config.voice_mode=body.transport_mode; return response(structuredClone(d)); }
     return response({});
@@ -35,12 +60,12 @@ beforeEach(() => {
 });
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 function panel(extra = {}) { return render(<DevicesPanel wsUrl="ws://localhost" token="" wsState="connected" addLog={vi.fn()} {...extra}/>); }
-async function open() { await userEvent.click(await screen.findByRole("button",{name:/Living Room.*idle/})); await screen.findByRole("checkbox",{name:"Ada"}); }
+async function open() { await userEvent.click(await screen.findByRole("button",{name:/Living Room.*Idle/})); await screen.findByRole("checkbox",{name:"Ada"}); }
 it("shows disconnected and empty states", async () => {
   const view=panel({wsState:"disconnected"}); expect(screen.getByText(/Connect to a server/)).toBeVisible(); view.unmount(); devices=[]; panel(); expect(await screen.findByText("No devices yet")).toBeVisible();
 });
 it("selects complete rows, opens one device at a time and keeps administration independent of voice", async () => {
-  panel(); await open(); expect(screen.getByRole("heading",{name:"Device features"})).toBeVisible(); await userEvent.click(screen.getByRole("button",{name:/Kitchen.*offline/})); expect(screen.getAllByRole("region",{name:"Available agents"})).toHaveLength(1);
+  panel(); await open(); expect(screen.getByRole("heading",{name:"Device features"})).toBeVisible(); await userEvent.click(screen.getByRole("button",{name:/Kitchen.*Offline/})); expect(screen.getAllByRole("region",{name:"Available agents"})).toHaveLength(1);
 });
 it("autosaves agent assignment, names the default, and hides overrides until requested", async () => {
   panel(); await open(); expect(screen.getByText("Using server default (Nova).")).toBeVisible(); expect(screen.queryByRole("combobox",{name:"STT backend"})).toBeNull(); expect(screen.queryByRole("button",{name:"Save agent assignment"})).toBeNull();
@@ -131,7 +156,7 @@ it("shares the saved message between Settings and the device editor, even after 
   expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   await user.click(testButton());
   expect(announce).toHaveBeenLastCalledWith("d1", "From device");
-  await user.click(screen.getByRole("button", {name:/Kitchen.*offline/}));
+  await user.click(screen.getByRole("button", {name:/Kitchen.*Offline/}));
   await user.click(testButton());
   expect(announce).toHaveBeenLastCalledWith("d2", "From device");
   view.unmount();
@@ -168,7 +193,36 @@ it("exposes all diagnostics simultaneously in a separate modal and sends validat
 it("scopes session logs by exact device ID", async () => {
   panel({logs:[{id:1,time:new Date(),dir:"sys",text:"Only d1",deviceId:"d1"},{id:2,time:new Date(),dir:"sys",text:"Misleading d1 mention",deviceId:"d2"}]}); await open(); await userEvent.click(screen.getByText("Session activity log")); expect(screen.getByText("Only d1")).toBeVisible(); expect(screen.queryByText("Misleading d1 mention")).toBeNull();
 });
-it("shows refresh failures and retries", async () => { fail="/api/devices"; panel(); expect(await screen.findByRole("alert")).toHaveTextContent("Cannot save now"); fail=""; await userEvent.click(screen.getByRole("button",{name:"Refresh",exact:true})); await screen.findByRole("button",{name:/Living Room.*idle/}); });
+it("shows refresh failures and retries", async () => { fail="/api/devices"; panel(); expect(await screen.findByRole("alert")).toHaveTextContent("Cannot save now"); fail=""; await userEvent.click(screen.getByRole("button",{name:"Refresh",exact:true})); await screen.findByRole("button",{name:/Living Room.*Idle/}); });
+it("toggles offline and retired devices inline and exposes credential-only controls when expanded", async () => {
+  const user = userEvent.setup();
+  panel();
+  await screen.findByRole("button", { name: /Living Room.*Idle/ });
+  const toggle = screen.getByRole("switch", { name: "Show offline devices" });
+  expect(toggle).not.toBeChecked();
+  expect(screen.queryByRole("button", { name: /Study Speaker/ })).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: /Patio/ })).not.toBeInTheDocument();
+  expect(screen.queryByRole("region", { name: "Credential updates" })).not.toBeInTheDocument();
+
+  await user.click(toggle);
+  expect(toggle).toBeChecked();
+  const offlineCard = await screen.findByRole("button", { name: /Study Speaker.*Offline/ });
+  const retiredCard = await screen.findByRole("button", { name: /Patio.*Retired/ });
+  expect(offlineCard).toBeVisible();
+  expect(retiredCard).toBeVisible();
+
+  await user.click(offlineCard);
+  expect(screen.getByRole("button", { name: "rotate device" })).toBeVisible();
+  expect(screen.getByRole("button", { name: "revoke device" })).toBeVisible();
+  expect(screen.getByRole("button", { name: "recover device" })).toBeVisible();
+  expect(screen.queryByRole("slider", { name: "Output volume" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("heading", { name: "Device features" })).not.toBeInTheDocument();
+
+  await user.click(toggle);
+  await waitFor(() => {
+    expect(screen.queryByRole("button", { name: /Study Speaker/ })).not.toBeInTheDocument();
+  });
+});
 it("cancels an inline name draft without saving", async () => {
  panel(); await open(); await userEvent.click(screen.getByRole("button",{name:"Edit device name"})); const input=screen.getByRole("textbox",{name:"Device name"}); await userEvent.clear(input); await userEvent.type(input,"Cancel this{Escape}"); expect(calls.filter(c=>c.body.name)).toHaveLength(0); expect(screen.getByRole("heading",{name:"Living Room"})).toBeVisible();
 });

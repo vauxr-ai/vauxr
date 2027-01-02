@@ -66,6 +66,30 @@ def base_url(backend: Backend, *, url_override: str | None = None) -> str:
     return f"{scheme}://{host}:{backend.port}"
 
 
+def realtime_base_url(backend: Backend | None = None, *, url_override: str | None = None) -> str:
+    """Build the OpenAI-compatible Live WebSocket URL for a realtime backend."""
+    if url_override:
+        cleaned = normalize_base_url(url_override)
+        if cleaned.startswith("https://"):
+            cleaned = "wss://" + cleaned[len("https://") :]
+        elif cleaned.startswith("http://"):
+            cleaned = "ws://" + cleaned[len("http://") :]
+        if cleaned.endswith("/v1/live/sessions") or cleaned.endswith("/v1/realtime"):
+            return cleaned
+        return f"{cleaned}/v1/live/sessions"
+    if backend is None:
+        return "wss://api.openai.com/v1/live/sessions"
+    scheme = "wss" if backend.port == 443 else "ws"
+    host = (
+        f"[{backend.host}]"
+        if ":" in backend.host and not backend.host.startswith("[")
+        else backend.host
+    )
+    default_port = 443 if scheme == "wss" else 80
+    authority = host if backend.port == default_port else f"{host}:{backend.port}"
+    return f"{scheme}://{authority}/v1/live/sessions"
+
+
 def _headers(
     backend: Backend | None = None,
     *,

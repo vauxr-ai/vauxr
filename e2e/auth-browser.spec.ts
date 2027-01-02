@@ -180,17 +180,17 @@ test("owner setup, signed pairing, scoped browser lifecycle, tabs, reload and lo
   await page.getByRole("button", { name: "Settings", exact: true }).click();
   await page.getByRole("button",{name:"Devices",exact:true}).click();
   await page.getByRole("button",{name:"+ Add Device",exact:true}).click();
-  await page.getByRole("button", { name: "Refresh pairing and identities", exact: true }).click();
-  const row = page
-    .locator("div.border-t")
-    .filter({ hasText: "Synthetic speaker" })
-    .first();
-  await row.getByLabel("Spoken four-digit code").fill(proof.code);
+  const addDialog = page.getByRole("dialog", { name: "Add Device", exact: true });
+  await addDialog.getByRole("button", { name: "Refresh pairing requests", exact: true }).click();
+  await addDialog.getByRole("button", { name: /Synthetic speaker/ }).click();
+  await addDialog.getByRole("button", { name: "Continue", exact: true }).click();
+  await addDialog.getByLabel("Spoken four-digit code").fill(proof.code);
   expect(proof.code).toMatch(/^[0-9]{4}$/);
-  await expect(row.getByText("Approve matching speaker")).toBeDisabled();
-  await row.getByRole("checkbox").check();
-  await row.getByText("Approve matching speaker").click();
-  await expect(row.getByLabel("Spoken four-digit code")).toHaveCount(0);
+  await expect(addDialog.getByText("Approve matching speaker")).toBeDisabled();
+  await addDialog.getByRole("checkbox").check();
+  await addDialog.getByText("Approve matching speaker").click();
+  await expect(addDialog.getByText(/pairing was approved/i)).toBeVisible();
+  await addDialog.getByRole("button", { name: "Done", exact: true }).click();
   const physical = await post("/api/enrollment/v1/redeem", {
     request_id: challenge.request_id,
     signature: signed("redeem"),
@@ -300,13 +300,12 @@ test("owner setup, signed pairing, scoped browser lifecycle, tabs, reload and lo
   await expect(page.getByRole("alert").filter({ hasText: /Microphone capture failed/ })).toBeVisible();
   expect(frames.some((f) => JSON.parse(f).type === "voice.start")).toBe(false);
   await page.getByRole("switch", { name: "Power", checked: true }).click();
-  // Offline rotation UI: retain queued state, then connect to deliver/save/ACK.
-  await page.getByRole("button", { name: "Settings", exact: true }).click();
-  await openSettings(page,"Access & security");
-  await page.getByText("Known offline identity").click();
-  await page.getByLabel("Subject ID").fill(identity.deviceId);
+  // Offline rotation UI: toggle offline devices inline, queue rotation, then connect to deliver/save/ACK.
+  await page.getByRole("button", { name: "Devices", exact: true }).click();
+  await page.getByRole("switch", { name: "Show offline devices" }).click();
+  await page.getByRole("button", { name: new RegExp(identity.deviceId) }).click();
   page.once("dialog", (dialog) => dialog.accept());
-  await page.getByText("rotate known identity").click();
+  await page.getByRole("button", { name: "rotate device", exact: true }).click();
   await expect(
     page.getByText("Queued; may be offline. No replacement saved."),
   ).toBeVisible();

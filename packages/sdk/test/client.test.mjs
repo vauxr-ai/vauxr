@@ -247,3 +247,23 @@ test("createRealtime clearError clears stale realtime error state", () => {
     t.client.disconnect();
   });
 });
+
+test("setMicrophoneMuted mutes outbound mic without aborting or stopping an active turn", async () => {
+  const t = fixture();
+  let stopped = 0;
+  const mutedCalls = [];
+  let mediaState = "processing";
+  Object.defineProperty(t.client.realtime, "state", { get: () => mediaState });
+  t.client.realtime.stop = () => { stopped++; mediaState = "stopped"; };
+  t.client.realtime.setMicMuted = value => { mutedCalls.push(value); };
+
+  t.client.setMicrophoneMuted(true);
+  assert.deepEqual(mutedCalls, [true]);
+  assert.equal(stopped, 0);
+  assert.ok(!t.sent.some(message => message.type === "abort"));
+
+  t.client.setMicrophoneMuted(false);
+  assert.deepEqual(mutedCalls, [true, false]);
+  assert.equal(stopped, 0);
+  t.client.disconnect();
+});
