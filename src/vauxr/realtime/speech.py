@@ -6,6 +6,7 @@ This preserves existing behavior; it is not chunk-streaming latency validation.
 
 from __future__ import annotations
 
+import asyncio
 from collections import deque
 from collections.abc import AsyncGenerator, AsyncIterator, Awaitable, Callable
 
@@ -161,7 +162,6 @@ class SpeechTTSService(TTSService):
         device_id: str | None = None,
         text_aggregation_mode: TextAggregationMode = TextAggregationMode.TOKEN,
         on_waking_change: Callable[[bool], None] | None = None,
-        stop_frame_timeout_s: float = 300.0,
         **kwargs,
     ) -> None:
         super().__init__(
@@ -169,7 +169,6 @@ class SpeechTTSService(TTSService):
             text_aggregation_mode=text_aggregation_mode,
             push_start_frame=True,
             push_stop_frames=True,
-            stop_frame_timeout_s=stop_frame_timeout_s,
             **kwargs,
         )
         self._selection = selection
@@ -210,6 +209,15 @@ class SpeechTTSService(TTSService):
             woke = True
             await _send_device_status(self._device_id, waking_status_event(retry_after=retry_after))
 
+        async def _keep_audio_context_alive() -> None:
+            interval = max(0.5, min(1.0, self._stop_frame_timeout_s / 3.0))
+            while True:
+                await asyncio.sleep(interval)
+                queue = self._audio_contexts.get(context_id)
+                if queue is not None:
+                    await queue.put(TTSService._CONTEXT_KEEPALIVE)
+
+        keepalive = asyncio.create_task(_keep_audio_context_alive())
         try:
             if selected is None:
                 raise RuntimeError("Speech reply has no selection snapshot")
@@ -234,5 +242,7 @@ class SpeechTTSService(TTSService):
         except Exception as err:  # noqa: BLE001
             yield _speech_error_frame("TTS", err)
         finally:
+            keepalive.cancel()
+            await asyncio.gather(keepalive, return_exceptions=True)
             if woke and self._on_waking_change is not None:
                 self._on_waking_change(False)

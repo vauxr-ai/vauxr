@@ -750,7 +750,6 @@ async def test_slow_waking_speech_tts_does_not_trip_3s_no_audio_timeout(
     from vauxr.speech.waking import notify_waking
 
     tts = SpeechTTSService(selection=lambda: _selection(1), device_id="dev-slow-tts")
-    assert tts._stop_frame_timeout_s >= 240.0
 
     async def _slow_synthesize(*_args, **kwargs):
         await notify_waking(5.0)
