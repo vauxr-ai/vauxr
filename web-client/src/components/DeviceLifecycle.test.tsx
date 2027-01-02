@@ -8,7 +8,7 @@ import {
   useDeviceLifecycle,
 } from "./DeviceCredentials";
 import GeneralSettingsPanel from "./GeneralSettingsPanel";
-import { ownerPost } from "../auth/api";
+import { ApiError, ownerPost } from "../auth/api";
 
 vi.mock("../auth/api", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../auth/api")>()),
@@ -84,7 +84,7 @@ it("retains device revoke ID before a possibly committed error and retries that 
   render(<LifecycleHarness />);
   await user.click(await screen.findByText("revoke device"));
   await screen.findByRole("alert");
-  expect(screen.getByText(/outcome unknown/)).toBeInTheDocument();
+  expect(screen.getByText(/status unknown/)).toBeInTheDocument();
   await user.click(screen.getByText("Retry same operation"));
   await screen.findByText(
     "Access revoked. Re-pair required; configuration retained.",
@@ -378,4 +378,38 @@ it("loads and saves configurable pairing messages in Settings -> General", async
     intro: "Welcome to Vauxr! Press Action when ready.",
     code: "Your code is {code}.",
   });
+});
+
+it("auto-clears an orphaned operation and error when Refresh status returns 404", async () => {
+  sessionStorage.setItem(
+    "vauxr-operations",
+    JSON.stringify([
+      {
+        operation_id: "op-orphaned-404",
+        role: "device",
+        subject: "device-1",
+        action: "recover",
+      },
+    ]),
+  );
+  vi.mocked(ownerPost).mockRejectedValueOnce(
+    new ApiError("Request failed (404).", 404, "not_found", "/api/lifecycle/v1/status"),
+  );
+  const user = userEvent.setup();
+  render(<LifecycleHarness />);
+
+  expect(
+    screen.getByText("Pending device credential updates. Check status, retry, or dismiss expired ones."),
+  ).toBeInTheDocument();
+  await user.click(
+    screen.getByRole("button", { name: "Refresh status", exact: true }),
+  );
+
+  await waitFor(() => {
+    expect(
+      screen.queryByRole("region", { name: "Credential updates" }),
+    ).not.toBeInTheDocument();
+  });
+  expect(JSON.parse(sessionStorage.getItem("vauxr-operations") || "[]")).toEqual([]);
+  expect(screen.queryByRole("alert")).not.toBeInTheDocument();
 });
