@@ -74,3 +74,9 @@ it("maps the outer rim to depth zero and the inner lip to depth one", () => {
   expect(diffuserDepth(101, 108, 14)).toBe(.5);
   expect(diffuserDepth(94, 108, 14)).toBe(1);
 });
+
+it("renders a distinct warm-gold waking pattern in both animated and reduced motion modes", () => {
+  expect(at(S.WAKING, 0, 0)[0]).toBe(44);
+  expect(at(S.WAKING, 0, 0)[1]).toBeGreaterThan(0);
+  expect(at(S.WAKING, 0, 0, { reduced: true })).toEqual([44, .42]);
+});

@@ -317,6 +317,11 @@ assistant's Sound Effects control. Automatic reconnect keeps the red connecting 
 but does not replay the chime or ripple. Reserve the red scan for the device
 socket. During WebRTC media setup, say **You can start speaking** once the
 microphone is buffering audio; don't show a listening ring before input.
+When the speech backend reports a cold-starting voice engine (`gpu_waking`),
+show **Waking voice engine...** in the calm single-line status slot without a
+red error banner or error blink, keep Power and **Cancel startup** operable so
+the user can cancel cleanly, and clear the waking state automatically once
+voice is ready or turned off.
 Connection errors retain their error
 indication during startup.
 Startup and standby launch damped, concentric lake crests from seeded points
@@ -325,8 +330,9 @@ Keep troughs dark; add a narrow refracted sheen ahead of each broader crest
 and ease the wave train back into the unlit channel.
 Standby leaves a quiet pause between impacts, about 3.55 seconds apart.
 Retain the Pipeline rainbow sweep, organic Live wave, three purple processing
-lobes, blue speaking, orange follow-up, magenta announcement, steady red mute,
-and three red error blinks. Keep the state
+lobes, blue speaking, orange follow-up, magenta announcement, calm warm-gold
+breathing orbit while waking the voice engine (pausing capture while preserving
+the pre-wake utterance), steady red mute, and three red error blinks. Keep the state
 readable in text without relying on the LEDs. Reserve a single line for the
 header status and wheel state. Show **Idle** in the idle header. Wake-word
 recognition runs without a visible readiness label; show the Chrome speech pack

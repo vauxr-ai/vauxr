@@ -30,6 +30,7 @@ from vauxr.config import get_config
 from vauxr.realtime.gain import apply_gain, db_to_linear
 from vauxr.realtime.transport import use_receive_only_audio_clock
 from vauxr.speech.store import get_store
+from vauxr.speech.waking import VOICE_ENGINE_WAKING_TIMEOUT_MESSAGE
 
 DEFAULT_LIVE_SAMPLE_RATE = 24000
 
@@ -225,17 +226,27 @@ async def start_live(session: Any, connection: Any) -> None:
 
     @session._task.event_handler("on_pipeline_error")
     async def failed(_worker: Any, _frame: Any) -> None:
-        await session._send_control(
-            {
-                "type": "error",
-                "code": "REALTIME_PROVIDER_ERROR",
-                "message": (
-                    "Realtime failed. Check the realtime provider credentials, selected realtime "
-                    "model access and Agent connection. Backend actions may continue; check their "
-                    "status before retrying."
-                ),
-            }
-        )
+        frame_error = str(getattr(_frame, "error", "") or "")
+        if frame_error == VOICE_ENGINE_WAKING_TIMEOUT_MESSAGE:
+            await session._send_control(
+                {
+                    "type": "error",
+                    "code": "VOICE_ENGINE_WAKING_TIMEOUT",
+                    "message": VOICE_ENGINE_WAKING_TIMEOUT_MESSAGE,
+                }
+            )
+        else:
+            await session._send_control(
+                {
+                    "type": "error",
+                    "code": "REALTIME_PROVIDER_ERROR",
+                    "message": (
+                        "Realtime failed. Check the realtime provider credentials, selected realtime "
+                        "model access and Agent connection. Backend actions may continue; check their "
+                        "status before retrying."
+                    ),
+                }
+            )
         asyncio.create_task(session.close())
 
     async def run() -> None:
