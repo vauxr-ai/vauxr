@@ -730,3 +730,35 @@ async def test_waking_gates_stray_vad_and_delivers_saved_pre_wake_utterance(
     assert session._turns_suppressed() is False
 
 
+async def test_modular_pipeline_error_ignores_internal_pipecat_tts_context_no_audio(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Pipecat's internal 'TTS context <uuid> completed with no audio' ErrorFrame must not surface to UI."""
+    from pipecat.frames.frames import ErrorFrame
+    from vauxr.realtime.session import RealtimeSession
+
+    session = RealtimeSession("dev-tts-ctx", SimpleNamespace())
+    sent: list[dict] = []
+    close_calls = 0
+
+    async def _send(msg: dict) -> bool:
+        sent.append(msg)
+        return True
+
+    async def _close() -> None:
+        nonlocal close_calls
+        close_calls += 1
+
+    monkeypatch.setattr(session, "_send_control", _send)
+    monkeypatch.setattr(session, "close", _close)
+
+    await session._handle_pipeline_error(
+        ErrorFrame("TTS context 1c27f6b1-cf80-4b54-829c-414f40d5e37b completed with no audio")
+    )
+    await asyncio.sleep(0.05)
+
+    assert sent == []
+    assert close_calls == 0
+
+
+

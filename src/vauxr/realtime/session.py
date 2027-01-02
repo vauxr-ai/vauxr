@@ -619,6 +619,13 @@ class RealtimeSession:
         frame_error = str(getattr(frame, "error", "") or "").strip()
         meta = getattr(frame, "metadata", None)
         meta_dict = meta if isinstance(meta, dict) else {}
+        if (
+            not meta_dict.get("code")
+            and frame_error.startswith("TTS context ")
+            and frame_error.endswith(" completed with no audio")
+        ):
+            log.debug("realtime[%s]: ignoring internal Pipecat TTS context notice: %s", self.device_id, frame_error)
+            return
         code = str(
             meta_dict.get("code")
             or (
