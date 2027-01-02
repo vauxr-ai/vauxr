@@ -123,3 +123,44 @@ async def test_empty_or_failed_stt_finalizes_immediately_via_segment_done(
 
     await asyncio.wait_for(triggered.wait(), timeout=0.5)
     await strategy.cleanup()
+
+
+async def test_agent_llm_drops_flushed_transcript_after_cancel_or_end_frame() -> None:
+    """Buffered transcripts flushed during CancelFrame/EndFrame teardown must never hit the agent."""
+    from unittest.mock import MagicMock
+    from pipecat.frames.frames import CancelFrame, EndFrame
+    from vauxr.realtime.llm import AgentLLMService
+
+    for teardown_frame in (CancelFrame(reason="idle timeout"), EndFrame()):
+        agent_server = MagicMock()
+        llm = AgentLLMService(device_id="dev-teardown", agent_server=agent_server)
+        pushed: list[object] = []
+
+        async def _capture(frame, direction=FrameDirection.DOWNSTREAM):
+            pushed.append(frame)
+
+        llm.push_frame = _capture  # type: ignore[method-assign]
+
+        await llm.process_frame(teardown_frame, FrameDirection.DOWNSTREAM)
+        ctx = LLMContext(messages=[{"role": "user", "content": "stale buffered transcript"}])
+        await llm.process_frame(LLMContextFrame(ctx), FrameDirection.DOWNSTREAM)
+
+        agent_server.send_transcript.assert_not_called()
+
+
+async def test_agent_llm_drops_flushed_transcript_when_session_closing() -> None:
+    """Buffered transcripts flushed while the owning session is already closing must be dropped."""
+    from unittest.mock import MagicMock
+    from vauxr.realtime.llm import AgentLLMService
+
+    agent_server = MagicMock()
+    closing = True
+    llm = AgentLLMService(
+        device_id="dev-closing",
+        agent_server=agent_server,
+        is_closing=lambda: closing,
+    )
+    ctx = LLMContext(messages=[{"role": "user", "content": "stale buffered transcript"}])
+    await llm.process_frame(LLMContextFrame(ctx), FrameDirection.DOWNSTREAM)
+
+    agent_server.send_transcript.assert_not_called()
