@@ -575,6 +575,15 @@ layout: surfaces/status about 160ms, native menu fade 140ms, primary gradient/sh
 about 200ms. No positional hover or press movement. Maintain layout during loading,
 save feedback, and audio playback.
 
+Anchored popovers and overlays use the shared macOS-style motion tokens defined in
+`web-client/src/index.css` (`--motion-overlay-ease-in: cubic-bezier(0.16, 1, 0.3, 1)`,
+`--motion-overlay-ease-out: cubic-bezier(0.4, 0, 1, 1)`, `--motion-overlay-enter-ms: 200ms`,
+`--motion-overlay-exit-ms: 140ms`): enter with a non-overshooting scale `0.94 -> 1`,
+subtle vertical lift (`-6px -> 0`), and opacity fade from the anchor edge; exit with
+scale `1 -> 0.96`, `0 -> -4px`, opacity fade, and `pointer-events: none`. Always
+measure unscaled `offsetHeight` (not mid-animation `getBoundingClientRect()`) when
+clamping animated overlays to the viewport.
+
 Honor `prefers-reduced-motion` throughout, including pseudo-elements such as
 `::details-content` and `::backdrop`; a universal element selector alone misses
 those. Do not delay interaction safety until an animation finishes.
