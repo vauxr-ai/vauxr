@@ -751,7 +751,7 @@
   justify-items: start;
   min-width: 0;
   padding-top: 8px;
-  border-top: 1px solid var(--border);
+  border-top: 1px solid var(--line);
 }
 .agent-toggle-switch {
   display: inline-flex;
@@ -784,7 +784,7 @@
 }
 .agent-toggle-help {
   margin: 0;
-  color: var(--text-muted);
+  color: var(--muted);
 }
 
 .speech-settings .speech-check {

@@ -435,10 +435,12 @@ export default function AgentsPanel({
             >
               <span className="segmented-control segmented-control--compact" aria-hidden="true">
                 <span
-                  className={`segmented-option agent-toggle-slot${!(diagnostics.share_human_identity_with_live ?? true) ? " is-selected" : ""}`}
+                  className="segmented-option agent-toggle-slot"
+                  data-selected={!(diagnostics.share_human_identity_with_live ?? true)}
                 />
                 <span
-                  className={`segmented-option agent-toggle-slot${(diagnostics.share_human_identity_with_live ?? true) ? " is-selected" : ""}`}
+                  className="segmented-option agent-toggle-slot"
+                  data-selected={diagnostics.share_human_identity_with_live ?? true}
                 />
               </span>
               <span>Share speaker identity with Live S2S</span>

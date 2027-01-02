@@ -224,7 +224,8 @@ it("renders Share speaker identity with Live S2S switch in Agent Settings, persi
   const slots = control!.querySelectorAll(".segmented-option");
   expect(slots).toHaveLength(2);
   expect(slots[0]).not.toHaveClass("is-selected");
-  expect(slots[1]).toHaveClass("is-selected");
+  expect(slots[0]).toHaveAttribute("data-selected", "false");
+    expect(slots[1]).toHaveAttribute("data-selected", "true");
   expect(control).toHaveTextContent("");
 
   await user.click(toggle);
