@@ -743,3 +743,61 @@ it("renders automatic Local and Cloud pills on pipeline cards, speech popovers, 
   expect(agentDialog.querySelector('[data-locality="local"]')?.textContent).toBe("Local");
   expect(agentDialog.querySelector('[data-locality="cloud"]')?.textContent).toBe("Cloud");
 });
+
+it("filters Agent LLM popover strictly to llm models and excludes speech-only providers", async () => {
+  vi.stubGlobal("fetch", vi.fn().mockImplementation(async (url: string) => {
+    if (url === "/api/settings/providers") {
+      return {
+        ok: true,
+        json: async () => ({
+          provider_specs: [
+            {id: "openai", protocol: "openai"},
+            {id: "openai-compatible", protocol: "openai"},
+          ],
+          profiles: [
+            {
+              id: "speech-only",
+              name: "Speech Engine",
+              provider: "openai-compatible",
+              endpoint: "https://api.vauxr.ai/v1",
+              model: "",
+              models: [
+                {id: "parakeet-tdt-0.6b-v3-gpu", kind: "stt", voices: []},
+                {id: "kokoro-82m", kind: "tts", voices: ["af_heart"]},
+              ],
+              locality: "cloud",
+            },
+            {
+              id: "multi-oa",
+              name: "OpenAI",
+              provider: "openai",
+              endpoint: "https://api.openai.com",
+              model: "gpt-4o-mini",
+              models: [
+                {id: "gpt-4o-mini", kind: "llm", voices: []},
+                {id: "gpt-4o", kind: "llm", voices: []},
+                {id: "gpt-4o-mini-tts", kind: "tts", voices: ["marin"]},
+              ],
+              locality: "cloud",
+            },
+          ],
+        }),
+      };
+    }
+    if (url.endsWith("/runtime")) {
+      return {ok: true, json: async () => ({profile_id: "multi-oa:gpt-4o-mini"})};
+    }
+    return {ok: true, json: async () => ({...view, policy: previewPolicy})};
+  }));
+
+  render(<SpeechSettings agentId="agent" agentType="builtin" agentName="Assistant" />);
+  fireEvent.click(await screen.findByRole("button", {name: "Edit Assistant"}));
+  const agentDialog = await screen.findByRole("dialog", {name: "Assistant settings"});
+
+  await waitFor(() => expect(agentDialog.textContent).toContain("gpt-4o-mini"));
+  expect(agentDialog.textContent).toContain("gpt-4o");
+  expect(agentDialog.textContent).not.toContain("Speech Engine");
+  expect(agentDialog.textContent).not.toContain("parakeet-tdt-0.6b-v3-gpu");
+  expect(agentDialog.textContent).not.toContain("kokoro-82m");
+  expect(agentDialog.textContent).not.toContain("gpt-4o-mini-tts");
+});

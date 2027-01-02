@@ -36,15 +36,26 @@ def _safe_name(value: object) -> bool:
 
 def validate_runtime(body: object) -> dict[str, str]:
     """Validate a saved model profile reference or direct local Ollama runtime config."""
-    if isinstance(body, dict) and set(body) == {"profile_id"}:
-        from vauxr.settings.providers import ID, ProviderStore
+    if isinstance(body, dict) and "profile_id" in body and body.keys() <= {"profile_id", "model"}:
+        from vauxr.settings.providers import ID, ProviderStore, parse_profile_ref, text
 
-        identity = body["profile_id"]
-        if not isinstance(identity, str) or not ID.fullmatch(identity):
+        raw_ref = body["profile_id"]
+        if not isinstance(raw_ref, str):
             raise ValueError("Invalid profile reference")
-        if not any(p["id"] == identity for p in ProviderStore().read()["profiles"]):
+        base_id, ref_model = parse_profile_ref(raw_ref)
+        if not ID.fullmatch(base_id):
+            raise ValueError("Invalid profile reference")
+        explicit_model = body.get("model")
+        if explicit_model is not None and not text(explicit_model, 200):
+            raise ValueError("Invalid model reference")
+        if ref_model is not None and not text(ref_model, 200):
+            raise ValueError("Invalid model reference")
+        if not any(p["id"] == base_id for p in ProviderStore().read()["profiles"]):
             raise ValueError("Provider profile unavailable")
-        return {"profile_id": identity}
+        chosen_model = explicit_model if isinstance(explicit_model, str) else ref_model
+        if chosen_model and ":" not in raw_ref:
+            return {"profile_id": f"{base_id}:{chosen_model}"}
+        return {"profile_id": raw_ref}
     if (
         not isinstance(body, dict)
         or set(body) != set(EMPTY)
@@ -88,7 +99,7 @@ def runtime_view(
     from vauxr.settings.providers import provider_matches_compatible, resolve_profile
 
     try:
-        resolved = resolve_profile(config["profile_id"])
+        resolved = resolve_profile(config["profile_id"], model=config.get("model"))
     except ValueError:
         return {**config, "status": "setup_needed"}
     supported = provider_matches_compatible(resolved["provider"], compatible_providers)

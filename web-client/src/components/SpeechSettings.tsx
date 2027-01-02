@@ -16,6 +16,8 @@ export type Backend = {
   voices: string[];
   readiness: string;
   locality?: EndpointLocality | null;
+  provider_id?: string;
+  provider_name?: string;
 };
 export type Defaults = {
   mode?: "pipeline" | "live" | null;

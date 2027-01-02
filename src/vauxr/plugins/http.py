@@ -54,17 +54,35 @@ def _plugin_options(
             profiles = []
         specs = provider_specs(include_disabled=True)
         for profile in profiles:
-            if isinstance(profile, dict) and provider_matches_compatible(
+            if not isinstance(profile, dict) or not provider_matches_compatible(
                 str(profile.get("provider", "")), allowed_providers, specs=specs
             ):
+                continue
+            llm_models = [
+                m for m in profile.get("models", []) if isinstance(m, dict) and m.get("kind") == "llm"
+            ]
+            if not llm_models:
+                continue
+            if len(llm_models) == 1:
                 model_profiles.append(
                     {
                         "id": str(profile["id"]),
                         "name": str(profile["name"]),
                         "provider": str(profile["provider"]),
-                        "model": str(profile["model"]),
+                        "model": str(llm_models[0]["id"]),
                     }
                 )
+            else:
+                for m in llm_models:
+                    mid = str(m["id"])
+                    model_profiles.append(
+                        {
+                            "id": f"{profile['id']}:{mid}",
+                            "name": f"{profile['name']} · {mid}",
+                            "provider": str(profile["provider"]),
+                            "model": mid,
+                        }
+                    )
 
     agent_targets: list[dict[str, str]] = []
     seen_targets: set[str] = {record.id}

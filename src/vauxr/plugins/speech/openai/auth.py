@@ -51,9 +51,21 @@ def resolve_openai_api_key(instance_id: str | None = None, root: Path | None = N
     return secrets.get("plugin:openai:api_key") or EnvVars.OPENAI_API_KEY.read()
 
 
+def _speech_profile_id(store: ProviderStore, backend_id: str) -> str | None:
+    data = store.read()
+    identity = data["speech_auth"].get(backend_id)
+    if identity:
+        return str(identity)
+    if ":" in backend_id:
+        prefix = backend_id.split(":", 1)[0]
+        if any(p["id"] == prefix for p in data.get("profiles", [])):
+            return prefix
+    return None
+
+
 def speech_credential(backend_id: str) -> str | None:
     store = ProviderStore()
-    identity = store.read()["speech_auth"].get(backend_id)
+    identity = _speech_profile_id(store, backend_id)
     if identity:
         return resolve_profile(identity)["api_key"]
     return resolve_openai_api_key(instance_id=backend_id)
@@ -90,7 +102,7 @@ def speech_auth_headers(
     backend_id = getattr(backend, "id", "openai-tts") if backend is not None else "openai-tts"
     custom_host = is_custom_openai_host(backend)
     store = ProviderStore()
-    identity = store.read()["speech_auth"].get(backend_id)
+    identity = _speech_profile_id(store, backend_id)
     if identity:
         if custom_host and _profile_uses_restricted_env_auth(store, identity):
             raise ValueError("Environment authentication cannot be used with a custom host")

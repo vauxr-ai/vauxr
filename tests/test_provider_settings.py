@@ -190,7 +190,11 @@ async def test_model_discovery_metadata_only_no_redirects(settings_client):
             "local", profile(provider="ollama", endpoint=str(upstream.make_url("")).rstrip("/"), auth="none")
         )
         result = await discover_profile("local")
-        assert result == {"models": ["local-model"], "source": "ollama-tags"}
+        assert result == {
+            "models": ["local-model"],
+            "discovered": [{"id": "local-model", "kind": "llm", "voices": []}],
+            "source": "ollama-tags",
+        }
         assert calls == ["/api/tags"]
 
 
@@ -600,22 +604,33 @@ async def test_protocol_aware_model_discovery(settings_client):
 
         assert await discover_profile("oa") == {
             "models": ["gpt-4o", "gpt-4o-mini"],
+            "discovered": [
+                {"id": "gpt-4o", "kind": "llm", "voices": []},
+                {"id": "gpt-4o-mini", "kind": "llm", "voices": []},
+            ],
             "source": "openai-models",
         }
         assert await discover_profile("or") == {
             "models": ["openai/gpt-4o"],
+            "discovered": [{"id": "openai/gpt-4o", "kind": "llm", "voices": []}],
             "source": "openai-models",
         }
         assert await discover_profile("ant") == {
             "models": ["claude-sonnet-4-5"],
+            "discovered": [{"id": "claude-sonnet-4-5", "kind": "llm", "voices": []}],
             "source": "anthropic-models",
         }
         assert await discover_profile("gem") == {
             "models": ["gemini-2.5-flash", "gemini-2.5-pro"],
+            "discovered": [
+                {"id": "gemini-2.5-flash", "kind": "llm", "voices": []},
+                {"id": "gemini-2.5-pro", "kind": "llm", "voices": []},
+            ],
             "source": "google-models",
         }
         assert await discover_profile("oll") == {
             "models": ["qwen2.5:7b"],
+            "discovered": [{"id": "qwen2.5:7b", "kind": "llm", "voices": []}],
             "source": "ollama-tags",
         }
         assert [entry[0] for entry in seen] == [

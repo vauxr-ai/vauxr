@@ -497,3 +497,80 @@ test("renders automatic Local and Cloud locality pills on model provider tiles a
   await user.type(endpointInput, "http://100.101.5.2:11434");
   expect(within(endpointField).getByText("Local")).toHaveAttribute("data-locality", "local");
 });
+
+test("supports decoupled providers with Refresh models and manual + Add model for typed LLM/STT/TTS/Live models", async () => {
+  const user = userEvent.setup();
+  const speechProvider = {
+    id: "speech-hub",
+    name: "Speech Hub",
+    provider: "openai-compatible",
+    endpoint: "https://api.vauxr.ai/v1",
+    model: "",
+    models: [{ id: "parakeet-tdt-0.6b-v3-gpu", kind: "stt" as const, voices: [] }],
+    auth: "inline" as const,
+    credential_configured: true,
+  };
+  let savedBody: Record<string, unknown> | null = null;
+  vi.stubGlobal(
+    "fetch",
+    vi.fn().mockImplementation(async (url: string, init?: RequestInit) => {
+      if (url.endsWith("/discover")) {
+        return new Response(
+          JSON.stringify({
+            models: ["kokoro-82m", "voxtral-realtime"],
+            discovered: [
+              { id: "kokoro-82m", kind: "tts", voices: ["af_heart"] },
+              { id: "voxtral-realtime", kind: "live", voices: ["marin"] },
+            ],
+            source: "openai-models",
+          }),
+          { status: 200 },
+        );
+      }
+      if (init?.method === "PUT") {
+        savedBody = JSON.parse(String(init.body));
+        return new Response(
+          JSON.stringify({
+            ...empty,
+            profiles: [{ ...speechProvider, ...savedBody }],
+          }),
+          { status: 200 },
+        );
+      }
+      return new Response(
+        JSON.stringify({ ...empty, profiles: [speechProvider] }),
+        { status: 200 },
+      );
+    }),
+  );
+
+  render(<ModelProviders onDirtyChange={() => {}} />);
+  const hubTile = (await screen.findByText("Speech Hub")).closest("button")!;
+  expect(within(hubTile).getByText("1 model · STT")).toBeInTheDocument();
+  expect(within(hubTile).queryByText("parakeet-tdt-0.6b-v3-gpu")).not.toBeInTheDocument();
+  await user.click(hubTile);
+
+  // Auto-discover merges typed models without dropping existing sleeping GPU model.
+  await user.click(screen.getByRole("button", { name: "Refresh models" }));
+  const modelsList = await screen.findByRole("list");
+  expect(within(modelsList).getByText("kokoro-82m")).toBeInTheDocument();
+  expect(within(modelsList).getByText("voxtral-realtime")).toBeInTheDocument();
+  expect(within(modelsList).getByText("parakeet-tdt-0.6b-v3-gpu")).toBeInTheDocument();
+
+  // Manual + Add model supports TTS with custom voices.
+  await user.type(screen.getByLabelText("Add model ID"), "custom-tts-gpu");
+  await user.selectOptions(screen.getByLabelText("Model kind"), "tts");
+  await user.type(screen.getByLabelText("Voices (comma-separated)"), "af_bella, cedar");
+  await user.click(screen.getByRole("button", { name: "+ Add model" }));
+  expect(screen.getByText("custom-tts-gpu")).toBeInTheDocument();
+
+  await user.click(screen.getByRole("button", { name: "Save provider profile" }));
+  await waitFor(() => expect(savedBody).not.toBeNull());
+  expect(savedBody).not.toHaveProperty("model");
+  expect(savedBody?.models).toEqual([
+    { id: "parakeet-tdt-0.6b-v3-gpu", kind: "stt", voices: [] },
+    { id: "kokoro-82m", kind: "tts", voices: ["af_heart"] },
+    { id: "voxtral-realtime", kind: "live", voices: ["marin"] },
+    { id: "custom-tts-gpu", kind: "tts", voices: ["af_bella", "cedar"] },
+  ]);
+});

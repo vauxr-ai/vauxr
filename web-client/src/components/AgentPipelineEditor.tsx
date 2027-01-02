@@ -10,7 +10,8 @@ import LocalityPill from "./LocalityPill";
 import { resolveLocality, type EndpointLocality } from "../locality";
 
 type EntityKind = "stt" | "tts" | "realtime" | "agent" | "target";
-type Profile = {id: string; name: string; provider: string; endpoint?: string; model?: string; locality?: EndpointLocality | null};
+type ModelEntry = {id: string; kind: "llm" | "stt" | "tts" | "live"; voices?: string[]};
+type Profile = {id: string; name: string; provider: string; endpoint?: string; model?: string; models?: ModelEntry[]; locality?: EndpointLocality | null};
 type Spec = {id: string; protocol: string};
 type Runtime = {profile_id?: string; provider?: string; model?: string};
 type InstanceSettingsData = {
@@ -281,7 +282,8 @@ export default function AgentPipelineEditor({agentId, agentType, pluginId, insta
         realtimeLocality={backends.find(item => item.id === defaults.realtime_backend)?.locality}
         agentLocality={(() => {
           const activeProfileId = profileDraft ?? runtime?.profile_id;
-          const activeProfile = activeProfileId ? profiles.find(p => p.id === activeProfileId) : undefined;
+          const baseId = activeProfileId ? activeProfileId.split(":", 1)[0] : "";
+          const activeProfile = baseId ? profiles.find(p => p.id === baseId) : undefined;
           return activeProfile ? resolveLocality(activeProfile.locality, activeProfile.endpoint) : undefined;
         })()}
         targetNodes={hasTargetFields ? targetNodes : undefined}
@@ -322,9 +324,31 @@ export default function AgentPipelineEditor({agentId, agentType, pluginId, insta
         {runtimeError && <p role="alert">{runtimeError}</p>}
         {!runtimeLoading && runtime && <Choices label="Agent model profile" value={profileDraft ?? runtime.profile_id ?? ""} options={[
           ...(!runtime.profile_id ? [{value: "", label: runtime.model || "Current runtime", detail: "Keep current runtime configuration"}] : []),
-          ...profiles.map(profile => {
+          ...profiles.flatMap(profile => {
             const compatible = isCompatibleProvider(profile.provider, providerSpecs);
-            return {value: profile.id, label: profile.name, locality: resolveLocality(profile.locality, profile.endpoint), detail: `${profile.provider} · ${profile.model || "Model configured in Settings"}${compatible ? "" : " · Unsupported for this agent"}`, disabled: !compatible};
+            const locality = resolveLocality(profile.locality, profile.endpoint);
+            const llmModels = Array.isArray(profile.models)
+              ? profile.models.filter(m => m.kind === "llm")
+              : profile.model
+                ? [{id: profile.model, kind: "llm" as const}]
+                : [];
+            if (!llmModels.length) return [];
+            if (llmModels.length === 1) {
+              return [{
+                value: profile.id,
+                label: profile.name,
+                locality,
+                detail: `${profile.provider} · ${llmModels[0].id}${compatible ? "" : " · Unsupported for this agent"}`,
+                disabled: !compatible,
+              }];
+            }
+            return llmModels.map(m => ({
+              value: `${profile.id}:${m.id}`,
+              label: m.id,
+              locality,
+              detail: `${profile.name} · ${profile.provider}${compatible ? "" : " · Unsupported for this agent"}`,
+              disabled: !compatible,
+            }));
           }),
         ]} onChange={(value, viaKeyboard) => {
           const currentValue = profileDraft ?? runtime.profile_id ?? "";
@@ -332,7 +356,7 @@ export default function AgentPipelineEditor({agentId, agentType, pluginId, insta
           if (!viaKeyboard && value !== currentValue) closePopover(true);
         }}/>}
       </> : <>
-        <Choices label={open.kind === "realtime" ? "Realtime provider / model" : `${open.kind.toUpperCase()} backend`} value={selected?.id || ""} options={backends.filter(item => item.kind === open.kind).map(item => ({value: item.id, label: item.id, locality: item.locality, detail: `${item.model} · ${item.readiness}`}))} onChange={(value, viaKeyboard) => chooseBackend(open.kind as Backend["kind"], value, viaKeyboard)}/>
+        <Choices label={open.kind === "realtime" ? "Realtime provider / model" : `${open.kind.toUpperCase()} backend`} value={selected?.id || ""} options={backends.filter(item => item.kind === open.kind).map(item => ({value: item.id, label: item.provider_name ? item.model : item.id, locality: item.locality, detail: item.provider_name ? `${item.provider_name} · ${item.readiness}` : `${item.model} · ${item.readiness}`}))} onChange={(value, viaKeyboard) => chooseBackend(open.kind as Backend["kind"], value, viaKeyboard)}/>
         {(open.kind === "tts" || open.kind === "realtime") && <Choices label={open.kind === "tts" ? "Voice" : "Realtime voice"} value={voice} options={(selected?.voices || []).map(value => ({value, label: value}))} onChange={(value, viaKeyboard) => {
           onDraft(open.kind === "realtime" ? {realtime_voice: value} : {voices: {[selected!.id]: value}});
           if (!viaKeyboard && value !== voice) closePopover(true);

@@ -6,6 +6,40 @@ import LocalityPill from "./LocalityPill";
 import { classifyEndpointLocality, localityLabel, resolveLocality, type EndpointLocality } from "../locality";
 
 export type AuthMode = "none" | "environment" | "inline";
+export type ModelKind = "llm" | "stt" | "tts" | "live";
+export type ModelEntry = {
+  id: string;
+  kind: ModelKind;
+  voices: string[];
+};
+
+const MODEL_KIND_LABELS: Record<ModelKind, string> = {
+  llm: "LLM",
+  stt: "STT",
+  tts: "TTS",
+  live: "Live",
+};
+
+function normalizeModels(profile: Pick<Profile, "model" | "models">): ModelEntry[] {
+  if (Array.isArray(profile.models)) {
+    return profile.models.map((m) => ({
+      id: m.id,
+      kind: m.kind,
+      voices: Array.isArray(m.voices) ? m.voices : [],
+    }));
+  }
+  if (profile.model) {
+    return [{ id: profile.model, kind: "llm", voices: [] }];
+  }
+  return [];
+}
+
+function summarizeModels(profile: Pick<Profile, "model" | "models">): string {
+  const list = normalizeModels(profile);
+  if (list.length === 0) return "No models configured";
+  const kinds = Array.from(new Set(list.map((m) => MODEL_KIND_LABELS[m.kind])));
+  return `${list.length} ${list.length === 1 ? "model" : "models"} · ${kinds.join(", ")}`;
+}
 
 export type ProviderSpecMeta = {
   id: string;
@@ -25,7 +59,8 @@ export type Profile = {
   name: string;
   provider: string;
   endpoint: string;
-  model: string;
+  model?: string;
+  models?: ModelEntry[];
   auth: AuthMode;
   credential_configured: boolean;
   locality?: EndpointLocality | null;
@@ -102,7 +137,7 @@ function createBlankProfile(specs: ProviderSpecMeta[]): Profile {
     name: "",
     provider: first?.id ?? "",
     endpoint,
-    model: "",
+    models: [],
     auth: defaultAuthForSpec(first, endpoint),
     credential_configured: false,
   };
@@ -121,7 +156,9 @@ export function ModelProviders({
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [secretDirty, setSecretDirty] = useState(false);
-  const [models, setModels] = useState<string[]>([]);
+  const [newModelId, setNewModelId] = useState("");
+  const [newModelKind, setNewModelKind] = useState<ModelKind>("llm");
+  const [newModelVoices, setNewModelVoices] = useState("");
   const form = useRef<HTMLFormElement>(null);
   const endpointId = useId();
   const dirty = !!draft && (JSON.stringify(draft) !== original || secretDirty);
@@ -155,11 +192,14 @@ export function ModelProviders({
   }, []);
   function edit(p: Profile, creating = false) {
     if (dirty && !confirm("Discard unsaved provider edits?")) return;
-    setDraft({ ...p });
+    const normalized: Profile = { ...p, models: normalizeModels(p) };
+    setDraft(normalized);
     setIsNew(creating);
-    setOriginal(JSON.stringify(p));
+    setOriginal(JSON.stringify(normalized));
     setSecretDirty(false);
-    setModels([]);
+    setNewModelId("");
+    setNewModelKind("llm");
+    setNewModelVoices("");
     setStatus("");
     setError("");
     form.current?.reset();
@@ -208,7 +248,7 @@ export function ModelProviders({
               {specsById.get(p.provider)?.label ?? p.provider}
             </span>
             <strong>{p.name}</strong>
-            <span>{p.model}</span>
+            <span>{summarizeModels(p)}</span>
             <span className="provider-tile-pills">
               <LocalityPill locality={resolveLocality(p.locality, p.endpoint)} />
               <span className="pill">
@@ -239,12 +279,14 @@ export function ModelProviders({
             ) as HTMLInputElement | null;
             if (input) input.value = "";
             try {
-              const { id, credential_configured: _, locality: _locality, ...profile } = draft;
+              const { id, credential_configured: _, locality: _locality, model: _legacyModel, ...profile } = draft;
+              const draftModels = normalizeModels(draft);
               setData(
                 await settingsRequest(
                   `/api/settings/providers/profiles/${encodeURIComponent(id)}`,
                   {
                     ...profile,
+                    models: draftModels,
                     ...(credential ? { credential } : {}),
                     ...(clear ? { clear_credential: true } : {}),
                   },
@@ -361,21 +403,180 @@ export function ModelProviders({
                 }}
               />
             </div>
-            <label>
-              Model ID
-              <input
-                list="discovered-models"
-                value={draft.model}
-                maxLength={200}
-                required
-                onChange={(e) => setDraft({ ...draft, model: e.target.value })}
-              />
-              <datalist id="discovered-models">
-                {models.map((m) => (
-                  <option key={m} value={m} />
-                ))}
-              </datalist>
-            </label>
+            <div className="provider-models-section">
+              <div className="provider-models-header">
+                <div>
+                  <strong>Configured models</strong>
+                  <small>
+                    {" "}
+                    Attach one or more typed LLM, STT, TTS, or Live models to
+                    this provider connection.
+                  </small>
+                </div>
+                {data?.profiles.some((p) => p.id === draft.id) && (
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={async () => {
+                      setBusy(true);
+                      setError("");
+                      try {
+                        const result = await settingsRequest(
+                          `/api/settings/providers/profiles/${encodeURIComponent(draft.id)}/discover`,
+                          {},
+                          "POST",
+                        );
+                        const discovered: ModelEntry[] = Array.isArray(result.discovered)
+                          ? result.discovered.map((entry: ModelEntry) => ({
+                              id: entry.id,
+                              kind: entry.kind,
+                              voices: Array.isArray(entry.voices) ? entry.voices : [],
+                            }))
+                          : (result.models ?? []).map((id: string) => ({
+                              id,
+                              kind: "llm" as const,
+                              voices: [],
+                            }));
+                        const existing = normalizeModels(draft);
+                        const seen = new Set(existing.map((m) => `${m.kind}:${m.id}`));
+                        const merged = [...existing];
+                        let added = 0;
+                        for (const entry of discovered) {
+                          const key = `${entry.kind}:${entry.id}`;
+                          if (!seen.has(key)) {
+                            seen.add(key);
+                            merged.push(entry);
+                            added += 1;
+                          }
+                        }
+                        setDraft({ ...draft, models: merged });
+                        setStatus(
+                          discovered.length
+                            ? `${discovered.length} models discovered (${added} new). Save provider profile to persist.`
+                            : "No models reported. Add models manually below.",
+                        );
+                      } catch {
+                        setError(
+                          "Discovery unavailable. Add models manually below.",
+                        );
+                      } finally {
+                        setBusy(false);
+                      }
+                    }}
+                  >
+                    Refresh models
+                  </button>
+                )}
+              </div>
+              {normalizeModels(draft).length > 0 ? (
+                <ul className="provider-models-list">
+                  {normalizeModels(draft).map((entry) => (
+                    <li
+                      key={`${entry.kind}:${entry.id}`}
+                      className="provider-model-row"
+                    >
+                      <span className="provider-model-meta">
+                        <strong>{entry.id}</strong>
+                        <span
+                          className="pill model-kind-pill"
+                          data-model-kind={entry.kind}
+                        >
+                          {MODEL_KIND_LABELS[entry.kind]}
+                        </span>
+                        {entry.voices.length > 0 && (
+                          <small>Voices: {entry.voices.join(", ")}</small>
+                        )}
+                      </span>
+                      <button
+                        type="button"
+                        aria-label={`Remove ${entry.id}`}
+                        onClick={() =>
+                          setDraft({
+                            ...draft,
+                            models: normalizeModels(draft).filter(
+                              (m) => !(m.id === entry.id && m.kind === entry.kind),
+                            ),
+                          })
+                        }
+                      >
+                        Remove
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <small>
+                  No models attached yet. Use Refresh models or add a model
+                  manually below.
+                </small>
+              )}
+              <div className="provider-model-add">
+                <label>
+                  Add model ID
+                  <input
+                    value={newModelId}
+                    placeholder="e.g. gpt-4o-mini or parakeet-tdt-0.6b-v3-gpu"
+                    maxLength={200}
+                    onChange={(e) => setNewModelId(e.target.value)}
+                  />
+                </label>
+                <label>
+                  Kind
+                  <select
+                    aria-label="Model kind"
+                    value={newModelKind}
+                    onChange={(e) => setNewModelKind(e.target.value as ModelKind)}
+                  >
+                    <option value="llm">LLM</option>
+                    <option value="stt">STT</option>
+                    <option value="tts">TTS</option>
+                    <option value="live">Live</option>
+                  </select>
+                </label>
+                {(newModelKind === "tts" || newModelKind === "live") ? (
+                  <label>
+                    Voices (comma-separated)
+                    <input
+                      value={newModelVoices}
+                      placeholder="e.g. af_heart, marin"
+                      maxLength={400}
+                      onChange={(e) => setNewModelVoices(e.target.value)}
+                    />
+                  </label>
+                ) : (
+                  <div />
+                )}
+                <button
+                  type="button"
+                  disabled={!newModelId.trim()}
+                  onClick={() => {
+                    const id = newModelId.trim();
+                    if (!id) return;
+                    const voices =
+                      newModelKind === "tts" || newModelKind === "live"
+                        ? newModelVoices
+                            .split(",")
+                            .map((v) => v.trim())
+                            .filter(Boolean)
+                        : [];
+                    const current = normalizeModels(draft);
+                    if (current.some((m) => m.id === id && m.kind === newModelKind)) {
+                      setError(`Model ${id} (${MODEL_KIND_LABELS[newModelKind]}) is already attached.`);
+                      return;
+                    }
+                    setError("");
+                    setDraft({
+                      ...draft,
+                      models: [...current, { id, kind: newModelKind, voices }],
+                    });
+                    setNewModelId("");
+                    setNewModelVoices("");
+                  }}
+                >
+                  + Add model
+                </button>
+              </div>
+            </div>
             <label>
               Authentication
               <select
@@ -450,37 +651,7 @@ export function ModelProviders({
             >
               Cancel
             </button>
-            {data?.profiles.some((p) => p.id === draft.id) && (
-              <button
-                type="button"
-                disabled={busy || dirty}
-                onClick={async () => {
-                  setBusy(true);
-                  setError("");
-                  try {
-                    const result = await settingsRequest(
-                      `/api/settings/providers/profiles/${encodeURIComponent(draft.id)}/discover`,
-                      {},
-                      "POST",
-                    );
-                    setModels(result.models);
-                    setStatus(
-                      result.models.length
-                        ? `${result.models.length} model IDs discovered. Choose one in Model ID; discovery does not test inference.`
-                        : "No models reported. Enter a model ID manually.",
-                    );
-                  } catch {
-                    setError(
-                      "Discovery unavailable. Enter a model ID manually.",
-                    );
-                  } finally {
-                    setBusy(false);
-                  }
-                }}
-              >
-                Discover models
-              </button>
-            )}
+
           </div>
         </form>
       )}
