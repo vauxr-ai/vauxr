@@ -235,34 +235,51 @@ describe("browserIdentity automatic re-enrollment", () => {
     expect(allLogs).not.toContain(VALID_TOKEN);
   });
 
-  it("clears stale local identity and enrolls fresh when server data was wiped (recover 404)", async () => {
+  it("clears stale local identity, removes the orphaned recover op, and enrolls fresh when server data was wiped (recover 404)", async () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-    const stale: BrowserIdentity = {
-      privateKey: { type: "private", extractable: false } as CryptoKey,
-      publicKey: "11".repeat(32),
-      deviceId: "dev_stale_from_old_server",
-      origin: location.origin,
-      serverId: SERVER_ID_1,
-      enrolled: true,
-      token: OLD_TOKEN,
+    const events = vi.fn();
+    window.addEventListener("lifecycle-operation", events);
+    const existingOp = {
+      operation_id: "existing-op-1",
+      role: "device",
+      subject: "other-device",
+      action: "rotate",
+      state: "queued",
     };
-    await saveIdentity(stale);
-    const { calls } = makeEnrollmentMock({
-      pollStatus: 401,
-      recoverStatus: 404,
-      recoverCode: "not_found",
-      serverId: SERVER_ID_2,
-    });
+    sessionStorage.setItem("vauxr-operations", JSON.stringify([existingOp]));
+    try {
+      const stale: BrowserIdentity = {
+        privateKey: { type: "private", extractable: false } as CryptoKey,
+        publicKey: "11".repeat(32),
+        deviceId: "dev_stale_from_old_server",
+        origin: location.origin,
+        serverId: SERVER_ID_1,
+        enrolled: true,
+        token: OLD_TOKEN,
+      };
+      await saveIdentity(stale);
+      const { calls } = makeEnrollmentMock({
+        pollStatus: 401,
+        recoverStatus: 404,
+        recoverCode: "not_found",
+        serverId: SERVER_ID_2,
+      });
 
-    const result = await browserIdentity(false);
-    expect(result.deviceId).not.toBe("dev_stale_from_old_server");
-    expect(result.serverId).toBe(SERVER_ID_2);
-    expect(result.token).toBe(VALID_TOKEN);
-    expect(calls).toContain("/api/lifecycle/v1/recover");
-    expect(calls).toContain("/api/enrollment/v1/request");
-    expect(warn).toHaveBeenCalledWith(
-      expect.stringContaining("[vauxr] Stored browser device identity is unknown on this server"),
-    );
+      const result = await browserIdentity(false);
+      expect(result.deviceId).not.toBe("dev_stale_from_old_server");
+      expect(result.serverId).toBe(SERVER_ID_2);
+      expect(result.token).toBe(VALID_TOKEN);
+      expect(calls).toContain("/api/lifecycle/v1/recover");
+      expect(calls).toContain("/api/enrollment/v1/request");
+      expect(warn).toHaveBeenCalledWith(
+        expect.stringContaining("[vauxr] Stored browser device identity is unknown on this server"),
+      );
+      // Dead 404 recover operation was removed while unrelated retained ops stay intact.
+      expect(JSON.parse(sessionStorage.getItem("vauxr-operations") || "[]")).toEqual([existingOp]);
+      expect(events).toHaveBeenCalledTimes(2);
+    } finally {
+      window.removeEventListener("lifecycle-operation", events);
+    }
   });
 
   it("preserves owner authority boundary when owner session is unauthenticated (recover 401)", async () => {

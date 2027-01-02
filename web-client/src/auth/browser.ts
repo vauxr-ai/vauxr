@@ -158,6 +158,22 @@ export async function browserIdentity(
         console.warn(
           "[vauxr] Stored browser device identity is unknown on this server; clearing stale local identity and enrolling fresh...",
         );
+        try {
+          const current: Array<{ operation_id?: string }> = JSON.parse(
+            sessionStorage.getItem("vauxr-operations") || "[]",
+          );
+          sessionStorage.setItem(
+            "vauxr-operations",
+            JSON.stringify(
+              current.filter(
+                (row) => row.operation_id !== operation.operation_id,
+              ),
+            ),
+          );
+        } catch {
+          // Ignore malformed sessionStorage; clearIdentity proceeds regardless.
+        }
+        window.dispatchEvent(new Event("lifecycle-operation"));
         await clearIdentity();
         identity = await createFreshIdentity();
       } else {

@@ -8,7 +8,7 @@ import {
   useDeviceLifecycle,
 } from "./DeviceCredentials";
 import GeneralSettingsPanel from "./GeneralSettingsPanel";
-import { ownerPost } from "../auth/api";
+import { ApiError, ownerPost } from "../auth/api";
 
 vi.mock("../auth/api", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../auth/api")>()),
@@ -25,6 +25,7 @@ function LifecycleHarness({ deviceId = "device-1" }: { deviceId?: string }) {
         error={lifecycle.error}
         onOperate={lifecycle.operate}
         onRefreshStatus={lifecycle.refreshOperationStatus}
+        onDismiss={lifecycle.dismissOperation}
       />
       <DeviceCredentialControls
         deviceId={deviceId}
@@ -83,7 +84,7 @@ it("retains device revoke ID before a possibly committed error and retries that 
   render(<LifecycleHarness />);
   await user.click(await screen.findByText("revoke device"));
   await screen.findByRole("alert");
-  expect(screen.getByText(/outcome unknown/)).toBeInTheDocument();
+  expect(screen.getByText(/status unknown/)).toBeInTheDocument();
   await user.click(screen.getByText("Retry same operation"));
   await screen.findByText(
     "Access revoked. Re-pair required; configuration retained.",
@@ -155,6 +156,26 @@ it("hides the Credential updates infobox when empty and shows it with heading on
     "/api/lifecycle/v1/rotate",
     expect.objectContaining({ role: "device", subject: "device_offline_99" }),
   );
+});
+
+it("dismisses a retained credential operation from sessionStorage and hides the infobox when empty", async () => {
+  vi.mocked(ownerPost).mockImplementation(async (path, body = {}) => {
+    if (path.endsWith("/rotate")) {
+      return { ...body, action: "rotate", state: "queued" };
+    }
+    throw new Error("Unexpected endpoint");
+  });
+  const user = userEvent.setup();
+  render(<LifecycleHarness deviceId="device_stale_1" />);
+  await user.click(screen.getByRole("button", { name: "rotate device" }));
+  await screen.findByRole("region", { name: "Credential updates" });
+  expect(JSON.parse(sessionStorage.getItem("vauxr-operations") || "[]")).toHaveLength(1);
+
+  await user.click(screen.getByRole("button", { name: "Dismiss" }));
+  expect(
+    screen.queryByRole("region", { name: "Credential updates" }),
+  ).not.toBeInTheDocument();
+  expect(JSON.parse(sessionStorage.getItem("vauxr-operations") || "[]")).toEqual([]);
 });
 
 it("shows expired pairing as terminal in the guided Add Device modal and never infers consent from its name", async () => {
@@ -357,4 +378,38 @@ it("loads and saves configurable pairing messages in Settings -> General", async
     intro: "Welcome to Vauxr! Press Action when ready.",
     code: "Your code is {code}.",
   });
+});
+
+it("auto-clears an orphaned operation and error when Refresh status returns 404", async () => {
+  sessionStorage.setItem(
+    "vauxr-operations",
+    JSON.stringify([
+      {
+        operation_id: "op-orphaned-404",
+        role: "device",
+        subject: "device-1",
+        action: "recover",
+      },
+    ]),
+  );
+  vi.mocked(ownerPost).mockRejectedValueOnce(
+    new ApiError("Request failed (404).", 404, "not_found", "/api/lifecycle/v1/status"),
+  );
+  const user = userEvent.setup();
+  render(<LifecycleHarness />);
+
+  expect(
+    screen.getByText("Pending device credential updates. Check status, retry, or dismiss expired ones."),
+  ).toBeInTheDocument();
+  await user.click(
+    screen.getByRole("button", { name: "Refresh status", exact: true }),
+  );
+
+  await waitFor(() => {
+    expect(
+      screen.queryByRole("region", { name: "Credential updates" }),
+    ).not.toBeInTheDocument();
+  });
+  expect(JSON.parse(sessionStorage.getItem("vauxr-operations") || "[]")).toEqual([]);
+  expect(screen.queryByRole("alert")).not.toBeInTheDocument();
 });
