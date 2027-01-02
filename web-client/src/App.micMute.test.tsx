@@ -103,9 +103,12 @@ async function connectApp() {
 }
 
 describe("non-destructive microphone mute", () => {
-  it("mutes outbound mic during thinking without aborting or disconnecting, and lets playback complete", async () => {
+  it("mutes outbound mic during thinking without aborting, disconnecting, or changing status/LED pattern", async () => {
     mocks.rtState = "processing";
     const muteBtn = await connectApp();
+    const statusEl = screen.getByRole("status");
+    const statusBefore = statusEl.textContent;
+    const ringBefore = document.querySelector(".emulator-ring")?.innerHTML;
 
     fireEvent.click(muteBtn);
 
@@ -114,6 +117,9 @@ describe("non-destructive microphone mute", () => {
     expect(mocks.audio.stopPlayback).not.toHaveBeenCalled();
     expect(mocks.ws.disconnect).not.toHaveBeenCalled();
     expect(mocks.ws.sendJson).not.toHaveBeenCalledWith({ type: "abort" });
+    expect(statusEl.textContent).toBe(statusBefore);
+    expect(statusEl.textContent).not.toContain("Mic muted");
+    expect(document.querySelector(".emulator-ring")?.innerHTML).toBe(ringBefore);
 
     // Unmuting re-enables the mic without reconnecting.
     const unmuteBtn = screen.getByRole("button", { name: "Unmute microphone" });
