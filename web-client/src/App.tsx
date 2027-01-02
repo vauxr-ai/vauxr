@@ -446,6 +446,12 @@ function OwnerApp() {
     };
   }, []);
   useEffect(() => {
+    if (realtime.state === "listening" || realtime.state === "follow-up" || realtime.state === "speaking") {
+      setModeError("");
+    }
+  }, [realtime.state]);
+
+  useEffect(() => {
     if (ws.state === "disconnected") {
       setVoiceWaking(false);
       clearVoiceTimers();
@@ -509,12 +515,16 @@ function OwnerApp() {
     awaitingReady.current = false;
     if (captureReadyRef.current && talkingRef.current) ws.setState("listening");
   };
-  wsOpts.onError = (_code: string, message: string) => {
+  wsOpts.onError = (code: string, message: string) => {
     // Failed Pipeline turns cannot retain capture or accept a late response.
     // Realtime owns its own error teardown through onControl.
     setVoiceWaking(false);
     if (!usesRtc) stopVoice();
-    setModeError(message);
+    // When WebRTC is active, realtime.control() already captures and surfaces
+    // the error (unless it is a history error arriving after peer teardown).
+    if (!usesRtc || code === "REALTIME_HISTORY_FAILED" || realtime.state === "stopped") {
+      setModeError(message);
+    }
   };
   wsOpts.onAudioStart = (rate: number) => {
     setVoiceWaking(false);
@@ -704,6 +714,7 @@ function OwnerApp() {
         }
         setModeLoaded(true);
         setModeError("");
+        if (event) realtime.clearError();
       } catch (error) {
         if (!controller.signal.aborted) {
           console.warn(
@@ -847,7 +858,9 @@ function OwnerApp() {
       || voiceConflict || modeBusy || (deviceId && !modeLoaded)) return;
     stopCalibration();
     client.disarmWake();
+    setModeError("");
     if (usesRtc) {
+      realtime.clearError();
       if (realtime.state === "standby" && !realtime.receiveOnly) realtime.resume();
       else if (realtime.state === "stopped" || realtime.state === "standby") {
         if (offerUrl.current === null) {

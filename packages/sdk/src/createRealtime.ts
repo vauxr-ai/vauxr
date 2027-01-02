@@ -119,6 +119,7 @@ export function createRealtime(send: (message: Record<string, unknown>) => void)
       clearReadyTimer();
       // Pipeline's realtime.ready is Pipecat's input-ready signal, not
       // Live reply playback readiness. Both send their capture over RTP.
+      setError("");
       preroll.current?.release();
       setError("");
       setWaking(false); setWakingMessage("");
@@ -318,6 +319,7 @@ export function createRealtime(send: (message: Record<string, unknown>) => void)
     if (state() !== "standby" || !mic.current) return;
     stopMonitor?.();
     if (standbyTimer.current !== undefined) clearTimeout(standbyTimer.current);
+    setError("");
     sendRef.current({ type: "realtime.resume" });
     const enableMic = !micMuted.current;
     mic.current.getAudioTracks().forEach(track => { track.enabled = enableMic; });

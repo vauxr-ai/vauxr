@@ -152,6 +152,7 @@ class RealtimeSession:
         self._turn_generation = 0
         self._runner_task: asyncio.Task | None = None
         self._backstop_task: asyncio.Task | None = None
+        self._close_task: asyncio.Task | None = None
         # Monotonic timestamp of the last sign of life; drives the inactivity
         # backstop. Seeded when the pipeline starts.
         self._last_activity = time.monotonic()
@@ -1313,7 +1314,21 @@ class RealtimeSession:
         if self._owns_control() and _device_ws(self.device_id) is ws:
             registry.set_state(self.device_id, "idle")
 
+    def _schedule_close(self) -> asyncio.Task[None]:
+        if self._close_task is None or self._close_task.done():
+            self._close_task = asyncio.create_task(self.close())
+            self._close_task.add_done_callback(
+                lambda task: None if task.cancelled() else task.exception()
+            )
+        return self._close_task
+
     async def close(self) -> None:
+        if self._live_service is not None and not self._live_service.finishing:
+            # Close the transcript relay before setting _closed so an in-flight
+            # browser snapshot send sees a clean shutdown instead of a rejected
+            # _send_control() failure.
+            self._live_service.finishing = True
+            self._live_service.transcript_relay._closed = True
         if self._close_attempts is None:
             from vauxr.telemetry import finish
             finish(self._telemetry_marker, 'live' if self._live_service is not None else 'pipeline',
@@ -1334,22 +1349,32 @@ class RealtimeSession:
             log.info("realtime[%s]: closing session", self.device_id)
             self._cancel_drain_timer()
             self._cancel_listen_timer()
-            if self._backstop_task is not None:
-                self._backstop_task.cancel()
-            if self._rtp_diag_task is not None:
-                self._rtp_diag_task.cancel()
+            cancelled_tasks: list[asyncio.Task[Any]] = []
+            for task in (
+                self._backstop_task,
+                self._rtp_diag_task,
+                self._live_service.flush_task if self._live_service is not None else None,
+            ):
+                if task is not None and not task.done():
+                    task.cancel()
+                    cancelled_tasks.append(task)
             for probe in self._rtp_probes:
                 probe.restore()
             self._rtp_probes.clear()
             self._close_attempts = []
+            if cancelled_tasks:
+                async def _await_cancelled() -> None:
+                    await asyncio.gather(*cancelled_tasks, return_exceptions=True)
+
+                self._close_attempts.append(auth_connections.Teardown(_await_cancelled))
             if self._live_service is not None:
-                if self._live_service.flush_task is not None:
-                    self._live_service.flush_task.cancel()
                 # Keep transcript failures visible; provider teardown still runs.
                 self._close_attempts.append(auth_connections.Teardown(self._live_service.finish_transcript))
                 self._close_attempts.append(auth_connections.Teardown(self._live_service.release))
             if self._task is not None:
                 self._close_attempts.append(auth_connections.Teardown(self._task.cancel))
+            if self._runner is not None and hasattr(self._runner, "cancel"):
+                self._close_attempts.append(auth_connections.Teardown(self._runner.cancel))
             if self._connection is not None:
                 self._close_attempts.append(auth_connections.Teardown(self._connection.disconnect))
         await auth_connections.run_teardowns(self._close_attempts)

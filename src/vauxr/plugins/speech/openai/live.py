@@ -740,7 +740,7 @@ class OpenAILiveService(OpenAILiveLLMService, ConversationBuffer):
         self.transcript_relay.enqueue(role, text, self.transcript_turns[role], final)
 
     def _transcript_failed(self) -> None:
-        if not self.finishing:
+        if not self.finishing and not self.session._closed:
             asyncio.create_task(self.session.close())
 
     async def _run_client_delegation(self, delegation: Any) -> None:
@@ -804,6 +804,10 @@ class OpenAILiveService(OpenAILiveLLMService, ConversationBuffer):
         self.finishing = True
         if self.device_activity:
             self.device_activity.close()
+        if self.flush_task is not None:
+            self.flush_task.cancel()
+            await asyncio.gather(self.flush_task, return_exceptions=True)
+            self.flush_task = None
 
         async def finish() -> None:
             # Seal partial output once, before the provider/pipeline is cancelled.
@@ -812,10 +816,19 @@ class OpenAILiveService(OpenAILiveLLMService, ConversationBuffer):
 
         try:
             await asyncio.wait_for(finish(), timeout=1.5)
-        except (Exception, asyncio.CancelledError):
+        except asyncio.CancelledError:
+            # External teardown cancellation is not evidence that in-session
+            # history persistence failed.
+            raise
+        except Exception:
             # A revoked/offline backend cannot acknowledge history. This must
             # not hold revoked media authority alive or prevent provider close.
-            if self.session._owns_control() and _device_ws(self.session.device_id) is ws:
+            # Only report a history error when unpersisted fragments remain.
+            if (
+                self.fragments
+                and self.session._owns_control()
+                and _device_ws(self.session.device_id) is ws
+            ):
                 await _send_json(
                     ws,
                     {

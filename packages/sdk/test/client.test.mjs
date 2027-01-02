@@ -234,6 +234,20 @@ test("audio.start sample rate flows into 0x03 push audio in idle and WebRTC stan
   t.client.disconnect();
 });
 
+test("createRealtime clearError clears stale realtime error state", () => {
+  const t = fixture();
+  const rt = t.client.realtime;
+  // Trigger a startup failure without RTCPeerConnection so error becomes non-empty.
+  return rt.start("dev", "tok", "live", "/device/webrtc/offer").then(() => {
+    assert.ok(rt.error.length > 0);
+    assert.equal(t.client.state, VauxrState.ERROR);
+    rt.clearError();
+    assert.equal(rt.error, "");
+    assert.equal(t.client.state, VauxrState.IDLE);
+    t.client.disconnect();
+  });
+});
+
 test("setMicrophoneMuted mutes outbound mic without aborting or stopping an active turn", async () => {
   const t = fixture();
   let stopped = 0;

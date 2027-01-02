@@ -145,7 +145,11 @@ async def start_live(session: Any, connection: Any) -> None:
     # Bootstrap may create remote scope even when its reply fails or is invalid.
     # Give session teardown ownership before the first remote request.
     session._live_service = llm
-    bootstrap = await bootstrap_conversation(llm.request)
+    try:
+        bootstrap = await bootstrap_conversation(llm.request)
+    except asyncio.CancelledError:
+        await session.close()
+        raise
     if session._closed or (session._startup is not None and session._startup.closed):
         raise ValueError("Realtime startup cancelled during bootstrap")
     instructions = bootstrap.get("instructions", "")
@@ -215,7 +219,8 @@ async def start_live(session: Any, connection: Any) -> None:
 
     @transport.event_handler("on_client_disconnected")
     async def disconnected(_transport: Any, _connection: Any) -> None:
-        asyncio.create_task(session.close())
+        if not session._closed:
+            session._schedule_close()
 
     @llm.event_handler("on_session_started")
     async def ready(_service: Any, _provider_session: Any) -> None:
@@ -247,7 +252,8 @@ async def start_live(session: Any, connection: Any) -> None:
                     ),
                 }
             )
-        asyncio.create_task(session.close())
+        if not session._closed:
+            session._schedule_close()
 
     async def run() -> None:
         try:
@@ -255,7 +261,7 @@ async def start_live(session: Any, connection: Any) -> None:
             await session._runner.run()
         finally:
             if not session._closed:
-                asyncio.create_task(session.close())
+                session._schedule_close()
 
     session._runner_task = asyncio.create_task(run())
     session._backstop_task = asyncio.create_task(session._safety_backstop())
