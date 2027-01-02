@@ -65,6 +65,9 @@ _BOT_IDLE_DEBOUNCE_S = 1.0
 _SAFETY_BACKSTOP_S = 600.0
 # How often the backstop wakes to check the inactivity deadline.
 _SAFETY_BACKSTOP_POLL_S = 30.0
+# Bounded watchdog for Pipeline turns stuck in "thinking" (awaiting reply) without
+# any bot audio, completion, or error arriving.
+_THINKING_TIMEOUT_S = 45.0
 
 
 class RealtimeOfferConflict(ValueError):
@@ -181,6 +184,7 @@ class RealtimeSession:
         # Gate new segments while generating a reply, before playback makes
         # barge-in meaningful. The first bot-speaking frame clears this.
         self._awaiting_reply = False
+        self._thinking_timer: asyncio.Task | None = None
         self._delegated_gap = asyncio.Lock()
         self._delegated_output: asyncio.Future[Delivery] | None = None
         self._pipeline_consumption: AudioConsumption | None = None
@@ -376,6 +380,7 @@ class RealtimeSession:
         user_aggregator, assistant_aggregator = LLMContextAggregatorPair(
             context,
             user_params=LLMUserAggregatorParams(
+                user_turn_stop_timeout=20.0,
                 user_turn_strategies=UserTurnStrategies(
                     # Segmented STT only returns text after the segment ends, so a
                     # word-count gate would not interrupt until after STT.
@@ -546,6 +551,7 @@ class RealtimeSession:
                     # user-turn starts so a residual-echo blip can't trip an
                     # interruption that cancels this pending reply.
                     session._awaiting_reply = True
+                    session._arm_thinking_timer()
                     await session._send_control({"type": "transcript", "text": text})
                 elif isinstance(frame, BotStartedSpeakingFrame):
                     session._on_bot_started_speaking()
@@ -763,6 +769,7 @@ class RealtimeSession:
         # echo can't cancel it.
         self._turn_generation += 1
         self._awaiting_reply = True
+        self._arm_thinking_timer()
         await self._send_control({"type": "transcript", "text": text})
         self._context.add_message({"role": "user", "content": text})
         if self._task is not None:
@@ -1008,6 +1015,7 @@ class RealtimeSession:
         if turn_generation is None or turn_generation == self._turn_generation:
             self._awaiting_reply = False
             self._turn_active = False
+            self._cancel_thinking_timer()
         # Text completion precedes playback completion. In particular it must
         # not pause barge-in, or overwrite an explicit device pause/resume.
         self._pending_ends.append((follow_up, has_audio, media_abort))
@@ -1035,6 +1043,7 @@ class RealtimeSession:
         # over the bot works again (the strict barge-in VAD profile, applied just
         # below, rejects the residual echo while letting real speech through).
         self._awaiting_reply = False
+        self._cancel_thinking_timer()
         # NB: do NOT clear _user_barged_in here. The barge-in override protects the
         # *interrupted* turn's deferred end, which drains later (it waits for a
         # bot-stop credit + debounce) — usually after this new reply has already
@@ -1210,6 +1219,45 @@ class RealtimeSession:
         if timer is not None and timer is not asyncio.current_task():
             timer.cancel()
 
+    def _cancel_thinking_timer(self) -> None:
+        timer, self._thinking_timer = self._thinking_timer, None
+        if timer is not None and timer is not asyncio.current_task():
+            timer.cancel()
+
+    def _arm_thinking_timer(self) -> None:
+        self._cancel_thinking_timer()
+        if self._closed or self._ended_notified:
+            return
+        generation = self._turn_generation
+        self._thinking_timer = asyncio.create_task(self._expire_thinking(generation))
+
+    async def _expire_thinking(self, generation: int) -> None:
+        try:
+            await asyncio.sleep(_THINKING_TIMEOUT_S)
+            if (
+                self._closed
+                or self._ended_notified
+                or not self._awaiting_reply
+                or self._turn_generation != generation
+            ):
+                return
+            log.warning(
+                "realtime[%s]: thinking watchdog expired after %.0fs — resetting turn",
+                self.device_id,
+                _THINKING_TIMEOUT_S,
+            )
+            self._awaiting_reply = False
+            self._turn_active = False
+            await self._send_control({
+                "type": "error",
+                "code": "TURN_TIMEOUT",
+                "message": "Assistant did not respond in time. Please try again.",
+            })
+            await self._send_audio_end(False)
+        finally:
+            if self._thinking_timer is asyncio.current_task():
+                self._thinking_timer = None
+
     def _arm_listen_timer(self) -> None:
         self._cancel_listen_timer()
         if not self.is_physical_live or self._live_service is not None or self._mic_paused:
@@ -1250,6 +1298,7 @@ class RealtimeSession:
             return
         self._ended_notified = True
         self._cancel_listen_timer()
+        self._cancel_thinking_timer()
         self._pending_ends.clear()
         self._bot_stop_credits = 0
         self._cancel_drain_timer()

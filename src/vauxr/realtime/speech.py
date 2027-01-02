@@ -20,9 +20,13 @@ from pipecat.services.tts_service import TextAggregationMode, TTSService
 from pipecat.transcriptions.language import Language
 from pipecat.utils.time import time_now_iso8601
 
+from vauxr.realtime.turn import STTSegmentDoneFrame
 from vauxr.speech.store import Selection, resolve
 from vauxr.speech.stt import transcribe
 from vauxr.speech.tts import synthesize
+
+# Remote HTTP STT (e.g. GPU Whisper/Voxtral) routinely takes >1.0s after VAD stop.
+_DEFAULT_TTFS_P99_LATENCY_S = 5.0
 
 
 class SpeechSTTService(SegmentedSTTService):
@@ -30,9 +34,14 @@ class SpeechSTTService(SegmentedSTTService):
         self, *, selection: Callable[[], Selection] = resolve,
         device_id: str | None = None,
         admit_segment: Callable[[], Awaitable[bool]] | None = None,
+        ttfs_p99_latency: float | None = _DEFAULT_TTFS_P99_LATENCY_S,
         **kwargs,
     ) -> None:
-        super().__init__(settings=STTSettings(model=None, language=None), **kwargs)
+        super().__init__(
+            settings=STTSettings(model=None, language=None),
+            ttfs_p99_latency=ttfs_p99_latency,
+            **kwargs,
+        )
         self._selection = selection
         self._device_id = device_id
         self._admit_segment = admit_segment
@@ -65,15 +74,17 @@ class SpeechSTTService(SegmentedSTTService):
 
     async def run_stt(self, audio: bytes) -> AsyncGenerator[Frame, None]:
         queued = self._queued_selections.popleft() if self._queued_selections else None
-        if len(audio) < int(0.4 * self.sample_rate * 2):
-            return
         try:
+            if len(audio) < int(0.4 * self.sample_rate * 2):
+                return
             selected = queued[1] if queued else self._selection()
             text = await transcribe([audio], sample_rate=self.sample_rate, backend=selected.stt, device_id=self._device_id)
             if text.strip() and (queued is None or queued[0] == self._segment_id):
                 yield TranscriptionFrame(text.strip(), self._user_id, time_now_iso8601(), Language.EN)
         except Exception:  # noqa: BLE001
             yield ErrorFrame("Speech STT provider unavailable")
+        finally:
+            yield STTSegmentDoneFrame()
 
 
 class SpeechTTSService(TTSService):
