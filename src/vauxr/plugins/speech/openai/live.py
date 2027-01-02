@@ -33,10 +33,12 @@ from vauxr.agents.conversation import (
 )
 from vauxr.config import get_config
 from vauxr.devices import registry as device_registry
-from vauxr.plugins.speech.openai.auth import resolve_openai_api_key
+from vauxr.plugins.speech.openai.auth import resolve_openai_api_key, speech_auth_headers
+from vauxr.plugins.speech.openai.client import realtime_base_url
 from vauxr.realtime.audio_diagnostics import LiveAudioDiagnostics
 from vauxr.realtime.live import BackendWorker
 from vauxr.realtime.transcript import TranscriptRelay
+from vauxr.speech.models import Backend
 
 
 class OpenAILiveService(OpenAILiveLLMService, ConversationBuffer):
@@ -56,6 +58,10 @@ class OpenAILiveService(OpenAILiveLLMService, ConversationBuffer):
         agent_id: str,
         settings: dict[str, str],
         api_key: str | None = None,
+        *,
+        backend: Backend | None = None,
+        base_url: str | None = None,
+        auth_headers: dict[str, str] | None = None,
     ) -> None:
         self.session = session
         from vauxr.realtime.device_activity import DeviceActivity
@@ -102,11 +108,21 @@ class OpenAILiveService(OpenAILiveLLMService, ConversationBuffer):
             if get_config().realtime.audio_diagnostics
             else None
         )
-        resolved_key = api_key or resolve_openai_api_key()
-        if not resolved_key:
-            raise ValueError("OPENAI_API_KEY is required for GPT-Live")
+        resolved_base_url = base_url or realtime_base_url(backend)
+        if auth_headers is not None:
+            self._auth_headers = dict(auth_headers)
+        elif backend is not None:
+            self._auth_headers = speech_auth_headers(backend, api_key_override=api_key)
+        else:
+            resolved_key = api_key or resolve_openai_api_key()
+            if not resolved_key:
+                raise ValueError("OPENAI_API_KEY is required for GPT-Live")
+            self._auth_headers = {"Authorization": f"Bearer {resolved_key}"}
+        auth_value = self._auth_headers.get("Authorization", "")
+        bearer_key = auth_value[7:] if auth_value.startswith("Bearer ") else auth_value
         super().__init__(
-            api_key=resolved_key,
+            api_key=bearer_key,
+            base_url=resolved_base_url,
             settings=self.Settings(
                 model=settings["realtime_model"],
                 voice=settings["realtime_voice"],
@@ -115,6 +131,23 @@ class OpenAILiveService(OpenAILiveLLMService, ConversationBuffer):
         )
         if self.startup is not None:
             self.startup.bind(self._consume_startup_audio)
+
+    async def _connect(self) -> None:
+        if self._auth_headers:
+            await super()._connect()
+            return
+        try:
+            if self._websocket:
+                return
+            from websockets.asyncio.client import connect as websocket_connect
+
+            self._websocket = await websocket_connect(uri=self.base_url)
+            self._receive_task = self.create_task(self._receive_task_handler())
+        except Exception as e:  # noqa: BLE001
+            self._websocket = None
+            await self.push_error(
+                error_msg=f"Error connecting: {e}", exception=e, force_treat_as_permanent=True
+            )
 
     async def _consume_startup_audio(self, frame: InputAudioRawFrame) -> None:
         if not self.session._closed and self.session._owns_control():
