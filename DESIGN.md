@@ -512,6 +512,10 @@ and two `28 × 22` rounded-rectangle `.segmented-option` slots whose active half
 uses the accent selected state) rendered as a single `button[role="switch"]`
 with `aria-checked` and `.focus-ring`. Omit `Off` / `On` text labels inside
 the slots by default unless explicitly requested (such as Assistant Power).
+This includes the **Share speaker identity with Live S2S** toggle in **Agent
+Settings** (per-agent, on by default, controlling whether voice-identified
+speaker names are forwarded to the configured OpenAI-compatible Live S2S
+backend while keeping local speaker identification UI updates active).
 Never use generic round/iOS-style pill checkboxes.
 
 Small entity-local popovers contain labeled radio groups for provider, voice, or

@@ -31,6 +31,7 @@ class Agent:
     builtin: bool | None = None
     integration: bool = False
     definition_id: str | None = None
+    share_human_identity_with_live: bool = True
 
 
 AgentPublic = Agent
@@ -54,6 +55,7 @@ def _agent_from_descriptor(spec: dict[str, Any], *, active: bool) -> Agent:
         builtin=spec.get("builtin"),
         integration=bool(spec.get("integration", False)),
         definition_id=spec.get("definition_id"),
+        share_human_identity_with_live=bool(spec.get("share_human_identity_with_live", True)),
     )
 
 
@@ -80,7 +82,17 @@ def _decode(data: object, path: Path) -> tuple[list[Agent], str]:
         if (
             not isinstance(row, dict)
             or not {"id", "name", "type", "createdAt"} <= row.keys()
-            or row.keys() - {"id", "name", "type", "createdAt", "builtin", "integration", "definition_id"}
+            or row.keys()
+            - {
+                "id",
+                "name",
+                "type",
+                "createdAt",
+                "builtin",
+                "integration",
+                "definition_id",
+                "share_human_identity_with_live",
+            }
         ):
             raise invalid(
                 path,
@@ -92,6 +104,10 @@ def _decode(data: object, path: Path) -> tuple[list[Agent], str]:
             or row["type"] not in allowed_types
             or type(row.get("integration", False)) is not bool
             or ("builtin" in row and type(row["builtin"]) is not bool)
+            or (
+                "share_human_identity_with_live" in row
+                and type(row["share_human_identity_with_live"]) is not bool
+            )
         ):
             raise invalid(path, field, "expected nonempty strings, a supported agent type and boolean flags")
 
@@ -377,6 +393,35 @@ def rename(agent_id: str, name: str) -> bool:
 
     _commit(change)
     return renamed
+
+
+def set_share_human_identity_with_live(agent_id: str, enabled: bool) -> bool:
+    """Persist whether this agent shares voice-identified speaker names with Live S2S."""
+    if type(enabled) is not bool:
+        raise ValueError("share_human_identity_with_live must be a boolean")
+    if get_by_id(agent_id) is None:
+        return False
+    updated = False
+
+    def change(data: dict) -> dict:
+        nonlocal updated
+        agents, active = _decode(data, _path())
+        target = next((agent for agent in agents if agent.id == agent_id), None)
+        if target is None or not _valid(target):
+            return data
+        updated = True
+        return _encode(
+            [
+                replace(agent, share_human_identity_with_live=enabled)
+                if agent.id == agent_id
+                else agent
+                for agent in agents
+            ],
+            active,
+        )
+
+    _commit(change)
+    return updated
 
 
 def is_agent_removable(agent: Agent) -> bool:

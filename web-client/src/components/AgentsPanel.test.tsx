@@ -4,6 +4,7 @@ import AgentsPanel from "./AgentsPanel";
 const mocks = vi.hoisted(() => ({
   listAgents: vi.fn(),
   renameAgent: vi.fn(),
+  updateAgentSettings: vi.fn(),
   activateAgent: vi.fn(),
 }));
 vi.mock("../hooks/useAgents", () => ({ useAgents: () => mocks }));
@@ -191,4 +192,60 @@ it("opens Agent settings with PluginSchemaForm for agents declaring instance_set
     system_prompt: "Be brief.\nDelegate deep work.",
   });
   vi.unstubAllGlobals();
+});
+
+it("renders Share speaker identity with Live S2S switch in Agent Settings, persists per-agent, and keeps it out of Voice pipeline", async () => {
+  const user = userEvent.setup();
+  const agent = {
+    id: "openclaw-1",
+    name: "Main OpenClaw",
+    active: true,
+    type: "openclaw",
+    share_human_identity_with_live: true,
+  };
+  mocks.listAgents.mockResolvedValue([agent]);
+  mocks.updateAgentSettings.mockResolvedValue({
+    id: "openclaw-1",
+    name: "Main OpenClaw",
+    share_human_identity_with_live: false,
+  });
+
+  render(<AgentsPanel openSettingsForAgentId="openclaw-1" />);
+  const dialog = await screen.findByRole("dialog", { name: "Agent settings" });
+  expect(dialog).toBeVisible();
+
+  const toggle = screen.getByRole("switch", {
+    name: "Share speaker identity with Live S2S",
+  });
+  expect(toggle).toHaveAttribute("aria-checked", "true");
+  expect(toggle).toHaveClass("focus-ring");
+  const control = toggle.querySelector(".segmented-control.segmented-control--compact");
+  expect(control).not.toBeNull();
+  const slots = control!.querySelectorAll(".segmented-option");
+  expect(slots).toHaveLength(2);
+  expect(slots[0]).not.toHaveClass("is-selected");
+  expect(slots[0]).toHaveAttribute("data-selected", "false");
+    expect(slots[1]).toHaveAttribute("data-selected", "true");
+  expect(control).toHaveTextContent("");
+
+  await user.click(toggle);
+  await waitFor(() =>
+    expect(mocks.updateAgentSettings).toHaveBeenCalledWith("openclaw-1", {
+      share_human_identity_with_live: false,
+    }),
+  );
+  expect(toggle).toHaveAttribute("aria-checked", "false");
+  expect(screen.getByRole("status")).toHaveTextContent(
+    "Live speaker identity setting saved.",
+  );
+
+  // Failed persistence shows alert and keeps prior checked state.
+  mocks.updateAgentSettings.mockRejectedValueOnce(
+    new Error("Unable to save agent settings. Refresh before retrying."),
+  );
+  await user.click(toggle);
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    "Unable to save agent settings",
+  );
+  expect(toggle).toHaveAttribute("aria-checked", "false");
 });

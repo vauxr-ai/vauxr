@@ -340,17 +340,23 @@ class OpenAIPluginAdapter:
         messages: Sequence[dict[str, object]],
         output_gain_db: float,
         backend: Backend | None = None,
+        share_human_identity: bool = True,
     ) -> FrameProcessor:
         del host, instructions, messages, output_gain_db
         from vauxr.plugins.speech.openai.auth import speech_auth_headers
         from vauxr.plugins.speech.openai.live import OpenAILiveService
 
+        service_settings = {
+            "realtime_model": model,
+            "realtime_voice": voice_id,
+            "realtime_share_human_identity": share_human_identity,
+        }
         if backend is not None:
             headers = speech_auth_headers(backend)
             return OpenAILiveService(
                 session,
                 getattr(session, "agent_id", ""),
-                {"realtime_model": model, "realtime_voice": voice_id},
+                service_settings,
                 backend=backend,
                 base_url=openai_speech.realtime_base_url(backend),
                 auth_headers=headers,
@@ -359,7 +365,7 @@ class OpenAIPluginAdapter:
         return OpenAILiveService(
             session,
             getattr(session, "agent_id", ""),
-            {"realtime_model": model, "realtime_voice": voice_id},
+            service_settings,
             api_key=api_key,
         )
 
