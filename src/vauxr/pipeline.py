@@ -28,6 +28,7 @@ from vauxr.speech.stt import transcribe
 from vauxr.speech.tts import synthesize
 from vauxr.speech.waking import (
     VOICE_ENGINE_WAKING_TIMEOUT_MESSAGE,
+    VoiceEngineWakingError,
     bind_waking_context,
     ready_status_event,
     waking_status_event,
@@ -180,7 +181,7 @@ async def _synthesize_and_send(
                     return
                 await _send_binary(ws, device_id, 0x02, chunk)
     except Exception as e:  # noqa: BLE001
-        if getattr(e, "code", None) == "gpu_waking":
+        if isinstance(e, VoiceEngineWakingError):
             log.warning("TTS voice engine waking timed out for %s", device_id)
             await _send_json(
                 ws,
@@ -640,7 +641,7 @@ async def run_voice_turn(
         if woke and not abort.is_set():
             await _send_json(ws, ready_status_event())
     except Exception as err:  # noqa: BLE001
-        if getattr(err, "code", None) == "gpu_waking":
+        if isinstance(err, VoiceEngineWakingError):
             log.warning("STT voice engine waking timed out for %s", device_id)
             await _send_json(
                 ws,

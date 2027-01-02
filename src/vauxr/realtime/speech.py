@@ -27,10 +27,44 @@ from vauxr.speech.stt import transcribe
 from vauxr.speech.tts import synthesize
 from vauxr.speech.waking import (
     VOICE_ENGINE_WAKING_TIMEOUT_MESSAGE,
+    VoiceEngineWakingError,
     bind_waking_context,
     ready_status_event,
     waking_status_event,
 )
+
+_PERMANENT_HTTP_STATUSES = frozenset({401, 403, 404})
+
+
+def _speech_error_frame(stage: str, err: Exception) -> ErrorFrame:
+    """Classify STT/TTS errors into structured Pipecat ErrorFrames for UI surfacing."""
+    if isinstance(err, VoiceEngineWakingError):
+        frame = ErrorFrame(VOICE_ENGINE_WAKING_TIMEOUT_MESSAGE, fatal=True, exception=err)
+        frame.metadata = {"code": "VOICE_ENGINE_WAKING_TIMEOUT", "fatal": True}
+        return frame
+
+    status_code = getattr(err, "status_code", None)
+    if isinstance(status_code, int) and status_code in _PERMANENT_HTTP_STATUSES:
+        if status_code in (401, 403):
+            msg = f"Speech {stage} authentication failed (HTTP {status_code}). Check provider credentials."
+            code = f"SPEECH_{stage}_AUTH_ERROR"
+        else:
+            msg = f"Speech {stage} model not found (HTTP 404). Check the selected {stage} model and provider."
+            code = f"SPEECH_{stage}_NOT_FOUND"
+        frame = ErrorFrame(msg, fatal=True, exception=err)
+        frame.metadata = {"code": code, "fatal": True, "status_code": status_code}
+        return frame
+
+    if isinstance(status_code, int) and status_code >= 500:
+        msg = f"Speech {stage} provider temporarily unavailable (HTTP {status_code}). Try speaking again."
+    else:
+        msg = f"Speech {stage} provider unavailable"
+    frame = ErrorFrame(msg, fatal=False, exception=err)
+    meta: dict[str, object] = {"code": f"SPEECH_{stage}_UNAVAILABLE", "fatal": False}
+    if isinstance(status_code, int):
+        meta["status_code"] = status_code
+    frame.metadata = meta
+    return frame
 
 
 async def _send_device_status(device_id: str | None, payload: dict[str, object]) -> None:
@@ -106,10 +140,7 @@ class SpeechSTTService(SegmentedSTTService):
             if text.strip() and (queued is None or queued[0] == self._segment_id):
                 yield TranscriptionFrame(text.strip(), self._user_id, time_now_iso8601(), Language.EN)
         except Exception as err:  # noqa: BLE001
-            if getattr(err, "code", None) == "gpu_waking":
-                yield ErrorFrame(VOICE_ENGINE_WAKING_TIMEOUT_MESSAGE)
-                return
-            yield ErrorFrame("Speech STT provider unavailable")
+            yield _speech_error_frame("STT", err)
 
 
 class SpeechTTSService(TTSService):
@@ -182,7 +213,4 @@ class SpeechTTSService(TTSService):
             ):
                 yield frame
         except Exception as err:  # noqa: BLE001
-            if getattr(err, "code", None) == "gpu_waking":
-                yield ErrorFrame(VOICE_ENGINE_WAKING_TIMEOUT_MESSAGE)
-                return
-            yield ErrorFrame("Speech TTS provider unavailable")
+            yield _speech_error_frame("TTS", err)

@@ -1,10 +1,4 @@
-"""Shared helpers for OpenAI-compatible `gpu_waking` voice-engine startup state.
-
-Detects transient GPU cold-start responses (HTTP 503 or WebSocket error event
-with `code == "gpu_waking"`), normalizes bounded retry intervals, and emits
-sanitized `voice.status` control messages without leaking credentials, audio,
-or internal infrastructure identifiers.
-"""
+"""Provider-agnostic core contract for voice-engine waking status and context propagation."""
 
 from __future__ import annotations
 
@@ -13,20 +7,28 @@ from collections.abc import Awaitable, Callable, Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
 
-GPU_WAKING_CODE = "gpu_waking"
 VOICE_ENGINE_WAKING_REASON = "voice_engine_waking"
 VOICE_ENGINE_WAKING_MESSAGE = "Waking voice engine..."
 VOICE_ENGINE_WAKING_TIMEOUT_MESSAGE = (
     "Voice engine did not finish waking in time. Please try again."
 )
 
-DEFAULT_GPU_WAKING_RETRY_AFTER_S = 5.0
-MIN_GPU_WAKING_RETRY_AFTER_S = 1.0
-MAX_GPU_WAKING_RETRY_AFTER_S = 30.0
-MAX_GPU_WAKING_ATTEMPTS = 48
-MAX_GPU_WAKING_WAIT_S = 240.0
-
 WakingNotifier = Callable[[float], Awaitable[None] | None]
+
+
+class VoiceEngineWakingError(Exception):
+    """Raised by speech providers when a waking voice engine exceeds retry limits."""
+
+    def __init__(
+        self,
+        message: str = VOICE_ENGINE_WAKING_TIMEOUT_MESSAGE,
+        *,
+        retry_after: float | None = None,
+    ) -> None:
+        super().__init__(message)
+        self.retry_after = retry_after
+        self.reason = VOICE_ENGINE_WAKING_REASON
+
 
 _waking_notifier: ContextVar[WakingNotifier | None] = ContextVar(
     "vauxr_waking_notifier",
@@ -36,46 +38,6 @@ _waking_abort: ContextVar[asyncio.Event | None] = ContextVar(
     "vauxr_waking_abort",
     default=None,
 )
-
-
-def parse_retry_after(
-    header_value: str | None = None,
-    payload_value: object = None,
-    *,
-    default: float = DEFAULT_GPU_WAKING_RETRY_AFTER_S,
-) -> float:
-    """Parse a Retry-After header or JSON retry_after value into bounded seconds."""
-    candidate: float | None = None
-    if isinstance(payload_value, (int, float)) and not isinstance(payload_value, bool):
-        candidate = float(payload_value)
-    elif isinstance(payload_value, str) and payload_value.strip():
-        try:
-            candidate = float(payload_value.strip())
-        except ValueError:
-            candidate = None
-    if candidate is None and isinstance(header_value, str) and header_value.strip():
-        try:
-            candidate = float(header_value.strip())
-        except ValueError:
-            candidate = None
-    if candidate is None or candidate <= 0:
-        return default
-    return max(MIN_GPU_WAKING_RETRY_AFTER_S, min(MAX_GPU_WAKING_RETRY_AFTER_S, candidate))
-
-
-def is_gpu_waking_payload(payload: object) -> tuple[bool, object]:
-    """Return (is_waking, raw_retry_after) for an OpenAI-compatible error payload."""
-    if not isinstance(payload, dict):
-        return False, None
-    err = payload.get("error")
-    if not isinstance(err, dict):
-        return False, None
-    if err.get("code") != GPU_WAKING_CODE:
-        return False, None
-    retry_after = err.get("retry_after")
-    if retry_after is None:
-        retry_after = payload.get("retry_after")
-    return True, retry_after
 
 
 def waking_status_event(*, retry_after: float | None = None) -> dict[str, object]:
@@ -153,4 +115,4 @@ async def sleep_or_abort(
         await asyncio.wait_for(abort.wait(), timeout=delay)
         return False
     except TimeoutError:
-        return not abort.is_set()
+        return True

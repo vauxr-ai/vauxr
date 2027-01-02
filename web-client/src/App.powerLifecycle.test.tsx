@@ -206,4 +206,21 @@ describe("Power Off / Power On lifecycle and waking error cleanup", () => {
     expect(stage?.getAttribute("data-state")).toBe("disconnected");
     expect(screen.queryByText("Voice needs attention")).not.toBeInTheDocument();
   });
+
+  it("surfaces transient speech errors without disconnecting and auto-clears on next transcript", async () => {
+    mocks.wsState = "connected";
+    render(<App />);
+    fireEvent.click(screen.getByText("Power On"));
+
+    act(() => {
+      mocks.control.onError("SPEECH_STT_UNAVAILABLE", "Speech STT provider temporarily unavailable (HTTP 502). Try speaking again.");
+    });
+    expect(screen.getByText(/HTTP 502/)).toBeInTheDocument();
+    expect(mocks.wsDisconnect).not.toHaveBeenCalled();
+
+    act(() => {
+      mocks.control.onTranscript("Testing recovery");
+    });
+    expect(screen.queryByText(/HTTP 502/)).not.toBeInTheDocument();
+  });
 });

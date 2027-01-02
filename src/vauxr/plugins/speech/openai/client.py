@@ -19,18 +19,21 @@ import aiohttp
 
 from vauxr.speech.audio import pcm_to_wav
 from vauxr.speech.models import Backend, Selection
-from vauxr.speech.waking import (
+from vauxr.plugins.speech.openai.waking import (
     GPU_WAKING_CODE,
     MAX_GPU_WAKING_ATTEMPTS,
     MAX_GPU_WAKING_WAIT_S,
+    is_gpu_waking_payload,
+    parse_retry_after,
+)
+from vauxr.speech.waking import (
     VOICE_ENGINE_WAKING_MESSAGE,
     VOICE_ENGINE_WAKING_REASON,
+    VoiceEngineWakingError as CoreVoiceEngineWakingError,
     WakingNotifier,
     current_waking_abort,
     current_waking_notifier,
-    is_gpu_waking_payload,
     notify_waking,
-    parse_retry_after,
     sleep_or_abort,
 )
 
@@ -52,6 +55,10 @@ LIVE_VOICES = ("marin", "cedar")
 class OpenAISpeechError(Exception):
     """Provider rejected or aborted a speech request; message never includes the body."""
 
+    def __init__(self, message: str, *, status_code: int | None = None) -> None:
+        super().__init__(message)
+        self.status_code = status_code
+
 
 class OpenAITTSError(OpenAISpeechError):
     """Provider rejected or aborted synthesis; message never includes the body."""
@@ -61,12 +68,14 @@ class OpenAISTTError(OpenAISpeechError):
     """Provider rejected or failed transcription; message never includes the body."""
 
 
-class VoiceEngineWakingError(OpenAISpeechError):
+class VoiceEngineWakingError(CoreVoiceEngineWakingError, OpenAISpeechError):
     """Voice engine reported `gpu_waking` beyond bounded retry limits."""
 
     def __init__(self, retry_after: float | None = None) -> None:
-        super().__init__(VOICE_ENGINE_WAKING_MESSAGE)
-        self.retry_after = retry_after
+        CoreVoiceEngineWakingError.__init__(
+            self, VOICE_ENGINE_WAKING_MESSAGE, retry_after=retry_after
+        )
+        self.status_code = 503
         self.code = GPU_WAKING_CODE
         self.reason = VOICE_ENGINE_WAKING_REASON
 
@@ -352,7 +361,8 @@ async def transcribe(
                         continue
                 if response.status != 200:
                     raise OpenAISTTError(
-                        f"OpenAI transcription request failed with status {response.status}"
+                        f"OpenAI transcription request failed with status {response.status}",
+                        status_code=response.status,
                     )
                 raw = bytearray()
                 async for chunk in response.content.iter_chunked(8192):
@@ -429,7 +439,10 @@ async def synthesize(
                             return
                         continue
                 if response.status != 200:
-                    raise OpenAITTSError(f"OpenAI speech request failed with status {response.status}")
+                    raise OpenAITTSError(
+                        f"OpenAI speech request failed with status {response.status}",
+                        status_code=response.status,
+                    )
                 raw_rate = response.headers.get("X-Audio-Sample-Rate", "")
                 try:
                     parsed_rate = int(raw_rate.strip())

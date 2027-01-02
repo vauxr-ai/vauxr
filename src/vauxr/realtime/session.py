@@ -580,6 +580,10 @@ class RealtimeSession:
             params=PipelineParams(enable_metrics=True, enable_usage_metrics=True, audio_in_sample_rate=16000),
         )
 
+        @self._task.event_handler("on_pipeline_error")
+        async def _on_pipeline_error(_worker: Any, frame: Any) -> None:
+            await self._handle_pipeline_error(frame)
+
         @transport.event_handler("on_client_connected")
         async def _on_connected(_t, _c) -> None:
             log.info("realtime[%s]: WebRTC client connected", self.device_id)
@@ -598,6 +602,45 @@ class RealtimeSession:
         self._runner_task = asyncio.create_task(self._runner.run(self._task))
         self._touch_activity()
         self._backstop_task = asyncio.create_task(self._safety_backstop())
+
+    async def _handle_pipeline_error(self, frame: Any) -> None:
+        """Surface modular STT/TTS errors to the device WS.
+
+        Permanent errors (401/403/404) and waking timeouts close WebRTC cleanly;
+        transient errors (502/503/504) notify the UI while keeping WebRTC alive.
+        """
+        if self._closed or self._ended_notified:
+            return
+        from vauxr.speech.waking import VOICE_ENGINE_WAKING_TIMEOUT_MESSAGE
+
+        frame_error = str(getattr(frame, "error", "") or "").strip()
+        meta = getattr(frame, "metadata", None)
+        meta_dict = meta if isinstance(meta, dict) else {}
+        code = str(
+            meta_dict.get("code")
+            or (
+                "VOICE_ENGINE_WAKING_TIMEOUT"
+                if frame_error == VOICE_ENGINE_WAKING_TIMEOUT_MESSAGE
+                else "SPEECH_PROVIDER_ERROR"
+            )
+        )
+        fatal = bool(
+            meta_dict.get("fatal", False)
+            or getattr(frame, "fatal", False)
+            or code == "VOICE_ENGINE_WAKING_TIMEOUT"
+        )
+        message = frame_error or "Speech provider unavailable"
+        await self._send_control({
+            "type": "error",
+            "code": code,
+            "message": message,
+            "fatal": fatal,
+        })
+        if fatal:
+            asyncio.create_task(self.close())
+        else:
+            self._turn_active = False
+            self._awaiting_reply = False
 
     async def _begin_speech_segment(self) -> bool:
         """Admit the onset before STT or the turn controller can see the segment."""

@@ -19,12 +19,15 @@ from vauxr.plugins.speech.openai.client import (
 )
 from vauxr.plugins.speech.openai.live import OpenAILiveService
 from vauxr.speech.models import Backend, Selection
+from vauxr.plugins.speech.openai.waking import (
+    is_gpu_waking_payload,
+    parse_retry_after,
+)
 from vauxr.speech.waking import (
     VOICE_ENGINE_WAKING_MESSAGE,
     VOICE_ENGINE_WAKING_REASON,
+    VoiceEngineWakingError as CoreVoiceEngineWakingError,
     bind_waking_context,
-    is_gpu_waking_payload,
-    parse_retry_after,
     ready_status_event,
     waking_status_event,
 )
@@ -579,3 +582,80 @@ async def test_pipeline_synthesize_emits_waking_and_ready_status(monkeypatch: py
         for msg in sent_texts
     )
     assert len(sent_binaries) == 1
+
+
+async def test_modular_pipeline_error_surfaces_permanent_404_and_closes_webrtc(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Permanent 404/401/waking-timeout errors emit fatal control error and close WebRTC."""
+    from vauxr.realtime.session import RealtimeSession
+    from vauxr.realtime.speech import _speech_error_frame
+
+    assert issubclass(VoiceEngineWakingError, CoreVoiceEngineWakingError)
+
+    for err, expected_code in (
+        (OpenAISTTError("not found", status_code=404), "SPEECH_STT_NOT_FOUND"),
+        (OpenAISTTError("unauthorized", status_code=401), "SPEECH_STT_AUTH_ERROR"),
+        (VoiceEngineWakingError(retry_after=5.0), "VOICE_ENGINE_WAKING_TIMEOUT"),
+    ):
+        session = RealtimeSession("dev-fatal", SimpleNamespace())
+        sent: list[dict] = []
+        closed = asyncio.Event()
+
+        async def _send(msg: dict) -> bool:
+            sent.append(msg)
+            return True
+
+        async def _close() -> None:
+            closed.set()
+
+        monkeypatch.setattr(session, "_send_control", _send)
+        monkeypatch.setattr(session, "close", _close)
+
+        frame = _speech_error_frame("STT", err)
+        await session._handle_pipeline_error(frame)
+        await asyncio.wait_for(closed.wait(), timeout=0.5)
+
+        assert len(sent) == 1
+        assert sent[0]["type"] == "error"
+        assert sent[0]["code"] == expected_code
+        assert sent[0]["fatal"] is True
+
+
+async def test_modular_pipeline_error_surfaces_transient_502_without_closing_webrtc(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Transient 502/503 errors surface to UI while keeping the WebRTC session alive."""
+    from vauxr.realtime.session import RealtimeSession
+    from vauxr.realtime.speech import _speech_error_frame
+
+    session = RealtimeSession("dev-transient", SimpleNamespace())
+    sent: list[dict] = []
+    close_calls = 0
+
+    async def _send(msg: dict) -> bool:
+        sent.append(msg)
+        return True
+
+    async def _close() -> None:
+        nonlocal close_calls
+        close_calls += 1
+
+    monkeypatch.setattr(session, "_send_control", _send)
+    monkeypatch.setattr(session, "close", _close)
+    session._turn_active = True
+    session._awaiting_reply = True
+
+    frame = _speech_error_frame("STT", OpenAISTTError("bad gateway", status_code=502))
+    await session._handle_pipeline_error(frame)
+    await asyncio.sleep(0.05)
+
+    assert close_calls == 0
+    assert session._turn_active is False
+    assert session._awaiting_reply is False
+    assert len(sent) == 1
+    assert sent[0]["type"] == "error"
+    assert sent[0]["code"] == "SPEECH_STT_UNAVAILABLE"
+    assert sent[0]["fatal"] is False
+    assert "502" in sent[0]["message"]
+

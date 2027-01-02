@@ -324,10 +324,12 @@ function OwnerApp() {
       onControl: (_message: Parameters<ReturnType<typeof useRealtime>["control"]>[0]) => {},
       onTranscript: (text: string) => {
         setVoiceWaking(false);
+        setModeError("");
         setTranscript(text);
         if (voiceRef.current.mode === "pipeline") appendPipelineChat("user", text);
       },
       onAudioStart: (sampleRate: number) => {
+        setModeError("");
         audio.setPlaybackRate(sampleRate);
       },
       onAudioFrame: (pcm: ArrayBuffer) => {
@@ -475,6 +477,10 @@ function OwnerApp() {
       } else if (message.status === "ready" || message.status === "idle") {
         setVoiceWaking(false);
       }
+    } else if (message.type === "audio.start" || message.type === "speech.start") {
+      setModeError("");
+    } else if (message.type === "error" && (message as { fatal?: boolean }).fatal === true) {
+      realtime.stop();
       realtime.control(message);
     } else if (message.type === "realtime.ready") {
       setVoiceWaking(false);

@@ -41,13 +41,15 @@ from vauxr.realtime.audio_diagnostics import LiveAudioDiagnostics
 from vauxr.realtime.live import BackendWorker
 from vauxr.realtime.transcript import TranscriptRelay
 from vauxr.speech.models import Backend
-from vauxr.speech.waking import (
+from vauxr.plugins.speech.openai.waking import (
     GPU_WAKING_CODE,
     MAX_GPU_WAKING_ATTEMPTS,
     MAX_GPU_WAKING_WAIT_S,
-    VOICE_ENGINE_WAKING_TIMEOUT_MESSAGE,
     is_gpu_waking_payload,
     parse_retry_after,
+)
+from vauxr.speech.waking import (
+    VOICE_ENGINE_WAKING_TIMEOUT_MESSAGE,
     sleep_or_abort,
     waking_status_event,
 )
