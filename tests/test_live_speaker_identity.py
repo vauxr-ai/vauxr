@@ -184,7 +184,9 @@ async def test_speaker_switch_and_active_humans_change_push_updated_event(
     assert len(sent) == 2
     assert isinstance(sent[1], live_events.SessionInstructionsAppendEvent)
     content = sent[1].content
-    assert "current speaker is Bob" in content
+    assert "[Vauxr Voice ID metadata]" in content
+    assert "Current speaker: Bob." in content
+    assert "Always address Bob by name naturally in conversation." in content
     assert "Alice" in content
     assert "superseding any earlier speaker update" in content
 
@@ -214,7 +216,11 @@ async def test_cleared_or_unknown_state_clears_stale_speaker_and_restores_base_i
     await service._send_session_config()
     start_events = [e for e in sent if isinstance(e, live_events.SessionStartEvent)]
     assert len(start_events) == 1
-    assert start_events[0].session.instructions == "Base live prompt."
+    instructions = start_events[0].session.instructions or ""
+    assert instructions.startswith("Base live prompt.")
+    assert "[Vauxr Voice ID metadata]" in instructions
+    assert "always address them by name naturally in conversation" in instructions
+    assert "Alice" not in instructions
 
 
 async def test_unconnected_or_unstarted_service_noops_and_applies_on_session_started(

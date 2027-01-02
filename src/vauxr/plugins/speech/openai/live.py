@@ -236,9 +236,7 @@ class OpenAILiveService(OpenAILiveLLMService, ConversationBuffer):
         params = super()._invocation_params()
         base_instructions = params.get("instructions")
         self._base_session_instructions = base_instructions
-        if self.share_human_identity and self._has_speaker_context(
-            self._pending_start_speaker_key
-        ):
+        if self.share_human_identity:
             params = dict(params)
             params["instructions"] = self._compose_session_instructions(
                 base_instructions,
@@ -288,6 +286,13 @@ class OpenAILiveService(OpenAILiveLLMService, ConversationBuffer):
             speaker_key[0] is not None or bool(speaker_key[1])
         )
 
+    _SPEAKER_METADATA_POLICY = (
+        "[Vauxr Voice ID metadata] Live speaker identification updates arrive as "
+        '"[Vauxr Voice ID metadata] ..." instructions. Whenever a current speaker is '
+        "detected, always address them by name naturally in conversation. If the speaker "
+        "becomes unknown or cleared, stop using any prior speaker's name."
+    )
+
     @classmethod
     def _format_speaker_context(
         cls,
@@ -298,24 +303,28 @@ class OpenAILiveService(OpenAILiveLLMService, ConversationBuffer):
             others = [name for name in active_names if name != human_name]
             if others:
                 return (
-                    f"Voice speaker update: The current speaker is {human_name}. "
+                    f"[Vauxr Voice ID metadata] Current speaker: {human_name}. "
+                    f"Always address {human_name} by name naturally in conversation. "
                     f"Other recently heard speakers in this room: {', '.join(others)}. "
-                    "Treat this as the latest speaker identity, superseding any earlier speaker update."
+                    "Treat this as the latest live speaker metadata from Vauxr, "
+                    "superseding any earlier speaker update."
                 )
             return (
-                f"Voice speaker update: The current speaker is {human_name}. "
-                "Treat this as the latest speaker identity, superseding any earlier speaker update."
+                f"[Vauxr Voice ID metadata] Current speaker: {human_name}. "
+                f"Always address {human_name} by name naturally in conversation. "
+                "Treat this as the latest live speaker metadata from Vauxr, "
+                "superseding any earlier speaker update."
             )
         if active_names:
             return (
-                "Voice speaker update: The current speaker could not be confirmed (unknown). "
+                "[Vauxr Voice ID metadata] Current speaker: unknown (could not be confirmed). "
                 f"Recently heard in this room: {', '.join(active_names)}. "
-                "Do not assume who is currently speaking; this supersedes any earlier speaker update."
+                "Stop using any prior speaker's name and do not assume who is currently speaking; "
+                "this supersedes any earlier speaker update."
             )
         return (
-            "Voice speaker update: The current speaker is now unknown. "
-            "Clear any previously assumed speaker identity and do not address the user "
-            "by a prior speaker's name."
+            "[Vauxr Voice ID metadata] Current speaker: unknown. "
+            "Clear any previously assumed speaker identity and stop using any prior speaker's name."
         )
 
     @classmethod
@@ -323,15 +332,16 @@ class OpenAILiveService(OpenAILiveLLMService, ConversationBuffer):
         cls,
         base_instructions: str | None,
         speaker_key: tuple[str | None, tuple[str, ...]] | None,
-    ) -> str | None:
-        if not cls._has_speaker_context(speaker_key):
-            return base_instructions
-        assert speaker_key is not None
-        speaker_note = cls._format_speaker_context(speaker_key)
+    ) -> str:
+        parts: list[str] = []
         base = (base_instructions or "").strip()
-        if not base:
-            return speaker_note
-        return f"{base}\n\n{speaker_note}"
+        if base:
+            parts.append(base)
+        parts.append(cls._SPEAKER_METADATA_POLICY)
+        if cls._has_speaker_context(speaker_key):
+            assert speaker_key is not None
+            parts.append(cls._format_speaker_context(speaker_key))
+        return "\n\n".join(parts)
 
     def _can_send_speaker_update(self) -> bool:
         return (
