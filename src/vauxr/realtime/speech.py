@@ -161,6 +161,7 @@ class SpeechTTSService(TTSService):
         device_id: str | None = None,
         text_aggregation_mode: TextAggregationMode = TextAggregationMode.TOKEN,
         on_waking_change: Callable[[bool], None] | None = None,
+        stop_frame_timeout_s: float = 300.0,
         **kwargs,
     ) -> None:
         super().__init__(
@@ -168,6 +169,7 @@ class SpeechTTSService(TTSService):
             text_aggregation_mode=text_aggregation_mode,
             push_start_frame=True,
             push_stop_frames=True,
+            stop_frame_timeout_s=stop_frame_timeout_s,
             **kwargs,
         )
         self._selection = selection

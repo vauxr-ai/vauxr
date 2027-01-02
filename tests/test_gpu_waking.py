@@ -730,35 +730,58 @@ async def test_waking_gates_stray_vad_and_delivers_saved_pre_wake_utterance(
     assert session._turns_suppressed() is False
 
 
-async def test_modular_pipeline_error_ignores_internal_pipecat_tts_context_no_audio(
+async def test_slow_waking_speech_tts_does_not_trip_3s_no_audio_timeout(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Pipecat's internal 'TTS context <uuid> completed with no audio' ErrorFrame must not surface to UI."""
-    from pipecat.frames.frames import ErrorFrame
-    from vauxr.realtime.session import RealtimeSession
-
-    session = RealtimeSession("dev-tts-ctx", SimpleNamespace())
-    sent: list[dict] = []
-    close_calls = 0
-
-    async def _send(msg: dict) -> bool:
-        sent.append(msg)
-        return True
-
-    async def _close() -> None:
-        nonlocal close_calls
-        close_calls += 1
-
-    monkeypatch.setattr(session, "_send_control", _send)
-    monkeypatch.setattr(session, "close", _close)
-
-    await session._handle_pipeline_error(
-        ErrorFrame("TTS context 1c27f6b1-cf80-4b54-829c-414f40d5e37b completed with no audio")
+    """SpeechTTSService must not prematurely fire Pipecat's 3s 'completed with no audio' timeout during slow/waking synthesis."""
+    from pipecat.clocks.system_clock import SystemClock
+    from pipecat.frames.frames import (
+        ErrorFrame,
+        LLMFullResponseEndFrame,
+        LLMFullResponseStartFrame,
+        LLMTextFrame,
+        StartFrame,
+        TTSAudioRawFrame,
     )
-    await asyncio.sleep(0.05)
+    from pipecat.processors.frame_processor import FrameDirection, FrameProcessorSetup
+    from pipecat.utils.asyncio.task_manager import TaskManager
+    import vauxr.realtime.speech as realtime_speech
+    from vauxr.realtime.speech import SpeechTTSService
+    from vauxr.speech.waking import notify_waking
 
-    assert sent == []
-    assert close_calls == 0
+    tts = SpeechTTSService(selection=lambda: _selection(1), device_id="dev-slow-tts")
+    assert tts._stop_frame_timeout_s >= 240.0
+
+    async def _slow_synthesize(*_args, **kwargs):
+        await notify_waking(5.0)
+        await asyncio.sleep(3.2)
+        on_rate = kwargs.get("on_sample_rate")
+        if on_rate:
+            on_rate(24000)
+        yield b"\x01\x02" * 480
+
+    monkeypatch.setattr(realtime_speech, "synthesize", _slow_synthesize)
+    monkeypatch.setattr(realtime_speech, "_send_device_status", AsyncMock())
+
+    tm = TaskManager()
+    await tts.setup(FrameProcessorSetup(clock=SystemClock(), task_manager=tm, pipeline_worker=None))
+    pushed: list[object] = []
+
+    async def _capture(frame, direction=FrameDirection.DOWNSTREAM):
+        pushed.append(frame)
+
+    monkeypatch.setattr(tts, "push_frame", _capture)
+    await tts.process_frame(StartFrame(), FrameDirection.DOWNSTREAM)
+    await tts.process_frame(LLMFullResponseStartFrame(), FrameDirection.DOWNSTREAM)
+    await tts.process_frame(LLMTextFrame("Hello after waking."), FrameDirection.DOWNSTREAM)
+    await tts.process_frame(LLMFullResponseEndFrame(), FrameDirection.DOWNSTREAM)
+
+    # Give the audio context consumer a moment to drain the yielded PCM frame
+    await asyncio.sleep(0.1)
+    await tts.cleanup()
+
+    assert not [f for f in pushed if isinstance(f, ErrorFrame)]
+    assert any(isinstance(f, TTSAudioRawFrame) for f in pushed)
 
 
 
