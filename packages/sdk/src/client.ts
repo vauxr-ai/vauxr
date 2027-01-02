@@ -247,6 +247,8 @@ export class VauxrClient {
       `${endpoint.protocol === "wss:" ? "https:" : "http:"}//${endpoint.host}/device/webrtc/offer`;
     this.authenticated = false;
     this.identity = { id: deviceId, token };
+    this.realtime.clearError();
+    this.realtime.clearTranscript();
     this.socket.connect(endpoint.href, deviceId, token);
   }
 
@@ -255,6 +257,8 @@ export class VauxrClient {
     this.identity = undefined;
     this.resumeWake = undefined;
     this.clearMedia();
+    this.realtime.clearError();
+    this.realtime.clearTranscript();
     this.socket.disconnect();
   }
 

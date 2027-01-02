@@ -11,6 +11,7 @@ import {
 import { useBrowserWake } from "./hooks/useBrowserWake";
 import "./hooks/realtimeDiagnostics";
 import { jsonResponse, ownerFetch } from "./auth/api";
+import { readIdentity } from "./auth/browser";
 import { useMicHistory } from "./hooks/micHistory";
 import { useMicCalibration } from "./hooks/useMicCalibration";
 import { useRealtime } from "./hooks/useRealtime";
@@ -268,7 +269,22 @@ function OwnerApp() {
   const offerUrl = useRef<string | undefined | null>(undefined);
 
   const [deviceId, setDeviceId] = useState("");
+  const deviceIdRef = useRef("");
+  deviceIdRef.current = deviceId;
   useEffect(() => { setPipelineChat([]); }, [deviceId]);
+  useEffect(() => {
+    if (typeof indexedDB === "undefined") return;
+    let alive = true;
+    void Promise.resolve()
+      .then(() => readIdentity())
+      .then((saved) => {
+        if (alive && saved?.deviceId) {
+          setDeviceId((current) => current || saved.deviceId);
+        }
+      })
+      .catch(() => {});
+    return () => { alive = false; };
+  }, []);
 
   const [voice, setVoice] = useState(DEFAULT_VOICE);
   const voiceRef = useRef(voice);
@@ -583,8 +599,15 @@ function OwnerApp() {
     (url: string, dev: string, token: string) => {
       credential.current = token;
       offerUrl.current = undefined;
+      setVoiceWaking(false);
+      setModeError("");
+      setTalkError("");
+      setTranscript("");
+      setPipelineChat([]);
+      client.realtime.clearError?.();
+      client.realtime.clearTranscript?.();
       setModeLoaded(false);
-      setDeviceRoute(undefined);
+      if (dev !== deviceIdRef.current) setDeviceRoute(undefined);
       setConnectionEpoch((epoch) => epoch + 1);
       setWsUrl(url);
 
@@ -989,10 +1012,12 @@ function OwnerApp() {
     (usesRtc && realtime.captureReady && !["stopped", "standby"].includes(liveState) && !realtime.receiveOnly);
   // The WebSocket turn state is only relevant when there is no WebRTC peer.
   const pipelineTurn = !usesRtc && liveState === "stopped";
-  const deviceError = voiceConflict || modeError || realtime.error || ws.connectionError;
+  const powered = powerRequested || isConnected;
+  const deviceError = powered ? (voiceConflict || modeError || realtime.error || ws.connectionError) : "";
   const deviceConnecting = enrollingBrowser || ws.state === "connecting" ||
     (powerRequested && ws.state === "disconnected");
-  const deviceState = deviceError ? VauxrState.ERROR
+  const deviceState = !powered ? VauxrState.DISCONNECTED
+    : deviceError ? VauxrState.ERROR
     : deviceConnecting ? VauxrState.CONNECTING
       // Reserve the red scan for connecting the device socket, not a media peer.
       : rtcStarting ? (capturing ? VauxrState.LISTENING : VauxrState.IDLE)
@@ -1036,7 +1061,8 @@ function OwnerApp() {
   const transcriptLines = isLive
     ? realtime.transcriptTurns.map(turn => ({ id: turn.id, text: `${turn.role === "user" ? "You" : "Agent"}: ${turn.text}` }))
     : pipelineChat;
-  const logPane = logOpen && assistantOpen ? <LogPane entries={ws.log} state={ws.state}
+  const displayConnectionState = deviceConnecting && ws.state === "disconnected" ? "connecting" : ws.state;
+  const logPane = logOpen && assistantOpen ? <LogPane entries={ws.log} state={displayConnectionState}
     transcript={isLive ? realtime.transcript : transcript} micHistory={micHistory} onClear={ws.clearLog} onClose={closeLog} /> : null;
 
   return (
@@ -1134,6 +1160,13 @@ function OwnerApp() {
               onPowerChange={(on) => {
                 if (!on) {
                   setVoiceWaking(false);
+                  setModeError("");
+                  setVoiceConflict("");
+                  setTalkError("");
+                  setTranscript("");
+                  setPipelineChat([]);
+                  realtime.clearError?.();
+                  realtime.clearTranscript?.();
                   stopCalibration();
                   bootPending.current = false;
                   bootAttempt.current?.abort();
@@ -1147,6 +1180,10 @@ function OwnerApp() {
                 setAssistantOpen(true);
               }}
               onPowerOn={() => {
+                setVoiceWaking(false);
+                setModeError("");
+                setTalkError("");
+                realtime.clearError?.();
                 bootHello.current = false;
                 bootPending.current = true;
                 playbackEnabled.current = typeof AudioContext === "function";
@@ -1155,7 +1192,18 @@ function OwnerApp() {
                   catch { playbackEnabled.current = false; } // Audio failure must not block power-on.
                 }
               }}
-              onDisconnect={() => { clearIdentifiedHuman(); client.disconnect(); }}
+              onDisconnect={() => {
+                setVoiceWaking(false);
+                setModeError("");
+                setVoiceConflict("");
+                setTalkError("");
+                setTranscript("");
+                setPipelineChat([]);
+                realtime.clearError?.();
+                realtime.clearTranscript?.();
+                clearIdentifiedHuman();
+                client.disconnect();
+              }}
             />
           )}
         >
@@ -1165,17 +1213,10 @@ function OwnerApp() {
             connected={isConnected && !talkTarget} transcript={transcriptLines}
             onTextTurn={isLive ? undefined : appendPipelineChat} />
           {micUnavailable && !chatOnly && <MicWarning />}
-          {(voiceConflict ||
-            modeError ||
-            realtime.error ||
-            ws.connectionError ||
+          {(deviceError ||
             (!connectionModalOpen && browserConnectionError)) && (
             <p className="voice-error" role="alert">
-              {voiceConflict ||
-                modeError ||
-                realtime.error ||
-                ws.connectionError ||
-                browserConnectionError}
+              {deviceError || browserConnectionError}
             </p>
           )}
           <TalkPanel

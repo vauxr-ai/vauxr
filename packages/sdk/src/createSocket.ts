@@ -186,7 +186,12 @@ export function createSocket(opts: SocketOptions) {
     pendingText.clear();
   };
   const connect = (url: string, deviceId: string, token: string) => {
-      if (wsRef.current || retry) return;
+      if (wsRef.current) return;
+      if (retry !== undefined) {
+        clearTimeout(retry);
+        retry = undefined;
+      }
+      attempts = 0;
       stopped = false;
       terminal = false;
       const currentGeneration = ++generation;
@@ -432,6 +437,7 @@ export function createSocket(opts: SocketOptions) {
     };
 
   const disconnect = () => {
+    const hadSocket = wsRef.current !== null || retry !== undefined;
     stopped = true;
     generation++;
     if (retry !== undefined) clearTimeout(retry);
@@ -443,6 +449,7 @@ export function createSocket(opts: SocketOptions) {
     rejectPendingText("Device WebSocket disconnected");
     ws?.close();
     tokenRef.current = "";
+    if (hadSocket) addLog("sys", "WebSocket disconnected");
     setState("disconnected");
     setConnectionError("");
   };

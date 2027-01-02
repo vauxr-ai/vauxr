@@ -113,6 +113,7 @@ export function createRealtime(send: (message: Record<string, unknown>) => void)
       // Pipeline's realtime.ready is Pipecat's input-ready signal, not
       // Live reply playback readiness. Both send their capture over RTP.
       preroll.current?.release();
+      setError("");
       setWaking(false); setWakingMessage("");
       setState("listening");
     }
@@ -468,9 +469,11 @@ export function createRealtime(send: (message: Record<string, unknown>) => void)
     outputSettings.current = { value, muted };
     if (output.current) { output.current.volume = value; output.current.muted = muted; }
   };
+  const clearError = () => { setError(""); };
+  const clearTranscript = () => { turns.current = []; setTranscript(""); };
   return { get state() { return state(); }, get captureReady() { return captureReady(); }, get receiveOnly() { return receiveOnly(); },
     get waking() { return waking(); }, get wakingMessage() { return wakingMessage(); },
-    get error() { return error(); }, get transcript() { return transcript(); }, get transcriptTurns() { return turns.current.slice(); }, subscribe, stop, control, followup, volume, resume,
+    get error() { return error(); }, get transcript() { return transcript(); }, get transcriptTurns() { return turns.current.slice(); }, subscribe, stop, clearError, clearTranscript, control, followup, volume, resume,
     start(deviceId: string, token: string, mode: "live" | "pipeline" | "standard" = "live", offerUrl?: string) {
       return startPeer(deviceId, token, undefined, undefined, offerUrl, mode === "standard" ? "pipeline" : mode);
     },
