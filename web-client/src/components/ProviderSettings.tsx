@@ -37,9 +37,8 @@ function normalizeModels(profile: Pick<Profile, "model" | "models">): ModelEntry
 function summarizeModels(profile: Pick<Profile, "model" | "models">): string {
   const list = normalizeModels(profile);
   if (list.length === 0) return "No models configured";
-  if (list.length === 1) return list[0].id;
   const kinds = Array.from(new Set(list.map((m) => MODEL_KIND_LABELS[m.kind])));
-  return `${list.length} models · ${kinds.join(", ")}`;
+  return `${list.length} ${list.length === 1 ? "model" : "models"} · ${kinds.join(", ")}`;
 }
 
 export type ProviderSpecMeta = {

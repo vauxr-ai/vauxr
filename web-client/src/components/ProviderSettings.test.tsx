@@ -545,7 +545,10 @@ test("supports decoupled providers with Refresh models and manual + Add model fo
   );
 
   render(<ModelProviders onDirtyChange={() => {}} />);
-  await user.click(await screen.findByText("Speech Hub"));
+  const hubTile = (await screen.findByText("Speech Hub")).closest("button")!;
+  expect(within(hubTile).getByText("1 model · STT")).toBeInTheDocument();
+  expect(within(hubTile).queryByText("parakeet-tdt-0.6b-v3-gpu")).not.toBeInTheDocument();
+  await user.click(hubTile);
 
   // Auto-discover merges typed models without dropping existing sleeping GPU model.
   await user.click(screen.getByRole("button", { name: "Refresh models" }));
