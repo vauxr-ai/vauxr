@@ -39,6 +39,7 @@ class Settings(TypedDict, total=False):
     mode: str | None
     realtime_backend: str
     realtime_voice: str
+    realtime_share_human_identity: bool
 
 
 class VoiceConflict(ValueError):
@@ -65,6 +66,7 @@ class SpeechStore:
                 "stt_backend": initial["stt"],
                 "tts_backend": initial["tts"],
                 "voices": {b.id: b.voices[0] for b in backends if b.kind == "tts"},
+                "realtime_share_human_identity": True,
             },
             "devices": {},
         }
@@ -142,7 +144,15 @@ class SpeechStore:
         return self.devices.get(device_id, {}).get(LIVE_GAIN_KEY, get_config().realtime.output_gain_db)
 
     def _validate_settings(self, settings: object, field: str, override: bool) -> None:
-        keys = {"stt_backend", "tts_backend", "voices", "mode", "realtime_backend", "realtime_voice"}
+        keys = {
+            "stt_backend",
+            "tts_backend",
+            "voices",
+            "mode",
+            "realtime_backend",
+            "realtime_voice",
+            "realtime_share_human_identity",
+        }
         if not isinstance(settings, dict) or settings.keys() - keys:
             raise invalid(self.path, field, "expected speech selection fields only")
         if not override and not {"stt_backend", "tts_backend", "voices", "mode"} <= settings.keys():
@@ -166,6 +176,8 @@ class SpeechStore:
                 raise invalid(self.path, field + ".voices", "each voice must belong to its TTS provider")
         if "realtime_voice" in settings and not isinstance(settings["realtime_voice"], str):
             raise invalid(self.path, field + ".realtime_voice", "expected a voice string")
+        if "realtime_share_human_identity" in settings and type(settings["realtime_share_human_identity"]) is not bool:
+            raise invalid(self.path, field + ".realtime_share_human_identity", "expected a boolean")
         if not override:
             self._validate_effective(settings, field)
 
@@ -287,19 +299,24 @@ class SpeechStore:
         return False
 
     def agent_defaults(self, agent_id: str) -> dict:
+        defaults = {"realtime_share_human_identity": True, **self.defaults}
         policy = self.agents.get(agent_id)
         if not policy:
-            return {**self.defaults, "mode": "pipeline"} if self._local_pipeline(agent_id) else dict(self.defaults)
+            return {**defaults, "mode": "pipeline"} if self._local_pipeline(agent_id) else dict(defaults)
         selection = policy["selection"]
         return {
-            **self.defaults,
+            **defaults,
             **selection,
             "mode": policy["default_mode"],
-            "voices": {**self.defaults["voices"], **selection.get("voices", {})},
+            "voices": {**defaults["voices"], **selection.get("voices", {})},
         }
 
     def inherited(self, device_id: str) -> dict:
-        return self.agent_defaults(self.agent_id(device_id)) if device_id else dict(self.defaults)
+        return (
+            self.agent_defaults(self.agent_id(device_id))
+            if device_id
+            else {"realtime_share_human_identity": True, **self.defaults}
+        )
 
     def managed(self, device_id: str) -> bool:
         return (
@@ -516,19 +533,27 @@ class SpeechStore:
             raise ValueError("Selected voice is no longer configured")
         return Selection(stt, tts, voice)
 
-    def voice_settings(self, device_id: str = "", agent_id: str | None = None) -> dict[str, str | None]:
+    def voice_settings(self, device_id: str = "", agent_id: str | None = None) -> dict[str, str | bool | None]:
         settings = {
             **(self.agent_defaults(agent_id) if agent_id else self.inherited(device_id)),
             **self.devices.get(device_id, {}),
         }
+        share_identity = bool(settings.get("realtime_share_human_identity", True))
         if (agent_id and self.chat_only_agent(agent_id)) or (device_id and self.chat_only(device_id)):
-            return {"mode": None, "realtime_backend": "", "realtime_model": "", "realtime_voice": ""}
+            return {
+                "mode": None,
+                "realtime_backend": "",
+                "realtime_model": "",
+                "realtime_voice": "",
+                "realtime_share_human_identity": share_identity,
+            }
         provider = self.backends.get(settings.get("realtime_backend", ""))
         return {
             "mode": settings["mode"],
             "realtime_backend": provider.id if provider else "",
             "realtime_model": provider.model if provider else "",
             "realtime_voice": settings.get("realtime_voice", ""),
+            "realtime_share_human_identity": share_identity,
         }
 
     def update(
@@ -619,6 +644,7 @@ class SpeechStore:
                     "mode",
                     "realtime_backend",
                     "realtime_voice",
+                    "realtime_share_human_identity",
                 }:
                     raise ValueError("Unknown speech selection field")
                 if value is None and device_id is not None:

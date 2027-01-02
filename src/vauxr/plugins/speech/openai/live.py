@@ -1,6 +1,6 @@
-"""OpenAI GPT-Live Pipecat service adapter.
+"""OpenAI-compatible Live S2S Pipecat service adapter.
 
-Keeps OpenAI-specific Pipecat Live imports, sample-rate constants, and API key
+Keeps OpenAI-compatible Pipecat Live imports, sample-rate constants, and auth
 resolution inside the OpenAI plugin package while reusing core realtime
 orchestration and transcript/device primitives.
 """
@@ -57,12 +57,13 @@ class OpenAILiveService(OpenAILiveLLMService, ConversationBuffer):
         self,
         session: Any,
         agent_id: str,
-        settings: dict[str, str],
+        settings: dict[str, Any],
         api_key: str | None = None,
         *,
         backend: Backend | None = None,
         base_url: str | None = None,
         auth_headers: dict[str, str] | None = None,
+        share_human_identity: bool | None = None,
     ) -> None:
         self.session = session
         from vauxr.realtime.device_activity import DeviceActivity
@@ -94,13 +95,18 @@ class OpenAILiveService(OpenAILiveLLMService, ConversationBuffer):
         self.user_turn_done.set()
         self.finishing = False
         self.flush_task: asyncio.Task | None = None
+        self.share_human_identity = (
+            bool(share_human_identity)
+            if share_human_identity is not None
+            else bool(settings.get("realtime_share_human_identity", True))
+        )
         self._base_session_instructions: str | None = None
         self._speaker_identity_key: tuple[str | None, tuple[str, ...]] | None = None
         self._pushed_speaker_identity_key: tuple[str | None, tuple[str, ...]] | None = None
         self._pending_start_speaker_key: tuple[str | None, tuple[str, ...]] | None = None
         self._speaker_sync_lock = asyncio.Lock()
         device_id = getattr(session, "device_id", "")
-        if device_id:
+        if device_id and self.share_human_identity:
             initial_speaker_key = self._speaker_key_from_result(
                 get_human_identifier().get_state(device_id)
             )
@@ -212,10 +218,14 @@ class OpenAILiveService(OpenAILiveLLMService, ConversationBuffer):
         await super()._disconnect()
 
     async def _send_session_config(self) -> None:
-        self._pending_start_speaker_key = self._speaker_identity_key
+        self._pending_start_speaker_key = (
+            self._speaker_identity_key if self.share_human_identity else None
+        )
         try:
             await super()._send_session_config()
-            if self._has_speaker_context(self._pending_start_speaker_key):
+            if self.share_human_identity and self._has_speaker_context(
+                self._pending_start_speaker_key
+            ):
                 self._pushed_speaker_identity_key = self._pending_start_speaker_key
             else:
                 self._pushed_speaker_identity_key = None
@@ -226,7 +236,9 @@ class OpenAILiveService(OpenAILiveLLMService, ConversationBuffer):
         params = super()._invocation_params()
         base_instructions = params.get("instructions")
         self._base_session_instructions = base_instructions
-        if self._has_speaker_context(self._pending_start_speaker_key):
+        if self.share_human_identity and self._has_speaker_context(
+            self._pending_start_speaker_key
+        ):
             params = dict(params)
             params["instructions"] = self._compose_session_instructions(
                 base_instructions,
@@ -334,11 +346,15 @@ class OpenAILiveService(OpenAILiveLLMService, ConversationBuffer):
         self,
         result: IdentificationResult | None,
     ) -> bool:
-        """Record voice-identified speaker identity and silently update gpt-live-1 on change."""
+        """Record voice-identified speaker identity and silently update the Live S2S backend on change."""
+        if not self.share_human_identity:
+            return False
         self._speaker_identity_key = self._speaker_key_from_result(result)
         return await self._sync_speaker_identity()
 
     async def _sync_speaker_identity(self) -> bool:
+        if not self.share_human_identity:
+            return False
         async with self._speaker_sync_lock:
             target = self._speaker_identity_key
             if target is None or target == self._pushed_speaker_identity_key:

@@ -1,4 +1,4 @@
-"""Focused unit tests for silent speaker identity updates to gpt-live-1."""
+"""Focused unit tests for silent speaker identity updates to OpenAI-compatible Live S2S backends."""
 
 from __future__ import annotations
 
@@ -353,7 +353,7 @@ async def test_live_tap_delivers_control_event_and_deduplicated_wire_speaker_upd
             assert len(human_controls) == 2
             assert all(c["human"]["name"] == "Alice" for c in human_controls)
 
-            # gpt-live-1 received exactly ONE deduplicated silent session.instructions.append.
+            # Live S2S backend received exactly ONE deduplicated silent session.instructions.append.
             appends = [e for e in wire if e["type"] == "session.instructions.append"]
             assert len(appends) == 1
             assert appends[0]["delegation_id"] is None
@@ -365,3 +365,116 @@ async def test_live_tap_delivers_control_event_and_deduplicated_wire_speaker_upd
         finally:
             await runner.cancel()
             await asyncio.wait_for(running, timeout=5.0)
+
+
+@pytest.mark.asyncio
+async def test_share_human_identity_false_suppresses_prestart_and_append_but_keeps_local_ui(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """When realtime_share_human_identity is False, Live S2S gets no speaker notes but UI still updates."""
+    monkeypatch.setenv("OPENAI_API_KEY", "local-test-only")
+    alice = human_store.create("Alice")
+    human_store.set_voiceprints(alice.id, [[1.0, 0.0, 0.0, 0.0]])
+
+    class _FakeEmbedder:
+        def is_ready(self) -> bool:
+            return True
+
+        def embed_pcm16(
+            self, pcm16: bytes, sample_rate: int = 16000, *, allow_download: bool = False
+        ) -> list[float]:
+            return [1.0, 0.0, 0.0, 0.0]
+
+    human_embedder.set_embedder(_FakeEmbedder())
+
+    # Pre-seed sticky speaker state before constructing OpenAILiveService.
+    from vauxr.humans.identifier import get_human_identifier
+
+    get_human_identifier().identify_pcm("dev-private", _make_sine_pcm16(1.2), 16000)
+
+    session = _make_session(device_id="dev-private")
+    service = OpenAILiveService(
+        session,
+        "selected",
+        {
+            "realtime_model": "custom-live-s2s",
+            "realtime_voice": "cedar",
+            "realtime_share_human_identity": False,
+        },
+    )
+    sent: list[live_events.ClientEvent] = []
+
+    async def capture(event: live_events.ClientEvent) -> None:
+        sent.append(event)
+
+    service.send_client_event = capture  # type: ignore[method-assign]
+    service._websocket = object()
+    service._session_started = True
+    service._session_started_on_connection = True
+
+    # Pre-start session.start must NOT contain speaker identity notes.
+    service._context = LLMContext(messages=[{"role": "system", "content": "Base instructions."}])
+    await service._send_session_config()
+    start_events = [e for e in sent if isinstance(e, live_events.SessionStartEvent)]
+    assert len(start_events) == 1
+    assert "Alice" not in str(start_events[0].session.instructions or "")
+
+    # Mid-session update_speaker_identity must NOT emit session.instructions.append.
+    sent.clear()
+    pushed = await service.update_speaker_identity(_result("Alice", ("Alice",)))
+    assert pushed is False
+    assert sent == []
+
+    # Local LiveHumanIdentifierTap still emits human.identified UI control events.
+    chunk = _make_sine_pcm16(0.5, sample_rate=16000)
+    for _ in range(3):
+        service.human_identifier_tap.feed_audio(chunk, 16000, 1)
+        if service.human_identifier_tap._task is not None:
+            await service.human_identifier_tap._task
+
+    human_controls = [
+        call.args[0]
+        for call in session._send_control.call_args_list
+        if call.args[0].get("type") == "human.identified"
+    ]
+    assert len(human_controls) >= 1
+    assert human_controls[-1]["human"]["name"] == "Alice"
+    assert sent == []
+
+
+def test_speech_store_realtime_share_human_identity_default_and_persistence(
+    tmp_path: Path,
+) -> None:
+    """realtime_share_human_identity defaults to True (even in legacy files), persists, and validates."""
+    from vauxr.config import get_config
+    from vauxr.speech.catalog import load_backends
+    from vauxr.speech.store import SpeechStore
+
+    backends = load_backends(get_config())
+    store = SpeechStore(tmp_path, backends)
+    assert store.voice_settings()["realtime_share_human_identity"] is True
+    assert store.voice_settings("dev-1")["realtime_share_human_identity"] is True
+
+    # Simulate legacy speech.json missing realtime_share_human_identity.
+    raw = json.loads(store.path.read_text())
+    raw["defaults"].pop("realtime_share_human_identity", None)
+    store.path.write_text(json.dumps(raw))
+    reloaded = SpeechStore(tmp_path, backends)
+    assert reloaded.voice_settings()["realtime_share_human_identity"] is True
+    assert reloaded.voice_settings("dev-1")["realtime_share_human_identity"] is True
+
+    # Persist False globally and verify reload.
+    reloaded.update({"realtime_share_human_identity": False})
+    reloaded2 = SpeechStore(tmp_path, backends)
+    assert reloaded2.voice_settings()["realtime_share_human_identity"] is False
+    assert reloaded2.voice_settings("dev-1")["realtime_share_human_identity"] is False
+
+    # Device override takes precedence over global default.
+    reloaded2.update({"realtime_share_human_identity": True}, device_id="dev-1")
+    reloaded3 = SpeechStore(tmp_path, backends)
+    assert reloaded3.voice_settings()["realtime_share_human_identity"] is False
+    assert reloaded3.voice_settings("dev-1")["realtime_share_human_identity"] is True
+
+    # Reject non-boolean values.
+    with pytest.raises(ValueError, match="realtime_share_human_identity"):
+        reloaded3.update({"realtime_share_human_identity": "no"})

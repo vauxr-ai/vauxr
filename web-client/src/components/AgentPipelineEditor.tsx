@@ -179,6 +179,7 @@ export default function AgentPipelineEditor({agentId, agentType, pluginId, insta
     const backend = backends.find(item => item.id === value);
     onDraft(kind === "realtime" ? {realtime_backend: value, realtime_voice: backend?.voices[0] || ""} : {[`${kind}_backend`]: value});
   };
+  const shareHumanIdentity = defaults.realtime_share_human_identity ?? true;
   const selected = open?.kind === "agent" || open?.kind === "target" ? undefined : backends.find(item => item.id === (open?.kind === "realtime" ? defaults.realtime_backend : open?.kind === "tts" ? defaults.tts_backend : defaults.stt_backend));
   const voice = open?.kind === "realtime" ? defaults.realtime_voice || "" : selected ? defaults.voices[selected.id] || selected.voices[0] || "" : "";
   const activeTargetField = open?.kind === "target" ? targetFields.find(f => f.key === open.fieldKey) : undefined;
@@ -215,6 +216,40 @@ export default function AgentPipelineEditor({agentId, agentType, pluginId, insta
         enabled={enabled.includes(mode)} isDefault={defaultMode === mode} onToggleEnabled={toggleEnabled} onSetDefault={() => setDefaultMode(mode)}
         onEdit={(kind, anchor) => setOpen({kind, anchor})} onEditAgent={event => setOpen({kind: "agent", anchor: event.currentTarget})}
         onEditTarget={hasTargetFields ? (fieldKey, anchor) => setOpen({kind: "target", fieldKey, anchor}) : undefined}/>
+      {mode === "live" && (
+        <div className="speech-toggle-row">
+          <button
+            type="button"
+            role="switch"
+            aria-label="Share speaker identity with Live S2S"
+            aria-checked={shareHumanIdentity}
+            className="speech-toggle-switch focus-ring"
+            disabled={busy || saving}
+            onClick={() =>
+              onDraft({ realtime_share_human_identity: !shareHumanIdentity })
+            }
+          >
+            <span>Share speaker identity with Live S2S</span>
+            <span
+              className="segmented-control segmented-control--compact"
+              aria-hidden="true"
+            >
+              <span
+                className="segmented-option speech-toggle-slot"
+                data-selected={!shareHumanIdentity}
+              />
+              <span
+                className="segmented-option speech-toggle-slot"
+                data-selected={shareHumanIdentity}
+              />
+            </span>
+          </button>
+          <p className="speech-toggle-help text-xs text-zinc-400">
+            Send voice-identified speaker names to the configured
+            OpenAI-compatible Live S2S backend.
+          </p>
+        </div>
+      )}
     </fieldset>
     {!enabled.length && <p role="status">Chat-only · No voice modes enabled.</p>}
     {runtimeError && <p role="alert">{runtimeError}</p>}
