@@ -309,7 +309,6 @@ export function createRealtime(send: (message: Record<string, unknown>) => void)
     sendRef.current({ type: "realtime.resume" });
     const enableMic = !micMuted.current;
     mic.current.getAudioTracks().forEach(track => { track.enabled = enableMic; });
-    preroll.current?.sender().getAudioTracks().forEach(track => { track.enabled = enableMic; });
     if (enableMic) preroll.current?.resume(noiseFloorRms);
     setState("listening");
   };
@@ -462,7 +461,6 @@ export function createRealtime(send: (message: Record<string, unknown>) => void)
       } else if (shouldEnable) {
         preroll.current.resume(noiseFloorRms);
       }
-      preroll.current.sender().getAudioTracks().forEach(track => { track.enabled = shouldEnable; });
     }
   };
   return { get state() { return state(); }, get captureReady() { return captureReady(); }, get receiveOnly() { return receiveOnly(); },

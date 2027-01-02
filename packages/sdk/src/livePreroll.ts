@@ -52,9 +52,11 @@ export function createLivePreroll(options: MicWorkletOptions = {}) {
     },
     sender() {
       if (!node) throw new Error("Live microphone has no source");
-      destination = context.createMediaStreamDestination();
-      destination.channelCount = 1;
-      node.connect(destination);
+      if (!destination) {
+        destination = context.createMediaStreamDestination();
+        destination.channelCount = 1;
+        node.connect(destination);
+      }
       return destination.stream;
     },
     monitor() {
