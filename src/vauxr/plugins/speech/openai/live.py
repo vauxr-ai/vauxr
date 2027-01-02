@@ -237,11 +237,13 @@ class OpenAILiveService(OpenAILiveLLMService, ConversationBuffer):
         base_instructions = params.get("instructions")
         self._base_session_instructions = base_instructions
         if self.share_human_identity:
-            params = dict(params)
-            params["instructions"] = self._compose_session_instructions(
+            composed = self._compose_session_instructions(
                 base_instructions,
                 self._pending_start_speaker_key,
             )
+            if composed != base_instructions:
+                params = dict(params)
+                params["instructions"] = composed
         return params
 
     async def _handle_evt_session_started(
@@ -332,13 +334,16 @@ class OpenAILiveService(OpenAILiveLLMService, ConversationBuffer):
         cls,
         base_instructions: str | None,
         speaker_key: tuple[str | None, tuple[str, ...]] | None,
-    ) -> str:
-        parts: list[str] = []
+    ) -> str | None:
         base = (base_instructions or "").strip()
+        has_speaker = cls._has_speaker_context(speaker_key)
+        if not base and not has_speaker:
+            return base_instructions
+        parts: list[str] = []
         if base:
             parts.append(base)
         parts.append(cls._SPEAKER_METADATA_POLICY)
-        if cls._has_speaker_context(speaker_key):
+        if has_speaker:
             assert speaker_key is not None
             parts.append(cls._format_speaker_context(speaker_key))
         return "\n\n".join(parts)
