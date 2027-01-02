@@ -20,6 +20,7 @@ const mocks = vi.hoisted(() => ({
   rtState: "stopped" as string,
   rtError: "" as string,
   rtTranscript: "" as string,
+  rtStop: vi.fn(),
   rtClearError: vi.fn(),
   rtClearTranscript: vi.fn(),
   rtControl: vi.fn(),
@@ -70,6 +71,11 @@ vi.mock("./hooks/useRealtime", async (importOriginal) => {
         get state() { return mocks.rtState as any; },
         get error() { return mocks.rtError; },
         get transcript() { return mocks.rtTranscript; },
+        stop: () => {
+          mocks.rtStop();
+          mocks.rtState = "stopped";
+          mocks.rtError = "";
+        },
         clearError: () => {
           mocks.rtClearError();
           mocks.rtError = "";
@@ -83,7 +89,6 @@ vi.mock("./hooks/useRealtime", async (importOriginal) => {
           if (msg.type === "audio.start") mocks.rtState = "speaking";
           return base.control(msg);
         },
-        stop: vi.fn(),
       };
     },
   };
@@ -253,5 +258,28 @@ describe("Power Off / Power On lifecycle and waking error cleanup", () => {
       mocks.control.onControl({ type: "voice.status", status: "waking", reason: "voice_engine_waking" });
     });
     expect(mocks.rtControl).toHaveBeenCalledWith({ type: "voice.status", status: "waking", reason: "voice_engine_waking" });
+  });
+
+  it("stops WebRTC and surfaces Voice needs attention on fatal SPEECH_STT_NOT_FOUND errors", async () => {
+    mocks.wsState = "connected";
+    mocks.rtState = "listening";
+    render(<App />);
+    fireEvent.click(screen.getByText("Power On"));
+
+    act(() => {
+      mocks.control.onControl({
+        type: "error",
+        code: "SPEECH_STT_NOT_FOUND",
+        message: "Speech STT model not found (HTTP 404). Check the configured STT model.",
+        fatal: true,
+      });
+    });
+
+    expect(mocks.rtStop).toHaveBeenCalled();
+    expect(screen.getByText("Voice needs attention")).toBeInTheDocument();
+    expect(
+      screen.getByText("Speech STT model not found (HTTP 404). Check the configured STT model."),
+    ).toBeInTheDocument();
+    expect(screen.queryByText("Ready")).not.toBeInTheDocument();
   });
 });
