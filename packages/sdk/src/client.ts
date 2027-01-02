@@ -19,6 +19,7 @@ export enum VauxrState {
   FOLLOW_UP = "follow_up",
   STANDBY = "standby",
   ANNOUNCING = "announcing",
+  WAKING = "waking",
   ERROR = "error",
 }
 
@@ -210,6 +211,7 @@ export class VauxrClient {
     const socket = this.socket.state;
     if (socket === "disconnected") return this.socket.connectionError ? VauxrState.ERROR : VauxrState.DISCONNECTED;
     if (this.socket.connectionError || this.realtime.error) return VauxrState.ERROR;
+    if (this.realtime.waking) return VauxrState.WAKING;
     if (socket === "connecting") return VauxrState.CONNECTING;
     // Device WebSocket controls still arrive during Live; peer state wins while media is active.
     switch (this.realtime.state) {

@@ -16,6 +16,7 @@ const stateLabel: Record<VauxrState, string> = {
   follow_up: "Listening for follow-up",
   standby: "Standby · voice input paused",
   announcing: "Playing announcement",
+  waking: "Waking voice engine...",
   error: "Voice needs attention",
 };
 
@@ -52,7 +53,7 @@ interface Props extends EmulatorWakeProps {
 export default function DeviceEmulator(props: Props) {
   const stopping = !!props.waking || props.cancelable || [
     VauxrState.LISTENING, VauxrState.SPEAKING,
-    VauxrState.PROCESSING, VauxrState.ANNOUNCING, VauxrState.FOLLOW_UP,
+    VauxrState.PROCESSING, VauxrState.ANNOUNCING, VauxrState.FOLLOW_UP, VauxrState.WAKING,
   ].includes(props.state);
   const disabled = props.disabled && !(stopping && props.powered);
   const timed = !disabled && !props.pushToTalk && !stopping;

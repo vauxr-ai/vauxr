@@ -87,12 +87,14 @@ class SpeechSTTService(SegmentedSTTService):
         self, *, selection: Callable[[], Selection] = resolve,
         device_id: str | None = None,
         admit_segment: Callable[[], Awaitable[bool]] | None = None,
+        on_waking_change: Callable[[bool], None] | None = None,
         **kwargs,
     ) -> None:
         super().__init__(settings=STTSettings(model=None, language=None), **kwargs)
         self._selection = selection
         self._device_id = device_id
         self._admit_segment = admit_segment
+        self._on_waking_change = on_waking_change
         self._segment_selection: Selection | None = None
         self._segment_id = 0
         self._queued_selections: deque[tuple[int, Selection]] = deque()
@@ -128,6 +130,8 @@ class SpeechSTTService(SegmentedSTTService):
 
         async def on_waking(retry_after: float) -> None:
             nonlocal woke
+            if not woke and self._on_waking_change is not None:
+                self._on_waking_change(True)
             woke = True
             await _send_device_status(self._device_id, waking_status_event(retry_after=retry_after))
 
@@ -136,11 +140,17 @@ class SpeechSTTService(SegmentedSTTService):
             with bind_waking_context(on_waking):
                 text = await transcribe([audio], sample_rate=self.sample_rate, backend=selected.stt, device_id=self._device_id)
             if woke:
+                if self._on_waking_change is not None:
+                    self._on_waking_change(False)
                 await _send_device_status(self._device_id, ready_status_event())
+                woke = False
             if text.strip() and (queued is None or queued[0] == self._segment_id):
                 yield TranscriptionFrame(text.strip(), self._user_id, time_now_iso8601(), Language.EN)
         except Exception as err:  # noqa: BLE001
             yield _speech_error_frame("STT", err)
+        finally:
+            if woke and self._on_waking_change is not None:
+                self._on_waking_change(False)
 
 
 class SpeechTTSService(TTSService):
@@ -150,6 +160,7 @@ class SpeechTTSService(TTSService):
         selection: Callable[[], Selection] = resolve,
         device_id: str | None = None,
         text_aggregation_mode: TextAggregationMode = TextAggregationMode.TOKEN,
+        on_waking_change: Callable[[bool], None] | None = None,
         **kwargs,
     ) -> None:
         super().__init__(
@@ -161,6 +172,7 @@ class SpeechTTSService(TTSService):
         )
         self._selection = selection
         self._device_id = device_id
+        self._on_waking_change = on_waking_change
         self._selections: dict[str, Selection] = {}
 
     async def process_frame(self, frame: Frame, direction: FrameDirection) -> None:
@@ -191,6 +203,8 @@ class SpeechTTSService(TTSService):
 
         async def on_waking(retry_after: float) -> None:
             nonlocal woke
+            if not woke and self._on_waking_change is not None:
+                self._on_waking_change(True)
             woke = True
             await _send_device_status(self._device_id, waking_status_event(retry_after=retry_after))
 
@@ -200,7 +214,10 @@ class SpeechTTSService(TTSService):
             with bind_waking_context(on_waking):
                 parts = [part async for part in synthesize(text, device_id=self._device_id, selection=selected, on_sample_rate=on_rate)]
             if woke:
+                if self._on_waking_change is not None:
+                    self._on_waking_change(False)
                 await _send_device_status(self._device_id, ready_status_event())
+                woke = False
 
             async def pcm_stream() -> AsyncIterator[bytes]:
                 for part in parts:
@@ -214,3 +231,6 @@ class SpeechTTSService(TTSService):
                 yield frame
         except Exception as err:  # noqa: BLE001
             yield _speech_error_frame("TTS", err)
+        finally:
+            if woke and self._on_waking_change is not None:
+                self._on_waking_change(False)

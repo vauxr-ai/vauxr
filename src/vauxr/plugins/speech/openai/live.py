@@ -282,6 +282,8 @@ class OpenAILiveService(OpenAILiveLLMService, ConversationBuffer):
             self._waking_attempts,
             self._max_waking_attempts,
         )
+        if hasattr(self.session, "_set_voice_waking"):
+            self.session._set_voice_waking(True)
         await self.session._send_control(waking_status_event(retry_after=retry_after))
         elapsed = time.monotonic() - self._waking_started_at
         if (
@@ -341,6 +343,8 @@ class OpenAILiveService(OpenAILiveLLMService, ConversationBuffer):
             self._waking_attempts = 0
             self._waking_started_at = None
             self._waking_retry_in_progress = False
+            if hasattr(self.session, "_set_voice_waking"):
+                self.session._set_voice_waking(False)
         activity = self.device_activity
         if activity:
             if evt.type == "session.started":
@@ -759,6 +763,8 @@ class OpenAILiveService(OpenAILiveLLMService, ConversationBuffer):
 
     async def cleanup(self) -> None:
         self._waking_retry_in_progress = False
+        if hasattr(self.session, "_set_voice_waking"):
+            self.session._set_voice_waking(False)
         if self._waking_retry_task is not None and not self._waking_retry_task.done():
             self._waking_retry_task.cancel()
             try:

@@ -1027,8 +1027,10 @@ function OwnerApp() {
   const deviceError = powered ? (voiceConflict || modeError || realtime.error || ws.connectionError) : "";
   const deviceConnecting = enrollingBrowser || ws.state === "connecting" ||
     (powerRequested && ws.state === "disconnected");
+  const waking = isConnected && !deviceError && (realtime.waking || voiceWaking);
   const deviceState = !powered ? VauxrState.DISCONNECTED
     : deviceError ? VauxrState.ERROR
+    : waking ? VauxrState.WAKING
     : deviceConnecting ? VauxrState.CONNECTING
       // Reserve the red scan for connecting the device socket, not a media peer.
       : rtcStarting ? (capturing ? VauxrState.LISTENING : VauxrState.IDLE)
@@ -1040,7 +1042,6 @@ function OwnerApp() {
               : pipelineTurn && ws.state === "processing" ? VauxrState.PROCESSING
                 : pipelineTurn && talking ? VauxrState.LISTENING
                   : isConnected ? VauxrState.IDLE : client.state;
-  const waking = isConnected && !deviceError && (realtime.waking || voiceWaking);
   const voiceStatus = assistantStatus({
     connected: isConnected,
     capturing,

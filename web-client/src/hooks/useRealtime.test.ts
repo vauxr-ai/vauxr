@@ -739,3 +739,29 @@ it("mutes and unmutes an active follow-up session without orphaning the WebRTC s
   expect(graph.port.postMessage).toHaveBeenLastCalledWith("release");
   expect(t.peers).toHaveLength(1);
 });
+
+it("gates outbound mic while waking and re-enables capture automatically on ready without disconnecting", async () => {
+  const t = nativeSetup();
+  await act(async () => { void t.result.current.start("browser", "scoped-token", "pipeline"); });
+  const [start] = t.send.mock.calls[0];
+  const graph = graphs[0];
+  await t.control({ type: "realtime.armed", startup_id: start.startup_id });
+  await t.senderReady();
+  expect(t.result.current.state).toBe("listening");
+
+  // Entering waking pauses outbound mic + sender track without tearing down WebRTC.
+  await t.control({ type: "voice.status", status: "waking", reason: "voice_engine_waking", retry_after: 5 });
+  expect(t.result.current.waking).toBe(true);
+  expect(t.micTrack.enabled).toBe(false);
+  expect(graph.track.enabled).toBe(false);
+  expect(graph.port.postMessage).toHaveBeenLastCalledWith("pause");
+  expect(t.peers).toHaveLength(1);
+
+  // Ready resumes outbound mic + sender track automatically.
+  await t.control({ type: "voice.status", status: "ready" });
+  expect(t.result.current.waking).toBe(false);
+  expect(t.micTrack.enabled).toBe(true);
+  expect(graph.track.enabled).toBe(true);
+  expect(graph.port.postMessage).toHaveBeenLastCalledWith("release");
+  expect(t.peers).toHaveLength(1);
+});

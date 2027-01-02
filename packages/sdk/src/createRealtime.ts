@@ -356,6 +356,7 @@ export function createRealtime(send: (message: Record<string, unknown>) => void)
     if (message.type === "voice.status" && peer.current) {
       if (message.status === "waking" || (message.reason === "voice_engine_waking" && message.status !== "ready")) {
         setWaking(true);
+        syncMicCapture();
         setWakingMessage(
           typeof message.message === "string" && message.message.trim()
             ? message.message.trim()
@@ -374,16 +375,20 @@ export function createRealtime(send: (message: Record<string, unknown>) => void)
           }
         }, Math.max(45000, (retrySec + 25) * 1000));
       } else if (message.status === "ready" || message.status === "idle") {
+        const wasWaking = waking();
         clearReadyTimer();
         setWaking(false);
         setWakingMessage("");
+        if (wasWaking) syncMicCapture();
       }
     }
     if (message.type === "realtime.ready" && peer.current && offeredPeer.current === peer.current) {
+      const wasWaking = waking();
       readyPeer.current = true;
       setWaking(false);
       setWakingMessage("");
       maybeReady();
+      if (wasWaking && state() !== "connecting") syncMicCapture();
     }
     const pending = wake.current;
     let noReply = false;
@@ -488,20 +493,23 @@ export function createRealtime(send: (message: Record<string, unknown>) => void)
     outputSettings.current = { value, muted };
     if (output.current) { output.current.volume = value; output.current.muted = muted; }
   };
-  const setMicMuted = (muted: boolean) => {
-    micMuted.current = muted;
-    const shouldEnable = !muted && state() !== "standby";
+  const syncMicCapture = () => {
+    const shouldEnable = !micMuted.current && !waking() && state() !== "standby";
     if (mic.current) {
       mic.current.getAudioTracks().forEach(track => { track.enabled = shouldEnable; });
     }
     if (preroll.current) {
-      if (muted) {
+      if (!shouldEnable) {
         preroll.current.pause();
         publishMic(undefined);
-      } else if (shouldEnable) {
+      } else {
         preroll.current.resume(noiseFloorRms);
       }
     }
+  };
+  const setMicMuted = (muted: boolean) => {
+    micMuted.current = muted;
+    syncMicCapture();
   };
   const clearError = () => { setError(""); };
   const clearTranscript = () => { turns.current = []; setTranscript(""); };

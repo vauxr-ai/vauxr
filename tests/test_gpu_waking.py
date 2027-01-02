@@ -659,3 +659,74 @@ async def test_modular_pipeline_error_surfaces_transient_502_without_closing_web
     assert sent[0]["fatal"] is False
     assert "502" in sent[0]["message"]
 
+
+async def test_waking_gates_stray_vad_and_delivers_saved_pre_wake_utterance(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """While waking, server suppresses new VAD starts so _segment_id is not bumped
+    and the saved pre-wake utterance is still transcribed & emitted once ready.
+    """
+    from pipecat.frames.frames import (
+        TranscriptionFrame,
+        VADUserStartedSpeakingFrame,
+        VADUserStoppedSpeakingFrame,
+    )
+    from pipecat.processors.frame_processor import FrameDirection
+    import vauxr.realtime.speech as realtime_speech
+    from vauxr.realtime.session import RealtimeSession
+    from vauxr.realtime.speech import SpeechSTTService
+    from vauxr.speech.waking import notify_waking
+
+    session = RealtimeSession("dev-waking-gate", SimpleNamespace())
+    stt = SpeechSTTService(
+        selection=lambda: _selection(1),
+        device_id="dev-waking-gate",
+        admit_segment=lambda: asyncio.sleep(0, result=not session._turns_suppressed()),
+        on_waking_change=session._set_voice_waking,
+    )
+    stt._sample_rate = 16000
+    monkeypatch.setattr(stt, "push_frame", AsyncMock())
+    monkeypatch.setattr(realtime_speech, "_send_device_status", AsyncMock())
+
+    # Capture original pre-wake utterance segment (segment_id == 1)
+    assert await stt._admit_segment() is True
+    await stt.process_frame(VADUserStartedSpeakingFrame(), FrameDirection.DOWNSTREAM)
+    assert stt._segment_id == 1
+    stt._queued_selections.append((stt._segment_id, _selection(1)))
+
+    woke_gate = asyncio.Event()
+    release_wake = asyncio.Event()
+
+    async def _slow_waking_transcribe(*_args, **_kwargs) -> str:
+        await notify_waking(5.0)
+        woke_gate.set()
+        await release_wake.wait()
+        return "Hello from before waking"
+
+    monkeypatch.setattr(realtime_speech, "transcribe", _slow_waking_transcribe)
+
+    audio = b"\x00\x01" * int(0.6 * 16000)
+
+    async def _collect():
+        return [f async for f in stt.run_stt(audio)]
+
+    run_task = asyncio.create_task(_collect())
+    await asyncio.wait_for(woke_gate.wait(), timeout=1.0)
+
+    # During waking, session suppresses new VAD onsets so stray speech cannot bump _segment_id
+    assert session._voice_waking is True
+    assert session._turns_suppressed() is True
+    await stt.process_frame(VADUserStartedSpeakingFrame(), FrameDirection.DOWNSTREAM)
+    assert stt._segment_id == 1
+
+    # GPU finishes waking -> original pre-wake utterance is emitted and waking gate clears
+    release_wake.set()
+    frames = await asyncio.wait_for(run_task, timeout=1.0)
+    assert any(
+        isinstance(f, TranscriptionFrame) and f.text == "Hello from before waking"
+        for f in frames
+    )
+    assert session._voice_waking is False
+    assert session._turns_suppressed() is False
+
+

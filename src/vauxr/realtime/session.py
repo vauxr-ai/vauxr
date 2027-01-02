@@ -201,6 +201,7 @@ class RealtimeSession:
         # resumes RTP on warm wake without a WS cue, so audio.end must never
         # latch it; quiet timeout diagnostics are managed separately below.
         self._mic_paused = False
+        self._voice_waking = False
         self._receive_only_followup = False
         self._cold_followup = False
         self._device_wake = get_manager()._device_wakes.get(device_id)
@@ -307,6 +308,7 @@ class RealtimeSession:
         ) or SpeechSTTService(
             device_id=self.device_id, selection=self._require_speech_selection,
             admit_segment=self._begin_speech_segment,
+            on_waking_change=self._set_voice_waking,
         )
         # Per-device segmentation: sentence mode lets pipecat's TTS aggregator cut
         # on sentence boundaries; otherwise TOKEN mode and the upstream
@@ -327,6 +329,7 @@ class RealtimeSession:
             device_id=self.device_id,
             selection=self._require_speech_selection,
             text_aggregation_mode=agg_mode,
+            on_waking_change=self._set_voice_waking,
         )
         llm = AgentLLMService(
             device_id=self.device_id,
@@ -639,6 +642,7 @@ class RealtimeSession:
         if fatal:
             asyncio.create_task(self.close())
         else:
+            self._voice_waking = False
             self._turn_active = False
             self._awaiting_reply = False
 
@@ -981,9 +985,13 @@ class RealtimeSession:
         """
         if self._browser_wake is not None and not self._owns_control():
             return True
-        if self._awaiting_reply or self._mic_paused:
+        if self._awaiting_reply or self._mic_paused or self._voice_waking:
             return True
         return (not self._barge_in_enabled()) and self._reply_active()
+
+    def _set_voice_waking(self, waking: bool) -> None:
+        """Gate inbound audio and new VAD onsets while the voice engine is waking."""
+        self._voice_waking = waking
 
     def set_mic_paused(self, paused: bool) -> None:
         """Honor explicit device pause/resume; never infer a gate from audio.end."""

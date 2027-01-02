@@ -330,8 +330,9 @@ Keep troughs dark; add a narrow refracted sheen ahead of each broader crest
 and ease the wave train back into the unlit channel.
 Standby leaves a quiet pause between impacts, about 3.55 seconds apart.
 Retain the Pipeline rainbow sweep, organic Live wave, three purple processing
-lobes, blue speaking, orange follow-up, magenta announcement, steady red mute,
-and three red error blinks. Keep the state
+lobes, blue speaking, orange follow-up, magenta announcement, calm warm-gold
+breathing orbit while waking the voice engine (pausing capture while preserving
+the pre-wake utterance), steady red mute, and three red error blinks. Keep the state
 readable in text without relying on the LEDs. Reserve a single line for the
 header status and wheel state. Show **Idle** in the idle header. Wake-word
 recognition runs without a visible readiness label; show the Chrome speech pack
