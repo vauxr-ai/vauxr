@@ -66,7 +66,7 @@ function EntityPopover({anchor, title, closing, children, onClose, onExited}: {a
       const width = Math.min(340, window.innerWidth - 24);
       node.style.width = `${width}px`;
       node.style.left = `${Math.max(12, Math.min(rect.left + rect.width / 2 - width / 2, window.innerWidth - width - 12))}px`;
-      const height = node.getBoundingClientRect().height;
+      const height = node.offsetHeight || node.getBoundingClientRect().height;
       node.style.top = `${Math.max(12, Math.min(rect.bottom + 8, window.innerHeight - height - 12))}px`;
     };
     place();
