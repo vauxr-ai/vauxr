@@ -107,7 +107,8 @@ for (const width of [320, 390, 1440])
     await page
       .getByLabel("Endpoint", { exact: true })
       .fill("http://ollama.local:11434");
-    await page.getByLabel("Model ID", { exact: true }).fill("household-model");
+    await page.getByLabel("Add model ID", { exact: true }).fill("household-model");
+    await page.getByRole("button", { name: "+ Add model", exact: true }).click();
     await page
       .getByRole("button", { name: "Save provider profile", exact: true })
       .click();
@@ -126,7 +127,8 @@ for (const width of [320, 390, 1440])
     await page
       .getByLabel("Display name", { exact: true })
       .fill("Shared OpenAI credential");
-    await page.getByLabel("Model ID", { exact: true }).fill("configured-model");
+    await page.getByLabel("Add model ID", { exact: true }).fill("configured-model");
+    await page.getByRole("button", { name: "+ Add model", exact: true }).click();
     await page
       .getByLabel("Authentication", { exact: true })
       .selectOption("inline");
