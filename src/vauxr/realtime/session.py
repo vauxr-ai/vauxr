@@ -202,6 +202,7 @@ class RealtimeSession:
         # resumes RTP on warm wake without a WS cue, so audio.end must never
         # latch it; quiet timeout diagnostics are managed separately below.
         self._mic_paused = False
+        self._voice_waking = False
         self._receive_only_followup = False
         self._cold_followup = False
         self._device_wake = get_manager()._device_wakes.get(device_id)
@@ -308,6 +309,7 @@ class RealtimeSession:
         ) or SpeechSTTService(
             device_id=self.device_id, selection=self._require_speech_selection,
             admit_segment=self._begin_speech_segment,
+            on_waking_change=self._set_voice_waking,
         )
         # Per-device segmentation: sentence mode lets pipecat's TTS aggregator cut
         # on sentence boundaries; otherwise TOKEN mode and the upstream
@@ -328,6 +330,7 @@ class RealtimeSession:
             device_id=self.device_id,
             selection=self._require_speech_selection,
             text_aggregation_mode=agg_mode,
+            on_waking_change=self._set_voice_waking,
         )
         llm = AgentLLMService(
             device_id=self.device_id,
@@ -581,6 +584,10 @@ class RealtimeSession:
             params=PipelineParams(enable_metrics=True, enable_usage_metrics=True, audio_in_sample_rate=16000),
         )
 
+        @self._task.event_handler("on_pipeline_error")
+        async def _on_pipeline_error(_worker: Any, frame: Any) -> None:
+            await self._handle_pipeline_error(frame)
+
         @transport.event_handler("on_client_connected")
         async def _on_connected(_t, _c) -> None:
             log.info("realtime[%s]: WebRTC client connected", self.device_id)
@@ -599,6 +606,46 @@ class RealtimeSession:
         self._runner_task = asyncio.create_task(self._runner.run(self._task))
         self._touch_activity()
         self._backstop_task = asyncio.create_task(self._safety_backstop())
+
+    async def _handle_pipeline_error(self, frame: Any) -> None:
+        """Surface modular STT/TTS errors to the device WS.
+
+        Permanent errors (401/403/404) and waking timeouts close WebRTC cleanly;
+        transient errors (502/503/504) notify the UI while keeping WebRTC alive.
+        """
+        if self._closed or self._ended_notified:
+            return
+        from vauxr.speech.waking import VOICE_ENGINE_WAKING_TIMEOUT_MESSAGE
+
+        frame_error = str(getattr(frame, "error", "") or "").strip()
+        meta = getattr(frame, "metadata", None)
+        meta_dict = meta if isinstance(meta, dict) else {}
+        code = str(
+            meta_dict.get("code")
+            or (
+                "VOICE_ENGINE_WAKING_TIMEOUT"
+                if frame_error == VOICE_ENGINE_WAKING_TIMEOUT_MESSAGE
+                else "SPEECH_PROVIDER_ERROR"
+            )
+        )
+        fatal = bool(
+            meta_dict.get("fatal", False)
+            or getattr(frame, "fatal", False)
+            or code == "VOICE_ENGINE_WAKING_TIMEOUT"
+        )
+        message = frame_error or "Speech provider unavailable"
+        await self._send_control({
+            "type": "error",
+            "code": code,
+            "message": message,
+            "fatal": fatal,
+        })
+        if fatal:
+            asyncio.create_task(self.close())
+        else:
+            self._voice_waking = False
+            self._turn_active = False
+            self._awaiting_reply = False
 
     async def _begin_speech_segment(self) -> bool:
         """Admit the onset before STT or the turn controller can see the segment."""
@@ -939,9 +986,13 @@ class RealtimeSession:
         """
         if self._browser_wake is not None and not self._owns_control():
             return True
-        if self._awaiting_reply or self._mic_paused:
+        if self._awaiting_reply or self._mic_paused or self._voice_waking:
             return True
         return (not self._barge_in_enabled()) and self._reply_active()
+
+    def _set_voice_waking(self, waking: bool) -> None:
+        """Gate inbound audio and new VAD onsets while the voice engine is waking."""
+        self._voice_waking = waking
 
     def set_mic_paused(self, paused: bool) -> None:
         """Honor explicit device pause/resume; never infer a gate from audio.end."""

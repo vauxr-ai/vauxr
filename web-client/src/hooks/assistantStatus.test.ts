@@ -53,3 +53,18 @@ it("keeps the idle header brief and advertises RTC speech only once capture has 
   expect(assistantStatus({ ...ready, realtime: "connecting", receiveOnly: true })).toBe("Preparing reply · Mic off");
   expect(assistantStatus({ ...ready, realtime: "connecting", capturing: true })).toBe("You can start speaking");
 });
+
+it("shows Waking voice engine... while waking and clears once ready", () => {
+  expect(assistantStatus({ ...ready, realtime: "connecting", waking: true })).toBe(
+    "Waking voice engine...",
+  );
+  expect(
+    assistantStatus({ ...ready, realtime: "connecting", waking: true, outputMuted: true }),
+  ).toBe("Waking voice engine... · Output muted");
+  expect(assistantStatus({ ...ready, realtime: "listening", waking: false })).toBe(
+    "Listening",
+  );
+  expect(
+    assistantStatus({ ...ready, realtime: "connecting", waking: true, error: "failure" }),
+  ).toBe("Connection failed · Mic off");
+});

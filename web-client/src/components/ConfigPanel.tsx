@@ -189,6 +189,7 @@ export default function ConfigPanel({
               return;
             }
             stopRequested.current = true;
+            setActive(false);
             onPowerChange?.(false);
             onEnrollmentChange?.(false);
             onDisconnect();

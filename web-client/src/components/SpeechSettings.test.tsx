@@ -367,6 +367,8 @@ it("stages a disabled Live provider and saves provider, voice, enablement and de
   fireEvent.click(screen.getByRole("radio", {name: /live-provider/}));
   fireEvent.click(screen.getByRole("radio", {name: "ash", exact: true}));
   expect(fetcher).toHaveBeenCalledTimes(1); // Provider preparation is not an enablement request.
+  expect(screen.queryByRole("dialog", {name: "Realtime Provider settings"})).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", {name: "Edit Realtime Provider"}));
   expect(screen.getByRole("radio", {name: /live-provider/})).toBeChecked();
   expect(screen.getByRole("radio", {name: "ash", exact: true})).toBeChecked();
   fireEvent.click(screen.getByRole("button", {name: "Close entity settings"}));
@@ -540,11 +542,11 @@ it("stages an agent model profile with voice settings, reports partial save and 
   expect(screen.getByRole("radio", {name: /Household local/})).not.toBeDisabled();
   expect(screen.getByRole("radio", {name: /Anthropic/})).toBeDisabled();
   fireEvent.click(luna);
-  fireEvent.keyDown(screen.getByRole("dialog"), {key: "Escape"});
+  expect(screen.queryByRole("dialog", {name: "Support settings"})).not.toBeInTheDocument();
   expect(screen.getByRole("button", {name: "Edit Support"})).toHaveFocus();
   fireEvent.click(screen.getByRole("button", {name: "Edit Text To Speech"}));
   fireEvent.click(screen.getByRole("radio", {name: "sam", exact: true}));
-  fireEvent.keyDown(screen.getByRole("dialog"), {key: "Escape"});
+  expect(screen.queryByRole("dialog", {name: "Text To Speech settings"})).not.toBeInTheDocument();
   expect(fetcher.mock.calls.filter(([, init]) => ["PATCH", "POST"].includes(init?.method))).toHaveLength(0);
   fireEvent.click(screen.getByRole("button", {name: "Save pipeline configuration"}));
   await screen.findByText(/agent model profile was saved, but voice settings were not/);
@@ -659,4 +661,33 @@ it("renders generic downstream target nodes for agent_target fields and saves se
     secrets: {},
     clear_secrets: [],
   });
+});
+
+it("auto-closes STT and voice popovers on selection while keeping multi-voice backend switches open", async () => {
+  const multiView = {
+    ...view,
+    backends: [
+      ...view.backends,
+      {id: "whisper-gpu", kind: "stt", provider_id: "hush", model: "voxtral", voices: [], voice_source: "none", readiness: "ready", available: true},
+    ],
+    policy: previewPolicy,
+  };
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ok: true, json: async () => multiView}));
+  render(<SpeechSettings agentId="agent" />);
+
+  fireEvent.click(await screen.findByRole("button", {name: "Edit Speech To Text"}));
+  const sttDialog = screen.getByRole("dialog", {name: "Speech To Text settings"});
+  expect(sttDialog).toHaveAttribute("data-state", "open");
+  fireEvent.click(screen.getByRole("radio", {name: /whisper-gpu/}));
+  expect(screen.queryByRole("dialog", {name: "Speech To Text settings"})).not.toBeInTheDocument();
+
+  fireEvent.click(screen.getByRole("button", {name: "Edit Text To Speech"}));
+  fireEvent.click(screen.getByRole("radio", {name: /kokoro/}));
+  expect(screen.queryByRole("dialog", {name: "Text To Speech settings"})).not.toBeInTheDocument();
+
+  fireEvent.click(screen.getByRole("button", {name: "Edit Text To Speech"}));
+  fireEvent.click(screen.getByRole("radio", {name: /piper/}));
+  expect(screen.getByRole("dialog", {name: "Text To Speech settings"})).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("radio", {name: "sam", exact: true}));
+  expect(screen.queryByRole("dialog", {name: "Text To Speech settings"})).not.toBeInTheDocument();
 });

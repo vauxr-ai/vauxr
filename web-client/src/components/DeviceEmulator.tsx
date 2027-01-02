@@ -16,6 +16,7 @@ const stateLabel: Record<VauxrState, string> = {
   follow_up: "Listening for follow-up",
   standby: "Standby · voice input paused",
   announcing: "Playing announcement",
+  waking: "Waking voice engine...",
   error: "Voice needs attention",
 };
 
@@ -26,6 +27,7 @@ interface Props extends EmulatorWakeProps {
   bootAt: number | null;
   coldStart?: boolean;
   rtcStarting?: boolean;
+  waking?: boolean;
   mode: VauxrMode;
   disabled: boolean;
   powered: boolean;
@@ -49,9 +51,9 @@ interface Props extends EmulatorWakeProps {
 }
 
 export default function DeviceEmulator(props: Props) {
-  const stopping = props.cancelable || [
+  const stopping = !!props.waking || props.cancelable || [
     VauxrState.LISTENING, VauxrState.SPEAKING,
-    VauxrState.PROCESSING, VauxrState.ANNOUNCING, VauxrState.FOLLOW_UP,
+    VauxrState.PROCESSING, VauxrState.ANNOUNCING, VauxrState.FOLLOW_UP, VauxrState.WAKING,
   ].includes(props.state);
   const disabled = props.disabled && !(stopping && props.powered);
   const timed = !disabled && !props.pushToTalk && !stopping;
@@ -116,7 +118,7 @@ export default function DeviceEmulator(props: Props) {
   const cancelPress = (event: PointerEvent<HTMLButtonElement>) => {
     if (pending.current.pointer === event.pointerId) reset();
   };
-  const label = (props.rtcStarting || props.state === VauxrState.CONNECTING) && stopping ? "Cancel startup"
+  const label = (props.waking || props.rtcStarting || props.state === VauxrState.CONNECTING) && stopping ? "Cancel startup"
     : props.state === VauxrState.PROCESSING ? "Cancel processing" :
     [VauxrState.SPEAKING, VauxrState.ANNOUNCING].includes(props.state) ? "Stop reply" :
     stopping ? "Stop listening" : "Wake device";
@@ -126,18 +128,20 @@ export default function DeviceEmulator(props: Props) {
   const handsFreeTitle =
     props.handsFreeTitle ??
     (handsFree ? "Hands-Free active — switch to Push-to-Talk" : "Push-to-Talk active — switch to Hands-Free");
-  const baseStateText = props.rtcStarting && props.state === VauxrState.IDLE
-    ? (props.receiveOnly ? "Preparing reply · Mic off" : "")
-    : props.rtcStarting && props.state === VauxrState.LISTENING
-      ? "You can start speaking"
-      : props.playbackOnly
-        ? "Live reply · Mic off"
-        : props.state === VauxrState.LISTENING && props.mode === "live"
-          ? "Live listening"
-          : stateLabel[props.state];
+  const baseStateText = props.waking
+    ? "Waking voice engine..."
+    : props.rtcStarting && props.state === VauxrState.IDLE
+      ? (props.receiveOnly ? "Preparing reply · Mic off" : "")
+      : props.rtcStarting && props.state === VauxrState.LISTENING
+        ? "You can start speaking"
+        : props.playbackOnly
+          ? "Live reply · Mic off"
+          : props.state === VauxrState.LISTENING && props.mode === "live"
+            ? "Live listening"
+            : stateLabel[props.state];
   const activeVoiceState =
     props.state !== VauxrState.DISCONNECTED &&
-    (props.state !== VauxrState.IDLE || !!props.receiveOnly || !!props.playbackOnly);
+    (props.state !== VauxrState.IDLE || !!props.waking || !!props.receiveOnly || !!props.playbackOnly);
   const stateText = baseStateText
     ? baseStateText +
       (props.outputMuted && activeVoiceState ? " · Output muted" : "")
