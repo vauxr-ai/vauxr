@@ -23,6 +23,7 @@ from pipecat.utils.time import time_now_iso8601
 
 import json
 
+from vauxr.realtime.turn import STTSegmentDoneFrame
 from vauxr.speech.store import Selection, resolve
 from vauxr.speech.stt import transcribe
 from vauxr.speech.tts import synthesize
@@ -82,6 +83,9 @@ async def _send_device_status(device_id: str | None, payload: dict[str, object])
     except (ConnectionResetError, RuntimeError):
         return
 
+# Remote HTTP STT (e.g. GPU Whisper/Voxtral) routinely takes >1.0s after VAD stop.
+_DEFAULT_TTFS_P99_LATENCY_S = 5.0
+
 
 class SpeechSTTService(SegmentedSTTService):
     def __init__(
@@ -89,9 +93,14 @@ class SpeechSTTService(SegmentedSTTService):
         device_id: str | None = None,
         admit_segment: Callable[[], Awaitable[bool]] | None = None,
         on_waking_change: Callable[[bool], None] | None = None,
+        ttfs_p99_latency: float | None = _DEFAULT_TTFS_P99_LATENCY_S,
         **kwargs,
     ) -> None:
-        super().__init__(settings=STTSettings(model=None, language=None), **kwargs)
+        super().__init__(
+            settings=STTSettings(model=None, language=None),
+            ttfs_p99_latency=ttfs_p99_latency,
+            **kwargs,
+        )
         self._selection = selection
         self._device_id = device_id
         self._admit_segment = admit_segment
@@ -125,8 +134,7 @@ class SpeechSTTService(SegmentedSTTService):
 
     async def run_stt(self, audio: bytes) -> AsyncGenerator[Frame, None]:
         queued = self._queued_selections.popleft() if self._queued_selections else None
-        if len(audio) < int(0.4 * self.sample_rate * 2):
-            return
+        emitted = False
         woke = False
 
         async def on_waking(retry_after: float) -> None:
@@ -137,6 +145,8 @@ class SpeechSTTService(SegmentedSTTService):
             await _send_device_status(self._device_id, waking_status_event(retry_after=retry_after))
 
         try:
+            if len(audio) < int(0.4 * self.sample_rate * 2):
+                return
             selected = queued[1] if queued else self._selection()
             with bind_waking_context(on_waking):
                 text = await transcribe([audio], sample_rate=self.sample_rate, backend=selected.stt, device_id=self._device_id)
@@ -146,12 +156,16 @@ class SpeechSTTService(SegmentedSTTService):
                 await _send_device_status(self._device_id, ready_status_event())
                 woke = False
             if text.strip() and (queued is None or queued[0] == self._segment_id):
+                emitted = True
                 yield TranscriptionFrame(text.strip(), self._user_id, time_now_iso8601(), Language.EN)
         except Exception as err:  # noqa: BLE001
+            emitted = True
             yield _speech_error_frame("STT", err)
         finally:
             if woke and self._on_waking_change is not None:
                 self._on_waking_change(False)
+            if not emitted:
+                yield STTSegmentDoneFrame()
 
 
 class SpeechTTSService(TTSService):

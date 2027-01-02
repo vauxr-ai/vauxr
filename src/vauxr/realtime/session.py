@@ -67,6 +67,7 @@ _SAFETY_BACKSTOP_S = 600.0
 _SAFETY_BACKSTOP_POLL_S = 30.0
 
 
+
 class RealtimeOfferConflict(ValueError):
     """An offer does not own a fresh wake; it must not terminate its replacement."""
 
@@ -379,6 +380,7 @@ class RealtimeSession:
         user_aggregator, assistant_aggregator = LLMContextAggregatorPair(
             context,
             user_params=LLMUserAggregatorParams(
+                user_turn_stop_timeout=20.0,
                 user_turn_strategies=UserTurnStrategies(
                     # Segmented STT only returns text after the segment ends, so a
                     # word-count gate would not interrupt until after STT.

@@ -20,7 +20,9 @@ from typing import Any
 
 from loguru import logger
 from pipecat.frames.frames import (
+    CancelFrame,
     DataFrame,
+    EndFrame,
     Frame,
     LLMContextFrame,
     LLMFullResponseEndFrame,
@@ -129,6 +131,7 @@ class AgentLLMService(LLMService):
         turn_complete_factory: Callable[[], TurnCompleteCb | Awaitable[TurnCompleteCb | None]] | None = None,
         on_turn_skipped: TurnSkippedCb | None = None,
         reply_origin: Callable[[], ReplyOrigin] | None = None,
+        is_closing: Callable[[], bool] | None = None,
         **kwargs,
     ) -> None:
         # The agent owns model/prompt/sampling configuration. None means
@@ -155,6 +158,8 @@ class AgentLLMService(LLMService):
         self._turn_complete_factory = turn_complete_factory
         self._on_turn_skipped = on_turn_skipped
         self._reply_origin = reply_origin
+        self._is_closing = is_closing
+        self._closing = False
         # User-message count at the last turn we routed. VADStopUserTurnStopStrategy
         # can finalize a turn on its silence fallback without a new transcript; in
         # that case the count is unchanged and we skip re-sending the prior
@@ -162,9 +167,18 @@ class AgentLLMService(LLMService):
         # "yes" twice), which appends a new user message and bumps the count.
         self._last_user_msg_count = 0
 
+    def _is_tearing_down(self) -> bool:
+        return self._closing or (self._is_closing is not None and self._is_closing())
+
     async def process_frame(self, frame: Frame, direction: FrameDirection) -> None:
         await super().process_frame(frame, direction)
-        if isinstance(frame, LLMContextFrame):
+        if isinstance(frame, (CancelFrame, EndFrame)):
+            self._closing = True
+            await self.push_frame(frame, direction)
+        elif isinstance(frame, LLMContextFrame):
+            if self._is_tearing_down():
+                logger.info("AgentLLM: dropping flushed LLMContextFrame during teardown")
+                return
             await self._run_turn(frame.context)
         elif isinstance(frame, PipelineResultFrame):
             if not frame.is_current():
@@ -179,6 +193,9 @@ class AgentLLMService(LLMService):
             await self.push_frame(frame, direction)
 
     async def _run_turn(self, context: Any) -> None:
+        if self._is_tearing_down():
+            logger.info("AgentLLM: dropping user turn during teardown")
+            return
         text = _latest_user_text(context)
         if not text:
             # Empty transcript (VAD blip, dropped STT, noise). Skip the turn but

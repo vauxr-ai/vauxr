@@ -12,12 +12,21 @@ from __future__ import annotations
 import asyncio
 from typing import Callable
 
+from dataclasses import dataclass
+
 from pipecat.frames.frames import (
+    DataFrame,
+    ErrorFrame,
     Frame,
     TranscriptionFrame,
     VADUserStartedSpeakingFrame,
     VADUserStoppedSpeakingFrame,
 )
+
+
+@dataclass
+class STTSegmentDoneFrame(DataFrame):
+    """Sentinel emitted after a segmented STT pass finishes (with or without text)."""
 from pipecat.turns.types import ProcessFrameResult
 from pipecat.turns.user_start.vad_user_turn_start_strategy import (
     VADUserTurnStartStrategy,
@@ -59,7 +68,7 @@ class SuppressibleVADUserTurnStartStrategy(VADUserTurnStartStrategy):
 class VADStopUserTurnStopStrategy(BaseUserTurnStopStrategy):
     """End the user turn when the batch transcript lands after VAD stop."""
 
-    def __init__(self, *, fallback_timeout: float = 2.0, **kwargs):
+    def __init__(self, *, fallback_timeout: float = 15.0, **kwargs):
         super().__init__(**kwargs)
         self._fallback_timeout = fallback_timeout
         self._vad_stopped = False
@@ -83,6 +92,9 @@ class VADStopUserTurnStopStrategy(BaseUserTurnStopStrategy):
             await self._start_fallback()
         elif isinstance(frame, TranscriptionFrame):
             if self._vad_stopped and frame.text and frame.text.strip():
+                await self._finalize()
+        elif isinstance(frame, (STTSegmentDoneFrame, ErrorFrame)):
+            if self._vad_stopped:
                 await self._finalize()
         return ProcessFrameResult.CONTINUE
 
