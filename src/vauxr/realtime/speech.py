@@ -74,17 +74,21 @@ class SpeechSTTService(SegmentedSTTService):
 
     async def run_stt(self, audio: bytes) -> AsyncGenerator[Frame, None]:
         queued = self._queued_selections.popleft() if self._queued_selections else None
+        emitted = False
         try:
             if len(audio) < int(0.4 * self.sample_rate * 2):
                 return
             selected = queued[1] if queued else self._selection()
             text = await transcribe([audio], sample_rate=self.sample_rate, backend=selected.stt, device_id=self._device_id)
             if text.strip() and (queued is None or queued[0] == self._segment_id):
+                emitted = True
                 yield TranscriptionFrame(text.strip(), self._user_id, time_now_iso8601(), Language.EN)
         except Exception:  # noqa: BLE001
+            emitted = True
             yield ErrorFrame("Speech STT provider unavailable")
         finally:
-            yield STTSegmentDoneFrame()
+            if not emitted:
+                yield STTSegmentDoneFrame()
 
 
 class SpeechTTSService(TTSService):

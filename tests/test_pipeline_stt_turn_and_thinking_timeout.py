@@ -76,8 +76,8 @@ async def test_slow_remote_stt_over_1s_still_triggers_llm_turn(
 
     audio = b"\x00\x01" * int(0.6 * 16000)
     frames = [frame async for frame in stt.run_stt(audio)]
-    assert any(isinstance(f, TranscriptionFrame) for f in frames)
-    assert isinstance(frames[-1], STTSegmentDoneFrame)
+    assert len(frames) == 1
+    assert isinstance(frames[0], TranscriptionFrame)
 
     for frame in frames:
         await user_agg.process_frame(frame, FrameDirection.DOWNSTREAM)
@@ -105,24 +105,29 @@ async def test_empty_or_failed_stt_finalizes_immediately_via_segment_done(
 
     audio = b"\x00\x01" * int(0.6 * 16000)
     frames = [frame async for frame in stt.run_stt(audio)]
-    assert any(isinstance(f, ErrorFrame) for f in frames)
-    assert isinstance(frames[-1], STTSegmentDoneFrame)
+    assert len(frames) == 1
+    assert isinstance(frames[0], ErrorFrame)
 
-    strategy = VADStopUserTurnStopStrategy(fallback_timeout=15.0)
-    tm = TaskManager()
-    await strategy.setup(SimpleNamespace(task_manager=tm))
-    triggered = asyncio.Event()
+    short_frames = [frame async for frame in stt.run_stt(b"\x00\x01" * 10)]
+    assert len(short_frames) == 1
+    assert isinstance(short_frames[0], STTSegmentDoneFrame)
 
-    async def _on_stopped(*_args, **_kwargs):
-        triggered.set()
+    for terminal_frame in (frames[0], short_frames[0]):
+        strategy = VADStopUserTurnStopStrategy(fallback_timeout=15.0)
+        tm = TaskManager()
+        await strategy.setup(SimpleNamespace(task_manager=tm))
+        triggered = asyncio.Event()
 
-    strategy.add_event_handler("on_user_turn_stopped", _on_stopped)
-    await strategy.process_frame(VADUserStartedSpeakingFrame())
-    await strategy.process_frame(VADUserStoppedSpeakingFrame())
-    await strategy.process_frame(STTSegmentDoneFrame())
+        async def _on_stopped(*_args, **_kwargs):
+            triggered.set()
 
-    await asyncio.wait_for(triggered.wait(), timeout=0.5)
-    await strategy.cleanup()
+        strategy.add_event_handler("on_user_turn_stopped", _on_stopped)
+        await strategy.process_frame(VADUserStartedSpeakingFrame())
+        await strategy.process_frame(VADUserStoppedSpeakingFrame())
+        await strategy.process_frame(terminal_frame)
+
+        await asyncio.wait_for(triggered.wait(), timeout=0.5)
+        await strategy.cleanup()
 
 
 async def test_agent_llm_drops_flushed_transcript_after_cancel_or_end_frame() -> None:

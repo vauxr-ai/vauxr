@@ -16,6 +16,7 @@ from dataclasses import dataclass
 
 from pipecat.frames.frames import (
     DataFrame,
+    ErrorFrame,
     Frame,
     TranscriptionFrame,
     VADUserStartedSpeakingFrame,
@@ -92,7 +93,7 @@ class VADStopUserTurnStopStrategy(BaseUserTurnStopStrategy):
         elif isinstance(frame, TranscriptionFrame):
             if self._vad_stopped and frame.text and frame.text.strip():
                 await self._finalize()
-        elif isinstance(frame, STTSegmentDoneFrame):
+        elif isinstance(frame, (STTSegmentDoneFrame, ErrorFrame)):
             if self._vad_stopped:
                 await self._finalize()
         return ProcessFrameResult.CONTINUE
