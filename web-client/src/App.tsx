@@ -488,7 +488,9 @@ function OwnerApp() {
       setModeError("");
       realtime.control(message);
     } else if (message.type === "error" && (message as { fatal?: boolean }).fatal === true) {
+      setVoiceWaking(false);
       realtime.stop();
+      setModeError(typeof message.message === "string" && message.message ? message.message : "Voice error");
       realtime.control(message);
     } else if (message.type === "realtime.ready") {
       setVoiceWaking(false);
