@@ -63,7 +63,7 @@ def _plugin_options(
             ]
             if not llm_models:
                 continue
-            if len(llm_models) == 1 and str(llm_models[0].get("id", "")) == str(profile.get("model", "")):
+            if len(llm_models) == 1:
                 model_profiles.append(
                     {
                         "id": str(profile["id"]),

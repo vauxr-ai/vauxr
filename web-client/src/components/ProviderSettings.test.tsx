@@ -566,7 +566,7 @@ test("supports decoupled providers with Refresh models and manual + Add model fo
 
   await user.click(screen.getByRole("button", { name: "Save provider profile" }));
   await waitFor(() => expect(savedBody).not.toBeNull());
-  expect(savedBody?.model).toBe("");
+  expect(savedBody).not.toHaveProperty("model");
   expect(savedBody?.models).toEqual([
     { id: "parakeet-tdt-0.6b-v3-gpu", kind: "stt", voices: [] },
     { id: "kokoro-82m", kind: "tts", voices: ["af_heart"] },

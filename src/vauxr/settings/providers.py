@@ -297,16 +297,12 @@ def validate_profile(profile: object) -> dict:
         models = validate_models(profile["models"])
         if raw_model is not None and raw_model != "" and not text(raw_model):
             raise ValueError("Model must be a bounded string")
-        first_llm = next((m["id"] for m in models if m["kind"] == "llm"), "")
-        effective_model = raw_model if (isinstance(raw_model, str) and raw_model) else first_llm
     else:
         if raw_model is None:
             models = []
-            effective_model = ""
         else:
             if not text(raw_model):
                 raise ValueError("Name and model must be nonempty bounded strings")
-            effective_model = raw_model
             models = [{"id": raw_model, "kind": infer_model_kind(raw_model), "voices": []}]
     specs = provider_specs(include_disabled=True)
     spec = specs.get(profile["provider"]) if isinstance(profile["provider"], str) else None
@@ -351,7 +347,6 @@ def validate_profile(profile: object) -> dict:
         "name": profile["name"],
         "provider": profile["provider"],
         "endpoint": profile["endpoint"],
-        "model": effective_model,
         "models": models,
         "auth": profile["auth"],
     }
@@ -622,11 +617,13 @@ def resolve_profile(
     if explicit_model is not None and explicit_model.strip():
         chosen_model = explicit_model.strip()
     else:
+        profile_models = profile.get("models", [])
         first_llm = next(
-            (m["id"] for m in profile.get("models", []) if m.get("kind") == "llm"),
+            (m["id"] for m in profile_models if m.get("kind") == "llm"),
             "",
         )
-        chosen_model = first_llm or profile.get("model", "")
+        first_any = profile_models[0]["id"] if profile_models else ""
+        chosen_model = first_llm or first_any
     return {
         "provider": profile["provider"],
         "endpoint": profile["endpoint"],

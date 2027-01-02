@@ -47,9 +47,11 @@ def test_decoupled_provider_without_dummy_model_and_multi_llm_resolution(tmp_pat
         },
     )
     saved = view["profiles"][0]
-    assert saved["model"] == ""
+    assert "model" not in saved
     assert len(saved["models"]) == 3
     assert saved["locality"] == "cloud"
+    persisted = json.loads((tmp_path / "provider-settings.json").read_text(encoding="utf-8"))
+    assert "model" not in persisted["profiles"][0]
 
     store.save(
         "multi-llm",
@@ -88,8 +90,9 @@ def test_legacy_provider_settings_migrates_cleanly_on_read(tmp_path: Path) -> No
     (tmp_path / "provider-settings.json").write_text(json.dumps(legacy), encoding="utf-8")
     store = ProviderStore(tmp_path)
     profiles = store.view()["profiles"]
-    assert profiles[0]["model"] == "gpt-4o-mini"
+    assert "model" not in profiles[0]
     assert profiles[0]["models"] == [{"id": "gpt-4o-mini", "kind": "llm", "voices": []}]
+    assert resolve_profile("legacy-oa", tmp_path)["model"] == "gpt-4o-mini"
 
 
 def test_provider_speech_models_project_into_speech_store_and_reuse_auth(monkeypatch, tmp_path: Path) -> None:

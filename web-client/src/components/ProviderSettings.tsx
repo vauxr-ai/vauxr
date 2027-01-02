@@ -59,7 +59,7 @@ export type Profile = {
   name: string;
   provider: string;
   endpoint: string;
-  model: string;
+  model?: string;
   models?: ModelEntry[];
   auth: AuthMode;
   credential_configured: boolean;
@@ -137,7 +137,6 @@ function createBlankProfile(specs: ProviderSpecMeta[]): Profile {
     name: "",
     provider: first?.id ?? "",
     endpoint,
-    model: "",
     models: [],
     auth: defaultAuthForSpec(first, endpoint),
     credential_configured: false,
@@ -280,15 +279,13 @@ export function ModelProviders({
             ) as HTMLInputElement | null;
             if (input) input.value = "";
             try {
-              const { id, credential_configured: _, locality: _locality, ...profile } = draft;
+              const { id, credential_configured: _, locality: _locality, model: _legacyModel, ...profile } = draft;
               const draftModels = normalizeModels(draft);
-              const firstLlm = draftModels.find((m) => m.kind === "llm")?.id ?? "";
               setData(
                 await settingsRequest(
                   `/api/settings/providers/profiles/${encodeURIComponent(id)}`,
                   {
                     ...profile,
-                    model: firstLlm,
                     models: draftModels,
                     ...(credential ? { credential } : {}),
                     ...(clear ? { clear_credential: true } : {}),

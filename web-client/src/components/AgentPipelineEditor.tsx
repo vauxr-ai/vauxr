@@ -333,7 +333,7 @@ export default function AgentPipelineEditor({agentId, agentType, pluginId, insta
                 ? [{id: profile.model, kind: "llm" as const}]
                 : [];
             if (!llmModels.length) return [];
-            if (llmModels.length === 1 && llmModels[0].id === profile.model) {
+            if (llmModels.length === 1) {
               return [{
                 value: profile.id,
                 label: profile.name,
