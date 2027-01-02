@@ -22,6 +22,7 @@ const mocks = vi.hoisted(() => ({
   rtTranscript: "" as string,
   rtClearError: vi.fn(),
   rtClearTranscript: vi.fn(),
+  rtControl: vi.fn(),
   control: {} as any,
   request: vi.fn(),
 }));
@@ -76,6 +77,11 @@ vi.mock("./hooks/useRealtime", async (importOriginal) => {
         clearTranscript: () => {
           mocks.rtClearTranscript();
           mocks.rtTranscript = "";
+        },
+        control: (msg: any) => {
+          mocks.rtControl(msg);
+          if (msg.type === "audio.start") mocks.rtState = "speaking";
+          return base.control(msg);
         },
         stop: vi.fn(),
       };
@@ -222,5 +228,30 @@ describe("Power Off / Power On lifecycle and waking error cleanup", () => {
       mocks.control.onTranscript("Testing recovery");
     });
     expect(screen.queryByText(/HTTP 502/)).not.toBeInTheDocument();
+  });
+
+  it("forwards audio.start and voice.status to realtime.control while clearing transient errors", async () => {
+    mocks.wsState = "connected";
+    mocks.rtState = "processing";
+    const { rerender } = render(<App />);
+    fireEvent.click(screen.getByText("Power On"));
+
+    act(() => {
+      mocks.control.onError("SPEECH_TTS_UNAVAILABLE", "Speech TTS provider temporarily unavailable (HTTP 502).");
+    });
+    expect(screen.getByText(/HTTP 502/)).toBeInTheDocument();
+
+    act(() => {
+      mocks.control.onControl({ type: "audio.start", sample_rate: 24000 });
+    });
+    rerender(<App />);
+    expect(mocks.rtControl).toHaveBeenCalledWith({ type: "audio.start", sample_rate: 24000 });
+    expect(screen.queryByText(/HTTP 502/)).not.toBeInTheDocument();
+    expect(mocks.rtState).toBe("speaking");
+
+    act(() => {
+      mocks.control.onControl({ type: "voice.status", status: "waking", reason: "voice_engine_waking" });
+    });
+    expect(mocks.rtControl).toHaveBeenCalledWith({ type: "voice.status", status: "waking", reason: "voice_engine_waking" });
   });
 });

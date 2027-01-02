@@ -477,8 +477,10 @@ function OwnerApp() {
       } else if (message.status === "ready" || message.status === "idle") {
         setVoiceWaking(false);
       }
+      realtime.control(message);
     } else if (message.type === "audio.start" || message.type === "speech.start") {
       setModeError("");
+      realtime.control(message);
     } else if (message.type === "error" && (message as { fatal?: boolean }).fatal === true) {
       realtime.stop();
       realtime.control(message);
