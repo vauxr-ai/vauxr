@@ -57,6 +57,7 @@ export function createRealtime(send: (message: Record<string, unknown>) => void)
   const readyPeer = ref(false);
   const awaitingReply = ref(false);
   const outputSettings = ref({ value: 1, muted: false });
+  const micMuted = ref(false);
   const armed = ref<{ resolve: () => void; reject: (e: Error) => void }>();
   const sendRef = ref(send); sendRef.current = send;
 
@@ -171,8 +172,15 @@ export function createRealtime(send: (message: Record<string, unknown>) => void)
         });
         const [stream] = await Promise.all([permission, capture.ready]);
         if (!stream || attempt !== generation.current) return;
+        if (micMuted.current) {
+          stream.getAudioTracks().forEach(track => { track.enabled = false; });
+        }
         capture.attach(stream);
         const sender = capture.sender();
+        if (micMuted.current) {
+          sender.getAudioTracks().forEach(track => { track.enabled = false; });
+          capture.pause();
+        }
         pc.addTrack(sender.getAudioTracks()[0], sender);
       }
       pc.ontrack = event => {
@@ -299,8 +307,9 @@ export function createRealtime(send: (message: Record<string, unknown>) => void)
     stopMonitor?.();
     if (standbyTimer.current !== undefined) clearTimeout(standbyTimer.current);
     sendRef.current({ type: "realtime.resume" });
-    mic.current.getAudioTracks().forEach(track => { track.enabled = true; });
-    preroll.current?.resume(noiseFloorRms);
+    const enableMic = !micMuted.current;
+    mic.current.getAudioTracks().forEach(track => { track.enabled = enableMic; });
+    if (enableMic) preroll.current?.resume(noiseFloorRms);
     setState("listening");
   };
 
@@ -439,8 +448,23 @@ export function createRealtime(send: (message: Record<string, unknown>) => void)
     outputSettings.current = { value, muted };
     if (output.current) { output.current.volume = value; output.current.muted = muted; }
   };
+  const setMicMuted = (muted: boolean) => {
+    micMuted.current = muted;
+    const shouldEnable = !muted && state() !== "standby";
+    if (mic.current) {
+      mic.current.getAudioTracks().forEach(track => { track.enabled = shouldEnable; });
+    }
+    if (preroll.current) {
+      if (muted) {
+        preroll.current.pause();
+        publishMic(undefined);
+      } else if (shouldEnable) {
+        preroll.current.resume(noiseFloorRms);
+      }
+    }
+  };
   return { get state() { return state(); }, get captureReady() { return captureReady(); }, get receiveOnly() { return receiveOnly(); },
-    get error() { return error(); }, get transcript() { return transcript(); }, get transcriptTurns() { return turns.current.slice(); }, subscribe, stop, control, followup, volume, resume,
+    get error() { return error(); }, get transcript() { return transcript(); }, get transcriptTurns() { return turns.current.slice(); }, subscribe, stop, control, followup, volume, setMicMuted, resume,
     start(deviceId: string, token: string, mode: "live" | "pipeline" | "standard" = "live", offerUrl?: string) {
       return startPeer(deviceId, token, undefined, undefined, offerUrl, mode === "standard" ? "pipeline" : mode);
     },

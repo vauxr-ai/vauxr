@@ -648,3 +648,29 @@ it.each([
   expect(t.result.current.captureReady).toBe(false);
   expect(t.micTrack.stop).toHaveBeenCalledOnce();
 });
+
+it("mutes and unmutes an active follow-up session without orphaning the WebRTC sender track", async () => {
+  const t = nativeSetup();
+  await act(async () => { void t.result.current.start("browser", "scoped-token", "pipeline"); });
+  const [start] = t.send.mock.calls[0];
+  const graph = graphs[0];
+  await t.control({ type: "realtime.armed", startup_id: start.startup_id });
+  await t.senderReady();
+  await t.control({ type: "audio.end", follow_up: true });
+  expect(t.result.current.state).toBe("follow-up");
+
+  // Mute in follow-up: disables mic + sender track and pauses preroll without disconnecting.
+  act(() => { t.result.current.setMicMuted(true); });
+  expect(t.result.current.state).toBe("follow-up");
+  expect(t.micTrack.enabled).toBe(false);
+  expect(graph.track.enabled).toBe(false);
+  expect(graph.port.postMessage).toHaveBeenLastCalledWith("pause");
+
+  // Unmute: re-enables the SAME sender track attached to pc.addTrack and releases preroll.
+  act(() => { t.result.current.setMicMuted(false); });
+  expect(t.result.current.state).toBe("follow-up");
+  expect(t.micTrack.enabled).toBe(true);
+  expect(graph.track.enabled).toBe(true);
+  expect(graph.port.postMessage).toHaveBeenLastCalledWith("release");
+  expect(t.peers).toHaveLength(1);
+});
