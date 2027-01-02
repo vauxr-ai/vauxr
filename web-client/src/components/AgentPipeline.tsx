@@ -1,7 +1,9 @@
 import "./AgentPipeline.css";
 import type { MouseEvent, ReactNode } from "react";
+import LocalityPill from "./LocalityPill";
+import type { EndpointLocality } from "../locality";
 
-function Entity({kind, title, detail, sublabel, onEdit, icon}: {kind: string; title: string; detail?: string; sublabel?: string; icon?: ReactNode; onEdit?: (event: MouseEvent<HTMLButtonElement>) => void}) {
+function Entity({kind, title, detail, sublabel, locality, onEdit, icon}: {kind: string; title: string; detail?: string; sublabel?: string; locality?: EndpointLocality | null; icon?: ReactNode; onEdit?: (event: MouseEvent<HTMLButtonElement>) => void}) {
   const isAgentLike = kind === "agent" || kind === "target";
   const content = <>
     {!icon && <span className="pipeline-icon"><svg aria-hidden="true" viewBox="0 0 32 32" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
@@ -13,6 +15,7 @@ function Entity({kind, title, detail, sublabel, onEdit, icon}: {kind: string; ti
   return <div className="pipeline-entity">{icon || content}
     {!isAgentLike && <strong>{title}</strong>}
     {onEdit ? <button type="button" className="pipeline-entity-label" title={label} onClick={onEdit} aria-label={editAriaLabel} aria-haspopup="dialog">{isAgentLike ? <span className="pipeline-agent-name" title={label}>{label}</span> : label}</button> : isAgentLike ? <strong title={title}>{title}</strong> : <small>{label}</small>}
+    <LocalityPill locality={locality} />
     {kind === "agent" && <small>Agent</small>}
     {kind === "target" && <small>{sublabel || "Target agent"}</small>}
     {kind === "device" && <details className="pipeline-device-info"><summary className="pipeline-edit" aria-label="Voice Device details">Details</summary><small>Set microphone, speaker and voice overrides for individual devices in Devices.</small></details>}
@@ -34,6 +37,10 @@ export type PipelineGraphProps = {
   stt?: string;
   tts?: string;
   realtime?: string;
+  sttLocality?: EndpointLocality | null;
+  ttsLocality?: EndpointLocality | null;
+  realtimeLocality?: EndpointLocality | null;
+  agentLocality?: EndpointLocality | null;
   targetNodes?: PipelineTargetNode[];
   onEdit?: (kind: "stt" | "tts" | "realtime", anchor: HTMLButtonElement) => void;
   onEditDevice?: () => void;
@@ -72,7 +79,7 @@ function TargetConnections({count}: {count: number}) {
 }
 
 /** A single connected graph; endpoint identity is preserved at every viewport size. */
-export function PipelineGraph({mode, deviceLabel = "Voice Device", deviceDetail = "Audio input & output", agentName, stt, tts, realtime, targetNodes, onEdit, onEditDevice, onEditAgent, onEditTarget, ttsIcon}: PipelineGraphProps) {
+export function PipelineGraph({mode, deviceLabel = "Voice Device", deviceDetail = "Audio input & output", agentName, stt, tts, realtime, sttLocality, ttsLocality, realtimeLocality, agentLocality, targetNodes, onEdit, onEditDevice, onEditAgent, onEditTarget, ttsIcon}: PipelineGraphProps) {
   const live = mode === "live";
   const targets = targetNodes ?? [];
   const hasTargets = targets.length > 0;
@@ -83,10 +90,10 @@ export function PipelineGraph({mode, deviceLabel = "Voice Device", deviceDetail 
     <p className="pipeline-flow-description">{live ? `${deviceLabel} ↔ Realtime Provider ↔ ${agentName}${targetFlow}` : `${deviceLabel} → Speech To Text → ${agentName}${targetFlow} → Text To Speech → ${deviceLabel}`}</p>
     <div className="pipeline-endpoint pipeline-device"><Entity kind="device" title={deviceLabel} detail={deviceDetail} onEdit={onEditDevice}/></div>
     <Connections side="left" live={live}/>
-    <div className="pipeline-provider pipeline-input"><Entity kind={live ? "realtime" : "stt"} title={live ? "Realtime Provider" : "Speech To Text"} detail={live ? realtime : stt} onEdit={onEdit ? event => onEdit(live ? "realtime" : "stt", event.currentTarget) : undefined}/></div>
-    {!live && <div className="pipeline-provider pipeline-output"><Entity kind="tts" icon={ttsIcon} title="Text To Speech" detail={tts} onEdit={onEdit ? event => onEdit("tts", event.currentTarget) : undefined}/></div>}
+    <div className="pipeline-provider pipeline-input"><Entity kind={live ? "realtime" : "stt"} title={live ? "Realtime Provider" : "Speech To Text"} detail={live ? realtime : stt} locality={live ? realtimeLocality : sttLocality} onEdit={onEdit ? event => onEdit(live ? "realtime" : "stt", event.currentTarget) : undefined}/></div>
+    {!live && <div className="pipeline-provider pipeline-output"><Entity kind="tts" icon={ttsIcon} title="Text To Speech" detail={tts} locality={ttsLocality} onEdit={onEdit ? event => onEdit("tts", event.currentTarget) : undefined}/></div>}
     <Connections side="right" live={live}/>
-    <div className="pipeline-endpoint pipeline-agent"><Entity kind="agent" title={agentName} detail="Agent" onEdit={onEditAgent}/></div>
+    <div className="pipeline-endpoint pipeline-agent"><Entity kind="agent" title={agentName} detail="Agent" locality={agentLocality} onEdit={onEditAgent}/></div>
     {hasTargets && <>
       <TargetConnections count={targets.length}/>
       <div className="pipeline-endpoint pipeline-targets" data-target-count={targets.length}>

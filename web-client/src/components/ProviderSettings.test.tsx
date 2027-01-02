@@ -457,3 +457,43 @@ it("renders provider dropdown, default endpoints, and auth modes dynamically fro
   expect(endpointInput.placeholder).toBe("https://example.com/v1");
   expect(Array.from(authSelect.options).map((o) => o.value)).toEqual(["inline", "none"]);
 });
+
+test("renders automatic Local and Cloud locality pills on model provider tiles and live endpoint editor", async () => {
+  const user = userEvent.setup();
+  const localProfile = {
+    id: "lan-ollama",
+    name: "LAN Ollama",
+    provider: "ollama",
+    endpoint: "http://192.168.1.50:11434",
+    model: "llama3.2",
+    auth: "none" as const,
+    credential_configured: false,
+  };
+  vi.stubGlobal(
+    "fetch",
+    vi.fn().mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          ...empty,
+          profiles: [profile, localProfile],
+        }),
+        { status: 200 },
+      ),
+    ),
+  );
+  render(<ModelProviders onDirtyChange={() => {}} />);
+
+  const cloudTile = (await screen.findByText("Shared OpenAI")).closest("button")!;
+  const localTile = screen.getByText("LAN Ollama").closest("button")!;
+  expect(within(cloudTile).getByText("Cloud")).toHaveAttribute("data-locality", "cloud");
+  expect(within(localTile).getByText("Local")).toHaveAttribute("data-locality", "local");
+
+  await user.click(cloudTile);
+  const endpointInput = screen.getByLabelText("Endpoint") as HTMLInputElement;
+  const endpointField = endpointInput.closest(".settings-field") as HTMLElement;
+  expect(within(endpointField).getByText("Cloud")).toHaveAttribute("data-locality", "cloud");
+
+  await user.clear(endpointInput);
+  await user.type(endpointInput, "http://100.101.5.2:11434");
+  expect(within(endpointField).getByText("Local")).toHaveAttribute("data-locality", "local");
+});

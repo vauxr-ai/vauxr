@@ -8,8 +8,10 @@ import { ownerFetch } from "../auth/api";
 import { PipelineGraph } from "./AgentPipeline";
 import LiveOutputGain, { type OutputGain } from "./LiveOutputGain";
 import RefreshButton from "./RefreshButton";
+import LocalityPill from "./LocalityPill";
+import { localityLabel, type EndpointLocality } from "../locality";
 
-type Backend = { id: string; kind: "stt" | "tts" | "realtime"; model: string; voices: string[]; readiness: string };
+type Backend = { id: string; kind: "stt" | "tts" | "realtime"; model: string; voices: string[]; readiness: string; locality?: EndpointLocality | null };
 type Selection = { mode?: string | null; stt_backend?: string; tts_backend?: string; realtime_backend?: string; realtime_voice?: string; voices?: Record<string, string> };
 type View = {
   defaults: Selection; overrides: Selection; backends: Backend[];
@@ -71,6 +73,7 @@ export default function DeviceVoicePipeline({ deviceId, onModeChange, transport,
     });
   }
   const mode = data?.voice?.mode || "pipeline";
+  const stt = data?.backends.find(b => b.id === data.effective?.stt_backend);
   const tts = data?.backends.find(b => b.id === data.effective?.tts_backend);
   const realtime = data?.backends.find(b => b.id === data.voice?.realtime_backend);
   const gain = data?.realtime?.output_gain;
@@ -79,10 +82,15 @@ export default function DeviceVoicePipeline({ deviceId, onModeChange, transport,
   const selected = selections.filter(id => data?.policy.agents.some(a => a.id === id));
   const saveAgents = (ids: string[], preferred = data?.policy.agent_id) =>
     save({ available_agent_ids: ids, agent_id: preferred && ids.includes(preferred) ? preferred : ids[0] ?? null });
-  function select(label: string, value: string, inherited: string | undefined, options: { value: string; label: string }[], onChange: (value: string) => void) {
-    return <label className="device-field speech-field">{label}<select aria-label={label} value={value} onChange={event => onChange(event.target.value)}><option value="">Use agent default{inherited ? ` (${inherited})` : ""}</option>{options.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}</select></label>;
+  function select(label: string, value: string, inherited: string | undefined, options: { value: string; label: string; locality?: EndpointLocality | null }[], onChange: (value: string) => void, activeLocality?: EndpointLocality | null) {
+    const selectedOpt = options.find(option => option.value === value);
+    const pillLocality = selectedOpt ? selectedOpt.locality : activeLocality;
+    return <label className="device-field speech-field"><span className="field-label-row"><span>{label}</span><LocalityPill locality={pillLocality} /></span><select aria-label={label} value={value} onChange={event => onChange(event.target.value)}><option value="">Use agent default{inherited ? ` (${inherited})` : ""}</option>{options.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}</select></label>;
   }
-  const backendOptions = (kind: string) => (data?.backends || []).filter(b => b.kind === kind).map(b => ({ value: b.id, label: `${b.id} · ${b.model} · ${b.readiness}` }));
+  const backendOptions = (kind: string) => (data?.backends || []).filter(b => b.kind === kind).map(b => {
+    const loc = localityLabel(b.locality);
+    return { value: b.id, label: loc ? `${b.id} · ${b.model} · ${loc} · ${b.readiness}` : `${b.id} · ${b.model} · ${b.readiness}`, locality: b.locality };
+  });
   return <section className="device-section device-assignment" aria-label="Available agents">
     <div className="device-section-heading"><h3>Available agents</h3><span role="status">{status}</span><RefreshButton label="Refresh device voice configuration" busy={busy} onClick={() => void refresh()} /></div>
     {!data && !error && <LoadingIndicator label="Loading voice configuration"/>}
@@ -121,7 +129,7 @@ export default function DeviceVoicePipeline({ deviceId, onModeChange, transport,
           {data.error && <p role="alert">{data.error}</p>}
           <fieldset disabled={busy} className="device-voice-overrides">
           {data.policy.chat_only ? <p>Chat-only agent. Select a voice-enabled agent to use this device’s microphone and speaker.</p> : <>
-            <PipelineGraph ttsIcon={<VoiceSample {...browserVoice} backend={tts} voice={data.effective?.voice_id || ""} mode={mode}/>} mode={mode} agentName={agent?.name || data.policy.fallback_agent || "Agent"} stt={data.effective?.stt_backend} tts={data.effective?.tts_backend} realtime={data.voice?.realtime_backend} />
+            <PipelineGraph ttsIcon={<VoiceSample {...browserVoice} backend={tts} voice={data.effective?.voice_id || ""} mode={mode}/>} mode={mode} agentName={agent?.name || data.policy.fallback_agent || "Agent"} stt={data.effective?.stt_backend} tts={data.effective?.tts_backend} realtime={data.voice?.realtime_backend} sttLocality={stt?.locality} ttsLocality={tts?.locality} realtimeLocality={realtime?.locality} />
             {data.effective && mode !== "live" && <p className="device-muted">Effective: {data.effective.stt_backend} / {data.effective.tts_backend} / {data.effective.voice_id}</p>}
             <div className="device-provider-grid">
               {transport}
@@ -129,10 +137,10 @@ export default function DeviceVoicePipeline({ deviceId, onModeChange, transport,
             </div>
             <div className="device-provider-grid">
               {mode === "live" ? <>
-                {select("Realtime provider / model", data.overrides.realtime_backend || "", data.defaults.realtime_backend, backendOptions("realtime"), value => save({ realtime_backend: value || null, realtime_voice: value ? data.backends.find(b => b.id === value)?.voices[0] : null }))}
+                {select("Realtime provider / model", data.overrides.realtime_backend || "", data.defaults.realtime_backend, backendOptions("realtime"), value => save({ realtime_backend: value || null, realtime_voice: value ? data.backends.find(b => b.id === value)?.voices[0] : null }), realtime?.locality)}
                 {select("Realtime voice", data.overrides.realtime_voice || "", data.defaults.realtime_voice, (realtime?.voices || []).map(value => ({value, label:value})), value => save({ realtime_voice:value || null }))}
               </> : <>
-                {(["stt", "tts"] as const).map(kind => <div key={kind}>{select(`${kind.toUpperCase()} backend`, data.overrides[`${kind}_backend`] || "", data.defaults[`${kind}_backend`], backendOptions(kind), value => save({ [`${kind}_backend`]: value || null }))}</div>)}
+                {(["stt", "tts"] as const).map(kind => <div key={kind}>{select(`${kind.toUpperCase()} backend`, data.overrides[`${kind}_backend`] || "", data.defaults[`${kind}_backend`], backendOptions(kind), value => save({ [`${kind}_backend`]: value || null }), kind === "stt" ? stt?.locality : tts?.locality)}</div>)}
                 {tts && select("Voice", data.overrides.voices?.[tts.id] || "", data.defaults.voices?.[tts.id] || tts.voices[0], tts.voices.map(value => ({value, label:value})), value => save({voices:{[tts.id]:value || null}}))}
               </>}
             </div>

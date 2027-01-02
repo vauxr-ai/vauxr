@@ -18,6 +18,7 @@ from urllib.parse import urlsplit
 
 from vauxr.config import get_config
 from vauxr.config_files import locked, read_json, update_json, write_json
+from vauxr.locality import classify_endpoint_locality
 
 ID = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}\Z")
 
@@ -366,6 +367,7 @@ class ProviderStore:
             "profiles": [
                 {
                     **p,
+                    "locality": classify_endpoint_locality(p["endpoint"]),
                     "credential_configured": bool(
                         _env_credential(all_specs.get(p["provider"]))
                         if p["auth"] == "environment"

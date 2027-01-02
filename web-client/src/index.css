@@ -146,6 +146,25 @@
     @apply inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium;
     border-color: var(--line);
   }
+  .pill.locality-pill {
+    padding: 2px 8px;
+    font-size: 11px;
+    line-height: 1.25;
+    font-weight: 550;
+    letter-spacing: 0.01em;
+    flex: none;
+    white-space: nowrap;
+  }
+  .pill.locality-pill-local {
+    border-color: rgb(var(--status-ok) / 0.35);
+    background: rgb(var(--status-ok) / 0.12);
+    color: rgb(var(--status-ok-ink));
+  }
+  .pill.locality-pill-cloud {
+    border-color: rgb(var(--accent-400) / 0.35);
+    background: rgb(var(--accent-500) / 0.12);
+    color: var(--accent);
+  }
   .focus-ring {
     @apply outline-none focus-visible:ring-2 focus-visible:ring-indigo-400;
   }
@@ -1015,7 +1034,8 @@
 .settings-form { padding:24px; display:grid; gap:16px; min-width:0; }
 .settings-form h3,.settings-empty h3 { font-size:16px; font-weight:550; }
 .settings-fields { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:18px; min-width:0; }
-.settings-form label { display:flex; flex-direction:column; gap:8px; font-size:12px; min-width:0; }
+.settings-form label,.settings-form .settings-field { display:flex; flex-direction:column; gap:8px; font-size:12px; min-width:0; }
+.settings-form .field-label-row label { flex-direction:row; }
 .settings-form input:not([type="checkbox"]),.settings-form select,.settings-form textarea { width:100%; min-width:0; max-width:100%; border:1px solid var(--line); background:var(--panel); color:var(--text); border-radius:8px; padding:10px 12px; font:inherit; }
 .settings-form input:focus,.settings-form select:focus,.settings-form textarea:focus { outline:2px solid rgb(var(--accent-500) / 0.5333); outline-offset:1px; }
 .settings-form small { font-size:11px; line-height:1.6; color:var(--muted); }
@@ -1028,6 +1048,10 @@
 .provider-tile strong { font-size:16px; font-weight:550; }
 .provider-tile span:not(.eyebrow),.provider-tile small { font-size:12px; color:var(--muted); max-width:100%; }
 .provider-tile .pill { white-space:normal; }
+.provider-tile .pill.locality-pill { white-space:nowrap; }
+.provider-tile-pills { display:flex; flex-wrap:wrap; align-items:center; gap:6px; }
+.field-label-row { display:flex; align-items:center; justify-content:space-between; gap:8px; }
+.speech-selection { display:inline-flex; flex-wrap:wrap; align-items:center; gap:6px; }
 .settings-empty { padding:28px; border:1px dashed var(--line); border-radius:14px; display:grid; gap:10px; }
 .discovery-results { padding:16px; border-radius:10px; background:rgb(var(--accent-500) / .06); overflow-wrap:anywhere; }
 .settings-content > .auth-panel { margin-top:18px; }

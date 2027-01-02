@@ -1,7 +1,9 @@
 import AnnouncementMessage from "./AnnouncementMessage";
 import RefreshButton from "./RefreshButton";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { jsonResponse, ownerFetch } from "../auth/api";
+import LocalityPill from "./LocalityPill";
+import { classifyEndpointLocality, localityLabel, resolveLocality, type EndpointLocality } from "../locality";
 
 export type AuthMode = "none" | "environment" | "inline";
 
@@ -26,6 +28,7 @@ export type Profile = {
   model: string;
   auth: AuthMode;
   credential_configured: boolean;
+  locality?: EndpointLocality | null;
 };
 type Profiles = {
   profiles: Profile[];
@@ -120,6 +123,7 @@ export function ModelProviders({
   const [secretDirty, setSecretDirty] = useState(false);
   const [models, setModels] = useState<string[]>([]);
   const form = useRef<HTMLFormElement>(null);
+  const endpointId = useId();
   const dirty = !!draft && (JSON.stringify(draft) !== original || secretDirty);
   const specs = data?.provider_specs ?? [];
   const specsById = new Map(specs.map((spec) => [spec.id, spec]));
@@ -205,12 +209,15 @@ export function ModelProviders({
             </span>
             <strong>{p.name}</strong>
             <span>{p.model}</span>
-            <span className="pill">
-              {p.auth === "none"
-                ? "No credential required"
-                : p.credential_configured
-                  ? "Credential configured"
-                  : "Credential missing"}
+            <span className="provider-tile-pills">
+              <LocalityPill locality={resolveLocality(p.locality, p.endpoint)} />
+              <span className="pill">
+                {p.auth === "none"
+                  ? "No credential required"
+                  : p.credential_configured
+                    ? "Credential configured"
+                    : "Credential missing"}
+              </span>
             </span>
           </button>
         ))}
@@ -232,7 +239,7 @@ export function ModelProviders({
             ) as HTMLInputElement | null;
             if (input) input.value = "";
             try {
-              const { id, credential_configured: _, ...profile } = draft;
+              const { id, credential_configured: _, locality: _locality, ...profile } = draft;
               setData(
                 await settingsRequest(
                   `/api/settings/providers/profiles/${encodeURIComponent(id)}`,
@@ -323,9 +330,13 @@ export function ModelProviders({
                 )}
               </select>
             </label>
-            <label>
-              Endpoint
+            <div className="settings-field">
+              <div className="field-label-row">
+                <label htmlFor={endpointId}>Endpoint</label>
+                <LocalityPill locality={classifyEndpointLocality(draft.endpoint)} />
+              </div>
               <input
+                id={endpointId}
                 type="url"
                 value={draft.endpoint}
                 placeholder={
@@ -349,7 +360,7 @@ export function ModelProviders({
                   });
                 }}
               />
-            </label>
+            </div>
             <label>
               Model ID
               <input
@@ -501,6 +512,8 @@ export function VoiceProviders({
   } | null>(null);
   const [defaults, setDefaults] = useState<Record<string, unknown>>({});
   const [messageDirty, setMessageDirty] = useState(false);
+  const defaultDeploymentId = useId();
+  const hostId = useId();
   const dirty =
     !!draft && (JSON.stringify(draft) !== original || auth !== originalAuth);
   useEffect(() => {
@@ -594,9 +607,13 @@ export function VoiceProviders({
             Applies to new turns that inherit this default. Agent and device
             overrides are retained.
           </p>
-          <label>
-            Default deployment
+          <div className="settings-field">
+            <div className="field-label-row">
+              <label htmlFor={defaultDeploymentId}>Default deployment</label>
+              <LocalityPill locality={classifyEndpointLocality(backends.find((b) => b.id === defaults[key])?.host)} />
+            </div>
             <select
+              id={defaultDeploymentId}
               aria-label="Default deployment"
               disabled={busy}
               value={String(defaults[key] || "")}
@@ -631,13 +648,16 @@ export function VoiceProviders({
             >
               {backends
                 .filter((b) => b.kind === kind)
-                .map((b) => (
-                  <option key={b.id} value={b.id}>
-                    {b.id} · {b.model}
-                  </option>
-                ))}
+                .map((b) => {
+                  const loc = localityLabel(classifyEndpointLocality(b.host));
+                  return (
+                    <option key={b.id} value={b.id}>
+                      {b.id} · {b.model}{loc ? ` · ${loc}` : ""}
+                    </option>
+                  );
+                })}
             </select>
-          </label>
+          </div>
           {kind !== "stt" && backends.find((b) => b.id === defaults[key]) && (
             <label>
               Default voice
@@ -720,6 +740,7 @@ export function VoiceProviders({
               <small>
                 {b.host}:{b.port}
               </small>
+              <LocalityPill locality={classifyEndpointLocality(b.host)} />
             </button>
           ))}
       </div>
@@ -820,15 +841,19 @@ export function VoiceProviders({
                 <option key={m} value={m} />
               ))}
             </datalist>
-            <label>
-              Host
+            <div className="settings-field">
+              <div className="field-label-row">
+                <label htmlFor={hostId}>Host</label>
+                <LocalityPill locality={classifyEndpointLocality(draft.host)} />
+              </div>
               <input
+                id={hostId}
                 value={draft.host}
                 required
                 maxLength={253}
                 onChange={(e) => setDraft({ ...draft, host: e.target.value })}
               />
-            </label>
+            </div>
             <label>
               Port
               <input

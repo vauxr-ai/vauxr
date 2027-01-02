@@ -15,6 +15,7 @@ from typing import TypedDict
 
 from vauxr.config import Config, EnvVars, get_config
 from vauxr.config_files import invalid, read_json, update_json
+from vauxr.locality import classify_endpoint_locality
 from vauxr.speech.catalog import (
     is_backend_enabled,
     load_backends,
@@ -750,7 +751,10 @@ class SpeechStore:
             "effective": effective,
             "error": error,
             "backends": [
-                {k: v for k, v in asdict(b).items() if k not in {"host", "port"}}
+                {
+                    **{k: v for k, v in asdict(b).items() if k not in {"host", "port"}},
+                    "locality": classify_endpoint_locality(b.host),
+                }
                 for b in visible_backends(self.backends.values())
             ],
         }

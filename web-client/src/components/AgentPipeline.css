@@ -110,8 +110,9 @@
 .pipeline-choice:has(input:focus-visible) { outline:2px solid var(--accent); outline-offset:2px; }
 .pipeline-choice:has(input:disabled) { opacity:.5; cursor:not-allowed; }
 .pipeline-choice input { accent-color:rgb(var(--accent-500)); flex:none; }
-.pipeline-choice span { display:grid; gap:4px; min-width:0; overflow-wrap:anywhere; }
-.pipeline-choice strong { font-size:13px; }
+.pipeline-choice > span { display:grid; gap:4px; min-width:0; flex:1; overflow-wrap:anywhere; }
+.pipeline-choice-head { display:flex; align-items:center; justify-content:space-between; gap:8px; min-width:0; }
+.pipeline-choice strong { font-size:13px; min-width:0; }
 .pipeline-choice small,.pipeline-popover p { font-size:12px; color:var(--muted); }
 .pipeline-popover .speech-preview { display:flex; flex-wrap:wrap; gap:8px; align-items:center; }
 .pipeline-popover .speech-preview button { display:inline-flex; gap:6px; align-items:center; min-height:44px; padding:8px 12px; border:1px solid var(--line); border-radius:12px; }
